@@ -25,6 +25,8 @@ export interface Prefs {
   hwEncode: boolean;
   /** preview sharpness: high = one pixel per screen pixel; medium / low draw fewer pixels (smoother on modest phones) */
   previewQuality: 'auto' | 'high' | 'medium' | 'low';
+  /** colours of the app (lib/themes.ts) */
+  theme: string;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -38,6 +40,7 @@ export const DEFAULT_PREFS: Prefs = {
   vibrate: true,
   hwEncode: true,
   previewQuality: 'auto',
+  theme: 'dark',
 };
 
 const KEY = 'orion.prefs';

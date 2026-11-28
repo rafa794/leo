@@ -7,6 +7,7 @@ import { openLanguagePicker } from './LanguagePicker';
 import { isNative } from '../lib/platform';
 import { clearScrubCache, scrubCacheBytes } from '../lib/scrubCache';
 import { useDeviceTier } from '../lib/deviceTier';
+import { THEMES } from '../lib/themes';
 
 let openFn: (() => void) | null = null;
 /** Opens "Configuración" (gear button, Mac menu Leo → Configuración…, ⌘,). */
@@ -259,6 +260,27 @@ export default function SettingsDialog() {
 
           {tab === 'general' && (
             <>
+              <Row label="Tema" hint="Los colores de Leo. Solo cambia cómo se ve el editor, no tus vídeos.">
+                <div className="theme-grid" data-pref="theme">
+                  {[false, true].map((isLight) => (
+                    <div key={String(isLight)} className="theme-group">
+                      <span className="theme-group-name">{isLight ? 'Claros' : 'Oscuros'}</span>
+                      <div className="theme-row">
+                        {THEMES.filter((t) => t.light === isLight).map((t) => (
+                          <button key={t.id} type="button" className={`theme-opt ${p.theme === t.id ? 'active' : ''}`} data-theme-id={t.id} onClick={() => set({ theme: t.id })} title={t.name}>
+                            <span className="theme-swatch" style={{ background: `${t.vars['--bg'] ?? '#0e0e10'} ${t.vars['--pattern'] ?? ''}` }}>
+                              <i style={{ background: t.vars['--panel'] ?? '#18181b' }} />
+                              <i style={{ background: t.vars['--accent'] ?? '#22d3ee' }} />
+                              <i style={{ background: t.vars['--grad-2'] ?? '#a855f7' }} />
+                            </span>
+                            <span className="theme-name">{t.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Row>
               <Row label="Idioma">
                 <button className="btn" onClick={() => openLanguagePicker()}>
                   <span translate="no">{LANGS.find((l) => l.id === lang)?.flag} {LANGS.find((l) => l.id === lang)?.name}</span>

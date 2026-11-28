@@ -5,7 +5,7 @@
   display: grid;
   grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 46px var(--mt-h, 190px) calc(68px + env(safe-area-inset-bottom));
   grid-template-columns: minmax(0, 1fr); /* the wide timeline scrolls inside, it never widens the screen */
-  background: var(--bg);
+  background: var(--bg) var(--pattern);
   overflow: hidden;
   -webkit-user-select: none;
   user-select: none;
@@ -37,7 +37,7 @@
 .m-controls { position: relative; display: flex; align-items: center; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--border); }
 /* drag up / down to make the preview smaller / bigger (the timeline takes the rest) */
 .m-resize { position: absolute; left: 50%; top: -10px; width: 96px; height: 22px; margin-left: -48px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; z-index: 3; }
-.m-resize span { width: 36px; height: 4px; border-radius: 2px; background: #5b5b63; }
+.m-resize span { width: 36px; height: 4px; border-radius: 2px; background: var(--muted); }
 .m-resize:active span { background: var(--accent); }
 .m-controls .icon-btn { width: 40px; height: 40px; }
 .m-controls .icon-btn.active { color: var(--accent); }
@@ -64,7 +64,7 @@
 .mt-clip.audio { background: var(--audio); }
 .mt-clip.text { background: var(--text-clip); }
 .mt-clip.image { background: #3a5a7a; }
-.mt-clip.sel { box-shadow: 0 -2px 0 #fff, 0 2px 0 #fff; overflow: visible; z-index: 2; }
+.mt-clip.sel { box-shadow: 0 -2px 0 var(--hi), 0 2px 0 var(--hi); overflow: visible; z-index: 2; }
 .mt-thumbs { display: flex; height: 100%; overflow: hidden; border-radius: 6px; pointer-events: none; }
 .mt-thumbs img { height: 100%; object-fit: cover; flex: none; }
 .mt-label { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 16px); pointer-events: none; }
@@ -72,7 +72,7 @@
 /* the selected clip's white frame is its "grips": they sit OUTSIDE the video (no picture under them, like CapCut).
    The clip is only what's between them, so the grip's INNER edge is the clip's first / last pixel — that edge is
    what sticks to the playhead, and the grip sticks out on the other side. */
-.mt-handle { position: absolute; top: -2px; bottom: -2px; width: 18px; background: #fff; z-index: 3; touch-action: none; cursor: ew-resize; }
+.mt-handle { position: absolute; top: -2px; bottom: -2px; width: 18px; background: var(--hi); z-index: 3; touch-action: none; cursor: ew-resize; }
 .mt-handle.l { left: -18px; border-radius: 7px 0 0 7px; }
 .mt-handle.r { right: -18px; border-radius: 0 7px 7px 0; }
 .mt-handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 16px; border-radius: 2px; background: #9a9aa3; transform: translate(-50%, -50%); }
@@ -86,17 +86,17 @@
 .mt-lane { justify-content: flex-start; padding: 0; }
 /* the label stays just right of the playhead while the lane runs the whole timeline (like CapCut) */
 .mt-lane .lane-label { position: sticky; left: calc(50% + 10px); display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; white-space: nowrap; }
-.mt-empty { width: 240px; color: var(--text); background: rgba(34, 211, 238, .12); }
-.mt-playhead { position: absolute; left: 50%; top: 24px; bottom: 6px; width: 2px; margin-left: -1px; background: #fff; border-radius: 2px; pointer-events: none; z-index: 5; box-shadow: 0 0 4px rgba(0, 0, 0, .6); }
+.mt-empty { width: 240px; color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mt-playhead { position: absolute; left: 50%; top: 24px; bottom: 6px; width: 2px; margin-left: -1px; background: var(--hi); border-radius: 2px; pointer-events: none; z-index: 5; box-shadow: 0 0 4px rgba(0, 0, 0, .6); }
 .mt-clip.lifted { z-index: 4; transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0, 0, 0, .55), 0 0 0 2px var(--accent); }
 .mt-clip { -webkit-touch-callout: none; }
 /* hold a main-track clip: the clips become squares you can reorder (the dragged one follows the finger) */
 .mt-reorder { position: absolute; left: 0; right: 0; z-index: 7; background: var(--panel); pointer-events: none; }
 .mt-tile { position: absolute; top: 6px; border-radius: 8px; overflow: hidden; background: var(--video); transition: left .12s ease; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); }
 .mt-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.mt-tile.dragging { transition: none; transform: scale(1.12); box-shadow: 0 10px 24px rgba(0, 0, 0, .6), 0 0 0 2px #fff; z-index: 2; }
+.mt-tile.dragging { transition: none; transform: scale(1.12); box-shadow: 0 10px 24px rgba(0, 0, 0, .6), 0 0 0 2px var(--hi); z-index: 2; }
 .mt-wrap.reordering .mt-plus { visibility: hidden; }
-.mt-plus { position: absolute; right: 10px; top: 40px; width: 40px; height: 40px; border-radius: 10px; border: none; background: #fff; color: #000; display: grid; place-items: center; z-index: 6; box-shadow: 0 4px 14px rgba(0, 0, 0, .4); cursor: pointer; }
+.mt-plus { position: absolute; right: 10px; top: 40px; width: 40px; height: 40px; border-radius: 10px; border: none; background: var(--hi); color: var(--hi-contrast); display: grid; place-items: center; z-index: 6; box-shadow: 0 4px 14px rgba(0, 0, 0, .4); cursor: pointer; }
 
 /* bottom tools */
 .m-tools { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; padding: 0 6px env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--border); scrollbar-width: none; }
@@ -118,7 +118,7 @@
 .m-sheet-body .left-tabs { display: none; }
 .m-formats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; }
 .m-formats button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
-.m-formats button.active { border-color: var(--accent); background: rgba(34, 211, 238, .08); }
+.m-formats button.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .m-formats b { font-size: 16px; }
 
 
@@ -128,9 +128,9 @@
 .m-home-top .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 20px; }
 .m-home-top .icon-btn { width: 42px; height: 42px; }
 .m-coffee { color: #fbbf24; }
-.m-new { width: 100%; margin: 14px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 16px; border-radius: 18px; border: 1px solid rgba(34, 211, 238, .35); background: radial-gradient(400px 160px at 50% 0%, rgba(34, 211, 238, .18), transparent 70%), var(--panel); color: var(--text); cursor: pointer; }
+.m-new { width: 100%; margin: 14px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 16px; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: radial-gradient(400px 160px at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%), var(--panel); color: var(--text); cursor: pointer; }
 .m-new b { font-size: 18px; }
-.m-new-icon { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), #a855f7); color: #041015; }
+.m-new-icon { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--grad-2)); color: var(--on-accent); }
 .m-home-h { margin: 22px 0 10px; font-size: 15px; }
 .m-home-empty { margin: 0; }
 .m-projects { display: flex; flex-direction: column; gap: 8px; }

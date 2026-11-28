@@ -991,5 +991,18 @@
   "Los vuelve a coger de la galería del móvil, sin buscarlos": "Takes them again from the phone's gallery, without looking for them",
   "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa la calidad alta.": "Automatic: this device decodes {0} frames per second with your {1} videos, so it uses high quality.",
   "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa una calidad más baja para ir fluido.": "Automatic: this device decodes {0} frames per second with your {1} videos, so it uses a lower quality to stay smooth.",
-  "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa la calidad media.": "Automatic: this device decodes {0} frames per second with your {1} videos, so it uses medium quality."
+  "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa la calidad media.": "Automatic: this device decodes {0} frames per second with your {1} videos, so it uses medium quality.",
+  "Tema": "Theme",
+  "Claros": "Light",
+  "Oscuros": "Dark",
+  "Los colores de Leo. Solo cambia cómo se ve el editor, no tus vídeos.": "Leo's colours. It only changes how the editor looks, not your videos.",
+  "Medianoche": "Midnight",
+  "Océano": "Ocean",
+  "Drácula": "Dracula",
+  "Noche rosa": "Pink night",
+  "Pastel oscuro": "Dark pastel",
+  "Claro": "Light",
+  "Pastel": "Pastel",
+  "Rosa": "Pink",
+  "Flores": "Flowers"
 }

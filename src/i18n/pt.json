@@ -984,5 +984,18 @@
   "Los vuelve a coger de la galería del móvil, sin buscarlos": "Pega de novo da galeria do celular, sem procurar",
   "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa la calidad alta.": "Automática: este dispositivo decodifica {0} quadros por segundo com seus vídeos {1}, então usa a qualidade alta.",
   "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa una calidad más baja para ir fluido.": "Automática: este dispositivo decodifica {0} quadros por segundo com seus vídeos {1}, então usa uma qualidade mais baixa para ficar fluido.",
-  "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa la calidad media.": "Automática: este dispositivo decodifica {0} quadros por segundo com seus vídeos {1}, então usa a qualidade média."
+  "Automática: este dispositivo decodifica {0} fotogramas por segundo con tus vídeos {1}, así que usa la calidad media.": "Automática: este dispositivo decodifica {0} quadros por segundo com seus vídeos {1}, então usa a qualidade média.",
+  "Tema": "Tema",
+  "Claros": "Claros",
+  "Oscuros": "Escuros",
+  "Los colores de Leo. Solo cambia cómo se ve el editor, no tus vídeos.": "As cores do Leo. Só muda a aparência do editor, não os seus vídeos.",
+  "Medianoche": "Meia-noite",
+  "Océano": "Oceano",
+  "Drácula": "Drácula",
+  "Noche rosa": "Noite rosa",
+  "Pastel oscuro": "Pastel escuro",
+  "Claro": "Claro",
+  "Pastel": "Pastel",
+  "Rosa": "Rosa",
+  "Flores": "Flores"
 }

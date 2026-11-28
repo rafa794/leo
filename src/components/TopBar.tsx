@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Coffee, Download, Globe, Redo2, Settings, Undo2 } from 'lucide-react';
 import { openSettings } from './SettingsDialog';
 import { openLanguagePicker } from './LanguagePicker';
@@ -30,8 +31,27 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
   const preset = FORMATS.findIndex((f) => f.w === settings.width && f.h === settings.height);
   const current = isOrig ? -2 : preset;
 
+  // The project name / "Proyectos" sit centred over the bar (ProjectBar): they must end where these buttons start,
+  // whatever their width (language, buttons added later…). A fixed reserve once hid the Configuración gear.
+  const head = useRef<HTMLElement>(null);
+  const firstRight = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const h = head.current;
+    const b = firstRight.current;
+    if (!h || !b) return;
+    const measure = () => {
+      const right = Math.ceil(h.getBoundingClientRect().right - b.getBoundingClientRect().left + 12);
+      document.documentElement.style.setProperty('--topbar-right', `${right}px`);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(h);
+    for (const el of Array.from(h.children)) ro.observe(el);
+    return () => ro.disconnect();
+  }, [compact]);
+
   return (
-    <header className="topbar">
+    <header className="topbar" ref={head}>
       <div className="logo">
         <div className="logo-dot">◆</div> Leo
       </div>
@@ -44,7 +64,7 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
         </button>
       </div>
       <div className="spacer" />
-      <button className="icon-btn settings-btn" title="Configuración (⌘,)" onClick={() => openSettings()}>
+      <button ref={firstRight} className="icon-btn settings-btn" title="Configuración (⌘,)" onClick={() => openSettings()}>
         <Settings size={16} />
       </button>
       <button className="icon-btn lang-btn" title="Idioma · Language" onClick={() => openLanguagePicker()}>

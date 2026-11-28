@@ -579,6 +579,9 @@ test('long jobs run in the background and an export waits for them', async () =>
 
 
 test('settings: open from the gear, options apply at once and are remembered', async () => {
+  // nothing covers the gear (the project bar once did)
+  const gear = await page.locator('.topbar .settings-btn').boundingBox();
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.settings-btn'), [gear!.x + gear!.width / 2, gear!.y + gear!.height / 2])).toBe(true);
   await page.locator('.topbar .settings-btn').click();
   await expect(page.locator('.modal.settings')).toBeVisible();
   // time display without frames
@@ -603,9 +606,17 @@ test('settings: open from the gear, options apply at once and are remembered', a
   }
   await page.locator('.set-tabs [data-tab="storage"]').click();
   await expect(page.locator('[data-size="total"]')).not.toHaveText('…');
-  // back to how it came
+  // themes: picking one recolours the whole app at once (and the gear stays reachable, not under "Proyectos")
   await page.locator('.set-tabs [data-tab="general"]').click();
+  await expect(page.locator('[data-theme-id]')).toHaveCount(10);
+  await page.locator('[data-theme-id="flowers"]').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'flowers');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundImage)).toContain('svg');
+  await page.locator('[data-theme-id="light"]').click();
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())).toBe('#e9e9ee');
+  // back to how it came
   await page.getByTestId('reset-prefs').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await page.evaluate(() => localStorage.getItem('orion.prefs'))).toBeNull();
   await page.keyboard.press('Escape');
   await expect(page.locator('.modal.settings')).toHaveCount(0);

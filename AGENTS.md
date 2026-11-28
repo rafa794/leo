@@ -93,6 +93,7 @@ src/
   lib/scrubCache.ts       "Caché de arrastre": small pictures of each video for fast drags (made by scrubCache.worker.ts, OPFS)
   lib/deviceTier.ts       measures the device once (decode speed with your videos + RAM) for Automática preview quality
   lib/transitions.ts      the 16 transitions between main-track clips (2D canvas, preview = export)
+  lib/themes.ts           themes (Configuración → General → Tema): CSS variable sets, palettes from MIT theme families
   lib/proxy.ts            only deletes the old 540p proxies (feature removed: too slow on phones)
   lib/exporter.ts         MP4 export; lib/exportQueue.ts background queue
   lib/keyframes.ts        keyframes for ANY numeric property (source-time based)
@@ -180,6 +181,14 @@ tests/unit, tests/app     Vitest and Playwright suites
 - **Android gallery**: picked items reach the editor as real files through the file input (MainActivity answers
   `onShowFileChooser` with the queued URIs). Each media keeps its gallery `sourceUri`, so videos too big to store in
   the project (> 300 MB) come back by themselves when a project is opened from the home screen (or "Recuperar vídeos").
+- **Themes**: every UI colour is a CSS variable in `styles.css :root` (incl. `--on-accent`, `--hi` for the playhead /
+  selection / grips, `--key`, `--line`, `--menu`, `--pattern`); `lib/themes.ts` sets them (pref `theme`, applied in
+  `main.tsx`). 6 dark (Leo, Medianoche = Tokyo Night, Océano = Nord, Drácula, Noche rosa = Rosé Pine, Pastel oscuro =
+  Catppuccin Mocha) and 4 light (Claro, Pastel = Catppuccin Latte, Rosa = Rosé Pine Dawn, Flores = own, with an SVG
+  flower pattern). New CSS must use the variables, never hard-coded UI colours (overlays on the video are fine).
+  Light themes need a dark `--hi`. Theme names are neutral (no "for girls / boys" labels).
+- The desktop top bar measures its right-hand buttons (`--topbar-right`) so the centred project bar never covers them
+  (a fixed reserve once hid the Configuración gear).
 - **Photo export (beta)**: `exportImage()` in `lib/exporter.ts` renders one frame (the playhead) with the same
   renderer; the export dialog has "Vídeo / Foto" and opens on Foto when the project only has pictures.
 - **Compound clips**: nested timelines (`compound`), entered/exited with `enterCompound` / `exitCompound`.

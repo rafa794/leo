@@ -4,12 +4,17 @@ import LanguagePicker from './components/LanguagePicker';
 import { initI18n } from './i18n';
 import { removeOldProxies } from './lib/proxy';
 import { initScrubCache } from './lib/scrubCache';
+import { applyTheme } from './lib/themes';
+import { usePrefs } from './store/prefs';
 import './styles.css';
 
 // Running as the Mac app (Electron): room for the window buttons, draggable title bar
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('is-app', /Mac/.test(navigator.platform) ? 'is-mac' : 'is-other');
 
 initI18n();
+// the colours picked in Configuración → General → Tema, before anything is drawn
+applyTheme(usePrefs.getState().theme);
+usePrefs.subscribe((p, prev) => p.theme !== prev.theme && applyTheme(p.theme));
 setTimeout(() => void removeOldProxies(), 5000);
 // small pictures of each video for smooth fast scrubbing, made in the background (see lib/scrubCache.ts)
 setTimeout(initScrubCache, 3000);

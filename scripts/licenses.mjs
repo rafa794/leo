@@ -96,6 +96,11 @@ const resources = [
   { name: 'Fluent Emoji (Microsoft) — stickers', license: 'MIT', url: 'https://github.com/microsoft/fluentui-emoji', text: existsSync(fluent) ? readFileSync(fluent, 'utf8').trim() : '' },
   { name: 'Fuentes Anton, Bebas Neue, Montserrat e Inter (Google Fonts)', license: 'OFL-1.1', url: 'https://fonts.google.com', note: 'SIL Open Font License 1.1.' },
   { name: 'Fuente Permanent Marker (Google Fonts)', license: 'Apache-2.0', url: 'https://fonts.google.com/specimen/Permanent+Marker' },
+  { name: 'Catppuccin — colores de los temas «Pastel» y «Pastel oscuro»', license: 'MIT', url: 'https://github.com/catppuccin/catppuccin' },
+  { name: 'Rosé Pine — colores de los temas «Rosa» y «Noche rosa»', license: 'MIT', url: 'https://github.com/rose-pine/rose-pine-palette' },
+  { name: 'Nord — colores del tema «Océano»', license: 'MIT', url: 'https://github.com/nordtheme/nord' },
+  { name: 'Tokyo Night — colores del tema «Medianoche»', license: 'MIT', url: 'https://github.com/enkia/tokyo-night-vscode-theme' },
+  { name: 'Dracula — colores del tema «Drácula»', license: 'MIT', url: 'https://github.com/dracula/dracula-theme' },
   { name: 'Música y efectos (Openverse: Jamendo, Freesound)', license: 'CC0 / CC BY', url: 'https://openverse.org', note: 'No van dentro de la app: se buscan y descargan cuando los eliges. Las pistas CC BY exigen citar al autor en tus vídeos (botón «Copiar créditos»).' },
 ];
 
