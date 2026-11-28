@@ -12,7 +12,7 @@ export const openTransitions = (clipId: string) => useTransitionPicker.setState(
 const close = () => useTransitionPicker.setState({ clipId: null });
 
 /** A tiny looping preview of a transition (A → B), drawn with the same code as the video. */
-function Tile({ id }: { id: string }) {
+export function Tile({ id }: { id: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!;

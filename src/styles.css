@@ -759,3 +759,18 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .theme-swatch { display: flex; align-items: flex-end; gap: 4px; height: 38px; padding: 6px; border-radius: 7px; border: 1px solid rgba(127, 127, 127, .25); }
 .theme-swatch i { flex: 1; height: 14px; border-radius: 4px; }
 .theme-swatch i:first-child { height: 24px; }
+
+/* transitions on the desktop timeline: a shaded block over the cut, as long as the transition */
+.tl-trans { position: absolute; top: 3px; bottom: 3px; z-index: 4; display: grid; place-items: center; border-radius: 6px; cursor: pointer; color: #fff;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .28) 0 3px, rgba(255, 255, 255, .08) 3px 7px), color-mix(in srgb, var(--video) 70%, #000);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.tl-trans svg { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .6)); }
+.tl-trans:hover, .tl-trans.sel { box-shadow: 0 0 0 2px var(--hi); }
+.tl-trans.drop { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--hi); box-shadow: 0 0 0 2px var(--accent); }
+.tl-trans.over { box-shadow: 0 0 0 2px var(--accent), 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent); }
+/* Transiciones panel */
+.tr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.tr-item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px; min-width: 0; border-radius: 9px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 11.5px; cursor: grab; }
+.tr-item:hover { border-color: var(--accent); }
+.tr-item:active { cursor: grabbing; }
+.tr-item canvas { width: 100%; height: auto; aspect-ratio: 96 / 56; border-radius: 6px; pointer-events: none; }

@@ -341,7 +341,7 @@ test('coffee reminder: once on the 10th export, and "Ya he invitado" hides it fo
 });
 
 test('voice isolation shows real progress and finishes', async () => {
-  await page.locator('.left-tab', { hasText: 'Multimedia' }).click();
+  await page.locator('.left-tab[data-left-tab="media"]').click();
   await page.locator('.panel-body input[type=file]').first().setInputFiles([join(ROOT, 'public/_test/noisy.wav')]);
   await expect(page.locator('[data-media-id]')).toHaveCount(3, { timeout: 30_000 });
   await page.locator('[data-media-id]').nth(2).dblclick();
@@ -622,21 +622,43 @@ test('settings: open from the gear, options apply at once and are remembered', a
   await expect(page.locator('.modal.settings')).toHaveCount(0);
 });
 
-test('transitions: the joint between two clips opens the set; pick one, apply to all, remove', async () => {
+test('transitions: drag one from the panel onto a cut; click it to change, apply to all, remove', async () => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const joint = page.locator('.tl-track.main .joint').first();
-  await expect(joint).toBeVisible({ timeout: 10_000 });
-  await joint.click();
+  // computers: no buttons on the cuts, transitions come from their own panel
+  await expect(page.locator('.tl-track.main .joint')).toHaveCount(0);
+  await page.locator('.left-tab[data-left-tab="transitions"]').click();
+  await expect(page.locator('.tr-item canvas')).toHaveCount(16);
+  const track = page.locator('.tl-track.main');
+  const second = await track.locator('.tl-clip').nth(1).boundingBox();
+  const tb = await track.boundingBox();
+  await page.locator('.tr-item[data-transition-tile="circle"]').dragTo(track, { targetPosition: { x: second!.x - tb!.x + 2, y: tb!.height / 2 } });
+  const mark = track.locator('.tl-trans:not(.drop)');
+  await expect(mark).toHaveCount(1);
+  // click it: its settings (length, apply to all, remove)
+  await mark.first().click();
   await expect(page.locator('.tp')).toBeVisible();
-  await expect(page.locator('.tp-item canvas')).toHaveCount(16);
-  await page.locator('.tp-item[data-transition="circle"]').click();
   await expect(page.locator('.tp-item[data-transition="circle"]')).toHaveClass(/active/);
-  await expect(joint).toHaveClass(/on/);
   await page.getByTestId('transition-all').click();
-  const n = await page.locator('.tl-track.main .joint').count();
-  await expect(page.locator('.tl-track.main .joint.on')).toHaveCount(n);
+  const all = await mark.count();
+  expect(all).toBeGreaterThanOrEqual(1);
   await page.locator('.tp-item[data-transition="none"]').click();
-  await expect(joint).not.toHaveClass(/on/);
+  await expect(mark).toHaveCount(all - 1);
   await page.keyboard.press('Escape');
   await expect(page.locator('.tp')).toHaveCount(0);
+  // leave the project as it was
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Meta+z');
+  await page.locator('.left-tab[data-left-tab="media"]').click();
+});
+
+test('the playhead sticks to clip edges while dragging it (magnet)', async () => {
+  const second = await page.locator('.tl-track.main .tl-clip').nth(1).boundingBox();
+  const ruler = await page.locator('.tl-ruler').boundingBox();
+  const y = ruler!.y + ruler!.height / 2;
+  await page.mouse.move(second!.x + 30, y);
+  await page.mouse.down();
+  await page.mouse.move(second!.x + 4, y, { steps: 4 });
+  await expect(page.locator('.snap-line')).toHaveCount(1);
+  await page.mouse.move(second!.x + 60, y, { steps: 4 });
+  await expect(page.locator('.snap-line')).toHaveCount(0);
+  await page.mouse.up();
 });

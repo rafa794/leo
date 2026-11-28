@@ -467,7 +467,8 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
               <span>{mainTrack?.muted ? 'Activar sonido' : 'Silenciar'}</span>
             </button>
             {clips.filter((c) => c.trackId === MAIN_TRACK).map((c) => clipBox(c, ROW_H.main))}
-            {!drag && <Joints clips={clips} x={(t) => pad + t * zoom} size={26} className="m" />}
+            {/* the transition buttons only when nothing is selected: they'd sit on the selected clip's grips */}
+            {!drag && !selectedIds.length && <Joints clips={clips} x={(t) => pad + t * zoom} size={26} className="m" />}
             {!clips.some((c) => c.trackId === MAIN_TRACK) && (
               <button className="mt-empty" style={{ left: pad }} onClick={(e) => (e.stopPropagation(), onAdd())}>
                 <Plus size={16} /> Añadir vídeos o fotos

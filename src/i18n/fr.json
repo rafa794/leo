@@ -990,5 +990,9 @@
   "Claro": "Clair",
   "Pastel": "Pastel",
   "Rosa": "Rose",
-  "Flores": "Fleurs"
+  "Flores": "Fleurs",
+  "Arrastra una transición a la unión entre dos clips de la línea de tiempo (o haz clic para ponerla en el corte más cercano a la aguja). Haz clic en ella en la línea de tiempo para cambiar su duración o quitarla.": "Faites glisser une transition sur la jonction entre deux clips de la timeline (ou cliquez pour la placer sur la coupe la plus proche de la tête de lecture). Cliquez dessus dans la timeline pour changer sa durée ou la retirer.",
+  "Pon dos clips seguidos en la pista principal para añadir una transición": "Placez deux clips à la suite sur la piste principale pour ajouter une transition",
+  "Transición añadida en el corte más cercano a la aguja": "Transition ajoutée sur la coupe la plus proche de la tête de lecture",
+  "Transición: clic para cambiar su duración o quitarla": "Transition : cliquez pour changer sa durée ou la retirer"
 }

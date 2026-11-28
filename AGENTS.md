@@ -113,7 +113,9 @@ src/
   components/             desktop UI (Timeline, Preview, Inspector/MediaInspector, panels, dialogs)
   components/Range.tsx    the slider used everywhere (no native blue sliders)
   components/MaskOverlay.tsx   mask handles drawn over the viewer
-  components/TransitionPicker.tsx, Joints.tsx   the transition set and the ⇄ buttons between clips
+  components/TransitionPicker.tsx   a cut's transition: set, length, apply to all, remove
+  components/TransitionsPanel.tsx   "Transiciones" left panel (computers): drag onto a cut
+  components/Joints.tsx   mainCuts(); the ⇄ buttons between clips (phone only)
   components/SettingsDialog.tsx   "Configuración" (Editar / Rendimiento / Espacio / General)
   mobile/                 phone editor: MobileApp (layout, tools, sheets), MobileTimeline, MobileHome, mobile.css
   mobile/GalleryPicker.tsx   Leo's own gallery on Android (native GalleryPlugin.java: MediaStore list + thumbnails)
@@ -173,8 +175,11 @@ tests/unit, tests/app     Vitest and Playwright suites
   per video size class (decode fps + `deviceMemory`, localStorage `orion.deviceTier`) → high (full screen res, cache
   854 px) / medium / low. A forced quality in Configuración is respected everywhere, the scrub cache included.
 - **Transitions**: stored on the FIRST clip (`clip.transition = { id, duration }`), centred on the cut (half before,
-  half after); leaves get a visual window `v0`/`v1` wider than `t0`/`t1`; past the footage the frame is held. Picked
-  from the ⇄ joint between two touching main-track clips (desktop and phone).
+  half after); leaves get a visual window `v0`/`v1` wider than `t0`/`t1`; past the footage the frame is held.
+  **Computers**: dragged from the "Transiciones" left panel (`TransitionsPanel.tsx`) onto a cut (click = cut nearest
+  the playhead); an applied one is a shaded block with the ⋈ icon over the cut, as long as the transition — click it
+  for length / apply to all / remove. No buttons on the cuts. **Phone only**: the ⇄ joint button (`Joints.tsx`),
+  shown only when no clip is selected (it would sit on the grips).
 - **Viewer zoom (PC)**: pinch / ⌘(Ctrl)+wheel zooms the VIEW (not the clip) up to 800 %, two fingers / wheel pan,
   "Ajustar" resets; the canvas gets more pixels while zoomed so it stays sharp. ⌥(Alt)+pinch/wheel scales the clip;
   the trackpad twist rotates it (Electron `rotate-gesture`, Safari gesture events; Chrome has no rotation).
@@ -212,6 +217,8 @@ General
   - Phones vibrate very briefly when something snaps (`buzz()` in `Preview.tsx`; Android needs the VIBRATE
     permission, already in the manifest).
   - Viewer: corner resize and pinch stick at 100 % scale and 0° / 90° (the trackpad twist too).
+  - Computers: dragging the playhead sticks to the start / end of every clip, text, sticker and sound (and 0 / the
+    end), with the same "stays until dragged a bit further" feel.
 - The "Escala" slider goes to 1200 %; typing allows up to 10 000 % and the slider stretches to it (never jumps back).
 - **The selected clip's white frame = its grips, drawn OUTSIDE the clip** (phone timeline), like CapCut: no picture
   under them, the clip is only what's between them. The grip's **inner edge** is the clip's first / last pixel and is

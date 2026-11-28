@@ -1,19 +1,26 @@
 import { ArrowRightLeft, Blend } from 'lucide-react';
-import { isMediaClip, type Clip } from '../types';
+import { isMediaClip, type Clip, type MediaClip } from '../types';
 import { openTransitions } from './TransitionPicker';
 
 /**
  * The little button on each cut between two clips of the main track ("unión"): tap it to pick a transition.
  * Highlighted when that cut already has one.
  */
-export default function Joints({ clips, x, size = 22, className = '' }: { clips: Clip[]; x: (t: number) => number; size?: number; className?: string }) {
+/** The cuts between two touching clips of the main track (where a transition can go), by the clip before each. */
+export function mainCuts(clips: Clip[]): { a: MediaClip; t: number }[] {
   const main = clips.filter((c) => c.trackId === 'main').sort((a, b) => a.start - b.start);
-  const cuts: { a: Clip; t: number }[] = [];
+  const cuts: { a: MediaClip; t: number }[] = [];
   for (let i = 0; i < main.length - 1; i++) {
     const a = main[i];
     const end = a.start + a.duration;
     if (Math.abs(main[i + 1].start - end) < 0.02 && isMediaClip(a) && a.type !== 'audio') cuts.push({ a, t: end });
   }
+  return cuts;
+}
+
+/** Phone only: a button on each cut ("unión"). On computers transitions are dragged from the Transiciones panel. */
+export default function Joints({ clips, x, size = 22, className = '' }: { clips: Clip[]; x: (t: number) => number; size?: number; className?: string }) {
+  const cuts = mainCuts(clips);
   return (
     <>
       {cuts.map(({ a, t }) => {

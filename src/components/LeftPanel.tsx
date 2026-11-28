@@ -1,10 +1,11 @@
-import { Captions, Film, Music, PanelLeftClose, PanelLeftOpen, Sticker, Type } from 'lucide-react';
+import { Blend, Captions, Film, Music, PanelLeftClose, PanelLeftOpen, Sticker, Type } from 'lucide-react';
 import { useLayout } from '../store/layout';
 import MediaPanel from './MediaPanel';
 import AudioPanel from './AudioPanel';
 import StickersPanel from './StickersPanel';
 import TextPanel from './TextPanel';
 import CaptionsPanel from './CaptionsPanel';
+import TransitionsPanel from './TransitionsPanel';
 
 const TABS = [
   { id: 'media', label: 'Multimedia', icon: Film },
@@ -12,6 +13,7 @@ const TABS = [
   { id: 'text', label: 'Texto', icon: Type },
   { id: 'stickers', label: 'Stickers', icon: Sticker },
   { id: 'captions', label: 'Subtítulos', icon: Captions },
+  { id: 'transitions', label: 'Transiciones', icon: Blend },
 ] as const;
 
 export const LEFT_TABS = TABS;
@@ -29,6 +31,7 @@ export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
         {tab === 'text' && <TextPanel />}
         {tab === 'stickers' && <StickersPanel />}
         {tab === 'captions' && <CaptionsPanel />}
+        {tab === 'transitions' && <TransitionsPanel />}
       </div>
     );
   return (
@@ -38,6 +41,7 @@ export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
           <button
             key={t.id}
             className={`left-tab ${open && tab === t.id ? 'active' : ''}`}
+            data-left-tab={t.id}
             title={open && tab === t.id ? 'Clic otra vez para ocultar el panel' : t.label}
             onClick={() => {
               // clicking the open tab again hides the panel, to give the preview more room
@@ -63,6 +67,7 @@ export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
         {tab === 'text' && <TextPanel />}
         {tab === 'stickers' && <StickersPanel />}
         {tab === 'captions' && <CaptionsPanel />}
+        {tab === 'transitions' && <TransitionsPanel />}
       </div>
     </aside>
   );

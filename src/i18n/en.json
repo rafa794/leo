@@ -1004,5 +1004,9 @@
   "Claro": "Light",
   "Pastel": "Pastel",
   "Rosa": "Pink",
-  "Flores": "Flowers"
+  "Flores": "Flowers",
+  "Arrastra una transición a la unión entre dos clips de la línea de tiempo (o haz clic para ponerla en el corte más cercano a la aguja). Haz clic en ella en la línea de tiempo para cambiar su duración o quitarla.": "Drag a transition onto the join between two clips on the timeline (or click to put it on the cut nearest the playhead). Click it on the timeline to change its length or remove it.",
+  "Pon dos clips seguidos en la pista principal para añadir una transición": "Put two clips one after the other on the main track to add a transition",
+  "Transición añadida en el corte más cercano a la aguja": "Transition added on the cut nearest the playhead",
+  "Transición: clic para cambiar su duración o quitarla": "Transition: click to change its length or remove it"
 }

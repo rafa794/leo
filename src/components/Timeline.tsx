@@ -1,4 +1,7 @@
-import Joints from './Joints';
+import { mainCuts } from './Joints';
+import { TRANSITION_DRAG_TYPE, applyTransition } from './TransitionsPanel';
+import { openTransitions, useTransitionPicker } from './TransitionPicker';
+import { transitionWindows } from '../lib/transitions';
 import { setPrefs, usePrefs } from '../store/prefs';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -312,6 +315,7 @@ export default function Timeline() {
   const [snapAt, setSnapAt] = useState<number | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTrack, setDropTrack] = useState<string | null>(null);
+  const [dropCut, setDropCut] = useState<string | null>(null); // a transition dragged over this cut (clip before it)
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [volTip, setVolTip] = useState<{ x: number; y: number; v: number } | null>(null);
@@ -372,11 +376,38 @@ export default function Timeline() {
     // moving the playhead always pauses (and it stays paused where you drop it, like CapCut)
     if (useEditor.getState().playing) player.pause();
     player.beginScrub();
-    player.seek(xToTime(e.clientX));
-    const move = (ev: PointerEvent) => player.seek(xToTime(ev.clientX));
+    // Magnet (imán): the playhead sticks to the start / end of every clip, text, sticker and sound, and to the
+    // project's start and end; it stays stuck until it's dragged a little further.
+    const st0 = useEditor.getState();
+    const edges = [0, projectDuration(st0.clips)];
+    for (const c of st0.clips) edges.push(c.start, c.start + c.duration);
+    let stuck: number | null = null;
+    const at = (clientX: number) => {
+      const t = xToTime(clientX);
+      if (!usePrefs.getState().magnet) return t;
+      const th = SNAP_PX / zoom;
+      if (stuck !== null && Math.abs(t - stuck) < th * 1.6) return stuck;
+      stuck = null;
+      let best = th;
+      for (const edge of edges) {
+        const d = Math.abs(edge - t);
+        if (d < best) {
+          best = d;
+          stuck = edge;
+        }
+      }
+      return stuck ?? t;
+    };
+    const go = (clientX: number) => {
+      player.seek(at(clientX));
+      setSnapAt(stuck);
+    };
+    go(e.clientX);
+    const move = (ev: PointerEvent) => go(ev.clientX);
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      setSnapAt(null);
       player.endScrub();
     };
     window.addEventListener('pointermove', move);
@@ -616,8 +647,27 @@ export default function Timeline() {
   };
 
   /* ---- drop from media bin / Finder ---- */
+  /** The cut nearest to this point of the screen (within a finger's width), for a dragged transition. */
+  const cutNear = (clientX: number) => {
+    const t = xToTime(clientX);
+    let best: { id: string; d: number } | null = null;
+    for (const c of mainCuts(useEditor.getState().clips)) {
+      const d = Math.abs(c.t - t) * zoom;
+      if (d < 90 && (!best || d < best.d)) best = { id: c.a.id, d };
+    }
+    return best?.id ?? null;
+  };
   const onDragOver = (e: React.DragEvent) => {
     const types = e.dataTransfer.types;
+    if (types.includes(TRANSITION_DRAG_TYPE)) {
+      const id = cutNear(e.clientX);
+      if (id) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+      if (id !== dropCut) setDropCut(id);
+      return;
+    }
     if (!types.includes(MEDIA_DRAG_TYPE) && !types.includes(LIBRARY_DRAG_TYPE) && !types.includes('Files')) return;
     e.preventDefault();
     setDropTrack(yToRow(e.clientY)?.track.id ?? 'new');
@@ -625,6 +675,13 @@ export default function Timeline() {
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDropTrack(null);
+    const tr = e.dataTransfer.getData(TRANSITION_DRAG_TYPE);
+    if (tr) {
+      const id = cutNear(e.clientX);
+      setDropCut(null);
+      if (id) applyTransition(id, tr);
+      return;
+    }
     const t = xToTime(e.clientX);
     const row = yToRow(e.clientY);
     const lib = e.dataTransfer.getData(LIBRARY_DRAG_TYPE);
@@ -923,7 +980,10 @@ export default function Timeline() {
             if (headsRef.current) headsRef.current.scrollTop = e.currentTarget.scrollTop;
           }}
           onDragOver={onDragOver}
-          onDragLeave={() => setDropTrack(null)}
+          onDragLeave={() => {
+            setDropTrack(null);
+            setDropCut(null);
+          }}
           onDrop={onDrop}
         >
           <div className="tl-inner" style={{ width: innerW, height: innerH, transform: lead ? `translateX(${lead}px)` : undefined }} onContextMenu={openEmptyMenu} onPointerDown={startMarquee}>
@@ -956,7 +1016,7 @@ export default function Timeline() {
                       onKeyMenu={openKeyMenu}
                     />
                   ))}
-                {track.id === MAIN_TRACK && <Joints clips={clips} x={(t) => PAD + t * zoom} size={20} />}
+                {track.id === MAIN_TRACK && <TransitionMarks clips={clips} zoom={zoom} dropCut={dropCut} />}
                 {track.id === MAIN_TRACK && !clips.some((c) => c.trackId === MAIN_TRACK) && (
                   <div className="hint" style={{ position: 'absolute', left: PAD + 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Sparkles size={14} /> Arrastra aquí tus clips de vídeo
@@ -983,5 +1043,47 @@ export default function Timeline() {
         </div>
       )}
     </section>
+  );
+}
+
+/** The ⋈ icon of a transition (two halves meeting at the cut). */
+const TransitionIcon = () => (
+  <svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
+    <path d="M1.5 1.5 L7.2 7 L1.5 12.5 Z M14.5 1.5 L8.8 7 L14.5 12.5 Z" fill="currentColor" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+  </svg>
+);
+
+/**
+ * Transitions on the main track (computers): a shaded block over the cut, as long as the transition. Click it to
+ * change its length or remove it. While a transition is dragged from the panel, the cut it would go to lights up.
+ */
+function TransitionMarks({ clips, zoom, dropCut }: { clips: Clip[]; zoom: number; dropCut: string | null }) {
+  const open = useTransitionPicker((s) => s.clipId);
+  const windows = transitionWindows(clips);
+  return (
+    <>
+      {mainCuts(clips).map(({ a, t }) => {
+        const h = windows.get(a.id)?.post?.h ?? 0;
+        const dropping = dropCut === a.id;
+        if (!h && !dropping) return null;
+        const w = Math.max(16, 2 * h * zoom);
+        return (
+          <div
+            key={a.id}
+            className={`tl-trans ${h ? '' : 'drop'} ${open === a.id ? 'sel' : ''} ${dropping ? 'over' : ''}`}
+            data-transition-on={a.id}
+            title={h ? 'Transición: clic para cambiar su duración o quitarla' : undefined}
+            style={{ left: PAD + t * zoom - w / 2, width: w }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (h) openTransitions(a.id);
+            }}
+          >
+            <TransitionIcon />
+          </div>
+        );
+      })}
+    </>
   );
 }
