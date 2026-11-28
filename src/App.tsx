@@ -1,3 +1,5 @@
+import TransitionPicker from './components/TransitionPicker';
+import SettingsDialog from './components/SettingsDialog';
 import { useEffect } from 'react';
 import TopBar from './components/TopBar';
 import LeftPanel from './components/LeftPanel';
@@ -121,6 +123,8 @@ export default function App() {
             <ExportJobs />
             <LicensesDialog />
             <AboutDialog />
+            <SettingsDialog />
+            <TransitionPicker />
             <EraseDialog />
             <SuggestionsDialog />
             <Toast />
@@ -147,6 +151,8 @@ export default function App() {
       <ExportJobs />
       <LicensesDialog />
       <AboutDialog />
+            <SettingsDialog />
+            <TransitionPicker />
       <EraseDialog />
       <SuggestionsDialog />
       <Toast />

@@ -3,4 +3,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('orionApp', {
   setLanguage: (lang) => ipcRenderer.send('orion:lang', String(lang)),
+  /** trackpad twist (macOS): degrees turned since the last call, counter-clockwise positive */
+  onRotateGesture: (cb) => {
+    const f = (_e, deg) => cb(Number(deg) || 0);
+    ipcRenderer.on('orion:rotate', f);
+    return () => ipcRenderer.removeListener('orion:rotate', f);
+  },
 });

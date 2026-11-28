@@ -149,7 +149,7 @@ const shownNumber = async (label: string) => Number((await prop(label).locator('
 
 test('every slider reaches its whole range (number box agrees)', async () => {
   await clips().first().click({ position: { x: 30, y: 30 } });
-  const expectMax: Record<string, number> = { Escala: 1000, 'Posición X': 200, 'Posición Y': 200, Girar: 180, Volumen: 200, Opacidad: 100 };
+  const expectMax: Record<string, number> = { Escala: 1200, 'Posición X': 200, 'Posición Y': 200, Girar: 180, Volumen: 200, Opacidad: 100 };
   const checked: string[] = [];
   for (const name of ['Vídeo', 'Audio', 'Ajustar']) {
     await tab(name).click();
@@ -173,6 +173,27 @@ test('every slider reaches its whole range (number box agrees)', async () => {
   }
   expect(checked).toEqual(expect.arrayContaining(['Escala', 'Posición X', 'Volumen', 'Temperatura']));
   await page.keyboard.press('Meta+z'); // leave the clip as it was (one undo per slider is fine too)
+  // past the slider's end by typing: 1500 % is kept and the slider stretches to it (a nudge down → ~1490 %, not 1200 %)
+  await clips().first().click({ position: { x: 30, y: 30 } });
+  await tab('Vídeo').click();
+  const escala = page.locator('.panel.right .prop').filter({ has: page.locator('.prop-head span', { hasText: /^Escala$/ }) }).first();
+  const before = await escala.locator('.num input').inputValue();
+  await escala.locator('.num input').fill('1500');
+  await escala.locator('.num input').press('Enter');
+  await expect(escala.locator('.num input')).toHaveValue('1500');
+  const top = await escala.locator('input.range').evaluate((el: HTMLInputElement) => Math.exp(Number(el.max)));
+  expect(top).toBeCloseTo(1500, -1);
+  await escala.locator('input.range').evaluate((el: HTMLInputElement) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    set.call(el, String(Number(el.value) - 0.007));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const nudged = Number(await escala.locator('.num input').inputValue());
+  expect(nudged).toBeGreaterThan(1400);
+  expect(nudged).toBeLessThan(1500);
+  await escala.locator('.num input').fill(before);
+  await escala.locator('.num input').press('Enter');
+  await expect(escala.locator('.num input')).toHaveValue(before);
 });
 
 test('mask: pick a shape, sliders and dragging on the viewer move it', async () => {
@@ -431,8 +452,39 @@ test('phone: home → new project → timeline, clip tools, split, sheets', asyn
   await expect(page.locator('.m-sheet .look[data-look="none"]')).toHaveClass(/active/);
   await page.locator('.m-sheet-head .icon-btn').click();
   await expect(page.locator('.m-sheet')).toHaveCount(0);
-  // back to the general tools
-  await page.locator('.m-back').click();
+  // hold a main-track clip: squares appear, drag it to the front, it becomes the first clip
+  const mainOrder = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.mt-clip')]
+        .filter((el) => el.offsetHeight === 56)
+        .sort((x, y) => x.offsetLeft - y.offsetLeft)
+        .map((el) => el.dataset.clip!),
+    );
+  const order0 = await mainOrder();
+  const held = page.locator(`.mt-clip[data-clip="${order0[1]}"]`);
+  const hb = (await held.boundingBox())!;
+  const hx = Math.max(hb.x + 24, Math.min(hb.x + hb.width - 24, 200)); // not on the transition joints at the edges
+  await page.mouse.move(hx, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await expect(page.locator('.mt-reorder .mt-tile')).toHaveCount(3);
+  await page.mouse.move(4, hb.y + hb.height / 2, { steps: 10 });
+  await expect(page.locator('.mt-tile.dragging')).toHaveAttribute('data-index', '0');
+  await page.mouse.up();
+  await expect(page.locator('.mt-reorder')).toHaveCount(0);
+  await expect.poll(mainOrder).toEqual([order0[1], order0[0], order0[2]]);
+  // the held clip is selected; one undo puts the order back
+  await page.locator('[title="Deshacer"], [title="Undo"]').first().click();
+  await expect.poll(mainOrder).toEqual(order0);
+  // copy, paste, cut
+  await page.locator(`.mt-clip[data-clip="${order0[0]}"]`).click({ position: { x: 30, y: 30 } });
+  await page.locator('.m-tool[data-tool="copy"]').click();
+  await page.locator('.m-tool[data-tool="paste"]').click();
+  await expect(page.locator('.mt-clip')).toHaveCount(4);
+  await page.locator('.m-tool[data-tool="cut"]').click();
+  await expect(page.locator('.mt-clip')).toHaveCount(3);
+  // cutting leaves nothing selected: the general bar, with Paste (still in the clipboard)
+  await expect(page.locator('.m-tool[data-tool="paste"]')).toBeVisible();
   await expect(page.locator('.m-tool[data-tool="text"]')).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
 });
@@ -525,3 +577,55 @@ test('long jobs run in the background and an export waits for them', async () =>
   await expect(page.locator('.export-jobs .ej-row.done')).toHaveCount(done + 1, { timeout: 90_000 });
 });
 
+
+test('settings: open from the gear, options apply at once and are remembered', async () => {
+  await page.locator('.topbar .settings-btn').click();
+  await expect(page.locator('.modal.settings')).toBeVisible();
+  // time display without frames
+  const time = page.locator('.preview b').first();
+  await page.locator('[data-pref="timecode"] button').nth(1).click();
+  await expect(time).toHaveText(/^\d\d:\d\d$/);
+  await page.locator('[data-pref="timecode"] button').nth(0).click();
+  await expect(time).toHaveText(/^\d\d:\d\d:\d\d$/);
+  // the magnet switch and the timeline's magnet button are the same setting
+  await page.locator('[data-pref="magnet"]').click();
+  await expect(page.locator('[data-pref="magnet"]')).toHaveAttribute('aria-checked', 'false');
+  await page.locator('[data-pref="magnet"]').click();
+  // photo duration: typed, saved on this device
+  const photo = page.locator('[data-pref="imageSeconds"]');
+  await photo.fill('3');
+  await photo.press('Enter');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('orion.prefs') ?? '{}').imageSeconds)).toBe(3);
+  // every tab opens; storage shows real sizes
+  for (const t of ['performance', 'storage', 'general']) {
+    await page.locator(`.set-tabs [data-tab="${t}"]`).click();
+    await expect(page.locator('.set-row').first()).toBeVisible();
+  }
+  await page.locator('.set-tabs [data-tab="storage"]').click();
+  await expect(page.locator('[data-size="total"]')).not.toHaveText('…');
+  // back to how it came
+  await page.locator('.set-tabs [data-tab="general"]').click();
+  await page.getByTestId('reset-prefs').click();
+  expect(await page.evaluate(() => localStorage.getItem('orion.prefs'))).toBeNull();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.modal.settings')).toHaveCount(0);
+});
+
+test('transitions: the joint between two clips opens the set; pick one, apply to all, remove', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const joint = page.locator('.tl-track.main .joint').first();
+  await expect(joint).toBeVisible({ timeout: 10_000 });
+  await joint.click();
+  await expect(page.locator('.tp')).toBeVisible();
+  await expect(page.locator('.tp-item canvas')).toHaveCount(16);
+  await page.locator('.tp-item[data-transition="circle"]').click();
+  await expect(page.locator('.tp-item[data-transition="circle"]')).toHaveClass(/active/);
+  await expect(joint).toHaveClass(/on/);
+  await page.getByTestId('transition-all').click();
+  const n = await page.locator('.tl-track.main .joint').count();
+  await expect(page.locator('.tl-track.main .joint.on')).toHaveCount(n);
+  await page.locator('.tp-item[data-transition="none"]').click();
+  await expect(joint).not.toHaveClass(/on/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.tp')).toHaveCount(0);
+});

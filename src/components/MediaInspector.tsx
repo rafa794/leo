@@ -20,7 +20,7 @@ import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { loadBase, lookThumb } from '../lib/lookPreview';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
-import { isPickingColor, onColorPickChange, startColorPick } from './Preview';
+import { isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
 import Range from './Range';
 import { setMaskEdit } from './MaskOverlay';
 
@@ -78,17 +78,22 @@ interface PropProps {
   keys?: boolean;
   /** slider uses a log scale (speed, scale) */
   log?: boolean;
+  /** typing in the box may go up to this (value units), past the slider's own end; the slider then stretches to it */
+  typeMax?: number;
 }
 
 /** Label · slider · number box · ‹◆›. Changes at the playhead become keyframes when the property is animated. */
-function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', decimals = 0, keys = true, log }: PropProps) {
+function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', decimals = 0, keys = true, log, typeMax }: PropProps) {
   const v = useValue(clip, path);
   const store = useEditor.getState();
   const shown = v * scale;
   // min / max come in the value's own units (volume 0–2, mask −1…1); the slider and the box work in shown units (%)
   const lo = min * scale;
-  const hi = max * scale;
-  const set = (n: number, commit = false) => store.setValues(clip.id, { [path]: clamp(n, lo, hi) / scale }, commit);
+  const top = Math.max(max, typeMax ?? max) * scale;
+  // a typed value past the slider's end (e.g. 1500 % on a 1200 % slider) stretches the slider to it, so a small
+  // move down goes to 1490 %, never back to 1200 %
+  const hi = Math.min(top, Math.max(max * scale, shown));
+  const set = (n: number, commit = false) => store.setValues(clip.id, { [path]: clamp(n, lo, top) / scale }, commit);
   const toSlider = (x: number) => (log ? Math.log(Math.max(x, 1e-6)) : x);
   const fromSlider = (x: number) => (log ? Math.exp(x) : x);
   const [text, setText] = useState<string | null>(null);
@@ -106,7 +111,13 @@ function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', decimal
           value={toSlider(shown)}
           onPointerDown={() => store.checkpoint()}
           onKeyDown={() => store.checkpoint()}
-          onChange={(e) => set(fromSlider(Number(e.target.value)))}
+          onChange={(e) => {
+            // the ends are exact (a log slider's steps don't fall exactly on 1200 %)
+            const x = Number(e.target.value);
+            if (log && x >= toSlider(hi) - 0.0015) set(hi);
+            else if (log && x <= toSlider(lo) + 0.0015) set(lo);
+            else set(fromSlider(x));
+          }}
           onDoubleClick={() => set(path.startsWith('adjust.') ? 0 : shown, true)}
         />
         <span className="num">
@@ -249,7 +260,7 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
           store.editMedia(clip.id, (c) => ({ ...c, transform: { x: 0, y: 0, scale: 1, rotation: 0 }, flipX: false, flipY: false, keyframes: stripKeys(c, TRANSFORM_KEYS) }), false);
         }}
       >
-        <Prop clip={clip} path="transform.scale" label="Escala" min={0.05} max={10} scale={100} unit="%" log />
+        <Prop clip={clip} path="transform.scale" label="Escala" min={0.05} max={MAX_SCALE_SLIDER} typeMax={MAX_CLIP_SCALE} scale={100} unit="%" log />
         <Prop clip={clip} path="transform.x" label="Posición X" min={-2} max={2} step={0.5} scale={100} decimals={1} />
         <Prop clip={clip} path="transform.y" label="Posición Y" min={-2} max={2} step={0.5} scale={100} decimals={1} />
         <Prop clip={clip} path="transform.rotation" label="Girar" min={-180} max={180} unit="°" decimals={1} />

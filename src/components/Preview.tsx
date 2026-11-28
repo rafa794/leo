@@ -1,5 +1,7 @@
+import TimeReadout from './TimeReadout';
+import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, SkipBack, StepBack, StepForward } from 'lucide-react';
+import { Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, SkipBack, StepBack, StepForward } from 'lucide-react';
 import { useCompact, useLayout } from '../store/layout';
 import { projectDuration, useEditor } from '../store/editor';
 import { player, rotHandlePos } from '../lib/player';
@@ -7,16 +9,26 @@ import { clamp, formatTime } from '../lib/util';
 import { isMediaClip, type Clip, type Transform } from '../types';
 import type { HitBox } from '../lib/render';
 import MaskOverlay from './MaskOverlay';
+import { useDeviceTier } from '../lib/deviceTier';
 import { animated, newRecording, recordValues, valueAt, type Recording } from '../lib/keyframes';
 
 const STAGE_PAD = 14;
 const HANDLE_CSS = 12; // corner handle size in screen pixels
 const MAX_BACKING = 4096;
+const MAX_VIEW_ZOOM = 8;
+let lastCtrlWheel = 0; // Safari sends a pinch both ways: use one
+/** a clip can be made up to 100× bigger (10 000 %); the Escala slider itself goes to 1200 % */
+export const MAX_CLIP_SCALE = 100;
+export const MAX_SCALE_SLIDER = 12;
 
 type Pt = { x: number; y: number };
 
+/** Phones and narrow windows (the mobile editor). */
+const compactPreview = () => window.matchMedia?.('(max-width: 820px), (pointer: coarse)').matches ?? false;
+
 /** A tiny vibration when something snaps into place (phones; ignored elsewhere). */
 export const buzz = () => {
+  if (!prefs().vibrate) return;
   try {
     navigator.vibrate?.(8);
   } catch {
@@ -55,7 +67,7 @@ const getSize = (c: Clip) => (isMediaClip(c) ? valueAt(c, 'transform.scale', use
 
 function setSize(c: Clip, size: number, commit: boolean) {
   const st = useEditor.getState();
-  if (isMediaClip(c)) st.setTransform(c.id, { scale: clamp(size, 0.05, 10) }, commit);
+  if (isMediaClip(c)) st.setTransform(c.id, { scale: clamp(size, 0.05, MAX_CLIP_SCALE) }, commit);
   else st.updateClip(c.id, { style: { ...c.style, fontSize: clamp(size, 0.01, 0.6) } }, commit);
 }
 
@@ -86,7 +98,6 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const settings = useEditor((s) => s.settings);
-  const time = useEditor((s) => s.time);
   const playing = useEditor((s) => s.playing);
   const duration = useEditor((s) => projectDuration(s.clips));
   const empty = useEditor((s) => s.clips.length === 0);
@@ -108,20 +119,49 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const availH = Math.max(1, stage.h - STAGE_PAD * 2);
   const cssW = Math.max(1, Math.floor(Math.min(availW, availH * ar)));
   const cssH = Math.max(1, Math.floor(cssW / ar));
-  // Full quality: one canvas pixel per screen pixel (Retina included), no downscaled preview
-  const dpr = window.devicePixelRatio || 1;
-  const k = Math.min(dpr, MAX_BACKING / Math.max(cssW, cssH));
+  // High: one canvas pixel per screen pixel (Retina included). Medium / low draw fewer pixels: smoother on modest
+  // phones (Configuración → Calidad de la vista previa; "auto" = high on computers, medium on phones)
+  const quality = usePrefs((p) => p.previewQuality);
+  const tcFrames = usePrefs((p) => p.timecode !== 'seconds'); // Configuración → Código de tiempo
+  // Automática: computers draw at full resolution; phones as much as THIS phone can take (measured on itself with
+  // your videos, see lib/deviceTier.ts) — a Galaxy S22 gets its full screen resolution, a modest phone less
+  const tier = useDeviceTier((s) => s.tier);
+  const q = quality === 'auto' ? (!compactPreview() || tier === 'high' ? 'high' : 'medium') : quality;
+  const dpr = q === 'high' ? window.devicePixelRatio || 1 : q === 'medium' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+  // Zoom of the VIEW (pinch on the trackpad / ⌘ + wheel): a closer look (who has the ball across the pitch?) that
+  // changes nothing in the project. The canvas is drawn with more pixels while zoomed (from the original video), so
+  // it stays sharp; that size follows the zoom a moment after the gesture, not on every step.
+  const [view, setView] = useState({ z: 1, x: 0, y: 0 });
+  const [sharpZ, setSharpZ] = useState(1);
+  useEffect(() => {
+    const t = setTimeout(() => setSharpZ(view.z), 150);
+    return () => clearTimeout(t);
+  }, [view.z]);
+  const k = Math.min(dpr * sharpZ, MAX_BACKING / Math.max(cssW, cssH));
   const cw = Math.round(cssW * k);
   const ch = Math.round(cssH * k);
+  /** canvas pixels per screen pixel, zoom included (handles keep the same size on screen) */
+  const hk = k / view.z;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const clampView = (v: { z: number; x: number; y: number }) => {
+    const z = clamp(v.z, 1, MAX_VIEW_ZOOM);
+    const lx = (cssW * (z - 1)) / 2;
+    const ly = (cssH * (z - 1)) / 2;
+    return { z, x: clamp(v.x, -lx, lx), y: clamp(v.y, -ly, ly) };
+  };
+  const fitView = () => setView({ z: 1, x: 0, y: 0 });
+  // a new format or window size starts from the whole picture
+  useEffect(fitView, [cssW, cssH]);
 
   useEffect(() => {
     player.attach(canvasRef.current!);
     return () => player.detach();
   }, []);
   useEffect(() => {
-    player.handlePx = HANDLE_CSS * k;
+    player.handlePx = HANDLE_CSS * hk;
     player.invalidate();
-  }, [cw, ch, k]);
+  }, [cw, ch, hk]);
 
   const toCanvas = (ev: { clientX: number; clientY: number }): Pt => {
     const canvas = canvasRef.current!;
@@ -133,7 +173,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   /** Which selected box's corner (if any) is under the pointer (fingers get a bigger target). */
   const cornerAt = (p: Pt, finger = false) => {
     const sel = useEditor.getState().selectedIds;
-    const r = HANDLE_CSS * k * (finger ? 2.4 : 1);
+    const r = HANDLE_CSS * hk * (finger ? 2.4 : 1);
     for (const h of [...player.hits].reverse()) {
       if (!sel.includes(h.clipId)) continue;
       const i = corners(h).findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) <= r);
@@ -145,7 +185,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   /** The rotation handle of a selected video/photo under the pointer. */
   const rotAt = (p: Pt, finger = false) => {
     const s = useEditor.getState();
-    const r = HANDLE_CSS * k * (finger ? 2.4 : 1);
+    const r = HANDLE_CSS * hk * (finger ? 2.4 : 1);
     return [...player.hits].reverse().find((h) => {
       if (!s.selectedIds.includes(h.clipId) || !s.clips.some((c) => c.id === h.clipId && isMediaClip(c))) return false;
       const q = rotHandlePos(h, player.handlePx, canvasRef.current!.width, canvasRef.current!.height);
@@ -205,7 +245,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         if (atRight) r = near;
         if (atRight && !snappedRot) buzz();
         snappedRot = atRight;
-        useEditor.getState().setTransform(cur.id, { scale: clamp(size, 0.05, 10), rotation: Math.round(r * 10) / 10 }, false);
+        useEditor.getState().setTransform(cur.id, { scale: clamp(size, 0.05, MAX_CLIP_SCALE), rotation: Math.round(r * 10) / 10 }, false);
       } else setSize(cur, size, false);
     };
     const end = (ev: PointerEvent) => {
@@ -222,6 +262,21 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
 
   // Click to select, drag to move; drag a corner to make it bigger/smaller
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 1 && viewRef.current.z > 1) {
+      // middle button: move around the zoomed view
+      e.preventDefault();
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      const v0 = viewRef.current;
+      const move = (ev: PointerEvent) => setView(clampRef.current({ z: v0.z, x: v0.x + ev.clientX - x0, y: v0.y + ev.clientY - y0 }));
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      return;
+    }
     if (e.button !== 0) return;
     useEditor.getState().setFocusArea('timeline');
     const canvas = canvasRef.current!;
@@ -316,7 +371,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         if (atFull) size = 1;
         if (atFull && !snapped) buzz();
         snapped = atFull;
-        return isMediaClip(clip) ? { media: { scale: clamp(size, 0.05, 10) } } : { text: undefined };
+        return isMediaClip(clip) ? { media: { scale: clamp(size, 0.05, MAX_CLIP_SCALE) } } : { text: undefined };
       }
       const dx = (q.x - p.x) / canvas.width;
       const dy = (q.y - p.y) / canvas.height;
@@ -377,12 +432,43 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     canvas.addEventListener('pointercancel', up);
   };
 
-  // ⌘ + mouse wheel (or pinch on the trackpad) over the preview resizes the selected clip
+  // Over the preview: pinch on the trackpad / ⌘ (Ctrl) + wheel = zoom the VIEW towards the pointer; two fingers on
+  // the trackpad / the wheel = move around while zoomed; ⌥ (Alt) + pinch / wheel = make the selected clip bigger or
+  // smaller (that one changes the video).
+  const zoomViewAt = (clientX: number, clientY: number, factor: number) => {
+    const wrap = stageRef.current?.querySelector('.canvas-wrap') as HTMLElement | null;
+    if (!wrap) return;
+    const v = viewRef.current;
+    const r = wrap.getBoundingClientRect();
+    // the pointer, from the centre of the (untransformed) box; keep the point under it in place
+    const px = clientX - (r.left + r.width / 2) + v.x;
+    const py = clientY - (r.top + r.height / 2) + v.y;
+    const z = clamp(v.z * factor, 1, MAX_VIEW_ZOOM);
+    const f = z / v.z;
+    setView(clampView({ z, x: px - (px - v.x) * f, y: py - (py - v.y) * f }));
+  };
+  const zoomRef = useRef(zoomViewAt);
+  zoomRef.current = zoomViewAt;
+  const clampRef = useRef(clampView);
+  clampRef.current = clampView;
   useEffect(() => {
     const el = stageRef.current!;
     let lastWheel = 0;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (compactPreview()) {
+        if (!e.ctrlKey && !e.metaKey) return; // phones / narrow windows: as before (resizes the clip)
+      } else if (!e.altKey) {
+        e.preventDefault();
+        if (e.ctrlKey || e.metaKey) {
+          lastCtrlWheel = performance.now();
+          const pinch = e.ctrlKey && !e.metaKey;
+          zoomRef.current(e.clientX, e.clientY, pinch ? Math.exp(-clamp(e.deltaY, -30, 30) * 0.012) : Math.exp(-clamp(e.deltaY, -50, 50) * 0.004));
+        } else if (viewRef.current.z > 1) {
+          const v = viewRef.current;
+          setView(clampRef.current({ z: v.z, x: v.x - e.deltaX, y: v.y - e.deltaY }));
+        }
+        return;
+      }
       e.preventDefault();
       const s = useEditor.getState();
       const canvas = canvasRef.current!;
@@ -409,12 +495,67 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  // Trackpad twist (two fingers turning): rotates the selected video / photo, sticking at 0°, 90°, 180°… (Mac app:
+  // a native gesture; Safari: gesture events, which also bring its pinch). One undo step per gesture.
+  useEffect(() => {
+    let last = 0;
+    let raw = 0;
+    let snapped: number | null = null;
+    const rotate = (deltaCw: number) => {
+      const s = useEditor.getState();
+      const clip = s.clips.find((c) => s.selectedIds.includes(c.id) && isMediaClip(c));
+      if (!clip || !isMediaClip(clip) || !deltaCw) return;
+      const now = performance.now();
+      if (now - last > 500) {
+        s.checkpoint();
+        raw = valueAt(clip, 'transform.rotation', s.time);
+        snapped = null;
+      }
+      last = now;
+      raw += deltaCw;
+      const k = Math.round(raw / 90) * 90;
+      let r = Math.abs(raw - k) < 4 ? k : raw;
+      if (r === k && snapped !== k) buzz();
+      snapped = r === k ? k : null;
+      r = ((((r + 180) % 360) + 360) % 360) - 180; // −180…180, like the Girar slider
+      s.setTransform(clip.id, { rotation: Math.round(r * 10) / 10 }, false);
+    };
+    const offNative = (window as unknown as { orionApp?: { onRotateGesture?: (cb: (deg: number) => void) => () => void } }).orionApp?.onRotateGesture?.((deg) => rotate(-deg));
+    // Safari (web): gesture events
+    const el = stageRef.current!;
+    type GE = Event & { rotation: number; scale: number; clientX: number; clientY: number; altKey: boolean };
+    let r0 = 0;
+    let s0 = 1;
+    const start = (e: Event) => {
+      e.preventDefault();
+      r0 = (e as GE).rotation;
+      s0 = (e as GE).scale;
+    };
+    const change = (e: Event) => {
+      e.preventDefault();
+      const g = e as GE;
+      rotate(g.rotation - r0);
+      r0 = g.rotation;
+      const f = g.scale / (s0 || 1);
+      s0 = g.scale;
+      // the pinch, unless the browser already sent it as ⌃ + wheel
+      if (performance.now() - lastCtrlWheel > 150 && !compactPreview() && f !== 1) zoomRef.current(g.clientX, g.clientY, f);
+    };
+    el.addEventListener('gesturestart', start);
+    el.addEventListener('gesturechange', change);
+    return () => {
+      offNative?.();
+      el.removeEventListener('gesturestart', start);
+      el.removeEventListener('gesturechange', change);
+    };
+  }, []);
+
   const step = (d: number) => player.seek(useEditor.getState().time + d / settings.fps);
 
   return (
     <section className="preview">
       <div className="stage" ref={stageRef}>
-        <div className="canvas-wrap" style={{ width: cssW, height: cssH }}>
+        <div className="canvas-wrap" style={{ width: cssW, height: cssH, transform: view.z > 1 ? `translate(${view.x}px, ${view.y}px) scale(${view.z})` : undefined }}>
           <canvas
             ref={canvasRef}
             width={cw}
@@ -426,6 +567,14 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
           />
           <MaskOverlay k={cw / cssW} />
         </div>
+        {view.z > 1 && (
+          <div className="view-zoom">
+            <span>{`${Math.round(view.z * 100)} %`}</span>
+            <button className="icon-btn" title="Ver el fotograma entero (la escala del vídeo no cambia)" onClick={fitView}>
+              <Scan size={14} /> Ajustar
+            </button>
+          </div>
+        )}
         {empty && (
           <div className="empty-hint">
             <div>
@@ -437,7 +586,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       </div>
       <div className="transport" hidden={bare}>
         <div className="left-side timecode">
-          <b>{formatTime(time, true, settings.fps)}</b> / {formatTime(duration, true, settings.fps)}
+          <TimeReadout frames={tcFrames} />
         </div>
         <div className="transport-center">
           <button className="icon-btn" title="Ir al inicio (Inicio)" onClick={() => player.seek(0)}>

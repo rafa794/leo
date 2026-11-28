@@ -86,9 +86,14 @@ src/
   main.tsx                entry: i18n init, App, LanguagePicker
   store/editor.ts         THE project state: tracks, clips, media, selection, time, undo/redo, all edit actions
   store/layout.ts         panel sizes/visibility, compact (phone) detection (useCompact)
+  store/prefs.ts          app settings ("Configuración", components/SettingsDialog.tsx): magnet, timecode, photo length, preview quality…; localStorage only
   lib/render.ts           draws one frame (preview AND export share it): transforms, animations, crop, masks…
   lib/player.ts           real-time preview (one <video>/<audio> per leaf clip, Web Audio for voice FX)
-  lib/scrub.ts            fast WebCodecs frames while dragging the playhead
+  lib/scrub.ts            frames while dragging the playhead: talks to lib/scrub.worker.ts (one WebCodecs decoder kept open)
+  lib/scrubCache.ts       "Caché de arrastre": small pictures of each video for fast drags (made by scrubCache.worker.ts, OPFS)
+  lib/deviceTier.ts       measures the device once (decode speed with your videos + RAM) for Automática preview quality
+  lib/transitions.ts      the 16 transitions between main-track clips (2D canvas, preview = export)
+  lib/proxy.ts            only deletes the old 540p proxies (feature removed: too slow on phones)
   lib/exporter.ts         MP4 export; lib/exportQueue.ts background queue
   lib/keyframes.ts        keyframes for ANY numeric property (source-time based)
   lib/timeline.ts         leaves / envelopes (compound clips flattened), audio helpers
@@ -107,7 +112,10 @@ src/
   components/             desktop UI (Timeline, Preview, Inspector/MediaInspector, panels, dialogs)
   components/Range.tsx    the slider used everywhere (no native blue sliders)
   components/MaskOverlay.tsx   mask handles drawn over the viewer
+  components/TransitionPicker.tsx, Joints.tsx   the transition set and the ⇄ buttons between clips
+  components/SettingsDialog.tsx   "Configuración" (Editar / Rendimiento / Espacio / General)
   mobile/                 phone editor: MobileApp (layout, tools, sheets), MobileTimeline, MobileHome, mobile.css
+  mobile/GalleryPicker.tsx   Leo's own gallery on Android (native GalleryPlugin.java: MediaStore list + thumbnails)
   i18n/                   translations (index.ts = runtime, {en,fr,pt}.json, strings.json = keys)
   config/author.ts        author name/photo, donation links, suggestions email, Web3Forms key
 electron/                 desktop main process + preload (menus follow the UI language)
@@ -147,6 +155,31 @@ tests/unit, tests/app     Vitest and Playwright suites
   `useBusy` (`syncTasks`), show in the bottom-right card with progress and cancel, and never block editing. An export
   started meanwhile waits ("En espera… exportaremos cuando termine") and rebuilds its snapshot when it starts, so the
   result is included. New long jobs must register there too.
+- **Import is instant**: it only reads metadata, so clips land on the timeline at once; filmstrips / waveforms fill
+  in later (`importFiles.ts`). (A 540p proxy feature existed and was **removed**: 5 min per 4K clip on a phone, and it
+  slowed everything; `lib/proxy.ts` only deletes old proxies.)
+- **Scrubbing (dragging the playhead)** — measured on a Galaxy S22 with its own 4K HEVC (keep these properties):
+  - `scrub.worker.ts` keeps **one** WebCodecs decoder open and feeds packets itself (mediabunny sinks opened a new
+    decoder per jump: 0.4 s each; feeding directly decodes ~150 frames/s). Forward = frame by frame; finger ahead of
+    the decoder = key frame alone + flush (instant feedback); backward = from the key frame before. Frames are shrunk
+    on an OffscreenCanvas in the worker (0.6 ms) and sent as ImageBitmaps. Never hold `VideoFrame`s: the chip stalls.
+  - Frames are as wide as the preview canvas (`scrubWidth`), kept within a memory budget (~200 MB phones).
+  - `scrubCache.ts`: 6 pictures/s of every video (WebP; 854 / 640 / 480 px by quality), made in the background once,
+    paused while playing / scrubbing, stored in OPFS (`orion-scrub3-*`), shown when a fast drag outruns the decoder:
+    ≥ 30 different pictures/s at any speed. Configuración → Espacio shows its size and deletes it.
+  - Resting finger: the `<video>` seeks there meanwhile, so play starts at once and never shows an older frame.
+- **Preview quality "Automática"** (`deviceTier.ts`): computers always full resolution; phones measure themselves once
+  per video size class (decode fps + `deviceMemory`, localStorage `orion.deviceTier`) → high (full screen res, cache
+  854 px) / medium / low. A forced quality in Configuración is respected everywhere, the scrub cache included.
+- **Transitions**: stored on the FIRST clip (`clip.transition = { id, duration }`), centred on the cut (half before,
+  half after); leaves get a visual window `v0`/`v1` wider than `t0`/`t1`; past the footage the frame is held. Picked
+  from the ⇄ joint between two touching main-track clips (desktop and phone).
+- **Viewer zoom (PC)**: pinch / ⌘(Ctrl)+wheel zooms the VIEW (not the clip) up to 800 %, two fingers / wheel pan,
+  "Ajustar" resets; the canvas gets more pixels while zoomed so it stays sharp. ⌥(Alt)+pinch/wheel scales the clip;
+  the trackpad twist rotates it (Electron `rotate-gesture`, Safari gesture events; Chrome has no rotation).
+- **Android gallery**: picked items reach the editor as real files through the file input (MainActivity answers
+  `onShowFileChooser` with the queued URIs). Each media keeps its gallery `sourceUri`, so videos too big to store in
+  the project (> 300 MB) come back by themselves when a project is opened from the home screen (or "Recuperar vídeos").
 - **Photo export (beta)**: `exportImage()` in `lib/exporter.ts` renders one frame (the playhead) with the same
   renderer; the export dialog has "Vídeo / Foto" and opens on Foto when the project only has pictures.
 - **Compound clips**: nested timelines (`compound`), entered/exited with `enterCompound` / `exitCompound`.
@@ -169,7 +202,8 @@ General
     already is, which felt like "snapping to a random point"). It stays stuck until dragged a bit further.
   - Phones vibrate very briefly when something snaps (`buzz()` in `Preview.tsx`; Android needs the VIBRATE
     permission, already in the manifest).
-  - Viewer: corner resize and pinch stick at 100 % scale and 0° / 90°.
+  - Viewer: corner resize and pinch stick at 100 % scale and 0° / 90° (the trackpad twist too).
+- The "Escala" slider goes to 1200 %; typing allows up to 10 000 % and the slider stretches to it (never jumps back).
 - **The selected clip's white frame = its grips, drawn OUTSIDE the clip** (phone timeline), like CapCut: no picture
   under them, the clip is only what's between them. The grip's **inner edge** is the clip's first / last pixel and is
   what sticks to the playhead; the grip sticks out on the other side. Touch areas are enlarged invisibly, outwards.
@@ -227,7 +261,11 @@ Coffee / donations
   that's not a bug). The maintainer's own phone runs **Leo Dev** (`npm run android:live`): a separate app id
   (`app.orion.editor.dev`) that loads the dev server through `adb reverse`, so code changes appear live.
   Don't take screenshots of the maintainer's real phone; use the emulator for visual checks.
-- Big camera files are not stored inside projects; after a reload they are relinked by folder.
+- Big camera files (> 300 MB) are not stored inside projects; after a reload they are relinked by folder (desktop) or
+  by their gallery id (Android).
+- To measure on the phone: Leo Dev's WebView is debuggable (`adb forward tcp:9335 localabstract:webview_devtools_remote_<pid>`,
+  then CDP `Runtime.evaluate`). Only with the maintainer's OK; read numbers, never screenshots. Samsung's adaptive
+  refresh drops to ~24 Hz when no finger touches the screen, so pace benchmarks yourself instead of using rAF.
 
 ---
 

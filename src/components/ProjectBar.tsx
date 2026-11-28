@@ -6,6 +6,7 @@ import {
   openProject, projectStatus, relinkFiles, relinkFolder, restoreLast, saveNow, savedFolder, setCurrentName, startAutosave, type ProjectSummary,
 } from '../lib/project';
 import { allowAccess, autoRelink, initFileAccess } from '../lib/fileAccess';
+import { hasGallery, relinkFromGallery } from '../mobile/GalleryPicker';
 import { openLicenses } from './LicensesDialog';
 import { getLang, t } from '../i18n';
 
@@ -128,6 +129,11 @@ export default function ProjectBar() {
           <span>
             {missing.length === 1 ? 'Falta' : 'Faltan'} <b>{missing.length}</b> vídeo{missing.length > 1 ? 's' : ''} de cámara (no se copian dentro del proyecto para no ocupar GB). Elige la carpeta donde están:
           </span>
+          {hasGallery && missing.some((m) => m.sourceUri) && (
+            <button className="btn small primary" disabled={busy} onClick={() => run(async () => report(await relinkFromGallery()))} title="Los vuelve a coger de la galería del móvil, sin buscarlos">
+              <FolderOpen size={13} /> Recuperar vídeos
+            </button>
+          )}
           {needClick > 0 && (
             <button className="btn small primary" disabled={busy} onClick={() => run(async () => report(await allowAccess()))} title="El navegador te pedirá permiso para volver a leer tus vídeos">
               <FolderOpen size={13} /> Permitir acceso a tus vídeos

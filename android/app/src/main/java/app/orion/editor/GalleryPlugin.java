@@ -1,0 +1,193 @@
+package app.orion.editor;
+
+import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.util.Size;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+
+/**
+ * Leo's own gallery (like other mobile editors): lists the phone's videos and photos, newest first, with small
+ * thumbnails. Everything stays on the phone. When you tap "Añadir", the chosen items are handed to the editor
+ * through the normal file input (see MainActivity), so it gets real files without copying them.
+ */
+@CapacitorPlugin(
+    name = "Gallery",
+    permissions = {
+        @Permission(alias = "media", strings = { "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO" }),
+        @Permission(alias = "storage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
+    }
+)
+public class GalleryPlugin extends Plugin {
+
+    private static final int MAX_ITEMS = 3000;
+    private static Uri[] pending = null;
+    private final ExecutorService thumbs = Executors.newFixedThreadPool(4);
+
+    /** The items picked in the gallery, for the next file input the editor opens (null = show the normal picker). */
+    static synchronized Uri[] takePending() {
+        Uri[] p = pending;
+        pending = null;
+        return p;
+    }
+
+    private String alias() {
+        return Build.VERSION.SDK_INT >= 33 ? "media" : "storage";
+    }
+
+    /** Full access, or "only the photos I choose" (Android 14+). */
+    private boolean canRead() {
+        if (getPermissionState(alias()) == PermissionState.GRANTED) return true;
+        return Build.VERSION.SDK_INT >= 34 &&
+            ContextCompat.checkSelfPermission(getContext(), "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @PluginMethod
+    public void list(PluginCall call) {
+        if (canRead()) {
+            query(call);
+            return;
+        }
+        requestPermissionForAlias(alias(), call, "afterPermission");
+    }
+
+    @PermissionCallback
+    private void afterPermission(PluginCall call) {
+        if (canRead()) query(call);
+        else {
+            JSObject ret = new JSObject();
+            ret.put("denied", true);
+            ret.put("items", new JSArray());
+            call.resolve(ret);
+        }
+    }
+
+    private void query(PluginCall call) {
+        ContentResolver cr = getContext().getContentResolver();
+        Uri files = MediaStore.Files.getContentUri("external");
+        String[] cols = {
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.DATE_ADDED,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.MediaColumns.DURATION,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+        };
+        String where =
+            MediaStore.Files.FileColumns.MEDIA_TYPE + " IN (" + MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE + "," +
+            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO + ") AND " + MediaStore.Files.FileColumns.SIZE + " > 0";
+        JSArray items = new JSArray();
+        try (Cursor c = cr.query(files, cols, where, null, MediaStore.Files.FileColumns.DATE_ADDED + " DESC")) {
+            if (c != null) {
+                int n = 0;
+                while (c.moveToNext() && n++ < MAX_ITEMS) {
+                    long id = c.getLong(0);
+                    boolean video = c.getInt(1) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO;
+                    Uri base = video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    JSObject o = new JSObject();
+                    o.put("uri", ContentUris.withAppendedId(base, id).toString());
+                    o.put("kind", video ? "video" : "image");
+                    o.put("name", c.getString(2));
+                    o.put("date", c.getLong(3));
+                    o.put("size", c.getLong(4));
+                    o.put("duration", video ? c.getLong(5) / 1000.0 : 0);
+                    o.put("album", c.getString(6));
+                    o.put("width", c.getInt(7));
+                    o.put("height", c.getInt(8));
+                    items.put(o);
+                }
+            }
+        } catch (Exception e) {
+            call.reject("No se pudo leer la galería", e);
+            return;
+        }
+        JSObject ret = new JSObject();
+        ret.put("items", items);
+        ret.put("limited", getPermissionState(alias()) != PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    /** A small JPEG of a photo or video, as a data URL. */
+    @PluginMethod
+    public void thumb(PluginCall call) {
+        String uri = call.getString("uri");
+        int size = call.getInt("size", 256);
+        if (uri == null) {
+            call.reject("uri");
+            return;
+        }
+        thumbs.execute(() -> {
+            try {
+                Uri u = Uri.parse(uri);
+                Bitmap b;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    b = getContext().getContentResolver().loadThumbnail(u, new Size(size, size), null);
+                } else {
+                    long id = ContentUris.parseId(u);
+                    b = uri.contains("/video/")
+                        ? MediaStore.Video.Thumbnails.getThumbnail(getContext().getContentResolver(), id, MediaStore.Video.Thumbnails.MINI_KIND, null)
+                        : MediaStore.Images.Thumbnails.getThumbnail(getContext().getContentResolver(), id, MediaStore.Images.Thumbnails.MINI_KIND, null);
+                }
+                if (b == null) throw new Exception("no thumbnail");
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                b.compress(Bitmap.CompressFormat.JPEG, 75, out);
+                JSObject ret = new JSObject();
+                ret.put("src", "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("thumb", e);
+            }
+        });
+    }
+
+    /** Remembers the chosen items; the editor then opens its file input and receives them (in this order). */
+    @PluginMethod
+    public void queue(PluginCall call) {
+        JSArray arr = call.getArray("uris");
+        List<Uri> uris = new ArrayList<>();
+        try {
+            JSONArray a = arr;
+            for (int i = 0; i < a.length(); i++) uris.add(Uri.parse(a.getString(i)));
+        } catch (Exception e) {
+            call.reject("uris", e);
+            return;
+        }
+        synchronized (GalleryPlugin.class) {
+            // an empty list clears the queue (a recovery that didn't happen must not answer another file picker)
+            pending = uris.isEmpty() ? null : uris.toArray(new Uri[0]);
+        }
+        call.resolve();
+    }
+
+    /** Android 14: "allow only some photos" → let the person choose more. */
+    @PluginMethod
+    public void chooseMore(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 34) requestPermissionForAlias(alias(), call, "afterPermission");
+        else query(call);
+    }
+}

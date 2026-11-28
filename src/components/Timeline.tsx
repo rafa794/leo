@@ -1,3 +1,5 @@
+import Joints from './Joints';
+import { setPrefs, usePrefs } from '../store/prefs';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MoreHorizontal,
@@ -305,7 +307,8 @@ export default function Timeline() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const headsRef = useRef<HTMLDivElement>(null);
   const [viewW, setViewW] = useState(800);
-  const [snapOn, setSnapOn] = useState(true);
+  const snapOn = usePrefs((p) => p.magnet); // remembered (Configuración → Imán)
+  const setSnapOn = (on: boolean) => setPrefs({ magnet: on });
   const [snapAt, setSnapAt] = useState<number | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTrack, setDropTrack] = useState<string | null>(null);
@@ -489,6 +492,17 @@ export default function Timeline() {
       for (const p of snapPoints) if (Math.abs(p - t) < th && (best === null || Math.abs(p - t) < Math.abs(best - t))) best = p;
       return best;
     };
+    // trimming an edge: the playhead wins, then the edges of clips on OTHER rows and 0 s — never the neighbour on
+    // the same row (its edge is where this clip already is, so it felt like snapping to a random point)
+    const trimPoints = [0, ...others.filter((c) => c.trackId !== o.trackId).flatMap((c) => [c.start, c.start + c.duration])];
+    const snapEdge = (t: number) => {
+      if (!snapOn) return null;
+      const th = SNAP_PX / zoom;
+      if (Math.abs(s.time - t) < th) return s.time;
+      let best: number | null = null;
+      for (const p of trimPoints) if (Math.abs(p - t) < th && (best === null || Math.abs(p - t) < Math.abs(best - t))) best = p;
+      return best;
+    };
 
     const move = (ev: PointerEvent) => {
       let dt = (ev.clientX - x0) / zoom;
@@ -525,7 +539,7 @@ export default function Timeline() {
         const neighbours = others.filter((c) => c.trackId === o.trackId);
         if (mode === 'r') {
           let end = o.start + o.duration + dt;
-          const sn = snap(end);
+          const sn = snapEdge(end);
           if (sn !== null) end = sn;
           snapped = sn;
           let dur = end - o.start;
@@ -534,7 +548,7 @@ export default function Timeline() {
           dur = Math.min(Math.max(MIN_CLIP, dur), maxDur, nextStart - o.start);
           st.updateClip(o.id, { duration: dur }, false);
         } else {
-          const sn = snap(o.start + dt);
+          const sn = snapEdge(o.start + dt);
           if (sn !== null) dt = sn - o.start;
           snapped = sn;
           const speed = isMediaClip(o) ? o.speed : 1;
@@ -942,6 +956,7 @@ export default function Timeline() {
                       onKeyMenu={openKeyMenu}
                     />
                   ))}
+                {track.id === MAIN_TRACK && <Joints clips={clips} x={(t) => PAD + t * zoom} size={20} />}
                 {track.id === MAIN_TRACK && !clips.some((c) => c.trackId === MAIN_TRACK) && (
                   <div className="hint" style={{ position: 'absolute', left: PAD + 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Sparkles size={14} /> Arrastra aquí tus clips de vídeo

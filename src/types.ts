@@ -22,6 +22,8 @@ export interface MediaItem {
   size?: number;
   /** made by Leo (reversed clip, frozen frame…): always saved inside the project */
   generated?: boolean;
+  /** Android: the phone gallery's id of the file (content://…), to get a big video back without choosing it again */
+  sourceUri?: string;
 }
 
 export type TrackKind = 'video' | 'audio' | 'text';
@@ -172,6 +174,8 @@ export interface MediaClip extends BaseClip {
   effect?: ClipEffect;
   chroma?: ChromaKey;
   mask?: Mask;
+  /** transition into the NEXT clip of the main track (centred on the cut, see lib/transitions.ts) */
+  transition?: { id: string; duration: number };
   animIn?: ClipAnimation;
   animOut?: ClipAnimation;
   animLoop?: ClipAnimation;

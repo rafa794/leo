@@ -1,0 +1,242 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Check, ChevronDown, FolderOpen, X } from 'lucide-react';
+import { formatTime } from '../lib/util';
+import { sourceUris } from '../lib/media';
+import { missingMedia, relinkFiles } from '../lib/project';
+
+/**
+ * Leo's own gallery on Android (like other mobile editors) instead of the system file browser: your videos and photos,
+ * newest first, with tabs and albums. Tap to pick (numbered in the order you tap: that's the order on the timeline).
+ * Everything stays on the phone; the picked items reach the editor as normal files, without copying them.
+ */
+
+export interface GalleryItem {
+  uri: string;
+  kind: 'video' | 'image';
+  name: string;
+  date: number;
+  size: number;
+  duration: number;
+  album: string | null;
+  width: number;
+  height: number;
+}
+
+interface GalleryApi {
+  list(): Promise<{ items: GalleryItem[]; denied?: boolean; limited?: boolean }>;
+  thumb(o: { uri: string; size?: number }): Promise<{ src: string }>;
+  queue(o: { uris: string[] }): Promise<void>;
+  chooseMore(): Promise<{ items: GalleryItem[]; denied?: boolean; limited?: boolean }>;
+}
+
+const Gallery = registerPlugin<GalleryApi>('Gallery');
+
+/** Only in the Android app (the web and computers keep their usual file picker). */
+export const hasGallery = Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('Gallery');
+
+/** Hands the picked items to the next file input the editor opens. */
+export const queuePicked = (uris: string[]) => Gallery.queue({ uris });
+
+// what the gallery showed last (uri → item), to know which picked item each received file is
+const known = new Map<string, GalleryItem>();
+
+/** Remember the gallery id of each file received from these picked items (matched by name and size). */
+export function tagPicked(files: File[], uris: string[]) {
+  const left = [...uris];
+  for (const f of files) {
+    const i = left.findIndex((u) => known.get(u)?.name === f.name && (!known.get(u)?.size || known.get(u)?.size === f.size));
+    if (i < 0) continue;
+    sourceUris.set(f, left[i]);
+    left.splice(i, 1);
+  }
+}
+
+/**
+ * Big videos aren't copied inside the project; on Android they come back by their gallery id, without choosing them
+ * again (no picker is shown: MainActivity answers the file input with them). Needs a tap shortly before (opening the
+ * project, or the "Recuperar vídeos" button). Returns how many came back.
+ */
+export async function relinkFromGallery(): Promise<number> {
+  if (!hasGallery) return 0;
+  const uris = missingMedia()
+    .map((m) => m.sourceUri)
+    .filter((u): u is string => !!u);
+  if (!uris.length) return 0;
+  await Gallery.queue({ uris });
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  const files = await new Promise<File[]>((resolve) => {
+    // no tap to allow it (e.g. the project reopened by itself): forget the queue, so it doesn't reach another picker
+    const timer = setTimeout(() => {
+      void Gallery.queue({ uris: [] });
+      resolve([]);
+    }, 4000);
+    input.addEventListener(
+      'change',
+      () => {
+        clearTimeout(timer);
+        resolve(Array.from(input.files ?? []));
+      },
+      { once: true },
+    );
+    input.click();
+  });
+  return files.length ? relinkFiles(files) : 0;
+}
+
+// thumbnails stay for the whole session: opening the gallery again is instant
+const thumbCache = new Map<string, string>();
+const thumbWaiting = new Map<string, Promise<string>>();
+let active = 0;
+const queue: (() => void)[] = [];
+function loadThumb(uri: string): Promise<string> {
+  const hit = thumbCache.get(uri);
+  if (hit) return Promise.resolve(hit);
+  let p = thumbWaiting.get(uri);
+  if (p) return p;
+  p = new Promise<string>((resolve, reject) => {
+    const run = () => {
+      active++;
+      Gallery.thumb({ uri, size: 240 })
+        .then((r) => {
+          thumbCache.set(uri, r.src);
+          resolve(r.src);
+        }, reject)
+        .finally(() => {
+          active--;
+          thumbWaiting.delete(uri);
+          queue.shift()?.();
+        });
+    };
+    if (active < 6) run();
+    else queue.push(run);
+  });
+  thumbWaiting.set(uri, p);
+  return p;
+}
+
+function Thumb({ item }: { item: GalleryItem }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState(() => thumbCache.get(item.uri) ?? '');
+  useEffect(() => {
+    if (src) return;
+    const el = ref.current;
+    if (!el) return;
+    let alive = true;
+    const io = new IntersectionObserver(
+      (es) => {
+        if (!es.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        loadThumb(item.uri).then((s) => alive && setSrc(s), () => {});
+      },
+      { rootMargin: '400px 0px' },
+    );
+    io.observe(el);
+    return () => {
+      alive = false;
+      io.disconnect();
+    };
+  }, [item.uri, src]);
+  return <div ref={ref} className="gp-img" style={src ? { backgroundImage: `url(${src})` } : undefined} />;
+}
+
+type Tab = 'video' | 'image' | 'all';
+
+export default function GalleryPicker({ title, onCancel, onPick, onSystemPicker }: { title: string; onCancel: () => void; onPick: (uris: string[]) => void; onSystemPicker: () => void }) {
+  const [items, setItems] = useState<GalleryItem[] | null>(null);
+  const [limited, setLimited] = useState(false);
+  const [tab, setTab] = useState<Tab>('all');
+  const [album, setAlbum] = useState<string | null>(null);
+  const [albumsOpen, setAlbumsOpen] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+
+  const load = (r: { items: GalleryItem[]; denied?: boolean; limited?: boolean }) => {
+    if (r.denied && !r.items.length) return onSystemPicker(); // no permission: the system picker still works
+    r.items.forEach((i) => known.set(i.uri, i));
+    setItems(r.items);
+    setLimited(!!r.limited);
+  };
+  useEffect(() => {
+    Gallery.list().then(load, () => onSystemPicker());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const albums = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const i of items ?? []) if (i.album) m.set(i.album, (m.get(i.album) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [items]);
+  const shown = useMemo(() => (items ?? []).filter((i) => (tab === 'all' || i.kind === tab) && (!album || i.album === album)), [items, tab, album]);
+  const byUri = useMemo(() => new Map((items ?? []).map((i) => [i.uri, i])), [items]);
+
+  const toggle = (uri: string) => setPicked((p) => (p.includes(uri) ? p.filter((u) => u !== uri) : [...p, uri]));
+  const totalSecs = picked.reduce((a, u) => a + (byUri.get(u)?.duration || 0), 0);
+
+  return (
+    <div className="gp" role="dialog" aria-label={title}>
+      <header className="gp-top">
+        <button className="icon-btn" title="Cerrar" onClick={onCancel}>
+          <X size={22} />
+        </button>
+        <button className="gp-album" onClick={() => setAlbumsOpen(!albumsOpen)}>
+          <span translate={album ? 'no' : undefined}>{album ?? 'Recientes'}</span> <ChevronDown size={16} />
+        </button>
+        <button className="icon-btn" title="Buscar en otras carpetas" onClick={onSystemPicker}>
+          <FolderOpen size={20} />
+        </button>
+      </header>
+      <div className="gp-tabs">
+        {(
+          [
+            ['all', 'Todo'],
+            ['video', 'Vídeos'],
+            ['image', 'Fotos'],
+          ] as [Tab, string][]
+        ).map(([id, label]) => (
+          <button key={id} className={tab === id ? 'active' : ''} data-gp-tab={id} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {albumsOpen && (
+        <div className="gp-albums">
+          <button className={!album ? 'active' : ''} onClick={() => (setAlbum(null), setAlbumsOpen(false))}>
+            Recientes <span>{items?.length ?? 0}</span>
+          </button>
+          {albums.map(([name, n]) => (
+            <button key={name} className={album === name ? 'active' : ''} onClick={() => (setAlbum(name), setAlbumsOpen(false))}>
+              <span translate="no">{name}</span> <span>{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {limited && (
+        <button className="gp-limited" onClick={() => Gallery.chooseMore().then(load, () => {})}>
+          Leo solo ve algunas fotos y vídeos. Toca para elegir más.
+        </button>
+      )}
+      <div className="gp-grid">
+        {items === null && <p className="hint gp-empty">Cargando tu galería…</p>}
+        {items && !shown.length && <p className="hint gp-empty">No hay nada aquí.</p>}
+        {shown.map((i) => {
+          const n = picked.indexOf(i.uri);
+          return (
+            <button key={i.uri} className={`gp-cell ${n >= 0 ? 'on' : ''}`} data-kind={i.kind} onClick={() => toggle(i.uri)}>
+              <Thumb item={i} />
+              {i.kind === 'video' && <span className="gp-dur">{formatTime(i.duration)}</span>}
+              <span className="gp-mark">{n >= 0 ? n + 1 : ''}</span>
+            </button>
+          );
+        })}
+      </div>
+      <footer className="gp-bottom" hidden={!picked.length}>
+        <span className="gp-count">{(picked.length === 1 ? '1 seleccionado' : `${picked.length} seleccionados`) + (totalSecs > 0 ? ` · ${formatTime(totalSecs)}` : '')}</span>
+        <button className="btn primary" data-testid="gallery-add" onClick={() => onPick(picked)}>
+          <Check size={16} /> Añadir
+        </button>
+      </footer>
+    </div>
+  );
+}

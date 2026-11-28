@@ -1,3 +1,4 @@
+import { beginSide, endSide, transitionState, transitionWindows, visibleWindow } from './transitions';
 import type { Clip, MediaClip, ProjectSettings, TextClip, Track } from '../types';
 import { isMediaClip } from '../types';
 import { cutout } from '../ai/segmenter';
@@ -50,12 +51,22 @@ export function renderFrame(
     ctx.fillRect(0, 0, W, H);
   }
 
+  // transitions between main-track clips (top level only): both clips are drawn during one
+  const tw = path ? null : transitionWindows(clips);
   // bottom track first
   for (let ti = tracks.length - 1; ti >= 0; ti--) {
     const track = tracks[ti];
     if (track.hidden || track.kind === 'audio') continue;
-    for (const clip of clips) {
-      if (clip.trackId !== track.id || !isActive(clip, time)) continue;
+    const onTrack = clips.filter((c) => {
+      if (c.trackId !== track.id) return false;
+      const w = tw?.get(c.id);
+      if (!w) return isActive(c, time);
+      const [a, b] = visibleWindow(c, w);
+      return time >= a && time < b;
+    });
+    if (tw && onTrack.length > 1) onTrack.sort((a, b) => a.start - b.start); // the outgoing clip first, the incoming one over it
+    for (const clip of onTrack) {
+      const tr = tw ? transitionState(tw.get(clip.id), time) : null;
       if (isMediaClip(clip)) {
         if (clip.type === 'audio') continue;
         let src: FrameSource | null;
@@ -77,6 +88,14 @@ export function renderFrame(
           src = { image: canvas, width: W, height: H };
         } else src = getSource(clip, path + clip.id);
         if (!src) continue;
+        if (tr) {
+          ctx.save();
+          const alpha = beginSide(ctx, W, H, tr.id, tr.role, tr.p);
+          if (alpha > 0) drawMedia(ctx, W, H, clip, src, time, alpha);
+          ctx.restore();
+          endSide(ctx, W, H, tr.id, tr.role, tr.p);
+          continue;
+        }
         const hit = drawMedia(ctx, W, H, clip, src, time);
         if (hit) hits.push(hit);
       } else {
@@ -196,7 +215,7 @@ export function animState(c: MediaClip, time: number) {
   return st;
 }
 
-function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, W: number, H: number, clip0: MediaClip, src: FrameSource, time: number): HitBox | null {
+function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, W: number, H: number, clip0: MediaClip, src: FrameSource, time: number, alphaMul = 1): HitBox | null {
   if (!src.width || !src.height) return null;
   const clip = animated(clip0, time); // keyframes evaluated at this moment
   let image: CanvasImageSource = src.image;
@@ -232,7 +251,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   }
 
   ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, clip.opacity * an.alpha));
+  ctx.globalAlpha = Math.max(0, Math.min(1, clip.opacity * an.alpha * alphaMul));
   if (clip.blend && clip.blend !== 'source-over') ctx.globalCompositeOperation = clip.blend;
   const blur = ((clip.adjust.blur + an.blur) * W) / 1920;
   const filter = fallbackFilter + (blur > 0 ? `blur(${blur}px)` : '');

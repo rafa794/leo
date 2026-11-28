@@ -128,8 +128,12 @@ export interface EditorState extends Snapshot {
   /** replace a media clip by a computed version of it */
   editMedia: (id: string, fn: (c: MediaClip, time: number) => MediaClip, commit?: boolean) => void;
   moveClip: (id: string, start: number, trackId: string) => void;
+  /** Main track: puts a clip at position `index` (0 = first) and closes the gaps. One undo step. */
+  reorderMain: (id: string, index: number) => void;
   normalize: () => void;
   splitAtPlayhead: () => void;
+  /** transition between this main-track clip and the next one (null = none); all = every cut of the main track */
+  setTransition: (clipId: string, t: { id: string; duration: number } | null, all?: boolean) => void;
   deleteSelected: () => void;
   copySelected: () => void;
   copyMedia: (ids: string[]) => void;
@@ -683,6 +687,26 @@ export const useEditor = create<EditorState>((set, get) => {
       apply(tracks, clips);
     },
 
+    reorderMain: (id, index) => {
+      const { tracks, clips } = get();
+      const main = clips.filter((c) => c.trackId === MAIN_TRACK).sort((a, b) => a.start - b.start);
+      const from = main.findIndex((c) => c.id === id);
+      if (from < 0) return;
+      const to = Math.max(0, Math.min(main.length - 1, index));
+      if (to === from) return;
+      checkpoint();
+      const order = main.filter((c) => c.id !== id);
+      order.splice(to, 0, main[from]);
+      // lay them out in the new order; normalize() packs them without gaps
+      const starts = new Map<string, number>();
+      let t = 0;
+      for (const c of order) {
+        starts.set(c.id, t);
+        t += c.duration;
+      }
+      apply(tracks, clips.map((c) => (starts.has(c.id) ? { ...c, start: starts.get(c.id)! } : c)));
+    },
+
     splitAtPlayhead: () => {
       const { clips, time, selectedIds } = get();
       const under = clips.filter((c) => time > c.start + MIN_CLIP / 2 && time < c.start + c.duration - MIN_CLIP / 2);
@@ -701,6 +725,7 @@ export const useEditor = create<EditorState>((set, get) => {
         if (isMediaClip(c)) {
           (a as MediaClip).fadeOut = 0;
           (b as MediaClip).fadeIn = 0;
+          delete (a as MediaClip).transition; // the transition stays at the original end (on the right piece)
           (b as MediaClip).trimStart = c.trimStart + left * c.speed;
           // each piece keeps only its own keyframes: the cut ends the animation of the other piece
           pieces = [kf.pruneKeys(a as MediaClip), kf.pruneKeys(b as MediaClip)];
@@ -710,6 +735,24 @@ export const useEditor = create<EditorState>((set, get) => {
       }
       apply(get().tracks, next);
       set({ selectedIds: newIds });
+    },
+
+    setTransition: (clipId, t, all = false) => {
+      const { clips, tracks } = get();
+      const main = clips.filter((c) => c.trackId === MAIN_TRACK).sort((a, b) => a.start - b.start);
+      // every clip that has another one after it (the last clip has no cut after it)
+      const targets = new Set(all ? main.slice(0, -1).map((c) => c.id) : [clipId]);
+      checkpoint();
+      apply(
+        tracks,
+        clips.map((c) => {
+          if (!targets.has(c.id) || !isMediaClip(c)) return c;
+          const n = { ...c } as MediaClip;
+          if (t) n.transition = { ...t };
+          else delete n.transition;
+          return n;
+        }),
+      );
     },
 
     deleteSelected: () => {

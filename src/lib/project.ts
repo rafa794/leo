@@ -31,6 +31,8 @@ export interface MediaRecord {
   origin?: string;
   credit?: string;
   generated?: boolean;
+  /** Android gallery id of the file (see MediaItem.sourceUri) */
+  sourceUri?: string;
   stored: boolean;
 }
 
@@ -139,6 +141,7 @@ function toRecord(m: MediaItem, stored: boolean): MediaRecord {
     origin: m.origin,
     credit: m.credit,
     generated: m.generated,
+    sourceUri: m.sourceUri,
     stored,
   };
 }
@@ -380,6 +383,7 @@ function fromRecord(r: MediaRecord, file: File, url: string, missing: boolean): 
     origin: r.origin,
     credit: r.credit,
     generated: r.generated,
+    sourceUri: r.sourceUri,
   } as MediaItem;
   if (missing) {
     m.missing = true;

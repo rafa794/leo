@@ -2,9 +2,13 @@ import { useEditor, projectDuration } from '../store/editor';
 import type { Clip, MediaClip, Track } from '../types';
 import { renderFrame, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame } from './scrub';
+import { setScrubbing } from './scrubCache';
+
+const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 import { onSegmenterChange } from '../ai/segmenter';
 import { flattenLeaves, leafGain, type Leaf } from './timeline';
 import { getPreviewFx, onFxReady } from '../ai/voice';
+import { prefs } from '../store/prefs';
 
 type FxVoice = { node: AudioBufferSourceNode; gain: GainNode; startCtx: number; offset: number; rate: number; buffer: AudioBuffer };
 
@@ -40,15 +44,23 @@ class PreviewEngine {
 
   /** True while the playhead is being dragged: fast small frames from the scrub decoder. */
   private scrubbing = false;
+  private lastFrame = -1;
+  /** when the playhead last moved while dragging (a finger resting still lets the <video> get ready meanwhile) */
+  private lastMove = 0;
+  /** when playback (re)started: the clock waits for the video to be really there, see loop() */
+  private playStartedAt = 0;
   private scrubRelease: ReturnType<typeof setTimeout> | null = null;
 
   beginScrub() {
     this.scrubbing = true;
+    setScrubbing(true);
     if (this.scrubRelease) clearTimeout(this.scrubRelease);
   }
 
   endScrub() {
     this.scrubbing = false;
+    setScrubbing(false);
+    this.scrubAudioEls.forEach((el) => el.pause());
     this.dirty = true;
     // keep the decoded frames a while (you may drag again); then free the memory
     if (this.scrubRelease) clearTimeout(this.scrubRelease);
@@ -56,6 +68,41 @@ class PreviewEngine {
       releaseScrub();
       this.scrubRelease = null;
     }, 20000);
+  }
+
+  /* ---- Configuración → "Reproducir el audio al mover el cursor": short bits of sound while dragging the playhead ---- */
+  private scrubAudioEls = new Map<string, HTMLAudioElement>();
+  private scrubAudioStop: ReturnType<typeof setTimeout> | null = null;
+  private lastScrubSound = { t: -1, at: 0 };
+
+  scrubSound(time: number) {
+    if (!this.scrubbing || !prefs().scrubAudio) return;
+    const now = performance.now();
+    if (Math.abs(time - this.lastScrubSound.t) < 1e-3 || now - this.lastScrubSound.at < 80) return;
+    this.lastScrubSound = { t: time, at: now };
+    const { media } = useEditor.getState();
+    const heard = new Set<string>();
+    for (const leaf of this.getLeaves()) {
+      if (leaf.muted || leaf.hidden || time < leaf.t0 || time >= leaf.t1) continue;
+      const m = media.find((x) => x.id === leaf.clip.mediaId);
+      if (!m || m.missing || !m.hasAudio || !m.url || heard.has(m.id)) continue;
+      heard.add(m.id);
+      let el = this.scrubAudioEls.get(m.id);
+      if (!el || el.dataset.src !== m.url) {
+        el?.pause();
+        el = new Audio();
+        el.preload = 'auto';
+        el.dataset.src = m.url;
+        el.src = m.url;
+        this.scrubAudioEls.set(m.id, el);
+      }
+      el.volume = Math.min(1, Math.max(0, leafGain(leaf, time)));
+      el.currentTime = leaf.src0 + (time - leaf.t0) * leaf.rate;
+      el.play().catch(() => {});
+    }
+    for (const [id, el] of this.scrubAudioEls) if (!heard.has(id)) el.pause();
+    if (this.scrubAudioStop) clearTimeout(this.scrubAudioStop);
+    this.scrubAudioStop = setTimeout(() => this.scrubAudioEls.forEach((el) => el.pause()), 140);
   }
 
   /** Show the frame at time t in the preview without moving the playhead (null = back to the playhead). */
@@ -87,6 +134,7 @@ class PreviewEngine {
     if (s.time >= end - 0.05) s.setTime(0);
     this.timeAtStart = useEditor.getState().time;
     this.clockStart = performance.now();
+    this.playStartedAt = this.clockStart;
     this.audioCtx ??= new AudioContext();
     this.audioCtx.resume().catch(() => {});
     s.setPlaying(true);
@@ -107,9 +155,11 @@ class PreviewEngine {
   seek(t: number) {
     const s = useEditor.getState();
     s.setTime(t);
+    this.lastMove = performance.now();
     if (s.playing) {
       this.timeAtStart = Math.max(0, t);
       this.clockStart = performance.now();
+      this.playStartedAt = this.clockStart;
     }
     this.dirty = true;
   }
@@ -127,14 +177,21 @@ class PreviewEngine {
   private getElement(leaf: Leaf): HTMLMediaElement | null {
     const media = useEditor.getState().media.find((m) => m.id === leaf.clip.mediaId);
     if (!media || media.missing || !media.url) return null;
+    const src = media.url;
     let el = this.elements.get(leaf.key);
-    if (!el || el.dataset.mediaId !== media.id) {
-      el?.pause();
+    if (!el || el.dataset.mediaId !== media.id || el.dataset.src !== src) {
+      const was = el;
+      if (was) {
+        was.pause();
+        was.removeAttribute('src');
+        was.load();
+      }
       el = document.createElement(leaf.clip.type === 'audio' ? 'audio' : 'video');
       el.dataset.mediaId = media.id;
+      el.dataset.src = src;
       el.preload = 'auto';
       (el as HTMLVideoElement).playsInline = true;
-      el.src = media.url;
+      el.src = src;
       el.addEventListener('seeked', () => {
         // show this frame before seeking again (otherwise fast scrubbing never shows anything)
         this.undrawn.add(el!);
@@ -213,11 +270,20 @@ class PreviewEngine {
     for (const leaf of this.getLeaves()) {
       const clip = leaf.clip;
       if (clip.type === 'image') continue;
+      // Only clips near the playhead keep a <video>: each one holds a hardware decoder, and phones have few
+      // (with too many open, 4K falls back to slow software decoding). Some margin so cuts stay seamless.
+      const has = this.elements.has(leaf.key);
+      if (time < leaf.v0 - (has ? 6 : 3) || time > leaf.v1 + (has ? 3 : 1)) continue;
       liveIds.add(leaf.key);
       const el = this.getElement(leaf);
       if (!el) continue;
-      const active = time >= leaf.t0 && time < leaf.t1;
-      const desired = leaf.src0 + (time - leaf.t0) * leaf.rate;
+      // on screen (its own time, or a transition at one of its edges); it only SOUNDS in its own time
+      const active = time >= leaf.v0 && time < leaf.v1;
+      const own = time >= leaf.t0 && time < leaf.t1;
+      const srcLen = (el as HTMLVideoElement).duration || Infinity;
+      const raw = leaf.src0 + (time - leaf.t0) * leaf.rate;
+      const desired = Math.max(0, Math.min(srcLen - 0.04, raw));
+      const holding = raw !== desired; // a transition past the footage's end / before its start: keep that frame
       const rate = Math.min(16, Math.max(0.0625, leaf.rate));
       if (!playing && el.playbackRate !== rate) el.playbackRate = rate;
       const vol = Math.min(1, Math.max(0, leafGain(leaf, time)));
@@ -237,9 +303,12 @@ class PreviewEngine {
           }
         }
       }
-      el.muted = leaf.muted || leaf.hidden || fxActive;
+      el.muted = leaf.muted || leaf.hidden || fxActive || !own;
 
-      if (active) {
+      if (active && holding) {
+        if (!el.paused) el.pause();
+        if (Math.abs(el.currentTime - desired) > 0.05 && !el.seeking) el.currentTime = desired;
+      } else if (active) {
         if (playing) {
           // Keep in step without jumping: big drift → seek; small drift → speed up/slow down a bit.
           // (The main video itself drives the clock, see loop(), so it never needs this.)
@@ -253,13 +322,17 @@ class PreviewEngine {
           if (el.paused) el.play().catch(() => {});
         } else {
           if (!el.paused) el.pause();
-          if (!this.scrubbing && Math.abs(el.currentTime - desired) > 0.02 && !el.seeking && !this.undrawn.has(el)) el.currentTime = desired;
+          // while dragging the <video> stays put (the scrub decoder shows the frames); as soon as the finger rests it
+          // goes to that spot, so pressing play right after starts there, at once
+          const resting = !this.scrubbing || performance.now() - this.lastMove > 180;
+          if (resting && Math.abs(el.currentTime - desired) > 0.02 && !el.seeking && !this.undrawn.has(el)) el.currentTime = desired;
         }
       } else {
         if (!el.paused) el.pause();
         // pre-roll: get the next clip ready so there's no black flash at the cut
-        const until = leaf.t0 - time;
-        if (until > 0 && until < 1.5 && Math.abs(el.currentTime - leaf.src0) > 0.05 && !el.seeking) el.currentTime = leaf.src0;
+        const until = leaf.v0 - time;
+        const first = Math.max(0, leaf.src0 - (leaf.t0 - leaf.v0) * leaf.rate);
+        if (until > 0 && until < 1.5 && Math.abs(el.currentTime - first) > 0.05 && !el.seeking) el.currentTime = first;
       }
     }
     for (const key of [...this.fxVoices.keys()]) if (!fxLive.has(key)) this.stopFxVoice(key);
@@ -285,9 +358,15 @@ class PreviewEngine {
     const elReady = !!el && el.readyState >= 2 && !!el.videoWidth;
     // dragging the playhead (or the <video> still catching up after it): fast scrub frames
     const elBehind = !!el && (el.seeking || Math.abs(el.currentTime - this.desiredSrc(key)) > 0.05);
-    if (clip.type === 'video' && (this.scrubbing || (!useEditor.getState().playing && (!elReady || elBehind) && this.scrubActive))) {
+    // (also right after pressing play, until the <video> is at the right frame: never an old frame, never a jump back)
+    const behind = useEditor.getState().playing
+      ? performance.now() - this.playStartedAt < 1500 && (!elReady || !!el?.seeking || Math.abs((el?.currentTime ?? 0) - this.desiredSrc(key)) > 0.25)
+      : !elReady || elBehind;
+    // a finger resting on the timeline: once the <video> is there, its sharp frame replaces the small one
+    const sharp = this.scrubbing && performance.now() - this.lastMove > 180 && elReady && !elBehind;
+    if (clip.type === 'video' && ((this.scrubbing && !sharp) || (behind && this.scrubActive))) {
       const media = useEditor.getState().media.find((m) => m.id === clip.mediaId);
-      const f = media ? scrubFrame(media, this.desiredSrc(key), () => (this.dirty = true)) : null;
+      const f = media ? scrubFrame(media, this.desiredSrc(key), () => (this.dirty = true), this.canvas?.width ?? 0) : null;
       if (f) return { image: f, width: f.width, height: f.height };
     }
     if (!el || !elReady) return null;
@@ -299,7 +378,8 @@ class PreviewEngine {
     const leaf = this.getLeaves().find((l) => l.key === key);
     if (!leaf) return 0;
     const t = this.currentTime;
-    return leaf.src0 + (t - leaf.t0) * leaf.rate;
+    const m = useEditor.getState().media.find((x) => x.id === leaf.clip.mediaId);
+    return Math.max(0, Math.min((m?.duration ?? Infinity) - 0.04, leaf.src0 + (t - leaf.t0) * leaf.rate));
   }
   private currentTime = 0;
   /** scrub frames are used until the full-quality <video> frame is back after a drag */
@@ -323,11 +403,24 @@ class PreviewEngine {
     return t;
   }
 
+  /** A video on screen at this time isn't playing from the right spot yet. */
+  private videosNotReady(time: number) {
+    for (const leaf of this.getLeaves()) {
+      if (leaf.clip.type !== 'video' || leaf.hidden || time < leaf.v0 || time >= leaf.v1) continue;
+      const el = this.elements.get(leaf.key);
+      if (!el) return true;
+      if (el.seeking || el.readyState < 3) return true;
+      const want = leaf.src0 + (time - leaf.t0) * leaf.rate;
+      if (Math.abs(el.currentTime - want) > 0.25 && want < (el.duration || Infinity) - 0.05) return true;
+    }
+    return false;
+  }
+
   /** True while a visible video at this time is still seeking/loading (its frame isn't available yet). */
   private waitingForFrames(time: number) {
     if (this.scrubbing) return false;
     for (const leaf of this.getLeaves()) {
-      if (leaf.clip.type !== 'video' || leaf.hidden || time < leaf.t0 || time >= leaf.t1) continue;
+      if (leaf.clip.type !== 'video' || leaf.hidden || time < leaf.v0 || time >= leaf.v1) continue;
       const el = this.elements.get(leaf.key);
       if (!el || el.seeking || el.readyState < 2) return true;
     }
@@ -343,6 +436,18 @@ class PreviewEngine {
     if (s.playing) {
       const now = performance.now();
       time = this.timeAtStart + (now - this.clockStart) / 1000;
+      // The video only changes once per frame of the project: on 90–120 Hz phones, drawing and updating the whole
+      // app on every screen refresh was 3–4× the work for nothing.
+      // Starting: until the videos on screen are really at the playhead the clock doesn't run, so playback starts
+      // exactly where you are instead of skipping ahead (or showing an older frame) while a 4K video seeks.
+      if (now - this.playStartedAt < 1500 && this.videosNotReady(s.time)) {
+        time = s.time;
+        this.timeAtStart = time;
+        this.clockStart = now;
+      }
+      const frame = Math.floor(time * Math.max(1, s.settings.fps));
+      if (frame === this.lastFrame && !this.dirty) return;
+      this.lastFrame = frame;
       // The main video drives the clock: every decoded frame is shown, in order, even at 5x–10x.
       // If the computer can't decode that fast, playback goes a little slower instead of jumping.
       const master = this.masterTime(s.time);
@@ -377,7 +482,9 @@ class PreviewEngine {
     this.notReadySince = null;
     this.dirty = false;
     const ctx = this.canvas.getContext('2d')!;
-    ctx.imageSmoothingQuality = 'high';
+    // computers: always the best scaling (cheap for them, and it shows when zooming in on the view); phones save
+    // that work while playing
+    ctx.imageSmoothingQuality = s.playing && COARSE ? 'medium' : 'high';
     this.hits = renderFrame(ctx, this.canvas.width, this.canvas.height, {
       time,
       tracks: s.tracks,
@@ -473,3 +580,7 @@ useEditor.subscribe((s, prev) => {
 // Redraw once AI models / processed audio are ready
 onSegmenterChange(() => player.invalidate());
 onFxReady(() => player.invalidate());
+// sound while dragging the playhead (if turned on in Configuración)
+useEditor.subscribe((s, prev) => {
+  if (s.time !== prev.time && !s.playing) player.scrubSound(s.time);
+});

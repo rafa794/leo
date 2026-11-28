@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Coffee, Globe, Plus, Trash2 } from 'lucide-react';
+import { Coffee, Globe, Plus, Settings, Trash2 } from 'lucide-react';
+import { openSettings } from '../components/SettingsDialog';
 import { deleteProject, listProjects, onProjectChange, type ProjectSummary } from '../lib/project';
 import { openAbout } from '../components/AboutDialog';
 import { openLanguagePicker } from '../components/LanguagePicker';
@@ -22,6 +23,9 @@ export default function MobileHome({ onNew, onOpen }: { onNew: () => void; onOpe
           <div className="logo-dot">◆</div> Leo
         </div>
         <span className="spacer" />
+        <button className="icon-btn settings-btn" title="Configuración" onClick={() => openSettings()}>
+          <Settings size={20} />
+        </button>
         <button className="icon-btn" title="Idioma · Language" onClick={() => openLanguagePicker()}>
           <Globe size={20} />
         </button>

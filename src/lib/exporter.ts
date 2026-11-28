@@ -1,3 +1,4 @@
+import { prefs } from '../store/prefs';
 import {
   AudioBufferSource,
   BufferTarget,
@@ -72,7 +73,7 @@ export function selectionJob(job: ExportJob, ids: string[]): ExportJob {
 }
 
 /** First H.264 profile this device can encode at this size ("avc1.PPCCLL"), or null. */
-async function pickAvcProfile(width: number, height: number, fps: number): Promise<string | null> {
+async function pickAvcProfile(width: number, height: number, fps: number, hardwareAcceleration: HardwareAcceleration): Promise<string | null> {
   if (typeof VideoEncoder === 'undefined') return null;
   const mbps = (width * height * fps) / 256; // macroblocks per second
   const level = mbps <= 108000 ? '1F' : mbps <= 245760 ? '28' : mbps <= 522240 ? '2A' : mbps <= 983040 ? '33' : '34';
@@ -80,7 +81,7 @@ async function pickAvcProfile(width: number, height: number, fps: number): Promi
   for (const profile of ['6400', '4D40', '42E0']) {
     const codec = `avc1.${profile}${level}`;
     try {
-      const r = await VideoEncoder.isConfigSupported({ codec, width, height, bitrate, framerate: fps });
+      const r = await VideoEncoder.isConfigSupported({ codec, width, height, bitrate, framerate: fps, hardwareAcceleration });
       if (r.supported) return codec;
     } catch {
       /* try the next one */
@@ -219,7 +220,13 @@ export async function exportVideo(
 
   // H.264 is what every social network expects. Some phones only encode its simpler profiles,
   // so try High → Main → Baseline before falling back to other codecs.
-  const avcString = await pickAvcProfile(width, height, fps);
+  // Configuración → "Acelerar la exportación por hardware" (off: the processor only, if this device can)
+  let hw: HardwareAcceleration = prefs().hwEncode ? 'no-preference' : 'prefer-software';
+  let avcString = await pickAvcProfile(width, height, fps, hw);
+  if (!avcString && hw === 'prefer-software') {
+    hw = 'no-preference';
+    avcString = await pickAvcProfile(width, height, fps, hw);
+  }
   const videoCodec = avcString ? 'avc' : await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height, quality });
   if (!videoCodec) throw new Error('Tu navegador no puede codificar vídeo. Usa Google Chrome actualizado.');
   const audioCodec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000, quality });
@@ -232,7 +239,7 @@ export async function exportVideo(
   // written straight to disk; 'reserve' still puts the index at the start (good for uploading to social networks)
   const disk = await diskTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: disk ? 'reserve' : 'in-memory' }), target: disk?.target ?? new BufferTarget() });
-  const videoSource = new CanvasSource(canvas, { codec: videoCodec, quality, ...(avcString && videoCodec === 'avc' ? { fullCodecString: avcString } : {}) });
+  const videoSource = new CanvasSource(canvas, { codec: videoCodec, quality, hardwareAcceleration: hw, ...(avcString && videoCodec === 'avc' ? { fullCodecString: avcString } : {}) });
   output.addVideoTrack(videoSource, { frameRate: fps, maximumPacketCount: totalFrames + 30 });
 
   const hasAudio = audioCodec && audibleLeaves(job).length > 0;
@@ -248,8 +255,9 @@ export async function exportVideo(
   for (const l of leaves) {
     const m = media.find((x) => x.id === l.clip.mediaId);
     if (!m) continue;
-    const f0 = Math.ceil(l.t0 * fps - 1e-6);
-    const f1 = Math.ceil(l.t1 * fps - 1e-6);
+    // v0–v1: its own time plus transitions at its edges (frames past the footage are clamped = held)
+    const f0 = Math.ceil(Math.max(0, l.v0) * fps - 1e-6);
+    const f1 = Math.ceil(l.v1 * fps - 1e-6);
     const times: number[] = [];
     for (let f = f0; f < f1; f++) times.push(Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
     pullers.set(l.key, { p: await createPuller(l.clip, m, times), f0, f1 });
@@ -340,7 +348,7 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
   const { clips, tracks, media } = job;
   const { width, height, format } = opts;
   const time = Math.max(0, opts.time);
-  const leaves = flattenLeaves(clips, tracks).filter((l) => !l.hidden && l.clip.type !== 'audio' && time >= l.t0 && time < l.t1);
+  const leaves = flattenLeaves(clips, tracks).filter((l) => !l.hidden && l.clip.type !== 'audio' && time >= l.v0 && time < l.v1);
   const lost = media.filter((m) => m.missing && leaves.some((l) => l.clip.mediaId === m.id));
   if (lost.length) throw new Error(`Faltan ${lost.length} vídeo(s): elige su carpeta en el aviso de arriba antes de exportar (${lost.map((m) => m.name).join(', ')})`);
   const current = new Map<string, FrameSource | null>();

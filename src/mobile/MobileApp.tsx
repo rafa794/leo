@@ -1,8 +1,10 @@
+import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
+import { openSettings } from '../components/SettingsDialog';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   AudioLines, Captions, Coffee, ChevronDown, ChevronLeft, Copy, Diamond, Download, Eraser, Film, Gauge, Layers, Maximize2, Minimize2, Move, Music,
   Pause, Pencil, Play, Redo2, Rewind, Scissors, SlidersHorizontal, Snowflake, Sparkles, Sticker, Trash2, Type, Undo2, Volume2, X,
-  CircleDashed, RectangleHorizontal, Aperture, WandSparkles,
+  CircleDashed, RectangleHorizontal, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { useLayout, type LeftTab } from '../store/layout';
@@ -50,15 +52,54 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const [home, setHome] = useState(true);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [full, setFull] = useState(false);
+  // timeline height: just what its rows need (so the preview is as big as possible), or what you dragged it to
+  const [mtNatural, setMtNatural] = useState(190);
+  const [mtUser, setMtUser] = useState<number | null>(() => {
+    try {
+      const v = Number(localStorage.getItem('orion.mobileTimelineH'));
+      return v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  });
+  const maxMt = () => Math.round(window.innerHeight * 0.6);
+  const mtH = Math.max(110, Math.min(maxMt(), mtUser ?? Math.min(mtNatural, window.innerHeight * 0.42)));
+  const saveMt = (v: number | null) => {
+    setMtUser(v);
+    try {
+      if (v === null) localStorage.removeItem('orion.mobileTimelineH');
+      else localStorage.setItem('orion.mobileTimelineH', String(Math.round(v)));
+    } catch {
+      /* this session only */
+    }
+  };
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const y0 = e.clientY;
+    const h0 = mtH;
+    const move = (ev: PointerEvent) => setMtUser(Math.max(110, Math.min(maxMt(), h0 + (y0 - ev.clientY)))); // up = bigger timeline
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      saveMt(Math.max(110, Math.min(maxMt(), h0 + (y0 - ev.clientY))));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const pickMode = useRef<'new' | 'end' | 'overlay'>('end');
+  const keepOrder = useRef(false);
+  const pickedUris = useRef<string[] | null>(null);
+  const [gallery, setGallery] = useState<'new' | 'end' | 'overlay' | null>(null);
 
   const st = useEditor.getState();
   const sel = useEditor((s) => (s.selectedIds.length === 1 ? s.clips.find((c) => c.id === s.selectedIds[0]) : undefined));
   const playing = useEditor((s) => s.playing);
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
-  const time = useEditor((s) => s.time);
+  const canPaste = useEditor((s) => (s.clipboardKind === 'clips' ? s.clipboard.length > 0 : s.mediaClipboard.length > 0));
   const settings = useEditor((s) => s.settings);
   const hasAudio = useEditor((s) => (sel && isMediaClip(sel) ? clipHasAudio(sel, s.media) : false));
   useEditor((s) => s.clips); // original size depends on the first clip
@@ -67,28 +108,51 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const onFiles = async (files: File[]) => {
     if (!files.length) return;
     const mode = pickMode.current;
+    const ordered = keepOrder.current;
+    keepOrder.current = false;
+    // from Leo's gallery: remember each file's gallery id, so big videos come back on their own next time
+    if (pickedUris.current) tagPicked(files, pickedUris.current);
+    pickedUris.current = null;
     if (mode === 'new') {
       await newProject();
       setHome(false);
-      await importFiles(files, { trackId: MAIN_TRACK, start: 0 });
+      await importFiles(files, { trackId: MAIN_TRACK, start: 0 }, ordered);
       useEditor.getState().select([]); // land on the general tools, at the start
       player.seek(0);
       return;
     }
     const s = useEditor.getState();
     if (mode === 'end') {
-      await importFiles(files, { trackId: MAIN_TRACK, start: projectDuration(s.clips.filter((c) => c.trackId === MAIN_TRACK)) });
+      await importFiles(files, { trackId: MAIN_TRACK, start: projectDuration(s.clips.filter((c) => c.trackId === MAIN_TRACK)) }, ordered);
       useEditor.getState().select([]);
       return;
     }
     // overlay ("superposición"): on top of the video, from the playhead
-    const ids = await importFiles(files);
+    const ids = await importFiles(files, undefined, ordered);
     if (ids.length) useEditor.getState().addMediaClips(ids, { overlay: true, start: s.time });
   };
   const add = (mode: 'new' | 'end' | 'overlay') => {
     pickMode.current = mode;
-    pick(fileInput.current);
+    if (hasGallery) setGallery(mode); // Android: Leo's own gallery
+    else pick(fileInput.current);
   };
+  const galleryView = gallery && (
+    <GalleryPicker
+      title={gallery === 'overlay' ? 'Superposición' : 'Añadir'}
+      onCancel={() => setGallery(null)}
+      onSystemPicker={() => {
+        setGallery(null);
+        pick(fileInput.current);
+      }}
+      onPick={async (uris) => {
+        await queuePicked(uris);
+        keepOrder.current = true;
+        pickedUris.current = uris;
+        setGallery(null);
+        pick(fileInput.current); // the input receives exactly the picked items (MainActivity), no system picker
+      }}
+    />
+  );
 
   const openLeft = (tab: LeftTab, title: string) => {
     useLayout.getState().set({ leftTab: tab });
@@ -98,7 +162,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   /* ---- tools ---- */
   const media = sel && isMediaClip(sel) ? (sel as MediaClip) : undefined;
   const visual = media && media.type !== 'audio';
-  const inside = !!sel && time >= sel.start && time < sel.start + sel.duration;
+  const inside = useEditor((s) => !!sel && s.time >= sel.start && s.time < sel.start + sel.duration); // a boolean: re-renders only when it flips
   const clipTool = (only: MainTab, title: string, sub?: VideoTab) => () => setSheet({ kind: 'clip', only, sub, title });
 
   // general bar: filters / effects go to the video under the playhead (selected, so its tools show after)
@@ -132,16 +196,31 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'format', label: 'Formato', icon: <RectangleHorizontal size={22} />, run: () => setSheet({ kind: 'format', title: 'Formato' }) },
     { id: 'media', label: 'Multimedia', icon: <Film size={22} />, run: () => openLeft('media', 'Multimedia') },
   ];
+  // copy / cut a clip, then paste it at the playhead (also from the general bar, after deselecting)
+  const pasteTool: Tool = { id: 'paste', label: 'Pegar', icon: <ClipboardPaste size={22} />, run: () => useEditor.getState().paste() };
+  if (canPaste) rootTools.unshift(pasteTool);
 
   const common: Tool[] = [
     { id: 'split', label: 'Dividir', icon: <Scissors size={22} />, run: () => st.splitAtPlayhead(), disabled: !inside },
-    { id: 'dup', label: 'Duplicar', icon: <Copy size={22} />, run: () => st.duplicateSelected() },
+    { id: 'dup', label: 'Duplicar', icon: <CopyPlus size={22} />, run: () => st.duplicateSelected() },
     { id: 'del', label: 'Eliminar', icon: <Trash2 size={22} />, run: () => st.deleteSelected() },
+    { id: 'copy', label: 'Copiar', icon: <Copy size={22} />, run: () => (st.copySelected(), st.setStatus('Copiado: mueve el cursor y pulsa Pegar')) },
+    {
+      id: 'cut',
+      label: 'Cortar',
+      icon: <ScissorsLineDashed size={22} />,
+      run: () => {
+        st.copySelected();
+        st.deleteSelected();
+        st.setStatus('Cortado: mueve el cursor y pulsa Pegar');
+      },
+    },
   ];
-  const clipTools: Tool[] = !sel
+  const editTools = [common[3], common[4], ...(canPaste ? [pasteTool] : []), common[1], common[2]];
+  const clipTools0: Tool[] = !sel
     ? []
     : sel.type === 'text'
-      ? [{ id: 'edit-text', label: 'Editar', icon: <Pencil size={22} />, run: () => setSheet({ kind: 'text', title: 'Texto' }) }, ...common]
+      ? [{ id: 'edit-text', label: 'Editar', icon: <Pencil size={22} />, run: () => setSheet({ kind: 'text', title: 'Texto' }) }, common[0], ...editTools]
       : [
           common[0],
           ...(visual ? [{ id: 'basic', label: 'Transformar', icon: <Move size={22} />, run: clipTool('video', 'Transformar', 'basic') }] : []),
@@ -165,12 +244,19 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
               ]
             : []),
           ...(hasAudio && media?.type !== 'audio' ? [{ id: 'extract', label: 'Extraer audio', icon: <AudioLines size={22} />, run: () => st.extractAudio([sel.id]) }] : []),
-          common[1],
-          common[2],
+          ...editTools,
         ];
+  // "Eliminar" two places after "Dividir" (easy to reach), not at the end of the bar
+  const clipTools = (() => {
+    const del = clipTools0.find((t) => t.id === 'del');
+    const rest = clipTools0.filter((t) => t !== del);
+    const at = rest.findIndex((t) => t.id === 'split');
+    if (del && at >= 0) rest.splice(Math.min(rest.length, at + 2), 0, del);
+    return rest;
+  })();
 
   /* ---- keyframe button (position / size / rotation of the selected clip at the playhead) ---- */
-  const keyOn = !!media && inside && TRANSFORM_KEYS.every((p) => hasKeyAt(media, p, srcTime(media, time)));
+  const keyOn = useEditor((s) => !!media && inside && TRANSFORM_KEYS.every((p) => hasKeyAt(media, p, srcTime(media, s.time))));
 
   /* ---- format ---- */
   const orig = originalSize();
@@ -185,20 +271,27 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           onOpen={async (id) => {
             await openProject(id);
             setHome(false);
+            // big videos (not copied inside the project) come back from the gallery, still within this tap
+            const n = await relinkFromGallery();
+            if (n) useEditor.getState().setStatus(n === 1 ? 'Vídeo recuperado' : `${n} vídeos recuperados`);
           }}
         />
         <input ref={fileInput} type="file" multiple accept="video/*,image/*,audio/*" hidden onChange={(e) => void onFiles(Array.from(e.target.files ?? []))} />
+        {galleryView}
         {dialogs}
       </div>
     );
 
   return (
-    <div className={`m-app ${full ? 'full' : ''}`}>
+    <div className={`m-app ${full ? 'full' : ''}`} style={{ ['--mt-h' as string]: `${mtH}px` }}>
       <header className="m-top">
         <button className="icon-btn" title="Volver a tus proyectos" onClick={() => (player.pause(), setHome(true), setSheet(null))}>
           <X size={22} />
         </button>
         <span className="spacer" />
+        <button className="icon-btn settings-btn" title="Configuración" onClick={() => openSettings()}>
+          <Settings size={20} />
+        </button>
         <button className="icon-btn m-coffee" title="Invítame a un café" onClick={() => openAbout()}>
           <Coffee size={20} />
         </button>
@@ -214,6 +307,9 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         <Preview bare />
       </div>
       <div className="m-controls">
+        <div className="m-resize" title="Arrastra para cambiar el tamaño de la vista previa (doble toque: automático)" onPointerDown={startResize} onDoubleClick={() => saveMt(null)}>
+          <span />
+        </div>
         <button className="icon-btn" title={full ? 'Salir de pantalla completa' : 'Pantalla completa'} onClick={() => setFull(!full)}>
           {full ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
         </button>
@@ -232,7 +328,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <Redo2 size={20} />
         </button>
       </div>
-      <MobileTimeline onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={() => openLeft('text', 'Texto')} />
+      <MobileTimeline onNatural={setMtNatural} onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={() => openLeft('text', 'Texto')} />
       <nav className="m-tools">
         {sel ? (
           <>
@@ -292,6 +388,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       )}
       {/* tools that add files keep this hidden picker */}
       <input ref={fileInput} type="file" multiple accept="video/*,image/*,audio/*" hidden onChange={(e) => void onFiles(Array.from(e.target.files ?? []))} />
+        {galleryView}
       {dialogs}
     </div>
   );

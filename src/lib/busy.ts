@@ -10,12 +10,14 @@ export interface BusyTask {
   label: string;
   progress: number;
   cancel?: () => void;
+  /** nice to have (e.g. the smooth-preview copies): shown, but an export never waits for it */
+  optional?: boolean;
 }
 
 export const useBusy = create<{ tasks: BusyTask[] }>(() => ({ tasks: [] }));
 
-export function beginTask(id: string, label: string, cancel?: () => void) {
-  useBusy.setState((s) => ({ tasks: [...s.tasks.filter((t) => t.id !== id), { id, label, progress: 0, cancel }] }));
+export function beginTask(id: string, label: string, cancel?: () => void, optional = false) {
+  useBusy.setState((s) => ({ tasks: [...s.tasks.filter((t) => t.id !== id), { id, label, progress: 0, cancel, optional }] }));
 }
 
 export function updateTask(id: string, patch: Partial<Pick<BusyTask, 'label' | 'progress'>>) {
@@ -26,15 +28,18 @@ export function endTask(id: string) {
   useBusy.setState((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }));
 }
 
+/** The jobs an export has to wait for (their result goes into the video). */
+export const blockingTasks = (tasks = useBusy.getState().tasks) => tasks.filter((t) => !t.optional);
+
 /** What is still running, as one sentence ("Borrando objetos, Revirtiendo un clip"). */
-export const busyLabels = (tasks = useBusy.getState().tasks) => [...new Set(tasks.map((t) => t.label))].join(', ');
+export const busyLabels = (tasks = useBusy.getState().tasks) => [...new Set(blockingTasks(tasks).map((t) => t.label))].join(', ');
 
 /** Resolves when nothing is running in the background any more. */
 export function whenIdle(): Promise<void> {
-  if (!useBusy.getState().tasks.length) return Promise.resolve();
+  if (!blockingTasks().length) return Promise.resolve();
   return new Promise((resolve) => {
     const off = useBusy.subscribe((s) => {
-      if (s.tasks.length) return;
+      if (blockingTasks(s.tasks).length) return;
       off();
       resolve();
     });

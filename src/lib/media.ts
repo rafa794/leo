@@ -1,8 +1,9 @@
+import { prefs } from '../store/prefs';
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input } from 'mediabunny';
 import type { MediaItem, MediaKind } from '../types';
 import { uid, withTimeout } from './util';
 
-const IMAGE_DEFAULT_DURATION = 5;
+
 const THUMB_COUNT = 12;
 const WAVE_POINTS = 1500;
 
@@ -151,17 +152,22 @@ async function detectHasAudio(file: File): Promise<boolean> {
   }
 }
 
+/** Android: files that came from Leo's gallery → their gallery id (set by the phone editor before importing). */
+export const sourceUris = new WeakMap<File, string>();
+
+/** Reads what's needed to edit right away (duration, size, audio). The filmstrip comes later (loadThumbnails). */
 export async function importFile(file: File): Promise<MediaItem> {
   const kind = detectKind(file);
   if (!kind) throw new Error(`Formato no soportado: ${file.name}`);
   const url = URL.createObjectURL(file);
-  const base = { id: uid(), name: file.name, kind, file, url };
+  const sourceUri = sourceUris.get(file);
+  const base = { id: uid(), name: file.name, kind, file, url, ...(sourceUri ? { sourceUri } : {}) };
 
   if (kind === 'image') {
     const img = await loadImage(url);
     return {
       ...base,
-      duration: IMAGE_DEFAULT_DURATION,
+      duration: Math.max(0.5, prefs().imageSeconds || 5), // Configuración → Duración de las fotos
       width: img.naturalWidth,
       height: img.naturalHeight,
       hasAudio: false,
@@ -170,17 +176,26 @@ export async function importFile(file: File): Promise<MediaItem> {
     };
   }
 
-  const meta = await loadElementMeta(url, kind);
-  const hasAudio = kind === 'audio' ? true : await detectHasAudio(file);
+  const [meta, hasAudio] = await Promise.all([loadElementMeta(url, kind), kind === 'audio' ? true : detectHasAudio(file)]);
   const item: MediaItem = {
     ...base,
     duration: meta.duration,
     width: meta.width,
     height: meta.height,
     hasAudio,
-    thumbnails: kind === 'video' ? await videoThumbnails(file, meta.duration) : [],
+    thumbnails: [],
   };
   return item;
+}
+
+/** The first filmstrip of a video (a few frames), made after it's already on the timeline. */
+export async function loadThumbnails(item: MediaItem) {
+  if (item.kind !== 'video') return undefined;
+  try {
+    return await videoThumbnails(item.file, item.duration);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Long videos get more thumbnails (one every ~20 s, up to 240) in the background. */

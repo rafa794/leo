@@ -1,7 +1,7 @@
 import { AudioBufferSink, AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, Mp4OutputFormat, Output, QUALITY_VERY_HIGH, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import type { Clip, Key, KeyTracks, MediaClip, MediaItem } from '../types';
-import { importFile, loadWaveform, openInput } from './media';
+import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
 
 /**
@@ -136,6 +136,7 @@ export async function reverseClip(clipId: string) {
     const st = useEditor.getState();
     st.addMedia(rev);
     loadWaveform(rev).then((w) => w && useEditor.getState().updateMedia(rev.id, { waveform: w }));
+    loadThumbnails(rev).then((t) => t?.length && useEditor.getState().updateMedia(rev.id, { thumbnails: t }));
     const cur = find(clipId);
     if (cur) {
       st.updateClip(cur.id, {

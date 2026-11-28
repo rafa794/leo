@@ -62,6 +62,8 @@ function createWindow() {
   });
   win.loadURL(DEV_URL || 'app://orion/');
   // links (licenses, docs…) open in the normal browser
+  // the trackpad's two-finger twist (macOS only) → the editor rotates the selected clip
+  win.on('rotate-gesture', (_e, rotation) => win.webContents.send('orion:rotate', rotation));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -103,10 +105,10 @@ function editItem(label, accelerator, key, nativeCmd, shift = false) {
 
 /** Menu texts in each language of the editor (the editor tells us which one is picked). */
 const MENU = {
-  es: { about: 'Acerca de Leo · Invítame a un café', lang: 'Idioma…', edit: 'Edición', undo: 'Deshacer', redo: 'Rehacer', cut: 'Cortar', copy: 'Copiar', paste: 'Pegar', all: 'Seleccionar todo', view: 'Ver', full: 'Pantalla completa', reload: 'Recargar', dev: 'Herramientas de desarrollo', window: 'Ventana', help: 'Ayuda', suggest: 'Enviar una sugerencia…', licenses: 'Licencias y créditos', chromium: 'Licencias de Chromium' },
-  en: { about: 'About Leo · Buy me a coffee', lang: 'Language…', edit: 'Edit', undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', all: 'Select All', view: 'View', full: 'Full Screen', reload: 'Reload', dev: 'Developer Tools', window: 'Window', help: 'Help', suggest: 'Send a suggestion…', licenses: 'Licenses and credits', chromium: 'Chromium licenses' },
-  fr: { about: 'À propos de Leo · Offre-moi un café', lang: 'Langue…', edit: 'Édition', undo: 'Annuler', redo: 'Rétablir', cut: 'Couper', copy: 'Copier', paste: 'Coller', all: 'Tout sélectionner', view: 'Présentation', full: 'Plein écran', reload: 'Recharger', dev: 'Outils de développement', window: 'Fenêtre', help: 'Aide', suggest: 'Envoyer une suggestion…', licenses: 'Licences et crédits', chromium: 'Licences de Chromium' },
-  pt: { about: 'Sobre o Leo · Me paga um café', lang: 'Idioma…', edit: 'Editar', undo: 'Desfazer', redo: 'Refazer', cut: 'Recortar', copy: 'Copiar', paste: 'Colar', all: 'Selecionar tudo', view: 'Visualizar', full: 'Tela cheia', reload: 'Recarregar', dev: 'Ferramentas de desenvolvedor', window: 'Janela', help: 'Ajuda', suggest: 'Enviar uma sugestão…', licenses: 'Licenças e créditos', chromium: 'Licenças do Chromium' },
+  es: { settings: 'Configuración…', about: 'Acerca de Leo · Invítame a un café', lang: 'Idioma…', edit: 'Edición', undo: 'Deshacer', redo: 'Rehacer', cut: 'Cortar', copy: 'Copiar', paste: 'Pegar', all: 'Seleccionar todo', view: 'Ver', full: 'Pantalla completa', reload: 'Recargar', dev: 'Herramientas de desarrollo', window: 'Ventana', help: 'Ayuda', suggest: 'Enviar una sugerencia…', licenses: 'Licencias y créditos', chromium: 'Licencias de Chromium' },
+  en: { settings: 'Settings…', about: 'About Leo · Buy me a coffee', lang: 'Language…', edit: 'Edit', undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', all: 'Select All', view: 'View', full: 'Full Screen', reload: 'Reload', dev: 'Developer Tools', window: 'Window', help: 'Help', suggest: 'Send a suggestion…', licenses: 'Licenses and credits', chromium: 'Chromium licenses' },
+  fr: { settings: 'Réglages…', about: 'À propos de Leo · Offre-moi un café', lang: 'Langue…', edit: 'Édition', undo: 'Annuler', redo: 'Rétablir', cut: 'Couper', copy: 'Copier', paste: 'Coller', all: 'Tout sélectionner', view: 'Présentation', full: 'Plein écran', reload: 'Recharger', dev: 'Outils de développement', window: 'Fenêtre', help: 'Aide', suggest: 'Envoyer une suggestion…', licenses: 'Licences et crédits', chromium: 'Licences de Chromium' },
+  pt: { settings: 'Configurações…', about: 'Sobre o Leo · Me paga um café', lang: 'Idioma…', edit: 'Editar', undo: 'Desfazer', redo: 'Refazer', cut: 'Recortar', copy: 'Copiar', paste: 'Colar', all: 'Selecionar tudo', view: 'Visualizar', full: 'Tela cheia', reload: 'Recarregar', dev: 'Ferramentas de desenvolvedor', window: 'Janela', help: 'Ajuda', suggest: 'Enviar uma sugestão…', licenses: 'Licenças e créditos', chromium: 'Licenças do Chromium' },
 };
 let menuLang = 'es';
 const run = (js) => (_i, w) => (w ?? win)?.webContents.executeJavaScript(js, true);
@@ -115,12 +117,14 @@ function buildMenu() {
   const M = MENU[menuLang] ?? MENU.es;
   const about = { label: M.about, click: run('window.__orionShowAbout && window.__orionShowAbout()') };
   const language = { label: `🌐 ${M.lang}`, click: run('window.__orionShowLanguage && window.__orionShowLanguage()') };
+  const settings = { label: M.settings, accelerator: 'CmdOrCtrl+,', click: run('window.__orionShowSettings && window.__orionShowSettings()') };
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
         label: 'Leo',
         submenu: [
           about,
+          settings,
           language,
           { type: 'separator' },
           { role: 'services' },

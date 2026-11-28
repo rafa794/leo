@@ -1,8 +1,9 @@
+import { exportDoneChime } from './chime';
 import { create } from 'zustand';
 import { countExport } from './support';
 import { cleanupExportFiles, exportVideo, removeExportFile, type ExportJob, type ExportOptions } from './exporter';
 import { saveFile } from './platform';
-import { busyLabels, useBusy, whenIdle } from './busy';
+import { blockingTasks, busyLabels, useBusy, whenIdle } from './busy';
 
 /**
  * Exports run in the background, one after another, while you keep editing.
@@ -75,13 +76,13 @@ async function runNext() {
   const task = useExports.getState().tasks.find((t) => t.state === 'queued');
   if (!task) return;
   // something is still running in the background: wait for it, then read the project again
-  if (useBusy.getState().tasks.length) {
+  if (blockingTasks().length) {
     patch(task.id, { label: `En espera: ${busyLabels()}. Exportaremos cuando termine.` });
     if (!waitingIdle) {
       waitingIdle = true;
       const off = useBusy.subscribe(() => {
         const t = useExports.getState().tasks.find((x) => x.state === 'queued');
-        if (t && useBusy.getState().tasks.length) patch(t.id, { label: `En espera: ${busyLabels()}. Exportaremos cuando termine.` });
+        if (t && blockingTasks().length) patch(t.id, { label: `En espera: ${busyLabels()}. Exportaremos cuando termine.` });
       });
       void whenIdle().then(() => {
         off();
@@ -118,6 +119,7 @@ async function runNext() {
     );
     patch(task.id, { state: 'saving', progress: 1, label: 'Guardando…' });
     const saved = await saveFile(blob, `${task.name}.mp4`);
+    exportDoneChime();
     patch(task.id, {
       state: 'done',
       label: 'Listo',

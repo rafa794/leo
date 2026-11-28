@@ -1,3 +1,6 @@
+import Joints from '../components/Joints';
+import TimeReadout from '../components/TimeReadout';
+import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Plus, Volume2, VolumeX } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
@@ -17,13 +20,19 @@ const MAX_ZOOM = 600;
 const MIN_CLIP = 0.1;
 const SNAP_PX = 12; // how close (on screen) an edge must get to stick to the playhead or another clip
 const ROW_H = { main: 56, other: 34 };
+const LONG_PRESS = 420; // ms holding a clip before it can be dragged
+const TILE = 52; // reorder mode: one square per main-track clip
+const TILE_GAP = 8;
 
-export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd: () => void; onAddAudio: () => void; onAddText: () => void }) {
+type Drag =
+  | { kind: 'main'; id: string; x: number; rowLeft: number; index: number; order: Clip[] }
+  | { kind: 'move'; id: string };
+
+export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural }: { onAdd: () => void; onAddAudio: () => void; onAddText: () => void; onNatural?: (h: number) => void }) {
   const clips = useEditor((s) => s.clips);
   const tracks = useEditor((s) => s.tracks);
   const media = useEditor((s) => s.media);
   const selectedIds = useEditor((s) => s.selectedIds);
-  const time = useEditor((s) => s.time);
   const playing = useEditor((s) => s.playing);
   const fps = useEditor((s) => s.settings.fps);
   const [zoom, setZoom] = useState(70);
@@ -33,11 +42,30 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
   const settle = useRef<number | null>(null);
   const pinch = useRef<{ d0: number; z0: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const wrap = useRef<HTMLDivElement>(null);
+  const tcFrames = usePrefs((p) => p.timecode === 'frames'); // phones: mm:ss unless Configuración asks for frames
+  const press = useRef<{ timer: number; x: number; y: number; off: () => void } | null>(null);
+  const swallowClick = useRef(false);
+  const [drag, setDrag] = useState<Drag | null>(null);
+
+  // tell the editor how tall the rows are, so the timeline takes only that (and the preview gets the rest)
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = content.current;
+    if (!el || !onNatural) return;
+    const measure = () => onNatural([...el.children].reduce((m, c) => Math.max(m, (c as HTMLElement).offsetTop + (c as HTMLElement).offsetHeight), 0) + 14);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  });
 
   const pad = width / 2;
   const duration = projectDuration(clips);
   const total = Math.max(duration, 1);
   const mediaById = new Map(media.map((m) => [m.id, m]));
+  // zoom out until the whole project fits in a quarter of the screen (hours included); short ones can get tiny
+  const minZoom = Math.max(0.001, Math.min(MIN_ZOOM, (width * 0.25) / total));
   const mainTrack = tracks.find((t) => t.id === MAIN_TRACK);
 
   // keep the playhead (middle of the screen) on the current time while playing / after edits
@@ -49,30 +77,60 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
     setWidth(el.clientWidth);
     return () => ro.disconnect();
   }, []);
+  // (outside React: while playing this runs on every frame, and re-rendering the whole timeline each time was slow)
   useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el || userScroll.current) return;
-    const target = time * zoom;
-    if (Math.abs(el.scrollLeft - target) > 0.5) el.scrollLeft = target;
-  }, [time, zoom, width]);
+    const follow = (t: number) => {
+      const el = scroller.current;
+      if (!el || userScroll.current) return;
+      const target = t * zoom;
+      if (Math.abs(el.scrollLeft - target) > 0.5) el.scrollLeft = target;
+    };
+    follow(useEditor.getState().time);
+    return useEditor.subscribe((s, prev) => s.time !== prev.time && follow(s.time));
+  }, [zoom, width]);
 
   /* ---- swipe = scrub ---- */
-  const onScroll = () => {
-    const el = scroller.current!;
-    if (!userScroll.current) return;
-    const t = Math.max(0, Math.min(total, el.scrollLeft / zoom));
-    player.seek(t);
-    // the momentum of a fling keeps scrolling after the finger leaves: stop "owning" the scroll when it settles
+  // While a finger is on the timeline, it is scrubbing even when it rests a moment (it used to "let go" after 160 ms
+  // still, and the preview stopped following when the finger moved again).
+  const fingerDown = useRef(false);
+  const settleLater = () => {
     if (settle.current) clearTimeout(settle.current);
     settle.current = window.setTimeout(() => {
+      if (fingerDown.current) return;
       userScroll.current = false;
       player.endScrub();
     }, 160);
   };
-  const touchStart = () => {
-    if (useEditor.getState().playing) player.pause(); // touching the timeline pauses, like other editors
+  const onScroll = () => {
+    const el = scroller.current!;
+    if (press.current && userScroll.current) cancelPress();
+    if (!userScroll.current) {
+      if (!fingerDown.current) return;
+      player.beginScrub();
+      userScroll.current = true;
+    }
+    const t = Math.max(0, Math.min(total, el.scrollLeft / zoom));
+    player.seek(t);
+    // the momentum of a fling keeps scrolling after the finger leaves: stop "owning" the scroll when it settles
+    settleLater();
+  };
+  const wheelStart = () => {
+    if (useEditor.getState().playing) player.pause();
     if (!userScroll.current) player.beginScrub();
     userScroll.current = true;
+  };
+  const touchStart = () => {
+    wheelStart(); // touching the timeline pauses, like other editors
+    fingerDown.current = true;
+    const up = (e: TouchEvent) => {
+      if (e.touches.length) return;
+      fingerDown.current = false;
+      window.removeEventListener('touchend', up);
+      window.removeEventListener('touchcancel', up);
+      if (userScroll.current) settleLater();
+    };
+    window.addEventListener('touchend', up);
+    window.addEventListener('touchcancel', up);
   };
 
   /* ---- pinch = zoom (two fingers) · ctrl + wheel on a computer ---- */
@@ -89,7 +147,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
     if (pinch.current && pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinch.current.z0 * (d / Math.max(1, pinch.current.d0)))));
+      setZoom(Math.min(MAX_ZOOM, Math.max(minZoom, pinch.current.z0 * (d / Math.max(1, pinch.current.d0)))));
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
@@ -101,7 +159,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
     const wheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * Math.exp(-e.deltaY * 0.01))));
+      setZoom((z) => Math.min(MAX_ZOOM, Math.max(minZoom, z * Math.exp(-e.deltaY * 0.01))));
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
@@ -127,6 +185,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
     let stuck: number | null = null;
     const magnet = (t: number) => {
       let to: number | null = null;
+      if (!prefs().magnet) return t;
       if (Math.abs(playhead - t) * zoom < SNAP_PX) to = playhead;
       else {
         const near = others.reduce((best, x) => (Math.abs(x - t) < Math.abs(best - t) ? x : best), Infinity);
@@ -174,8 +233,136 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
     window.addEventListener('pointercancel', up);
   };
 
+  /* ---- hold a clip = drag it: main track → reorder (squares, like other mobile editors); other rows → move in time ---- */
+  const cancelPress = () => {
+    if (!press.current) return;
+    clearTimeout(press.current.timer);
+    press.current.off();
+    press.current = null;
+  };
+  const pressStart = (e: React.PointerEvent, clip: Clip) => {
+    if (e.button > 0 || pointers.current.size > 1) return;
+    cancelPress();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const touch = e.pointerType === 'touch';
+    const move = (ev: PointerEvent) => {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) cancelPress(); // it's a swipe, not a hold
+    };
+    const up = () => cancelPress();
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    const off = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    const timer = window.setTimeout(() => {
+      off();
+      press.current = null;
+      startDrag(clip, x0, touch);
+    }, LONG_PRESS);
+    press.current = { timer, x: x0, y: y0, off };
+  };
+
+  const startDrag = (clip: Clip, x0: number, touch: boolean) => {
+    const st = useEditor.getState();
+    if (st.playing) player.pause();
+    if (userScroll.current) player.endScrub();
+    userScroll.current = false;
+    buzz();
+    swallowClick.current = true; // the finger lifting must not toggle the selection
+    st.select([clip.id]);
+    // while dragging, the finger must not scroll the timeline
+    const block = (ev: TouchEvent) => ev.cancelable && ev.preventDefault();
+    window.addEventListener('touchmove', block, { passive: false });
+
+    let onMove: (x: number) => void;
+    let onEnd: () => void;
+    let raf = 0;
+    if (clip.trackId === MAIN_TRACK) {
+      const order = st.clips.filter((c) => c.trackId === MAIN_TRACK).sort((a, b) => a.start - b.start);
+      const from = order.findIndex((c) => c.id === clip.id);
+      let rowLeft = x0 - (from * (TILE + TILE_GAP) + TILE / 2);
+      let x = x0;
+      const indexAt = () => Math.max(0, Math.min(order.length - 1, Math.round((x - rowLeft - TILE / 2) / (TILE + TILE_GAP))));
+      const show = () => setDrag({ kind: 'main', id: clip.id, x, rowLeft, index: indexAt(), order });
+      show();
+      // near the screen edges the row slides, so far-away positions can be reached
+      const tick = () => {
+        const r = wrap.current?.getBoundingClientRect();
+        if (r) {
+          const edge = 44;
+          const first = rowLeft;
+          const last = rowLeft + (order.length - 1) * (TILE + TILE_GAP) + TILE;
+          if (x < r.left + edge && first < r.left + 16) rowLeft += 6;
+          else if (x > r.right - edge && last > r.right - 16) rowLeft -= 6;
+          show();
+        }
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      onMove = (nx) => {
+        x = nx;
+      };
+      onEnd = () => {
+        const to = indexAt();
+        if (to !== from) {
+          useEditor.getState().reorderMain(clip.id, to);
+          buzz();
+        }
+      };
+    } else {
+      st.checkpoint();
+      const o = { ...clip };
+      const playhead = st.time;
+      const edges = [0, playhead, ...st.clips.filter((c) => c.id !== o.id).flatMap((c) => [c.start, c.start + c.duration])];
+      let stuck: number | null = null;
+      setDrag({ kind: 'move', id: clip.id });
+      onMove = (nx) => {
+        let start = Math.max(0, o.start + (nx - x0) / zoom);
+        // magnets: its start or its end sticks to the playhead / other clips' edges / 0 s
+        let best: number | null = null;
+        if (prefs().magnet) for (const t of edges) {
+          for (const d of [t - start, t - (start + o.duration)]) if (Math.abs(d) * zoom < SNAP_PX && (best === null || Math.abs(d) < Math.abs(best))) best = d;
+        }
+        if (best !== null) start = Math.max(0, start + best);
+        const key = best === null ? null : Math.round(start * 1000);
+        if (key !== null && key !== stuck) buzz();
+        stuck = key;
+        useEditor.getState().moveClip(o.id, start, o.trackId);
+      };
+      onEnd = () => useEditor.getState().normalize();
+    }
+
+    const pm = (ev: PointerEvent) => onMove(ev.clientX);
+    const tm = (ev: TouchEvent) => ev.touches[0] && onMove(ev.touches[0].clientX);
+    const end = () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('touchmove', block);
+      window.removeEventListener('pointermove', pm);
+      window.removeEventListener('touchmove', tm);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
+      onEnd();
+      setDrag(null);
+      setTimeout(() => (swallowClick.current = false), 0);
+    };
+    if (touch) {
+      window.addEventListener('touchmove', tm, { passive: false });
+      window.addEventListener('touchend', end);
+      window.addEventListener('touchcancel', end);
+    } else {
+      window.addEventListener('pointermove', pm);
+      window.addEventListener('pointerup', end);
+    }
+  };
+
   const select = (e: React.MouseEvent, clip: Clip) => {
     e.stopPropagation();
+    if (swallowClick.current) return;
     const st = useEditor.getState();
     st.select(st.selectedIds.length === 1 && st.selectedIds[0] === clip.id ? [] : [clip.id]);
   };
@@ -209,7 +396,15 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
       );
     } else if (m) body = <span className="mt-label" translate="no">{m.name}</span>;
     return (
-      <div key={clip.id} className={`mt-clip ${clip.type} ${sel ? 'sel' : ''}`} style={{ left, width: w, height: h }} onClick={(e) => select(e, clip)}>
+      <div
+        key={clip.id}
+        className={`mt-clip ${clip.type} ${sel ? 'sel' : ''} ${drag?.id === clip.id ? 'lifted' : ''}`}
+        data-clip={clip.id}
+        style={{ left, width: w, height: h }}
+        onClick={(e) => select(e, clip)}
+        onPointerDown={(e) => pressStart(e, clip)}
+        onContextMenu={(e) => e.preventDefault()}
+      >
         {body}
         {clip.type !== 'text' && h >= ROW_H.main && <span className="mt-dur">{clip.duration.toFixed(1)}s</span>}
         {sel && (
@@ -223,29 +418,29 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
   };
 
   const ticks: number[] = [];
-  const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => s * zoom >= 90) ?? 600;
+  const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400].find((s) => s * zoom >= 90) ?? 14400;
   for (let t = 0; t <= total + step; t += step) ticks.push(t);
   const contentW = pad * 2 + total * zoom;
   const laneW = Math.max(160, total * zoom); // the add-lanes run to the end of the timeline (the clip that ends last)
 
   return (
-    <div className="mt-wrap">
+    <div className={`mt-wrap ${drag?.kind === 'main' ? 'reordering' : ''}`} ref={wrap}>
       <div className="mt-time">
-        <b>{formatTime(time)}</b> / {formatTime(duration)}
+        <TimeReadout frames={tcFrames} />
       </div>
       <div
         className="mt"
         ref={scroller}
         onScroll={onScroll}
         onTouchStart={touchStart}
-        onWheel={(e) => !e.ctrlKey && touchStart()}
+        onWheel={(e) => !e.ctrlKey && wheelStart()}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onClick={() => useEditor.getState().select([])}
       >
-        <div className="mt-content" style={{ width: contentW }}>
+        <div className="mt-content" ref={content} style={{ width: contentW }}>
           <div className="mt-ruler">
             {ticks.map((t) => (
               <span key={t} style={{ left: pad + t * zoom }}>
@@ -272,6 +467,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
               <span>{mainTrack?.muted ? 'Activar sonido' : 'Silenciar'}</span>
             </button>
             {clips.filter((c) => c.trackId === MAIN_TRACK).map((c) => clipBox(c, ROW_H.main))}
+            {!drag && <Joints clips={clips} x={(t) => pad + t * zoom} size={26} className="m" />}
             {!clips.some((c) => c.trackId === MAIN_TRACK) && (
               <button className="mt-empty" style={{ left: pad }} onClick={(e) => (e.stopPropagation(), onAdd())}>
                 <Plus size={16} /> Añadir vídeos o fotos
@@ -303,6 +499,37 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText }: { onAdd
           )}
         </div>
       </div>
+      {drag?.kind === 'main' && (
+        <div className="mt-reorder" style={{ top: 28 + 6 + above.length * (ROW_H.other + 6) - 6, height: ROW_H.main + 12 }}>
+          {(() => {
+            const r = wrap.current?.getBoundingClientRect();
+            const ox = r?.left ?? 0;
+            const others = drag.order.filter((c) => c.id !== drag.id);
+            return (
+              <>
+                {others.map((c, i) => {
+                  const slot = i < drag.index ? i : i + 1; // room for the dragged clip at drag.index
+                  const m = isMediaClip(c) ? mediaById.get(c.mediaId) : undefined;
+                  return (
+                    <div key={c.id} className="mt-tile" style={{ left: drag.rowLeft - ox + slot * (TILE + TILE_GAP), width: TILE, height: TILE }}>
+                      {m?.thumbnails[0] && <img src={m.thumbnails[0]} alt="" draggable={false} />}
+                    </div>
+                  );
+                })}
+                {(() => {
+                  const c = drag.order.find((x) => x.id === drag.id)!;
+                  const m = isMediaClip(c) ? mediaById.get(c.mediaId) : undefined;
+                  return (
+                    <div className="mt-tile dragging" data-index={drag.index} style={{ left: drag.x - ox - TILE / 2, width: TILE, height: TILE }}>
+                      {m?.thumbnails[0] && <img src={m.thumbnails[0]} alt="" draggable={false} />}
+                    </div>
+                  );
+                })()}
+              </>
+            );
+          })()}
+        </div>
+      )}
       <div className={`mt-playhead ${playing ? 'playing' : ''}`} />
       <button className="mt-plus" style={{ top: 28 + 6 + above.length * (ROW_H.other + 6) + (ROW_H.main - 40) / 2 }} title="Añadir vídeos o fotos al final" onClick={onAdd}>
         <Plus size={22} />

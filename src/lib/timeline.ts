@@ -1,3 +1,4 @@
+import { transitionWindows } from './transitions';
 import type { AudioFx, Clip, MediaClip, MediaItem, Track } from '../types';
 import { isMediaClip } from '../types';
 import { valueAt } from './keyframes';
@@ -22,6 +23,9 @@ export interface Leaf {
   clip: MediaClip;
   t0: number;
   t1: number;
+  /** when its picture is on screen: t0–t1 plus transitions at either end (the sound stays t0–t1) */
+  v0: number;
+  v1: number;
   src0: number;
   rate: number;
   envelopes: Envelope[];
@@ -58,6 +62,7 @@ export function flattenLeaves(
   inherited: { envelopes: Envelope[]; muted: boolean; hidden: boolean; fx: AudioFx } = { envelopes: [], muted: false, hidden: false, fx: 'none' },
 ): Leaf[] {
   const out: Leaf[] = [];
+  const tw = path ? null : transitionWindows(clips);
   for (const c of clips) {
     if (!isMediaClip(c)) continue;
     const track = tracks.find((t) => t.id === c.trackId);
@@ -86,11 +91,15 @@ export function flattenLeaves(
       out.push(...flattenLeaves(c.compound.clips, c.compound.tracks, `${path}${c.id}/`, inner, ctx));
     } else {
       const u0 = map.B + (t0 - map.A) * map.r;
+      // top-level main-track clips: the picture also shows during transitions at their edges
+      const win = !path ? tw?.get(c.id) : undefined;
       out.push({
         key: path + c.id,
         clip: c,
         t0,
         t1,
+        v0: t0 - (win?.pre?.h ?? 0),
+        v1: t1 + (win?.post?.h ?? 0),
         src0: c.trimStart + (u0 - c.start) * c.speed,
         rate: map.r * c.speed,
         ...ctx,

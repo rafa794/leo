@@ -2,12 +2,17 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import LanguagePicker from './components/LanguagePicker';
 import { initI18n } from './i18n';
+import { removeOldProxies } from './lib/proxy';
+import { initScrubCache } from './lib/scrubCache';
 import './styles.css';
 
 // Running as the Mac app (Electron): room for the window buttons, draggable title bar
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('is-app', /Mac/.test(navigator.platform) ? 'is-mac' : 'is-other');
 
 initI18n();
+setTimeout(() => void removeOldProxies(), 5000);
+// small pictures of each video for smooth fast scrubbing, made in the background (see lib/scrubCache.ts)
+setTimeout(initScrubCache, 3000);
 // which version is running (handy when checking a deploy or a bug report)
 document.documentElement.dataset.version = import.meta.env.VITE_APP_VERSION ?? '';
 // a model left over from a feature that was tried and removed (smooth slow motion): free the space

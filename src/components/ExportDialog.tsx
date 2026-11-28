@@ -1,7 +1,8 @@
+import { prefs } from '../store/prefs';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Image as ImageIcon, Video, X } from 'lucide-react';
 import { isNative, saveFile } from '../lib/platform';
-import { busyLabels, useBusy, whenIdle } from '../lib/busy';
+import { blockingTasks, busyLabels, useBusy, whenIdle } from '../lib/busy';
 import { enqueueExport } from '../lib/exportQueue';
 import { EXPORT_FPS, nearestFps, sourceFps } from '../lib/fps';
 import { getRootTimeline, useEditor } from '../store/editor';
@@ -48,7 +49,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
     });
     return i;
   });
-  const [fps, setFps] = useState(30);
+  const [fps, setFps] = useState(() => prefs().exportFps || 30); // Configuración: a fixed rate, or like your videos
   const [srcFps, setSrcFps] = useState<number | null>(null);
   const [quality, setQuality] = useState<ExportOptions['quality']>('high');
   const touchedFps = useRef(false);
@@ -63,7 +64,8 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
   const [photoFormat, setPhotoFormat] = useState<'jpeg' | 'png'>('jpeg');
   const [photoSize, setPhotoSize] = useState(0); // 0 = project size, else short side
   const [saving, setSaving] = useState(false);
-  const running = useBusy((s) => s.tasks);
+  const allTasks = useBusy((s) => s.tasks);
+  const running = blockingTasks(allTasks);
   const waitNote = running.length ? `Todavía se está ejecutando: ${busyLabels(running)}. Exportaremos cuando termine.` : null;
 
   // what goes into the video: a snapshot taken now (you can keep editing while it exports)
@@ -83,7 +85,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
       sourceFps(job.clips, job.media).then((f) => {
         if (!alive || !f) return;
         setSrcFps(f);
-        if (!touchedFps.current) setFps(nearestFps(f));
+        if (!touchedFps.current && !prefs().exportFps) setFps(nearestFps(f));
       });
     } catch {
       /* nothing selected */
@@ -101,7 +103,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
 
   const start = () => {
     // while something runs in the background the export waits, and reads the project again when it starts
-    enqueueExport(buildJob(), { width, height, fps, quality }, name || 'video', useBusy.getState().tasks.length ? buildJob : undefined);
+    enqueueExport(buildJob(), { width, height, fps, quality }, name || 'video', blockingTasks().length ? buildJob : undefined);
     onClose();
   };
 

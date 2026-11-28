@@ -1,3 +1,5 @@
+import { openSettings } from '../components/SettingsDialog';
+import { prefs } from '../store/prefs';
 import { useEffect } from 'react';
 import { useEditor } from '../store/editor';
 import { player } from './player';
@@ -25,6 +27,9 @@ export function useShortcuts() {
       } else if (k === 'delete' || k === 'backspace') {
         e.preventDefault();
         if (s.focusArea === 'timeline') s.deleteSelected();
+      } else if (mod && k === ',') {
+        e.preventDefault();
+        openSettings();
       } else if (mod && k === 'z') {
         e.preventDefault();
         if (e.shiftKey) s.redo();
@@ -59,7 +64,7 @@ export function useShortcuts() {
         else s.select(s.clips.map((c) => c.id));
       } else if (k === 'arrowleft' || k === 'arrowright') {
         e.preventDefault();
-        const step = e.shiftKey ? 1 : 1 / fps;
+        const step = (e.shiftKey ? Math.max(1, prefs().jumpFrames) : 1) / fps; // ⇧: the jump set in Configuración
         player.seek(s.time + (k === 'arrowleft' ? -step : step));
       } else if (k === 'home') {
         player.seek(0);

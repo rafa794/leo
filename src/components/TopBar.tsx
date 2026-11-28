@@ -1,4 +1,5 @@
-import { Coffee, Download, Globe, Redo2, Undo2 } from 'lucide-react';
+import { Coffee, Download, Globe, Redo2, Settings, Undo2 } from 'lucide-react';
+import { openSettings } from './SettingsDialog';
 import { openLanguagePicker } from './LanguagePicker';
 import { useLang } from '../i18n';
 import { useCompact } from '../store/layout';
@@ -43,6 +44,9 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
         </button>
       </div>
       <div className="spacer" />
+      <button className="icon-btn settings-btn" title="Configuración (⌘,)" onClick={() => openSettings()}>
+        <Settings size={16} />
+      </button>
       <button className="icon-btn lang-btn" title="Idioma · Language" onClick={() => openLanguagePicker()}>
         <Globe size={16} />
         <span translate="no">{lang.toUpperCase()}</span>

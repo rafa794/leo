@@ -43,6 +43,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- a tiny vibration when a clip snaps into place -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Leo's own gallery ("Nuevo proyecto", "+"): lists your videos and photos on the phone; nothing leaves it -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- only old phones (Android 9-10) need this to save exported videos in Documents -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 </manifest>

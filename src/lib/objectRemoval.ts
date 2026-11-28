@@ -1,7 +1,7 @@
 import { BufferTarget, CanvasSink, Conversion, Mp4OutputFormat, Output, QUALITY_VERY_HIGH } from 'mediabunny';
 import { useEditor } from '../store/editor';
 import type { Key, KeyTracks, MediaClip, MediaItem } from '../types';
-import { importFile, loadWaveform, openInput } from './media';
+import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
 
 /**
@@ -225,6 +225,7 @@ export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: numb
     const st = useEditor.getState();
     st.addMedia(item);
     loadWaveform(item).then((wf) => wf && useEditor.getState().updateMedia(item.id, { waveform: wf }));
+    loadThumbnails(item).then((t) => t?.length && useEditor.getState().updateMedia(item.id, { thumbnails: t }));
     const cur = find(clipId);
     if (cur) {
       st.checkpoint();
