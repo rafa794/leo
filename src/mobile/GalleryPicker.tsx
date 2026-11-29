@@ -53,16 +53,34 @@ export function tagPicked(files: File[], uris: string[]) {
 }
 
 /**
- * Big videos aren't copied inside the project; on Android they come back by their gallery id, without choosing them
- * again (no picker is shown: MainActivity answers the file input with them). Needs a tap shortly before (opening the
- * project, or the "Recuperar vídeos" button). Returns how many came back.
+ * Big videos aren't copied inside the project; on Android they come back from the gallery without choosing them
+ * again (no picker is shown: MainActivity answers the file input with them). Videos with a remembered gallery id use
+ * it; the others (added with the system picker, or before Leo had its gallery) are looked up in the gallery by name
+ * and size — and remember their id from then on. Needs a tap shortly before (opening the project, or the
+ * "Recuperar vídeos" button). Returns how many came back.
  */
 export async function relinkFromGallery(): Promise<number> {
   if (!hasGallery) return 0;
-  const uris = missingMedia()
-    .map((m) => m.sourceUri)
-    .filter((u): u is string => !!u);
+  const missing = missingMedia();
+  const uris = missing.map((m) => m.sourceUri).filter((u): u is string => !!u);
+  const lost = missing.filter((m) => !m.sourceUri);
+  if (lost.length) {
+    const { items } = await Gallery.list().catch(() => ({ items: [] as GalleryItem[] }));
+    for (const m of lost) {
+      const same = (i: GalleryItem) => i.name.toLowerCase() === m.name.toLowerCase();
+      const it = items.find((i) => same(i) && (!m.size || !i.size || i.size === m.size)) ?? items.find(same);
+      if (it && !uris.includes(it.uri)) {
+        known.set(it.uri, it);
+        uris.push(it.uri);
+      }
+    }
+  }
   if (!uris.length) return 0;
+  return relinkPicked(uris, 4000);
+}
+
+/** Relinks missing media with these gallery items (picked in Leo's gallery, or found by relinkFromGallery). */
+export async function relinkPicked(uris: string[], wait = 15000): Promise<number> {
   await Gallery.queue({ uris });
   const input = document.createElement('input');
   input.type = 'file';
@@ -72,7 +90,7 @@ export async function relinkFromGallery(): Promise<number> {
     const timer = setTimeout(() => {
       void Gallery.queue({ uris: [] });
       resolve([]);
-    }, 4000);
+    }, wait);
     input.addEventListener(
       'change',
       () => {
@@ -83,6 +101,7 @@ export async function relinkFromGallery(): Promise<number> {
     );
     input.click();
   });
+  tagPicked(files, uris); // the relinked videos keep their gallery id: next time they come back by themselves
   return files.length ? relinkFiles(files) : 0;
 }
 
@@ -144,10 +163,22 @@ function Thumb({ item }: { item: GalleryItem }) {
 
 type Tab = 'video' | 'image' | 'all';
 
-export default function GalleryPicker({ title, onCancel, onPick, onSystemPicker }: { title: string; onCancel: () => void; onPick: (uris: string[]) => void; onSystemPicker: () => void }) {
+export default function GalleryPicker({
+  title,
+  onCancel,
+  onPick,
+  onSystemPicker,
+  initialTab = 'all',
+}: {
+  title: string;
+  onCancel: () => void;
+  onPick: (uris: string[]) => void;
+  onSystemPicker: () => void;
+  initialTab?: Tab;
+}) {
   const [items, setItems] = useState<GalleryItem[] | null>(null);
   const [limited, setLimited] = useState(false);
-  const [tab, setTab] = useState<Tab>('all');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [album, setAlbum] = useState<string | null>(null);
   const [albumsOpen, setAlbumsOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);

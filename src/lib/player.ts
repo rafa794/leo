@@ -1,4 +1,5 @@
 import { useEditor, projectDuration } from '../store/editor';
+import { onFontLoaded } from './fonts';
 import type { Clip, MediaClip, Track } from '../types';
 import { renderFrame, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame } from './scrub';
@@ -604,6 +605,8 @@ onSegmenterChange(() => player.invalidate());
 onFxReady(() => player.invalidate());
 // "Nitidez al ampliar" turned on / off in Configuración
 usePrefs.subscribe((p, prev) => p.sharpZoom !== prev.sharpZoom && player.invalidate());
+// a text's font arrived after it was drawn with the fallback: draw it again
+onFontLoaded(() => player.invalidate());
 // sound while dragging the playhead (if turned on in Configuración)
 useEditor.subscribe((s, prev) => {
   if (s.time !== prev.time && !s.playing) player.scrubSound(s.time);

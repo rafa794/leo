@@ -69,6 +69,7 @@ npm run test:app           # end-to-end on the dev build (Electron, throwaway pr
 npm run test:mac-app       # same tests on the packaged Leo.app
 npx tsc --noEmit -p .      # typecheck (must be clean)
 node scripts/i18n-extract.mjs   # refresh src/i18n/strings.json after UI text changes
+node scripts/fonts.mjs          # (re)download the text fonts into public/fonts + src/lib/fonts.json
 npm run promo:shots -- picture.jpg   # promo screenshots (Mac 16:9 + phone 9:16) → promo/ (git-ignored)
 npm run stats              # downloads per installer from GitHub Releases
 ```
@@ -105,6 +106,10 @@ src/
   lib/clipTools.ts        freeze frame, reverse
   lib/objectRemoval.ts    "Borrar objetos" (beta): mask helpers, photo / video erase jobs; components/EraseDialog.tsx = painting UI
   lib/attributes.ts       copy / paste attributes
+  lib/fonts.ts            the 76 text fonts (fonts.json catalog, files in public/fonts), registered with FontFace
+  lib/textDraw.ts         draws a text clip (preview, export AND the panels' thumbnails): effects, bubbles, curve, animations
+  lib/textStyles.ts       text catalog: effects, bubbles, entrance / exit / loop animations, quick styles, templates
+  components/TextEditor.tsx   text editor (desktop inspector + phone sheet): Plantillas · Fuentes · Estilos · Efectos · Animaciones · Burbujas
   lib/gl.ts               WebGL2 color / filter (LUT) / effect / chroma / mask pass, built-in filters (FILTER_GROUPS)
   lib/effects.ts          the "Efectos" catalog (id → shader code); lib/lookPreview.ts = gallery thumbnails
   lib/library.ts, stickers.ts   free music / SFX (Openverse) and Fluent Emoji 3D stickers
@@ -216,6 +221,19 @@ tests/unit, tests/app     Vitest and Playwright suites
   (a fixed reserve once hid the Configuración gear).
 - **Photo export (beta)**: `exportImage()` in `lib/exporter.ts` renders one frame (the playhead) with the same
   renderer; the export dialog has "Vídeo / Foto" and opens on Foto when the project only has pictures.
+- **Texts** (0.1.7): fonts ship with the app (`public/fonts`, Latin subsets, regular + boldest weight, OFL / Apache,
+  each with its LICENSE.txt; `scripts/fonts.mjs`). Nothing is loaded from Google Fonts (privacy + offline); the export
+  waits for the fonts (`fontsReady`), the preview redraws when one arrives (`onFontLoaded`). Every text look is drawn by
+  code in `lib/textDraw.ts` (canvas 2D, no images, no WebGL): stroke, glow ("Resplandor"), shadow, background, curve,
+  letter / line spacing, rotation, 20 effects, 15 bubbles, entrance / exit / loop animations (per-letter ones too), and
+  30 templates. All new `TextStyle` fields are optional: old projects look the same (`textAnims` maps the old
+  `animation`). Tiles in the panels are rendered by the same code (`components/textThumbs.ts`), so they show exactly
+  what you get. New texts arrive without animation (you see them while typing). Caption style AND animation edits go to
+  every caption.
+- **Phone timeline zoom** keeps the moment under the fingers (pinch) or the mouse (ctrl + wheel), like computers; the
+  playhead in the middle shows whatever lands there. The ◆ button reads ◆+ (adds a keyframe) or ◆− (on one: removes it).
+- **Android: missing big videos** come back from the gallery by their remembered id, or else by name + size
+  (`relinkFromGallery`), and remember the id from then on. "Elegir archivos…" on Android opens Leo's own gallery.
 - **Compound clips**: nested timelines (`compound`), entered/exited with `enterCompound` / `exitCompound`.
 - **Generated media** (reversed clips, frozen frames) are stored inside the project (`generated: true`).
 - **Inspector props** (`Prop` in `MediaInspector.tsx`): `min`/`max` are in the value's own units (volume 0–2,

@@ -209,6 +209,41 @@ export interface TextStyle {
   y: number; // 0..1
   shadow: boolean;
   uppercase: boolean;
+  /* ---- added in 0.1.7 (all optional: older projects keep their look) ---- */
+  underline?: boolean;
+  /** extra space between letters, fraction of the font size (−0.1…0.6) */
+  letterSpacing?: number;
+  /** line height, × font size (default 1.15) */
+  lineHeight?: number;
+  /** 0…1 for the whole text */
+  opacity?: number;
+  /** "Brillo": soft light around the letters (0 = none … 1) */
+  glow?: number;
+  glowColor?: string;
+  /** shadow look (when `shadow` is on): blur and distance as fractions of the font size, angle in degrees */
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowDist?: number;
+  shadowAngle?: number;
+  /** background: opacity 0…1, roundness 0…1 */
+  bgOpacity?: number;
+  bgRadius?: number;
+  /** text bent along an arc: −1 (∪) … 1 (∩) */
+  curve?: number;
+  /** "Efectos" for texts (lib/textStyles.ts TEXT_EFFECTS); effectColor = its second colour */
+  effect?: string;
+  effectColor?: string;
+  /** "Burbujas": a shape behind the text (lib/textStyles.ts BUBBLES) */
+  bubble?: string;
+  bubbleColor?: string;
+  /** turn, degrees */
+  rotation?: number;
+}
+
+export interface TextAnim {
+  id: string;
+  /** seconds (entrance / exit) or seconds per cycle (loop) */
+  dur: number;
 }
 
 export interface TextClip extends BaseClip {
@@ -216,7 +251,10 @@ export interface TextClip extends BaseClip {
   text: string;
   style: TextStyle;
   caption?: boolean;
+  /** entrance animation of older projects (still drawn when `anim` isn't set) */
   animation: 'none' | 'pop' | 'fade' | 'slide';
+  /** "Animaciones": entrance, exit and loop (lib/textStyles.ts) */
+  anim?: { in?: TextAnim; out?: TextAnim; loop?: TextAnim };
 }
 
 export type Clip = MediaClip | TextClip;

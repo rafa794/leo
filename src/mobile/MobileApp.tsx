@@ -1,10 +1,10 @@
 import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import { openSettings } from '../components/SettingsDialog';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AudioLines, Captions, Coffee, ChevronDown, ChevronLeft, Copy, Diamond, Download, Eraser, Film, Gauge, Layers, Maximize2, Minimize2, Move, Music,
   Pause, Pencil, Play, Redo2, Rewind, Scissors, SlidersHorizontal, Snowflake, Sparkles, Sticker, Trash2, Type, Undo2, Volume2, X,
-  CircleDashed, RectangleHorizontal, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
+  CircleDashed, Minus, Plus, RectangleHorizontal, CaseSensitive, Palette, MessageCircle, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { useLayout, type LeftTab } from '../store/layout';
@@ -21,7 +21,7 @@ import { openAbout } from '../components/AboutDialog';
 import { openEraser } from '../components/EraseDialog';
 import ProjectBar from '../components/ProjectBar';
 import LeftPanel from '../components/LeftPanel';
-import Inspector from '../components/Inspector';
+import TextEditor, { type TextTab } from '../components/TextEditor';
 import MediaInspector, { type MainTab, type VideoTab } from '../components/MediaInspector';
 import { FORMATS } from '../components/TopBar';
 import MobileTimeline from './MobileTimeline';
@@ -37,7 +37,7 @@ import './mobile.css';
 type Sheet =
   | { kind: 'left'; tab: LeftTab; title: string }
   | { kind: 'clip'; only: MainTab; sub?: VideoTab; title: string }
-  | { kind: 'text'; title: string }
+  | { kind: 'text'; title: string; tab?: TextTab }
   | { kind: 'format'; title: string };
 
 type Tool = { id: string; label: string; icon: ReactNode; run: () => void; disabled?: boolean };
@@ -220,7 +220,16 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const clipTools0: Tool[] = !sel
     ? []
     : sel.type === 'text'
-      ? [{ id: 'edit-text', label: 'Editar', icon: <Pencil size={22} />, run: () => setSheet({ kind: 'text', title: 'Texto' }) }, common[0], ...editTools]
+      ? [
+          { id: 'edit-text', label: 'Editar', icon: <Pencil size={22} />, run: () => setSheet({ kind: 'text', title: 'Texto' }) },
+          { id: 'text-fonts', label: 'Fuentes', icon: <CaseSensitive size={22} />, run: () => setSheet({ kind: 'text', title: 'Fuentes', tab: 'fonts' }) },
+          { id: 'text-style', label: 'Estilos', icon: <Palette size={22} />, run: () => setSheet({ kind: 'text', title: 'Estilos', tab: 'style' }) },
+          { id: 'text-effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: () => setSheet({ kind: 'text', title: 'Efectos', tab: 'effects' }) },
+          { id: 'text-anim', label: 'Animación', icon: <Sparkles size={22} />, run: () => setSheet({ kind: 'text', title: 'Animaciones', tab: 'anim' }) },
+          { id: 'text-bubbles', label: 'Burbujas', icon: <MessageCircle size={22} />, run: () => setSheet({ kind: 'text', title: 'Burbujas', tab: 'bubbles' }) },
+          common[0],
+          ...editTools,
+        ]
       : [
           common[0],
           ...(visual ? [{ id: 'basic', label: 'Transformar', icon: <Move size={22} />, run: clipTool('video', 'Transformar', 'basic') }] : []),
@@ -254,6 +263,12 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     if (del && at >= 0) rest.splice(Math.min(rest.length, at + 2), 0, del);
     return rest;
   })();
+
+  // a text just added from the "Texto" sheet: straight to its editor (type it, then style it)
+  useEffect(() => {
+    if (sel?.type === 'text' && sheet?.kind === 'left' && sheet.tab === 'text') setSheet({ kind: 'text', title: 'Texto' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel?.id]);
 
   /* ---- keyframe button (position / size / rotation of the selected clip at the playhead) ---- */
   const keyOn = useEditor((s) => !!media && inside && TRANSFORM_KEYS.every((p) => hasKeyAt(media, p, srcTime(media, s.time))));
@@ -318,8 +333,16 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
         </button>
         <span className="spacer" />
-        <button className={`icon-btn ${keyOn ? 'active' : ''}`} title="Fotograma clave (posición, tamaño y giro)" disabled={!media || !inside} onClick={() => media && st.toggleKeys(media.id, TRANSFORM_KEYS)}>
-          <Diamond size={19} fill={keyOn ? 'currentColor' : 'none'} />
+        {/* like other editors: ◆+ adds a keyframe at the playhead, ◆− (on one) removes it */}
+        <button
+          className={`icon-btn m-key ${keyOn ? 'active' : ''}`}
+          data-key-state={keyOn ? 'remove' : 'add'}
+          title={keyOn ? 'Quitar fotograma clave' : 'Añadir fotograma clave (posición, tamaño y giro)'}
+          disabled={!media || !inside}
+          onClick={() => media && st.toggleKeys(media.id, TRANSFORM_KEYS)}
+        >
+          {keyOn ? <Minus size={12} strokeWidth={3} /> : <Plus size={12} strokeWidth={3} />}
+          <Diamond size={18} fill={keyOn ? 'currentColor' : 'none'} />
         </button>
         <button className="icon-btn" title="Deshacer" disabled={!canUndo} onClick={() => st.undo()}>
           <Undo2 size={20} />
@@ -364,7 +387,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <div className="m-sheet-body">
             {sheet.kind === 'left' && <LeftPanel sheet />}
             {sheet.kind === 'clip' && (media ? <MediaInspector key={`${media.id}-${sheet.only}-${sheet.sub}`} clip={media} only={sheet.only} videoSub={sheet.sub} /> : <p className="hint">Selecciona un clip.</p>)}
-            {sheet.kind === 'text' && <Inspector />}
+            {sheet.kind === 'text' && (sel?.type === 'text' ? <TextEditor key={`${sel.id}-${sheet.tab}`} clip={sel} initialTab={sheet.tab} /> : <p className="hint">Selecciona un texto.</p>)}
             {sheet.kind === 'format' && (
               <div className="m-formats">
                 {orig && (

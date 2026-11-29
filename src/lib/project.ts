@@ -1,5 +1,6 @@
 import { getRootTimeline, useEditor } from '../store/editor';
 import { saveFile } from './platform';
+import { sourceUris } from './media';
 import type { Clip, MediaItem, ProjectSettings, Track } from '../types';
 import { getLang, t } from '../i18n';
 
@@ -422,7 +423,7 @@ export function relinkFiles(files: File[]): number {
     if (!f) return m;
     found++;
     const { missing: _m, size: _s, ...rest } = m;
-    return { ...rest, file: f, url: URL.createObjectURL(f) } as MediaItem;
+    return { ...rest, file: f, url: URL.createObjectURL(f), sourceUri: sourceUris.get(f) ?? m.sourceUri } as MediaItem;
   });
   if (found) useEditor.setState({ media });
   return found;

@@ -899,3 +899,105 @@ test('speed keeps the voice pitch (unless "Cambiar tono del audio"); export with
   }, { timeout: 15_000 }).toBeGreaterThan(10_000);
   await page.keyboard.press('Meta+z');
 });
+
+test('texts: templates, 76 fonts that ship with the app, bold / italic, styles, effects, bubbles and animations', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Escape');
+  const before = await page.locator('.tl-clip.text').count();
+  await page.locator('.left-tab', { hasText: /^(Texto|Text)$/ }).click(); // the app may be in English here
+  await expect(page.locator('.panel-body [data-template]')).toHaveCount(30);
+  await page.locator('.panel-body [data-template="Bocadillo"]').click();
+  await expect(page.locator('.tl-clip.text')).toHaveCount(before + 1);
+  const editor = page.locator('.panel.right .text-editor');
+  await expect(editor).toBeVisible();
+  // fonts: they come with the app (no internet needed) and load when used
+  await editor.locator('[data-text-tab="fonts"]').click();
+  await editor.locator('[data-font-cat="A mano"]').click();
+  await editor.locator('[data-font="Pacifico"]').click();
+  await expect(editor.locator('.te-font.active')).toHaveText('Pacifico');
+  await expect.poll(() => page.evaluate(() => document.fonts.check('400 30px "Pacifico"', 'Hola'))).toBe(true);
+  // bold and italic
+  const bold = editor.locator('.te-format [data-format="bold"]').first();
+  const italic = editor.locator('.te-format [data-format="italic"]').first();
+  const wasBold = (await bold.getAttribute('class'))!.includes('active');
+  await bold.click();
+  await expect(bold).toHaveClass(wasBold ? /^(?!.*active)/ : /active/);
+  await italic.click();
+  await expect(italic).toHaveClass(/active/);
+  // styles: colour, stroke, curve
+  await editor.locator('[data-text-tab="style"]').click();
+  await editor.locator('[data-style-sub="curve"]').click();
+  const viewer = page.locator('.preview canvas').first();
+  const shot0 = await viewer.screenshot();
+  const curve = editor.locator('[data-slider="curve"] input[type=range]');
+  await curve.focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => Buffer.compare(await viewer.screenshot(), shot0) !== 0).toBe(true);
+  // effects and bubbles (tiles are drawn by the real text renderer)
+  await editor.locator('[data-text-tab="effects"]').click();
+  await editor.locator('[data-tile="neon"]').click();
+  await expect(editor.locator('[data-tile="neon"]')).toHaveClass(/active/);
+  await editor.locator('[data-text-tab="bubbles"]').click();
+  await editor.locator('[data-tile="thought"]').click();
+  await expect(editor.locator('[data-tile="thought"]')).toHaveClass(/active/);
+  // animations: entrance, exit and loop, each with its own length
+  await editor.locator('[data-text-tab="anim"]').click();
+  for (const [kind, id] of [
+    ['in', 'typewriter'],
+    ['out', 'fade'],
+    ['loop', 'wave'],
+  ]) {
+    await editor.locator(`[data-anim-kind="${kind}"]`).click();
+    await editor.locator(`[data-tile="${id}"]`).click();
+    await expect(editor.locator(`[data-tile="${id}"]`)).toHaveClass(/active/);
+    await expect(editor.locator('[data-slider="animDur"]')).toBeVisible();
+  }
+  await page.locator('.preview').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  // nothing is requested from Google Fonts any more
+  expect(await page.evaluate(() => [...document.querySelectorAll('link')].some((l) => l.href.includes('googleapis')))).toBe(false);
+  await page.locator('.tl-clip.text').last().click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('.tl-clip.text')).toHaveCount(before);
+});
+
+test('phone: zooming the timeline keeps the moment under the fingers; the ◆ button shows + / −', async () => {
+  await page.setViewportSize({ width: 412, height: 900 });
+  await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
+  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  const jobs = page.locator('.export-jobs .ej-row .icon-btn.sm');
+  while (await jobs.count()) await jobs.last().click();
+  const clip = page.locator('.mt-row.main .mt-clip').first();
+  await expect(clip).toBeVisible();
+  const head = (await page.locator('.mt-playhead').boundingBox())!;
+  // put the playhead a bit inside the first clip
+  const c0 = (await clip.boundingBox())!;
+  await page.locator('.mt').evaluate((el, dx) => {
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+    el.scrollLeft += dx;
+    window.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
+  }, c0.x + 40 - head.x);
+  await page.waitForTimeout(400);
+  // zoom (ctrl + wheel = the same as a pinch) with the pointer over a point of the clip, away from the playhead
+  const b0 = (await clip.boundingBox())!;
+  const x = Math.min(b0.x + b0.width - 10, head.x + 90);
+  const frac0 = (x - b0.x) / b0.width;
+  await page.mouse.move(x, b0.y + b0.height / 2);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -60);
+  await page.keyboard.up('Control');
+  await page.waitForTimeout(400);
+  const b1 = (await clip.boundingBox())!;
+  expect(b1.width).toBeGreaterThan(b0.width * 1.5);
+  expect(Math.abs((x - b1.x) / b1.width - frac0) * b1.width).toBeLessThan(4); // the same moment is still under the pointer
+  // ◆+ adds a keyframe at the playhead, ◆− (on one) removes it
+  const cb = (await clip.boundingBox())!;
+  await page.mouse.click(head.x - 10, cb.y + cb.height - 8); // (clip.click would scroll the wide clip first)
+  await expect(clip).toHaveClass(/sel/);
+  const key = page.locator('.m-key');
+  await expect(key).toHaveAttribute('data-key-state', 'add');
+  await key.click();
+  await expect(key).toHaveAttribute('data-key-state', 'remove');
+  await key.click();
+  await expect(key).toHaveAttribute('data-key-state', 'add');
+  await page.setViewportSize({ width: 1440, height: 900 });
+});

@@ -1,0 +1,682 @@
+import type { TextClip, TextStyle } from '../types';
+import { fontWeight, requestFont } from './fonts';
+import { animState, isLight, type AnimState } from './textStyles';
+
+/**
+ * Draws a text clip: font, colours, stroke, glow, shadow, background, curve, the "Efectos", the "Burbujas" and the
+ * animations. Used by the preview, the export and the thumbnails of the text panels (same picture everywhere).
+ * Everything is canvas 2D (no WebGL, no images): cheap enough for any phone.
+ */
+
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+export interface TextHit {
+  clipId: string;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  rotation: number;
+}
+
+export function fontString(clip: TextClip, px: number) {
+  const s = clip.style;
+  return `${s.italic ? 'italic ' : ''}${fontWeight(s.fontFamily, s.bold)} ${px}px "${s.fontFamily}", sans-serif`;
+}
+
+function wrapLines(ctx: Ctx, text: string, maxW: number) {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    const words = para.split(/\s+/);
+    let line = '';
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx.measureText(test).width > maxW && line) {
+        out.push(line);
+        line = w;
+      } else line = test;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/* letters of a line with their place (measured with the prefix, so kerning is kept) */
+type Glyph = { ch: string; x: number; w: number };
+const glyphCache = new Map<string, Glyph[]>();
+function glyphsOf(ctx: Ctx, line: string, ls: number): Glyph[] {
+  const key = `${ctx.font}|${ls}|${line}`;
+  const hit = glyphCache.get(key);
+  if (hit) return hit;
+  const chars = Array.from(line);
+  const out: Glyph[] = [];
+  let prev = 0;
+  let acc = '';
+  for (const ch of chars) {
+    acc += ch;
+    const end = ctx.measureText(acc).width;
+    out.push({ ch, x: prev, w: end - prev });
+    prev = end;
+  }
+  if (glyphCache.size > 400) glyphCache.clear();
+  glyphCache.set(key, out);
+  return out;
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const noise = (x: number) => {
+  const s = Math.sin(x * 127.1 + 3.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+function withAlpha(hex: string, a: number) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m || a >= 1) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${clamp(a, 0, 1)})`;
+}
+function mixWhite(hex: string, k: number) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const f = (c: number) => Math.round(c + (255 - c) * k);
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
+/* ---------------- shapes behind the text ("Burbujas") ---------------- */
+
+function bubblePaths(id: string, w: number, h: number, px: number): { main: Path2D[]; dark?: Path2D[] } {
+  const P = () => new Path2D();
+  const W2 = w / 2;
+  const H2 = h / 2;
+  switch (id) {
+    case 'speech': {
+      const b = P();
+      b.roundRect(-W2 - px * 0.25, -H2 - px * 0.2, w + px * 0.5, h + px * 0.4, px * 0.45);
+      const t = P();
+      t.moveTo(-W2 * 0.45, H2 + px * 0.1);
+      t.lineTo(-W2 * 0.75, H2 + px * 0.95);
+      t.lineTo(-W2 * 0.05, H2 + px * 0.1);
+      t.closePath();
+      return { main: [b, t] };
+    }
+    case 'oval': {
+      const b = P();
+      b.ellipse(0, 0, W2 * 1.22 + px * 0.3, H2 * 1.45 + px * 0.35, 0, 0, Math.PI * 2);
+      const t = P();
+      t.moveTo(-W2 * 0.35, H2 * 1.2);
+      t.lineTo(-W2 * 0.85, H2 * 1.4 + px * 1.0);
+      t.lineTo(W2 * 0.05, H2 * 1.3);
+      t.closePath();
+      return { main: [b, t] };
+    }
+    case 'thought': {
+      const rx = W2 * 1.15 + px * 0.35;
+      const ry = H2 * 1.35 + px * 0.35;
+      const out: Path2D[] = [];
+      const core = P();
+      core.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      out.push(core);
+      const k = Math.max(8, Math.round((rx + ry) / (px * 0.55)));
+      for (let i = 0; i < k; i++) {
+        const a = (i / k) * Math.PI * 2;
+        const c = P();
+        c.arc(Math.cos(a) * rx, Math.sin(a) * ry, px * (0.42 + 0.12 * noise(i)), 0, Math.PI * 2);
+        out.push(c);
+      }
+      for (const [x, y, r] of [
+        [-rx * 0.55, ry + px * 0.55, px * 0.28],
+        [-rx * 0.75, ry + px * 1.05, px * 0.17],
+      ]) {
+        const c = P();
+        c.arc(x, y, r, 0, Math.PI * 2);
+        out.push(c);
+      }
+      return { main: out };
+    }
+    case 'shout': {
+      const b = P();
+      const n = 18;
+      for (let i = 0; i < n * 2; i++) {
+        const a = (i / (n * 2)) * Math.PI * 2;
+        const outer = i % 2 === 0;
+        const j = 0.85 + 0.3 * noise(i);
+        const rx = (outer ? W2 * 1.45 + px * 0.9 : W2 * 1.12 + px * 0.3) * (outer ? j : 1);
+        const ry = (outer ? H2 * 1.9 + px * 0.9 : H2 * 1.3 + px * 0.3) * (outer ? j : 1);
+        if (i === 0) b.moveTo(Math.cos(a) * rx, Math.sin(a) * ry);
+        else b.lineTo(Math.cos(a) * rx, Math.sin(a) * ry);
+      }
+      b.closePath();
+      return { main: [b] };
+    }
+    case 'rect': {
+      const b = P();
+      b.rect(-W2 - px * 0.3, -H2 - px * 0.2, w + px * 0.6, h + px * 0.4);
+      return { main: [b] };
+    }
+    case 'pill': {
+      const b = P();
+      const hh = h + px * 0.3;
+      b.roundRect(-W2 - px * 0.5, -hh / 2, w + px, hh, hh / 2);
+      return { main: [b] };
+    }
+    case 'tag': {
+      const b = P();
+      const x0 = -W2 - px * 0.25;
+      const x1 = W2 + px * 0.35;
+      const y0 = -H2 - px * 0.15;
+      const y1 = H2 + px * 0.15;
+      b.moveTo(x0, y0);
+      b.lineTo(x1, y0);
+      b.lineTo(x1, y1);
+      b.lineTo(x0, y1);
+      b.lineTo(x0 - (y1 - y0) / 2, 0);
+      b.closePath();
+      const hole = P();
+      hole.arc(x0 - px * 0.05, 0, px * 0.12, 0, Math.PI * 2);
+      return { main: [b], dark: [hole] };
+    }
+    case 'ribbon': {
+      const y0 = -H2 - px * 0.15;
+      const y1 = H2 + px * 0.15;
+      const x0 = -W2 - px * 0.4;
+      const x1 = W2 + px * 0.4;
+      const tail = (dir: 1 | -1) => {
+        const t = P();
+        const xa = dir > 0 ? x1 - px * 0.2 : x0 + px * 0.2;
+        const xb = xa + dir * px * 1.2;
+        t.moveTo(xa, y0 + px * 0.3);
+        t.lineTo(xb, y0 + px * 0.3);
+        t.lineTo(xb - dir * px * 0.4, (y0 + y1) / 2 + px * 0.3);
+        t.lineTo(xb, y1 + px * 0.3);
+        t.lineTo(xa, y1 + px * 0.3);
+        t.closePath();
+        return t;
+      };
+      const b = P();
+      b.rect(x0, y0, x1 - x0, y1 - y0);
+      return { main: [b], dark: [tail(1), tail(-1)] };
+    }
+    case 'paper': {
+      const b = P();
+      const x0 = -W2 - px * 0.5;
+      const x1 = W2 + px * 0.5;
+      const y0 = -H2 - px * 0.35;
+      const y1 = H2 + px * 0.35;
+      const steps = Math.max(6, Math.round((x1 - x0) / (px * 0.25)));
+      b.moveTo(x0, y0);
+      for (let i = 1; i <= steps; i++) b.lineTo(x0 + ((x1 - x0) * i) / steps, y0 + (noise(i) - 0.5) * px * 0.18);
+      b.lineTo(x1, y1);
+      for (let i = steps - 1; i >= 0; i--) b.lineTo(x0 + ((x1 - x0) * i) / steps, y1 + (noise(i + 50) - 0.5) * px * 0.18);
+      b.closePath();
+      return { main: [b] };
+    }
+    case 'note': {
+      const s = Math.max(w + px * 0.8, h + px * 0.8);
+      const x0 = -s / 2;
+      const y0 = -Math.max(h + px * 0.8, s * 0.8) / 2;
+      const hh = -y0 * 2;
+      const f = px * 0.6;
+      const b = P();
+      b.moveTo(x0, y0);
+      b.lineTo(x0 + s, y0);
+      b.lineTo(x0 + s, y0 + hh - f);
+      b.lineTo(x0 + s - f, y0 + hh);
+      b.lineTo(x0, y0 + hh);
+      b.closePath();
+      const fold = P();
+      fold.moveTo(x0 + s, y0 + hh - f);
+      fold.lineTo(x0 + s - f, y0 + hh - f);
+      fold.lineTo(x0 + s - f, y0 + hh);
+      fold.closePath();
+      return { main: [b], dark: [fold] };
+    }
+    case 'circle': {
+      const b = P();
+      b.arc(0, 0, Math.max(W2 + px * 0.5, H2 + px * 0.5) * 1.08, 0, Math.PI * 2);
+      return { main: [b] };
+    }
+    case 'arrow': {
+      const b = P();
+      const x0 = -W2 - px * 0.35;
+      const x1 = W2 + px * 0.2;
+      const y0 = -H2 - px * 0.15;
+      const y1 = H2 + px * 0.15;
+      const head = (y1 - y0) * 0.75;
+      b.moveTo(x0, y0);
+      b.lineTo(x1, y0);
+      b.lineTo(x1, y0 - px * 0.3);
+      b.lineTo(x1 + head, 0);
+      b.lineTo(x1, y1 + px * 0.3);
+      b.lineTo(x1, y1);
+      b.lineTo(x0, y1);
+      b.closePath();
+      return { main: [b] };
+    }
+    case 'heart': {
+      const s = Math.max(w * 0.75, h * 1.2) + px * 1.4;
+      const b = P();
+      b.moveTo(0, s * 0.42);
+      b.bezierCurveTo(-s * 0.75, -s * 0.05, -s * 0.5, -s * 0.62, 0, -s * 0.32);
+      b.bezierCurveTo(s * 0.5, -s * 0.62, s * 0.75, -s * 0.05, 0, s * 0.42);
+      b.closePath();
+      return { main: [b] };
+    }
+    case 'star': {
+      const r = Math.max(W2, H2) * 1.45 + px * 1.1;
+      const b = P();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rr = i % 2 === 0 ? r : r * 0.55;
+        if (i === 0) b.moveTo(Math.cos(a) * rr, Math.sin(a) * rr + r * 0.08);
+        else b.lineTo(Math.cos(a) * rr, Math.sin(a) * rr + r * 0.08);
+      }
+      b.closePath();
+      return { main: [b] };
+    }
+    default:
+      return { main: [] };
+  }
+}
+
+function drawBubble(ctx: Ctx, id: string, w: number, h: number, px: number, color: string) {
+  if (id === 'frame') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = px * 0.07;
+    ctx.strokeRect(-w / 2 - px * 0.35, -h / 2 - px * 0.25, w + px * 0.7, h + px * 0.5);
+    ctx.lineWidth = px * 0.03;
+    ctx.strokeRect(-w / 2 - px * 0.52, -h / 2 - px * 0.42, w + px * 1.04, h + px * 0.84);
+    return;
+  }
+  const { main, dark } = bubblePaths(id, w, h, px);
+  const light = isLight(color);
+  ctx.save();
+  if (id === 'paper' || id === 'note') {
+    ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = px * 0.3;
+    ctx.shadowOffsetY = px * 0.08;
+  }
+  if (id === 'note') ctx.rotate(0.03);
+  if (dark) {
+    ctx.fillStyle = shade(color);
+    for (const p of dark) ctx.fill(p);
+  }
+  // outline: drawn under the fill at double width, so only its outer half shows (no lines between the pieces)
+  if (light && id !== 'paper' && id !== 'note') {
+    ctx.strokeStyle = '#111111';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = px * 0.14;
+    for (const p of main) ctx.stroke(p);
+  }
+  ctx.fillStyle = color;
+  for (const p of main) ctx.fill(p);
+  ctx.restore();
+}
+
+function shade(hex: string) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return 'rgba(0,0,0,0.5)';
+  const n = parseInt(m[1], 16);
+  const f = (c: number) => Math.round(c * 0.6);
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
+/* ---------------- the text ---------------- */
+
+const METALS: Record<string, [number, string][]> = {
+  gold: [
+    [0, '#fff7cc'],
+    [0.45, '#f5c542'],
+    [0.55, '#c08a12'],
+    [1, '#ffe08a'],
+  ],
+  chrome: [
+    [0, '#ffffff'],
+    [0.48, '#a1a1aa'],
+    [0.52, '#3f3f46'],
+    [1, '#e4e4e7'],
+  ],
+  fire: [
+    [0, '#fff59d'],
+    [0.5, '#ff9800'],
+    [1, '#d32f2f'],
+  ],
+  ice: [
+    [0, '#ffffff'],
+    [0.5, '#7dd3fc'],
+    [1, '#0284c7'],
+  ],
+};
+
+export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: number, an: AnimState = animState(clip, time)): TextHit {
+  const s = clip.style;
+  const px = Math.max(4, s.fontSize * H);
+  const text = s.uppercase ? clip.text.toUpperCase() : clip.text;
+  const fx = s.effect ?? '';
+  const fxColor = s.effectColor ?? '#ffffff';
+  ctx.save();
+  ctx.font = fontString(clip, px);
+  requestFont(ctx.font, text);
+  const ls = (s.letterSpacing ?? 0) * px;
+  const anyCtx = ctx as unknown as { letterSpacing?: string; filter?: string };
+  const canSpace = 'letterSpacing' in ctx;
+  if (canSpace) anyCtx.letterSpacing = `${ls}px`;
+  const spacing = canSpace ? ls : 0;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lines = wrapLines(ctx, text, W * 0.9);
+  const lineH = px * (s.lineHeight ?? 1.15);
+  // with letter spacing the measured width ends with one extra space: leave it out (centring)
+  const widths = lines.map((l) => Math.max(0, ctx.measureText(l).width - (l ? spacing : 0)));
+  const blockW = Math.max(...widths, 1);
+  const blockH = lines.length * lineH;
+  const curve = clamp(s.curve ?? 0, -1, 1);
+  const theta = curve * Math.PI * 0.95;
+  const R = Math.abs(theta) > 0.02 ? blockW / Math.abs(theta) : 0;
+  const sgn = curve >= 0 ? 1 : -1;
+  const sag = R ? R * (1 - Math.cos(Math.abs(theta) / 2)) : 0;
+  const cx = s.x * W;
+  const cy = s.y * H;
+  const rotation = s.rotation ?? 0;
+  const padX = px * 0.35;
+  const padY = px * 0.2;
+  const boxW = blockW + padX * 2;
+  const boxH = blockH + sag + padY * 2;
+  const bubbleK = s.bubble ? 1.35 : 1;
+  const hit: TextHit = { clipId: clip.id, cx, cy, w: (blockW + px * 0.6) * bubbleK, h: (blockH + sag + px * 0.4) * bubbleK, rotation };
+
+  const alpha = clamp(an.alpha * (s.opacity ?? 1), 0, 1);
+  if (alpha <= 0.002 || !text.trim()) {
+    ctx.restore();
+    return hit;
+  }
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx + an.dx * px, cy + an.dy * px);
+  const rot = rotation + an.rot;
+  if (rot) ctx.rotate((rot * Math.PI) / 180);
+  ctx.scale(an.scale * an.sx, an.scale * an.sy);
+  const filters: string[] = [];
+  if (an.blur > 0.002) filters.push(`blur(${(an.blur * px).toFixed(1)}px)`);
+  if (an.hue) filters.push(`hue-rotate(${Math.round(an.hue)}deg)`);
+  if (filters.length && 'filter' in ctx) anyCtx.filter = filters.join(' ');
+  if (an.wipe < 1) {
+    const left = -boxW / 2 - px * 2;
+    ctx.beginPath();
+    ctx.rect(left, -boxH - px * 3, (boxW + px * 4) * Math.max(0, an.wipe), boxH * 2 + px * 6);
+    ctx.clip();
+  }
+  const yShift = R ? -sgn * (sag / 2) : 0; // keep the bent text centred on its box
+
+  /* ---- behind the text ---- */
+  if (s.bubble) drawBubble(ctx, s.bubble, boxW - padX, boxH - padY, px, s.bubbleColor ?? '#ffffff');
+  if (s.background && fx !== 'box') {
+    const r = clamp(s.bgRadius ?? 0.4, 0, 1) * Math.min(boxH / 2, px * 0.7);
+    ctx.fillStyle = withAlpha(s.background, s.bgOpacity ?? 1);
+    ctx.beginPath();
+    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, r);
+    ctx.fill();
+  }
+  const lineLeft = (i: number) => (s.align === 'left' ? -blockW / 2 : s.align === 'right' ? blockW / 2 - widths[i] : -widths[i] / 2);
+  const lineY = (i: number) => -blockH / 2 + lineH * (i + 0.5) + yShift;
+  if (fx === 'box' || fx === 'highlight') {
+    ctx.fillStyle = fxColor;
+    lines.forEach((l, i) => {
+      if (!l.trim()) return;
+      ctx.beginPath();
+      if (fx === 'box') ctx.roundRect(lineLeft(i) - padX * 0.7, lineY(i) - lineH / 2 + px * 0.02, widths[i] + padX * 1.4, lineH - px * 0.04, px * 0.2);
+      else ctx.roundRect(lineLeft(i) - px * 0.12, lineY(i) - px * 0.05, widths[i] + px * 0.24, px * 0.5, px * 0.08);
+      ctx.fill();
+    });
+  } else if (fx === 'brush') {
+    ctx.fillStyle = fxColor;
+    const x0 = -boxW / 2 - px * 0.2;
+    const x1 = boxW / 2 + px * 0.2;
+    const steps = Math.max(8, Math.round((x1 - x0) / (px * 0.2)));
+    ctx.beginPath();
+    ctx.moveTo(x0 + noise(1) * px * 0.3, -boxH / 2);
+    for (let i = 1; i <= steps; i++) ctx.lineTo(x0 + ((x1 - x0) * i) / steps, -boxH / 2 + (noise(i) - 0.5) * px * 0.25);
+    for (let k = 0; k <= 4; k++) ctx.lineTo(x1 + (noise(k + 20) - 0.3) * px * 0.4, -boxH / 2 + (boxH * k) / 4);
+    for (let i = steps; i >= 0; i--) ctx.lineTo(x0 + ((x1 - x0) * i) / steps, boxH / 2 + (noise(i + 40) - 0.5) * px * 0.25);
+    for (let k = 4; k >= 0; k--) ctx.lineTo(x0 - (noise(k + 60) - 0.3) * px * 0.4, -boxH / 2 + (boxH * k) / 4);
+    ctx.closePath();
+    ctx.fill();
+  } else if (fx === 'tape') {
+    ctx.save();
+    ctx.rotate(-0.025);
+    ctx.fillStyle = fxColor;
+    const x0 = -boxW / 2 - px * 0.3;
+    const x1 = boxW / 2 + px * 0.3;
+    const y0 = -boxH / 2;
+    const y1 = boxH / 2;
+    const teeth = 5;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y0);
+    for (let k = 1; k <= teeth; k++) ctx.lineTo(x1 + (k % 2 ? px * 0.15 : 0), y0 + ((y1 - y0) * k) / teeth);
+    ctx.lineTo(x0, y1);
+    for (let k = teeth - 1; k >= 0; k--) ctx.lineTo(x0 - (k % 2 ? px * 0.15 : 0), y0 + ((y1 - y0) * k) / teeth);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* ---- the letters: each layer goes through every line (or every letter, when they move on their own) ---- */
+  const nChars = lines.reduce((a, l) => a + Array.from(l).length, 0);
+  const shown = an.reveal < 1 ? Math.floor(an.reveal * nChars + 1e-6) : nChars;
+  const perLetter = !!R || an.chars.length > 0 || shown < nChars;
+  // word index of every letter (for "Palabra a palabra")
+  const wordOf: number[] = [];
+  let nWords = 0;
+  {
+    let inWord = false;
+    for (const l of lines) {
+      for (const ch of Array.from(l)) {
+        const sp = /\s/.test(ch);
+        if (!sp && !inWord) nWords++;
+        inWord = !sp;
+        wordOf.push(Math.max(0, nWords - 1));
+      }
+      inWord = false;
+    }
+  }
+  const baseAlpha = ctx.globalAlpha;
+  const layer = (paint: (str: string, x: number, y: number) => void) => {
+    let gi = 0;
+    lines.forEach((line, i) => {
+      const y = lineY(i);
+      const left = lineLeft(i);
+      if (!perLetter) {
+        if (line) paint(line, left + widths[i] / 2 + spacing / 2, y);
+        return;
+      }
+      for (const g of glyphsOf(ctx, line, ls)) {
+        const idx = gi++;
+        if (idx >= shown) return;
+        if (/\s/.test(g.ch)) continue;
+        const u = left + g.x + (g.w - spacing) / 2;
+        let gx = u;
+        let gy = y;
+        let gr = 0;
+        if (R) {
+          const a = u / R;
+          gx = R * Math.sin(a);
+          gy = y + sgn * R * (1 - Math.cos(a));
+          gr = sgn * a;
+        }
+        let ca = 1;
+        let cs = 1;
+        let cdx = 0;
+        let cdy = 0;
+        let crot = 0;
+        for (const f of an.chars) {
+          const v = f(idx, nChars, wordOf[idx] ?? 0, Math.max(1, nWords));
+          if (v.alpha !== undefined) ca *= v.alpha;
+          if (v.scale !== undefined) cs *= v.scale;
+          cdx += v.dx ?? 0;
+          cdy += v.dy ?? 0;
+          crot += v.rot ?? 0;
+        }
+        if (ca <= 0.002 || cs <= 0.001) continue;
+        ctx.save();
+        ctx.translate(gx + cdx * px, gy + cdy * px);
+        if (gr || crot) ctx.rotate(gr + (crot * Math.PI) / 180);
+        if (cs !== 1) ctx.scale(cs, cs);
+        ctx.globalAlpha = baseAlpha * clamp(ca, 0, 1);
+        if (canSpace) anyCtx.letterSpacing = '0px';
+        paint(g.ch, 0, 0);
+        if (canSpace) anyCtx.letterSpacing = `${ls}px`;
+        ctx.restore();
+      }
+    });
+  };
+  const fillText = (str: string, x: number, y: number) => ctx.fillText(str, x, y);
+  const strokeText = (str: string, x: number, y: number) => ctx.strokeText(str, x, y);
+  const fillWith = (style: (y: number) => string | CanvasGradient) => layer((str, x, y) => {
+    ctx.fillStyle = style(y);
+    ctx.fillText(str, x, y);
+  });
+  const vgrad = (y: number, stops: [number, string][]) => {
+    const g = ctx.createLinearGradient(0, y - px * 0.45, 0, y + px * 0.45);
+    for (const [o, c] of stops) g.addColorStop(o, c);
+    return g;
+  };
+  const strokeW = s.strokeWidth * px;
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+
+  // copies under the text
+  const copies = (n: number, step: (k: number) => [number, number], color: (k: number) => string, withStroke = false) => {
+    for (let k = n; k >= 1; k--) {
+      const [ox, oy] = step(k);
+      ctx.fillStyle = color(k);
+      ctx.strokeStyle = color(k);
+      ctx.lineWidth = strokeW;
+      layer((str, x, y) => {
+        if (withStroke && strokeW > 0) ctx.strokeText(str, x + ox, y + oy);
+        ctx.fillText(str, x + ox, y + oy);
+      });
+    }
+  };
+  if (fx === 'extrude') {
+    const n = Math.max(3, Math.round(px * 0.12));
+    copies(n, (k) => [(k * px * 0.09) / n, (k * px * 0.09) / n], () => fxColor, true);
+  }
+  else if (fx === 'longshadow') {
+    const n = Math.max(6, Math.round(px * 0.5));
+    const a0 = ctx.globalAlpha;
+    for (let k = n; k >= 1; k--) {
+      ctx.globalAlpha = a0 * (1 - k / (n + 1)) * 0.8;
+      ctx.fillStyle = fxColor;
+      const o = (k * px * 0.5) / n;
+      layer((str, x, y) => ctx.fillText(str, x + o, y + o));
+    }
+    ctx.globalAlpha = a0;
+  } else if (fx === 'hardshadow') copies(1, () => [px * 0.07, px * 0.09], () => fxColor, true);
+  else if (fx === 'retro') {
+    copies(1, () => [px * 0.12, px * 0.12], () => '#22d3ee');
+    copies(1, () => [px * 0.06, px * 0.06], () => fxColor);
+  } else if (fx === 'glitch') {
+    const a0 = ctx.globalAlpha;
+    ctx.globalAlpha = a0 * 0.9;
+    copies(1, () => [-px * 0.05, -px * 0.01], () => '#ff1f5a');
+    copies(1, () => [px * 0.05, px * 0.01], () => '#00e5ff');
+    ctx.globalAlpha = a0;
+  } else if (fx === 'softshadow') {
+    ctx.shadowColor = 'rgba(0,0,0,0.85)';
+    ctx.shadowBlur = px * 0.6;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    layer(fillText);
+    ctx.shadowColor = 'transparent';
+  }
+
+  // light around the letters ("Brillo", neon)
+  const glow = (s.glow ?? 0) + an.glow + (fx === 'neon' ? 0.8 : 0);
+  if (glow > 0.01) {
+    ctx.shadowColor = s.glowColor ?? (fx === 'neon' ? s.color : s.color);
+    ctx.shadowBlur = px * 0.55 * Math.min(2, glow);
+    ctx.fillStyle = fx === 'neon' ? s.color : (s.glowColor ?? s.color);
+    layer(fillText);
+    if (glow > 0.5) layer(fillText);
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+  }
+
+  // drop shadow ("Sombra")
+  const setShadow = () => {
+    const d = (s.shadowDist ?? 0.05) * px;
+    const a = ((s.shadowAngle ?? 90) * Math.PI) / 180;
+    ctx.shadowColor = s.shadowColor ? withAlpha(s.shadowColor, 0.85) : 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = (s.shadowBlur ?? 0.15) * px;
+    ctx.shadowOffsetX = Math.cos(a) * d;
+    ctx.shadowOffsetY = Math.sin(a) * d;
+  };
+  const clearShadow = () => {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+  };
+  let shadowPending = s.shadow;
+
+  // outer outline of "Doble borde"
+  if (fx === 'outline2') {
+    if (shadowPending) setShadow();
+    shadowPending = false;
+    ctx.strokeStyle = fxColor;
+    ctx.lineWidth = strokeW + px * 0.22;
+    layer(strokeText);
+    clearShadow();
+  }
+  // outline ("Trazo"); "Solo borde" draws only this, in the text colour
+  if (fx === 'hollow') {
+    if (shadowPending) setShadow();
+    shadowPending = false;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = Math.max(px * 0.05, strokeW);
+    layer(strokeText);
+    clearShadow();
+  } else if (strokeW > 0) {
+    if (shadowPending) setShadow();
+    shadowPending = false;
+    if (fx === 'glowline') {
+      ctx.shadowColor = s.strokeColor;
+      ctx.shadowBlur = px * 0.4;
+    }
+    ctx.strokeStyle = s.strokeColor;
+    ctx.lineWidth = strokeW;
+    layer(strokeText);
+    clearShadow();
+  }
+  // fill
+  if (fx !== 'hollow') {
+    if (shadowPending) setShadow();
+    if (METALS[fx]) fillWith((y) => vgrad(y, METALS[fx]));
+    else if (fx === 'gradient') fillWith((y) => vgrad(y, [[0, s.color], [1, fxColor]]));
+    else if (fx === 'split')
+      fillWith((y) =>
+        vgrad(y, [
+          [0, s.color],
+          [0.53, s.color],
+          [0.53, fxColor],
+          [1, fxColor],
+        ]),
+      );
+    else if (fx === 'neon') fillWith(() => mixWhite(s.color, 0.65));
+    else fillWith(() => s.color);
+    clearShadow();
+  }
+  // underline
+  if (s.underline && !R) {
+    ctx.fillStyle = s.color;
+    lines.forEach((l, i) => {
+      if (!l.trim() || perLetter) return;
+      ctx.fillRect(lineLeft(i), lineY(i) + px * 0.5, widths[i], Math.max(1, px * 0.07));
+    });
+  }
+  ctx.restore();
+  return hit;
+}
+
+/** A pretend text clip, for the thumbnails of the panels. */
+export function sampleClip(text: string, style: TextStyle, anim?: TextClip['anim']): TextClip {
+  return { id: 'sample', type: 'text', trackId: '', start: 0, duration: 100, text, style, animation: 'none', anim: anim ?? {} };
+}

@@ -113,7 +113,7 @@ export interface EditorState extends Snapshot {
   toggleMute: (ids: string[]) => void;
   extractAudio: (ids: string[]) => void;
   setAudioFx: (ids: string[], fx: AudioFx) => void;
-  addText: (text?: string, style?: Partial<TextStyle>) => void;
+  addText: (text?: string, style?: Partial<TextStyle>, anim?: TextClip['anim']) => void;
   addCaptions: (items: { start: number; end: number; text: string }[], style?: Partial<TextStyle>) => void;
   removeCaptions: () => void;
   updateClip: (id: string, patch: Partial<MediaClip> | Partial<TextClip>, commit?: boolean) => void;
@@ -587,7 +587,7 @@ export const useEditor = create<EditorState>((set, get) => {
       );
     },
 
-    addText: (text = 'Escribe aquí', style) => {
+    addText: (text = 'Escribe aquí', style, anim) => {
       const { clips, time } = get();
       checkpoint();
       const dur = 3;
@@ -600,7 +600,8 @@ export const useEditor = create<EditorState>((set, get) => {
         duration: dur,
         text,
         style: { ...DEFAULT_TEXT_STYLE, ...style },
-        animation: 'pop',
+        animation: 'none',
+        anim: anim ?? {}, // a plain text arrives still (you see it while you type); animations are in "Animaciones"
       };
       apply(r.tracks, [...clips, clip]);
       set({ selectedIds: [clip.id] });
@@ -640,10 +641,14 @@ export const useEditor = create<EditorState>((set, get) => {
       const { tracks, clips } = get();
       const target = clips.find((c) => c.id === id);
       // Caption style edits apply to all captions so they stay consistent
-      const applyToAll = target?.type === 'text' && target.caption && 'style' in patch;
+      const applyToAll = target?.type === 'text' && target.caption && ('style' in patch || 'anim' in patch);
       let next = clips.map((c) => {
         if (c.id === id) return { ...c, ...patch } as Clip;
-        if (applyToAll && c.type === 'text' && c.caption) return { ...c, style: { ...c.style, ...(patch as Partial<TextClip>).style } };
+        if (applyToAll && c.type === 'text' && c.caption) {
+          const p = patch as Partial<TextClip>;
+          // style and animations are shared by all the captions
+          return { ...c, ...(p.style ? { style: { ...c.style, ...p.style } } : {}), ...(p.anim ? { anim: p.anim, animation: p.animation ?? c.animation } : {}) };
+        }
         return c;
       });
       // several clips selected in the inspector: the same change goes to all of them

@@ -4,6 +4,7 @@ import LanguagePicker from './components/LanguagePicker';
 import { initI18n } from './i18n';
 import { removeOldProxies } from './lib/proxy';
 import { initScrubCache } from './lib/scrubCache';
+import { registerFonts } from './lib/fonts';
 import { applyTheme } from './lib/themes';
 import { usePrefs } from './store/prefs';
 import './styles.css';
@@ -12,6 +13,8 @@ import './styles.css';
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('is-app', /Mac/.test(navigator.platform) ? 'is-mac' : 'is-other');
 
 initI18n();
+// the fonts that ship with the app (texts and the interface): registered now, each file loads when it's used
+registerFonts();
 // the colours picked in Configuración → General → Tema, before anything is drawn
 applyTheme(usePrefs.getState().theme);
 usePrefs.subscribe((p, prev) => p.theme !== prev.theme && applyTheme(p.theme));

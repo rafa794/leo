@@ -1,120 +1,12 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Bold, Combine, Italic, Move, PanelRightClose, Scissors, Type } from 'lucide-react';
+import { Combine, PanelRightClose, Scissors } from 'lucide-react';
 import { setEditingInInspector, setLinkedEdit, useEditor } from '../store/editor';
-import type { MediaClip, TextClip, TextStyle } from '../types';
+import type { MediaClip } from '../types';
 import { isMediaClip } from '../types';
-import { FONTS } from './TextPanel';
 import { useLayout } from '../store/layout';
 import MediaInspector from './MediaInspector';
-import Range from './Range';
-
-function Slider(props: { label: string; value: number; min: number; max: number; step?: number; format?: (v: number) => string; onChange: (v: number) => void; onCommit: () => void }) {
-  const { label, value, min, max, step = 1, format = (v) => String(Math.round(v)), onChange, onCommit } = props;
-  return (
-    <div className="field">
-      <label>
-        {label} <b>{format(value)}</b>
-      </label>
-      <Range min={min} max={max} step={step} value={value} onPointerDown={onCommit} onKeyDown={onCommit} onChange={(e) => onChange(Number(e.target.value))} />
-    </div>
-  );
-}
-
-function Section({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
-  return (
-    <div className="section">
-      <h4>
-        {icon} {title}
-      </h4>
-      {children}
-    </div>
-  );
-}
-
-function TextInspector({ clip }: { clip: TextClip }) {
-  const updateClip = useEditor((s) => s.updateClip);
-  const checkpoint = useEditor((s) => s.checkpoint);
-  const st = (patch: Partial<TextStyle>, commit = false) => updateClip(clip.id, { style: { ...clip.style, ...patch } }, commit);
-
-  return (
-    <>
-      {clip.caption && <p className="hint">Subtítulo automático: los cambios de estilo se aplican a todos los subtítulos.</p>}
-      <div className="field">
-        <textarea className="input" value={clip.text} onFocus={checkpoint} onChange={(e) => updateClip(clip.id, { text: e.target.value }, false)} />
-      </div>
-      <Section title="Fuente" icon={<Type size={13} />}>
-        <div className="field">
-          <select className="input" style={{ width: '100%', fontFamily: clip.style.fontFamily }} value={clip.style.fontFamily} onChange={(e) => st({ fontFamily: e.target.value }, true)}>
-            {FONTS.map((f) => (
-              <option key={f} value={f} style={{ fontFamily: f }}>
-                {f}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="row field" style={{ gap: 4 }}>
-          <button className={`icon-btn ${clip.style.bold ? 'active' : ''}`} title="Negrita" onClick={() => st({ bold: !clip.style.bold }, true)}>
-            <Bold size={16} />
-          </button>
-          <button className={`icon-btn ${clip.style.italic ? 'active' : ''}`} title="Cursiva" onClick={() => st({ italic: !clip.style.italic }, true)}>
-            <Italic size={16} />
-          </button>
-          <button className={`icon-btn ${clip.style.uppercase ? 'active' : ''}`} title="Mayúsculas" onClick={() => st({ uppercase: !clip.style.uppercase }, true)}>
-            AA
-          </button>
-          <button className={`icon-btn ${clip.style.shadow ? 'active' : ''}`} title="Sombra" onClick={() => st({ shadow: !clip.style.shadow }, true)}>
-            S
-          </button>
-        </div>
-        <Slider label="Tamaño" value={clip.style.fontSize * 1000} min={15} max={250} onCommit={checkpoint} onChange={(v) => st({ fontSize: v / 1000 })} />
-        <div className="row">
-          <div className="field">
-            <label>Color</label>
-            <input type="color" value={clip.style.color} onFocus={checkpoint} onChange={(e) => st({ color: e.target.value })} />
-          </div>
-          <div className="field">
-            <label>Borde</label>
-            <input type="color" value={clip.style.strokeColor} onFocus={checkpoint} onChange={(e) => st({ strokeColor: e.target.value })} />
-          </div>
-        </div>
-        <Slider label="Grosor del borde" value={clip.style.strokeWidth * 100} min={0} max={40} onCommit={checkpoint} onChange={(v) => st({ strokeWidth: v / 100 })} />
-        <div className="field">
-          <label>Fondo</label>
-          <div className="row">
-            <input type="color" value={clip.style.background && clip.style.background.startsWith('#') ? clip.style.background : '#000000'} onFocus={checkpoint} onChange={(e) => st({ background: e.target.value })} />
-            <button className="btn small" onClick={() => st({ background: '' }, true)}>
-              Sin fondo
-            </button>
-          </div>
-        </div>
-      </Section>
-      <Section title="Posición y animación" icon={<Move size={13} />}>
-        <div className="row">
-          <Slider label="X" value={clip.style.x * 100} min={0} max={100} onCommit={checkpoint} onChange={(v) => st({ x: v / 100 })} />
-          <Slider label="Y" value={clip.style.y * 100} min={0} max={100} onCommit={checkpoint} onChange={(v) => st({ y: v / 100 })} />
-        </div>
-        <div className="field">
-          <label>Animación de entrada</label>
-          <div className="chips">
-            {(
-              [
-                ['none', 'Ninguna'],
-                ['pop', 'Pop'],
-                ['fade', 'Fundido'],
-                ['slide', 'Deslizar'],
-              ] as const
-            ).map(([id, label]) => (
-              <button key={id} className={`chip ${clip.animation === id ? 'active' : ''}`} onClick={() => updateClip(clip.id, { animation: id })}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </Section>
-    </>
-  );
-}
+import TextEditor from './TextEditor';
 
 export default function Inspector() {
   const selectedIds = useEditor((s) => s.selectedIds);
@@ -197,7 +89,7 @@ export default function Inspector() {
             </div>
           </div>
         )}
-        {clip && !isMediaClip(clip) && <TextInspector key={clip.id} clip={clip} />}
+        {clip && !isMediaClip(clip) && <TextEditor key={clip.id} clip={clip} />}
       </div>
     </aside>
   );

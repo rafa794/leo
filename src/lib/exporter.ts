@@ -1,4 +1,5 @@
 import { prefs } from '../store/prefs';
+import { fontsReady } from './fonts';
 import {
   AudioBufferSource,
   BufferTarget,
@@ -231,6 +232,8 @@ export async function exportVideo(
   if (!videoCodec) throw new Error('Tu navegador no puede codificar vídeo. Usa Google Chrome actualizado.');
   const audioCodec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000, quality });
 
+  await fontsReady(clips); // texts: their fonts must be loaded before the first frame is drawn
+
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -353,6 +356,7 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
   if (lost.length) throw new Error(`Faltan ${lost.length} vídeo(s): elige su carpeta en el aviso de arriba antes de exportar (${lost.map((m) => m.name).join(', ')})`);
   const current = new Map<string, FrameSource | null>();
   const pullers: FramePuller[] = [];
+  await fontsReady(clips);
   try {
     for (const l of leaves) {
       const m = media.find((x) => x.id === l.clip.mediaId);

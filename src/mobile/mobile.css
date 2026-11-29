@@ -175,3 +175,8 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .gp-cell.on .gp-mark { background: var(--accent); border-color: var(--accent); }
 .gp-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel); flex: none; }
 .gp-count { font-size: 13px; color: var(--muted); }
+
+/* keyframe button: ◆+ / ◆− */
+.m-controls .m-key { width: auto; min-width: 40px; padding: 0 6px; gap: 1px; display: inline-flex; align-items: center; }
+.m-controls .m-key svg:first-child { margin-right: -1px; }
+.m-sheet-body > .text-editor { padding: 10px 14px 14px; }

@@ -43,7 +43,9 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   const scroller = useRef<HTMLDivElement>(null);
   const userScroll = useRef(false);
   const settle = useRef<number | null>(null);
-  const pinch = useRef<{ d0: number; z0: number } | null>(null);
+  // pinch: the moment under the fingers stays under them while zooming (like on computers)
+  const pinch = useRef<{ d0: number; z0: number; t: number } | null>(null);
+  const zoomAt = useRef<{ t: number; vx: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const wrap = useRef<HTMLDivElement>(null);
   const tcFrames = usePrefs((p) => p.timecode === 'frames'); // phones: mm:ss unless Configuración asks for frames
@@ -138,11 +140,19 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   };
 
   /* ---- pinch = zoom (two fingers) · ctrl + wheel on a computer ---- */
+  // The moment under the fingers (or the mouse) stays under them, and the playhead in the middle shows whatever lands
+  // there. Before, the scroll offset stayed put in pixels while zooming, so the zoom seemed to come from anywhere.
+  const viewX = (clientX: number) => clientX - scroller.current!.getBoundingClientRect().left;
+  const timeAtView = (vx: number, z: number) => {
+    const el = scroller.current!;
+    return (el.scrollLeft + vx - el.clientWidth / 2) / z; // the content starts half a screen in (pad)
+  };
+  const wheelAnchor = useRef<{ t: number; vx: number; at: number } | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
-      pinch.current = { d0: Math.hypot(a.x - b.x, a.y - b.y), z0: zoom };
+      pinch.current = { d0: Math.hypot(a.x - b.x, a.y - b.y), z0: zoom, t: timeAtView(viewX((a.x + b.x) / 2), zoom) };
     }
   };
   const onPointerMove = (e: React.PointerEvent) => {
@@ -151,23 +161,48 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     if (pinch.current && pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomAt.current = { t: pinch.current.t, vx: viewX((a.x + b.x) / 2) }; // two fingers moving together also pan
       setZoom(Math.min(MAX_ZOOM, Math.max(minZoom, pinch.current.z0 * (d / Math.max(1, pinch.current.d0)))));
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
-    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size < 2) {
+      pinch.current = null;
+      zoomAt.current = null;
+    }
   };
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const minZoomRef = useRef(minZoom);
+  minZoomRef.current = minZoom;
   useEffect(() => {
     const el = scroller.current!;
     const wheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      setZoom((z) => Math.min(MAX_ZOOM, Math.max(minZoom, z * Math.exp(-e.deltaY * 0.01))));
+      wheelStart();
+      const vx = viewX(e.clientX);
+      const w = wheelAnchor.current; // fast wheel events keep the first moment (no drift from rounding)
+      const t = w && Math.abs(w.vx - vx) < 2 && performance.now() - w.at < 300 ? w.t : timeAtView(vx, zoomRef.current);
+      wheelAnchor.current = { t, vx, at: performance.now() };
+      zoomAt.current = { t, vx };
+      setZoom((z) => Math.min(MAX_ZOOM, Math.max(minZoomRef.current, z * Math.exp(-e.deltaY * 0.01))));
+      settleLater();
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
   }, []);
+  // after the new zoom is laid out: put the anchored moment back under the fingers (the playhead follows by scrolling)
+  useLayoutEffect(() => {
+    const a = zoomAt.current;
+    const el = scroller.current;
+    if (!a || !el) return;
+    if (!pinch.current) zoomAt.current = null;
+    el.scrollLeft = Math.max(0, pad + a.t * zoom - a.vx);
+    const t = Math.max(0, Math.min(total, el.scrollLeft / zoom));
+    if (userScroll.current) player.seek(t);
+  }, [zoom]);
 
   /* ---- trim with the handles of the selected clip ---- */
   const startTrim = (e: React.PointerEvent, clip: Clip, side: 'l' | 'r') => {

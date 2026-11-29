@@ -1,5 +1,6 @@
 import { beginSide, endSide, transitionState, transitionWindows, visibleWindow } from './transitions';
-import type { Clip, MediaClip, ProjectSettings, TextClip, Track } from '../types';
+import type { Clip, MediaClip, ProjectSettings, Track } from '../types';
+import { drawText } from './textDraw';
 import { isMediaClip } from '../types';
 import { cutout } from '../ai/segmenter';
 import { animated } from './keyframes';
@@ -342,97 +343,4 @@ function enlargeSharp(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingCo
   return true;
 }
 
-export function fontString(clip: TextClip, px: number) {
-  const s = clip.style;
-  return `${s.italic ? 'italic ' : ''}${s.bold ? '900' : '500'} ${px}px "${s.fontFamily}", sans-serif`;
-}
-
-function wrapLines(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, text: string, maxW: number) {
-  const out: string[] = [];
-  for (const para of text.split('\n')) {
-    const words = para.split(/\s+/);
-    let line = '';
-    for (const w of words) {
-      const test = line ? `${line} ${w}` : w;
-      if (ctx.measureText(test).width > maxW && line) {
-        out.push(line);
-        line = w;
-      } else line = test;
-    }
-    out.push(line);
-  }
-  return out;
-}
-
-function drawText(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, W: number, H: number, clip: TextClip, time: number): HitBox {
-  const s = clip.style;
-  const px = Math.max(4, s.fontSize * H);
-  const text = s.uppercase ? clip.text.toUpperCase() : clip.text;
-  ctx.save();
-  ctx.font = fontString(clip, px);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const lines = wrapLines(ctx, text, W * 0.9);
-  const lineH = px * 1.15;
-  const blockW = Math.max(...lines.map((l) => ctx.measureText(l).width), 1);
-  const blockH = lines.length * lineH;
-  const cx = s.x * W;
-  const cy = s.y * H;
-
-  // entrance animation
-  const local = time - clip.start;
-  let scale = 1;
-  let alpha = 1;
-  let dy = 0;
-  const AN = 0.2;
-  if (clip.animation === 'pop' && local < AN) {
-    const k = local / AN;
-    scale = 0.6 + 0.4 * (1 - Math.pow(1 - k, 3)) + Math.sin(k * Math.PI) * 0.08;
-  } else if (clip.animation === 'fade' && local < AN * 1.5) {
-    alpha = local / (AN * 1.5);
-  } else if (clip.animation === 'slide' && local < AN * 1.5) {
-    const k = 1 - Math.pow(1 - local / (AN * 1.5), 3);
-    dy = (1 - k) * px;
-    alpha = k;
-  }
-
-  ctx.globalAlpha = alpha;
-  ctx.translate(cx, cy + dy);
-  ctx.scale(scale, scale);
-
-  if (s.background) {
-    const pad = px * 0.3;
-    ctx.fillStyle = s.background;
-    const r = px * 0.2;
-    const x = -blockW / 2 - pad;
-    const y = -blockH / 2 - pad * 0.6;
-    ctx.beginPath();
-    ctx.roundRect(x, y, blockW + pad * 2, blockH + pad * 1.2, r);
-    ctx.fill();
-  }
-
-  lines.forEach((line, i) => {
-    const y = -blockH / 2 + lineH * (i + 0.5);
-    let x = 0;
-    if (s.align === 'left') x = -blockW / 2 + ctx.measureText(line).width / 2;
-    if (s.align === 'right') x = blockW / 2 - ctx.measureText(line).width / 2;
-    if (s.shadow) {
-      ctx.shadowColor = 'rgba(0,0,0,0.55)';
-      ctx.shadowBlur = px * 0.15;
-      ctx.shadowOffsetY = px * 0.05;
-    }
-    if (s.strokeWidth > 0) {
-      ctx.lineJoin = 'round';
-      ctx.miterLimit = 2;
-      ctx.lineWidth = px * s.strokeWidth;
-      ctx.strokeStyle = s.strokeColor;
-      ctx.strokeText(line, x, y);
-      ctx.shadowColor = 'transparent';
-    }
-    ctx.fillStyle = s.color;
-    ctx.fillText(line, x, y);
-    ctx.shadowColor = 'transparent';
-  });
-  ctx.restore();
-  return { clipId: clip.id, cx, cy, w: blockW + px * 0.6, h: blockH + px * 0.4, rotation: 0 };
-}
+export { fontString } from './textDraw';

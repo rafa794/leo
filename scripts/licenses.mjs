@@ -87,6 +87,29 @@ for (const l of libraries) {
 }
 
 const fluent = join(root, 'public', 'stickers', 'LICENSE-fluentui-emoji.txt');
+
+// the fonts for texts (scripts/fonts.mjs): one line per licence, with every family under it
+function fontCredits() {
+  const file = join(root, 'src', 'lib', 'fonts.json');
+  if (!existsSync(file)) return [];
+  const fonts = JSON.parse(readFileSync(file, 'utf8'));
+  const by = new Map();
+  for (const f of fonts) by.set(f.license, [...(by.get(f.license) ?? []), f.family]);
+  return [...by].map(([license, families]) => ({
+    name: `Fuentes de los textos (Google Fonts, vía Fontsource) — ${license === 'OFL-1.1' ? 'SIL Open Font License 1.1' : license}`,
+    license,
+    url: 'https://fontsource.org',
+    note: `Vienen con la app (public/fonts). ${families.join(', ')}.`,
+    // each font's copyright line, then the licence text once
+    text: (() => {
+      const texts = fonts.filter((f) => f.license === license).map((f) => join(root, 'public', 'fonts', f.id, 'LICENSE.txt')).filter((x) => existsSync(x)).map((x) => readFileSync(x, 'utf8'));
+      if (license !== 'OFL-1.1') return texts[0]?.trim() ?? ''; // Apache: the same text for all (no per-font notice)
+      const body = texts[0]?.split(/\n-{20,}/).slice(1).join('\n' + '-'.repeat(59)) ?? '';
+      const owners = texts.map((t) => t.split(/\n\s*\n/)[0].trim());
+      return `${owners.join('\n')}\n\n${license === 'OFL-1.1' ? 'This Font Software is licensed under the SIL Open Font License, Version 1.1.\n' : ''}${'-'.repeat(59)}${body}`.trim();
+    })(),
+  }));
+}
 const resources = [
   { name: 'Whisper (OpenAI) — subtítulos automáticos', license: 'MIT', url: 'https://github.com/openai/whisper', note: 'Modelos onnx-community/whisper-base, whisper-small y whisper-large-v3-turbo; se descargan la primera vez que generas subtítulos.' },
   { name: 'MediaPipe Selfie Multiclass (Google) — quitar fondo', license: 'Apache-2.0', url: 'https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter', note: 'Modelo selfie_multiclass_256x256; se descarga la primera vez que quitas el fondo.' },
@@ -94,8 +117,7 @@ const resources = [
   { name: 'MI-GAN (Picsart AI Research) — borrar objetos', license: 'MIT', url: 'https://github.com/Picsart-AI-Research/MI-GAN', note: 'Modelo migan_512_places2 convertido a ONNX con el script oficial; viene con la app (public/models/migan).' },
   { name: 'OpenCV — estabilizador', license: 'Apache-2.0', url: 'https://opencv.org' },
   { name: 'Fluent Emoji (Microsoft) — stickers', license: 'MIT', url: 'https://github.com/microsoft/fluentui-emoji', text: existsSync(fluent) ? readFileSync(fluent, 'utf8').trim() : '' },
-  { name: 'Fuentes Anton, Bebas Neue, Montserrat e Inter (Google Fonts)', license: 'OFL-1.1', url: 'https://fonts.google.com', note: 'SIL Open Font License 1.1.' },
-  { name: 'Fuente Permanent Marker (Google Fonts)', license: 'Apache-2.0', url: 'https://fonts.google.com/specimen/Permanent+Marker' },
+  ...fontCredits(),
   { name: 'Catppuccin — colores de los temas «Pastel» y «Pastel oscuro»', license: 'MIT', url: 'https://github.com/catppuccin/catppuccin' },
   { name: 'Rosé Pine — colores de los temas «Rosa» y «Noche rosa»', license: 'MIT', url: 'https://github.com/rose-pine/rose-pine-palette' },
   { name: 'Nord — colores del tema «Océano»', license: 'MIT', url: 'https://github.com/nordtheme/nord' },

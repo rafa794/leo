@@ -6,7 +6,7 @@ import {
   openProject, projectStatus, relinkFiles, relinkFolder, restoreLast, saveNow, savedFolder, setCurrentName, startAutosave, type ProjectSummary,
 } from '../lib/project';
 import { allowAccess, autoRelink, initFileAccess } from '../lib/fileAccess';
-import { hasGallery, relinkFromGallery } from '../mobile/GalleryPicker';
+import GalleryPicker, { hasGallery, relinkFromGallery, relinkPicked } from '../mobile/GalleryPicker';
 import { openLicenses } from './LicensesDialog';
 import { getLang, t } from '../i18n';
 
@@ -38,6 +38,7 @@ export default function ProjectBar() {
   const [name, setName] = useState<string | null>(null);
   const [folder, setFolder] = useState<{ name: string; reopen: () => Promise<number> } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pickMissing, setPickMissing] = useState(false); // Android: Leo's gallery to pick the missing videos
   useEditor((s) => s.media); // re-render when media changes (missing banner)
   const fileRef = useRef<HTMLInputElement>(null);
   const relinkRef = useRef<HTMLInputElement>(null);
@@ -127,10 +128,24 @@ export default function ProjectBar() {
         <div className="missing-banner">
           <TriangleAlert size={15} />
           <span>
-            {missing.length === 1 ? 'Falta' : 'Faltan'} <b>{missing.length}</b> vídeo{missing.length > 1 ? 's' : ''} de cámara (no se copian dentro del proyecto para no ocupar GB). Elige la carpeta donde están:
+            {hasGallery
+              ? `${missing.length === 1 ? 'Falta 1 vídeo grande' : `Faltan ${missing.length} vídeos grandes`} (no se copian dentro del proyecto para no ocupar GB). Recupéralos de tu galería:`
+              : `${missing.length === 1 ? 'Falta 1 vídeo' : `Faltan ${missing.length} vídeos`} de cámara (no se copian dentro del proyecto para no ocupar GB). Elige la carpeta donde están:`}
           </span>
-          {hasGallery && missing.some((m) => m.sourceUri) && (
-            <button className="btn small primary" disabled={busy} onClick={() => run(async () => report(await relinkFromGallery()))} title="Los vuelve a coger de la galería del móvil, sin buscarlos">
+          {hasGallery && (
+            <button
+              className="btn small primary"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const n = await relinkFromGallery();
+                  // not found by itself (renamed, or in another app's folder): pick them in Leo's gallery
+                  if (missingMedia().length) setPickMissing(true);
+                  if (n) report(n);
+                })
+              }
+              title="Los busca en la galería del móvil por su nombre"
+            >
               <FolderOpen size={13} /> Recuperar vídeos
             </button>
           )}
@@ -149,7 +164,7 @@ export default function ProjectBar() {
               <FolderSearch size={13} /> Elegir carpeta…
             </button>
           )}
-          <button className="btn small" disabled={busy} onClick={() => relinkRef.current?.click()}>
+          <button className="btn small" disabled={busy} onClick={() => (hasGallery ? setPickMissing(true) : relinkRef.current?.click())}>
             Elegir archivos…
           </button>
           <input
@@ -163,8 +178,23 @@ export default function ProjectBar() {
               e.target.value = '';
             }}
           />
-          <span className="hint">{missing.slice(0, 4).map((m) => m.name).join(', ')}{missing.length > 4 ? '…' : ''}</span>
+          <span className="hint" translate="no">{missing.slice(0, 4).map((m) => m.name).join(', ')}{missing.length > 4 ? '…' : ''}</span>
         </div>
+      )}
+      {pickMissing && (
+        <GalleryPicker
+          title="Elige los vídeos que faltan"
+          initialTab="video"
+          onCancel={() => setPickMissing(false)}
+          onSystemPicker={() => {
+            setPickMissing(false);
+            relinkRef.current?.click();
+          }}
+          onPick={(uris) => {
+            setPickMissing(false);
+            void run(async () => report(await relinkPicked(uris)));
+          }}
+        />
       )}
 
       {open && (
