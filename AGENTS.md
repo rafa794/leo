@@ -153,6 +153,11 @@ tests/unit, tests/app     Vitest and Playwright suites
   enlarged with AMD FSR 1 (EASU + RCAS, MIT, `lib/upscale.ts`), only the visible part (`enlargeSharp` in `render.ts`
   maps the canvas corners back through the context's transform). Same in preview and export; falls back to the plain
   picture without WebGL2. The AI upscaler idea (Real-ESRGAN as a background job) is parked: too slow on CPUs.
+- **Speed keeps the pitch** (like CapCut): `clip.changePitch` ("Cambiar tono del audio", off by default). Preview:
+  `<video>.preservesPitch`; voice-effect preview and the export mix: WSOLA in `lib/timeStretch.ts` (40 ms grains,
+  ±8 ms similarity search on a decimated mono copy; ~0.3 s per minute of stereo).
+- CSS variables in `styles.css :root` must hold real values: `--x: var(--x)` is invalid and silently made every
+  progress bar transparent in the default theme (0.1.3–0.1.5).
 - **Trackpad twist** sticks at 0° / 90° / 180° only within ±1° (`TWIST_SNAP`): ±4° made it jump from 0° to 4.4°.
 - **Phone keyframes**: diamonds are drawn on every clip in `MobileTimeline`; on the selected clip tap = go there + menu,
   drag = move (whole frames). Desktop timeline zoom keeps the moment under the pointer (pinch / ⌘+wheel) or the

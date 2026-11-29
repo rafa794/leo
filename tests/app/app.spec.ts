@@ -857,3 +857,45 @@ test('sharpness when enlarging (FSR): a zoomed-in clip comes out crisper, same p
   await escala.locator('.num input').fill(before);
   await escala.locator('.num input').press('Enter');
 });
+
+test('speed keeps the voice pitch (unless "Cambiar tono del audio"); export with a sped-up clip; the progress bar shows', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const clip = page.locator('.tl-track.main .tl-clip').first();
+  const b = (await clip.boundingBox())!;
+  await clip.click({ position: { x: b.width / 2, y: b.height - 6 } });
+  await page.locator('.main-tabs [data-main-tab="speed"]').click();
+  const pitch = page.locator('[data-toggle="changePitch"]');
+  await expect(pitch).toBeVisible();
+  await expect(pitch).not.toHaveClass(/\bon\b/); // off by default = same pitch
+  await pitch.click();
+  await expect(pitch).toHaveClass(/\bon\b/);
+  await pitch.click();
+  await expect(pitch).not.toHaveClass(/\bon\b/);
+  await page.locator('.chips .chip', { hasText: /^1\.5x$/ }).click();
+  // progress bars are really drawn (with the default theme their colour was invalid: transparent)
+  const fill = await page.evaluate(() => {
+    const p = document.createElement('div');
+    p.className = 'progress';
+    const d = document.createElement('div');
+    p.appendChild(d);
+    document.body.appendChild(p);
+    const bg = getComputedStyle(d).backgroundImage;
+    p.remove();
+    return bg;
+  });
+  expect(fill).toMatch(/gradient\(.*rgb/);
+  // export it: the stretched sound is mixed in
+  const done = await page.locator('.export-jobs .ej-row.done').count();
+  await page.locator('.topbar .btn.primary').click();
+  await page.locator('.modal input.input').first().fill('orion-speed');
+  await page.locator('.modal .btn.primary').click();
+  await expect(page.locator('.export-jobs .ej-row.done')).toHaveCount(done + 1, { timeout: 90_000 });
+  await expect.poll(() => {
+    try {
+      return statSync(join(downloads, 'orion-speed.mp4')).size;
+    } catch {
+      return 0;
+    }
+  }, { timeout: 15_000 }).toBeGreaterThan(10_000);
+  await page.keyboard.press('Meta+z');
+});

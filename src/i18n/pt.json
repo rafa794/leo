@@ -1010,5 +1010,8 @@
   "Curva (añade otro fotograma clave antes)": "Curva (adicione outro quadro-chave antes)",
   "Nitidez al ampliar": "Nitidez ao ampliar",
   "Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.": "Quando um vídeo ou uma foto aparece maior que a sua resolução (muito zoom, ou um vídeo 720p num projeto 4K), é ampliado com AMD FSR 1: bordas limpas e um pouco mais de nitidez, sem esperas. Igual na pré-visualização e no vídeo exportado.",
-  "Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar": "Quadro-chave — clique: selecionar (⌫ exclui) · arrastar: mover · clique direito: curva ou excluir"
+  "Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar": "Quadro-chave — clique: selecionar (⌫ exclui) · arrastar: mover · clique direito: curva ou excluir",
+  "Cambiar tono del audio": "Mudar o tom do áudio",
+  "La voz sube o baja de tono con la velocidad (más rápido = más aguda).": "A voz sobe ou desce de tom com a velocidade (mais rápido = mais aguda).",
+  "Apagado: la voz mantiene su tono al acelerar o ralentizar.": "Desligado: a voz mantém o tom ao acelerar ou desacelerar."
 }

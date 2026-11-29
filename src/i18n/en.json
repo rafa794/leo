@@ -1017,5 +1017,8 @@
   "Curva (añade otro fotograma clave antes)": "Curve (add another keyframe before this one)",
   "Nitidez al ampliar": "Sharpness when enlarging",
   "Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.": "When a video or photo is shown bigger than its resolution (zoomed in a lot, or a 720p video in a 4K project), it is enlarged with AMD FSR 1: clean edges and a bit more sharpness, no waiting. The same in the preview and the exported video.",
-  "Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar": "Keyframe — click: select (⌫ deletes it) · drag: move · right click: curve or delete"
+  "Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar": "Keyframe — click: select (⌫ deletes it) · drag: move · right click: curve or delete",
+  "Cambiar tono del audio": "Change audio pitch",
+  "La voz sube o baja de tono con la velocidad (más rápido = más aguda).": "The voice goes up or down in pitch with the speed (faster = higher).",
+  "Apagado: la voz mantiene su tono al acelerar o ralentizar.": "Off: the voice keeps its pitch when sped up or slowed down."
 }

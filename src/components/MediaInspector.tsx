@@ -169,9 +169,9 @@ function Group({ title, clip, paths, onReset, children, right }: { title: string
   );
 }
 
-function Toggle({ on, title, hint, onClick, badge }: { on: boolean; title: string; hint?: string; onClick: () => void; badge?: string }) {
+function Toggle({ id, on, title, hint, onClick, badge }: { id?: string; on: boolean; title: string; hint?: string; onClick: () => void; badge?: string }) {
   return (
-    <div className={`toggle ${on ? 'on' : ''}`} style={{ marginBottom: 10 }} onClick={onClick}>
+    <div className={`toggle ${on ? 'on' : ''}`} data-toggle={id} style={{ marginBottom: 10 }} onClick={onClick}>
       <div>
         <div style={{ fontWeight: 600 }}>
           {title} {badge && <span className="badge">{badge}</span>}
@@ -802,6 +802,15 @@ function SpeedTab({ clip }: { clip: MediaClip }) {
           </b>
         </div>
         <p className="hint">0.5x o 0.25x = cámara lenta para repetir el gol. 2x–10x para resumir jugadas largas.</p>
+        {(clip.type === 'audio' || media?.hasAudio) && (
+          <Toggle
+            id="changePitch"
+            on={!!clip.changePitch}
+            title="Cambiar tono del audio"
+            hint={clip.changePitch ? 'La voz sube o baja de tono con la velocidad (más rápido = más aguda).' : 'Apagado: la voz mantiene su tono al acelerar o ralentizar.'}
+            onClick={() => store.updateClip(clip.id, { changePitch: !clip.changePitch })}
+          />
+        )}
       </Group>
     </>
   );
@@ -1184,7 +1193,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
     <>
       <div className="main-tabs" hidden={!!only}>
         {tabs.map(([id, label]) => (
-          <button key={id} className={active === id ? 'active' : ''} onClick={() => setMain(id)}>
+          <button key={id} className={active === id ? 'active' : ''} data-main-tab={id} onClick={() => setMain(id)}>
             {label}
           </button>
         ))}

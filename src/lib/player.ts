@@ -8,9 +8,12 @@ const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse
 import { onSegmenterChange } from '../ai/segmenter';
 import { flattenLeaves, leafGain, type Leaf } from './timeline';
 import { getPreviewFx, onFxReady } from '../ai/voice';
+import { stretchBuffer } from './timeStretch';
 import { prefs, usePrefs } from '../store/prefs';
 
-type FxVoice = { node: AudioBufferSourceNode; gain: GainNode; startCtx: number; offset: number; rate: number; buffer: AudioBuffer };
+/** `offset` / `rate` are in the played buffer's seconds; `k` = its seconds per source second (1, or 1 / speed when
+ * the sound was stretched to keep its pitch); `buffer` = the processed sound it was made from. */
+type FxVoice = { node: AudioBufferSourceNode; gain: GainNode; startCtx: number; offset: number; rate: number; k: number; buffer: AudioBuffer };
 
 /**
  * Real-time preview. Uses one <video>/<audio> element per playable leaf clip, kept in sync with
@@ -232,18 +235,31 @@ class PreviewEngine {
     for (const key of [...this.fxVoices.keys()]) this.stopFxVoice(key);
   }
 
+  private stretched = new WeakMap<AudioBuffer, { rate: number; buf: AudioBuffer }>();
+  /** The processed sound stretched to this speed with the same pitch (made once per sound and speed). */
+  private stretchedFx(buffer: AudioBuffer, rate: number, ctx: AudioContext) {
+    let s = this.stretched.get(buffer);
+    if (!s || s.rate !== rate) {
+      s = { rate, buf: stretchBuffer(buffer, rate, (c, n, sr) => ctx.createBuffer(c, n, sr)) };
+      this.stretched.set(buffer, s);
+    }
+    return s.buf;
+  }
+
   /** Plays the processed (voice effect) audio for a leaf through Web Audio. */
   private syncFx(leaf: Leaf, buffer: AudioBuffer, bufFrom: number, desired: number, vol: number) {
     const ctx = this.audioCtx;
     if (!ctx) return;
-    const offset = desired - bufFrom;
+    const offset = desired - bufFrom; // source seconds into the processed sound
+    // sped up / slowed down: the same pitch unless "Cambiar tono del audio"
+    const keep = Math.abs(leaf.rate - 1) > 1e-3 && !leaf.clip.changePitch;
     let v = this.fxVoices.get(leaf.key);
-    if (v && v.buffer !== buffer) {
+    if (v && (v.buffer !== buffer || (v.k !== 1) !== keep)) {
       this.stopFxVoice(leaf.key);
       v = undefined;
     }
     if (v) {
-      const pos = v.offset + (ctx.currentTime - v.startCtx) * v.rate;
+      const pos = (v.offset + (ctx.currentTime - v.startCtx) * v.rate) / v.k;
       if (Math.abs(pos - offset) > 0.3) {
         this.stopFxVoice(leaf.key);
         v = undefined;
@@ -251,13 +267,15 @@ class PreviewEngine {
     }
     if (!v) {
       if (offset < 0 || offset >= buffer.duration) return;
+      const play = keep ? this.stretchedFx(buffer, leaf.rate, ctx) : buffer;
+      const k = keep ? 1 / leaf.rate : 1;
       const node = ctx.createBufferSource();
-      node.buffer = buffer;
-      node.playbackRate.value = leaf.rate;
+      node.buffer = play;
+      node.playbackRate.value = keep ? 1 : leaf.rate;
       const gain = ctx.createGain();
       node.connect(gain).connect(ctx.destination);
-      node.start(0, offset);
-      v = { node, gain, startCtx: ctx.currentTime, offset, rate: leaf.rate, buffer };
+      node.start(0, offset * k);
+      v = { node, gain, startCtx: ctx.currentTime, offset: offset * k, rate: keep ? 1 : leaf.rate, k, buffer };
       this.fxVoices.set(leaf.key, v);
     }
     v.gain.gain.value = vol;
@@ -286,6 +304,10 @@ class PreviewEngine {
       const holding = raw !== desired; // a transition past the footage's end / before its start: keep that frame
       const rate = Math.min(16, Math.max(0.0625, leaf.rate));
       if (!playing && el.playbackRate !== rate) el.playbackRate = rate;
+      // the browser keeps the voice's pitch at other speeds, unless "Cambiar tono del audio"
+      const keepPitch = !leaf.clip.changePitch;
+      const pm = el as HTMLMediaElement & { preservesPitch?: boolean };
+      if (pm.preservesPitch !== keepPitch) pm.preservesPitch = keepPitch;
       const vol = Math.min(1, Math.max(0, leafGain(leaf, time)));
       el.volume = vol;
 

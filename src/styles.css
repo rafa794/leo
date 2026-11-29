@@ -15,8 +15,8 @@
   --caption: #b8873a;
   /* themes (lib/themes.ts) set all of these */
   --on-accent: #001318; /* text on accent-coloured buttons */
-  --accent-hover: var(--accent-hover);
-  --grad-2: var(--grad-2); /* second colour of the accent gradients */
+  --accent-hover: #5ee6f7;
+  --grad-2: #a855f7; /* second colour of the accent gradients (progress bars, logo, badges) */
   --hi: #ffffff; /* playhead, selection frame, grips: the most visible mark on the background */
   --hi-contrast: #000000; /* what's drawn on top of --hi */
   --key: #fde047; /* keyframes */

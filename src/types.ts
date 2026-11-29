@@ -165,6 +165,8 @@ export interface MediaClip extends BaseClip {
   audioFx?: AudioFx;
   trimStart: number; // seconds inside the source
   speed: number;
+  /** "Cambiar tono del audio": the voice goes up / down with the speed (off = same pitch, like other editors) */
+  changePitch?: boolean;
   volume: number; // 0..2
   fadeIn: number;
   fadeOut: number;
