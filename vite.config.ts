@@ -64,7 +64,11 @@ function dropTestMedia(): Plugin {
 export default defineConfig({
   plugins: [react(), downloadProxy(), dropTestMedia()],
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version) },
-  server: { port: 5173 },
+  server: {
+    port: 5173,
+    // build output (installers, the Android project, the website): building them must not reload the open editor
+    watch: { ignored: ['**/release/**', '**/android/**', '**/site-dist/**', '**/dist/**', '**/test-results/**'] },
+  },
   optimizeDeps: { exclude: ['@huggingface/transformers'] },
   worker: { format: 'es' },
 });

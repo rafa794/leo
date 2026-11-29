@@ -18,10 +18,16 @@ import type { CacheOut } from './scrubCache.worker';
 // Picture width: the preview quality picked in Configuración, or (Automática) what this device can take
 // (deviceTier.ts). Measured on a Galaxy S22 with 4K HEVC: reading one picture takes 7 ms at 640 px, 9.5 ms at 854,
 // 14 at 1080 — a 30-a-second drag has 33 ms per picture.
-const WIDTHS = { high: 854, medium: 640, low: 480 } as const;
+// Computers draw the preview much bigger (and decode much faster): bigger, less compressed pictures, so a fast drag
+// looks almost as sharp as the paused frame (854 px at 60 % looked soft on a 1440 px wide preview).
+const PHONE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const WIDTHS = PHONE ? ({ high: 854, medium: 640, low: 480 } as const) : ({ high: 1280, medium: 854, low: 640 } as const);
+const ALL_WIDTHS = [1280, 854, 640, 480]; // every size a cache may have been made at (to find / delete old ones)
+const QUALITY = PHONE ? 0.6 : 0.8; // WebP
 const widthFor = () => {
   const q = prefs().previewQuality;
-  return WIDTHS[q === 'auto' ? (deviceTier() ?? 'medium') : q];
+  // Automática: computers always the biggest; phones what they can take (measured, deviceTier.ts)
+  return WIDTHS[q === 'auto' ? (PHONE ? (deviceTier() ?? 'medium') : 'high') : q];
 };
 const baseOf = (key: string) => key.replace(/-\d+$/, '');
 const active = new Map<string, string>(); // a video's key → the key of the cache in use (it includes the width)
@@ -132,7 +138,7 @@ const building = new Map<string, string>(); // a video's key → the cache being
 
 async function removeOtherSizes(base: string, keep: string) {
   const dir = await opfs().catch(() => null);
-  for (const w of Object.values(WIDTHS)) {
+  for (const w of ALL_WIDTHS) {
     const key = `${base}-${w}`;
     if (key === keep) continue;
     states.delete(key);
@@ -147,7 +153,7 @@ async function ensure(m: MediaItem) {
   const file = m.file;
   const base = cacheKey(file);
   // Automática: how big the pictures can be on this device (measured once, see deviceTier.ts)
-  if (prefs().previewQuality === 'auto') await ensureMeasured(file, m.width, m.height);
+  if (PHONE && prefs().previewQuality === 'auto') await ensureMeasured(file, m.width, m.height);
   const width = widthFor();
   const want = `${base}-${width}`;
   if (asked.has(want)) return;
@@ -161,7 +167,7 @@ async function ensure(m: MediaItem) {
   }
   // meanwhile, one made before at another size keeps the drag smooth
   if (!active.has(base) || states.get(active.get(base)!)?.kind !== 'ready') {
-    for (const w of Object.values(WIDTHS)) {
+    for (const w of ALL_WIDTHS) {
       const old = await loadIndex(`${base}-${w}`);
       if (old) {
         states.set(`${base}-${w}`, { kind: 'ready', index: old });
@@ -180,7 +186,7 @@ async function ensure(m: MediaItem) {
   building.set(base, want);
   if (!active.has(base)) active.set(base, want);
   states.set(want, { kind: 'building' });
-  getWorker().postMessage({ type: 'build', key: want, file, width, perSecond: PER_SECOND, maxPictures: MAX_PICTURES, prefix: PREFIX });
+  getWorker().postMessage({ type: 'build', key: want, file, width, quality: QUALITY, perSecond: PER_SECOND, maxPictures: MAX_PICTURES, prefix: PREFIX });
 }
 
 let started = false;

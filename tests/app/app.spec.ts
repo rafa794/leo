@@ -604,6 +604,10 @@ test('settings: open from the gear, options apply at once and are remembered', a
     await page.locator(`.set-tabs [data-tab="${t}"]`).click();
     await expect(page.locator('.set-row').first()).toBeVisible();
   }
+  // computers: preview quality choices are here too, and Automática says it uses the full quality
+  await page.locator('.set-tabs [data-tab="performance"]').click();
+  await expect(page.locator('[data-pref="previewQuality"] button')).toHaveCount(4);
+  await expect(page.getByTestId('tier-note')).toBeVisible();
   await page.locator('.set-tabs [data-tab="storage"]').click();
   await expect(page.locator('[data-size="total"]')).not.toHaveText('…');
   // themes: picking one recolours the whole app at once (and the gear stays reachable, not under "Proyectos")
@@ -661,4 +665,195 @@ test('the playhead sticks to clip edges while dragging it (magnet)', async () =>
   await page.mouse.move(second!.x + 60, y, { steps: 4 });
   await expect(page.locator('.snap-line')).toHaveCount(0);
   await page.mouse.up();
+});
+
+test('timeline zoom keeps the pointer (pinch) or the playhead (keys, slider) in place', async () => {
+  const clip = page.locator('.tl-track.main .tl-clip').nth(1);
+  const at = (await clip.boundingBox())!;
+  const ruler = (await page.locator('.tl-ruler').boundingBox())!;
+  // pinch / ⌘+wheel over the second clip's start: that moment stays under the pointer
+  await page.mouse.move(at.x + 3, at.y + at.height / 2);
+  await page.keyboard.down('Meta');
+  await page.mouse.wheel(0, -60);
+  await page.keyboard.up('Meta');
+  await expect.poll(async () => (await clip.boundingBox())!.width).toBeGreaterThan(at.width * 1.3);
+  // the pointer is still over the same moment of the clip (3 px in before → 3 px × the zoom now)
+  const b = (await clip.boundingBox())!;
+  expect(Math.abs(at.x + 3 - b.x - (3 * b.width) / at.width)).toBeLessThan(2);
+  // + / − keys: the playhead stays where it is
+  await page.mouse.click(at.x + 40, ruler.y + ruler.height / 2);
+  const ph = (await page.locator('.playhead').boundingBox())!.x;
+  const w0 = (await clip.boundingBox())!.width;
+  await page.keyboard.press('=');
+  await expect.poll(async () => (await clip.boundingBox())!.width).toBeGreaterThan(w0 * 1.1);
+  expect(Math.abs((await page.locator('.playhead').boundingBox())!.x - ph)).toBeLessThan(3);
+  await page.keyboard.press('-');
+  await page.keyboard.press('-');
+  expect(Math.abs((await page.locator('.playhead').boundingBox())!.x - ph)).toBeLessThan(3);
+  await page.locator(".tl-toolbar .spacer + button").click();
+});
+
+test("the selected clip's grips win over the next clip and a transition on the cut", async () => {
+  const first = page.locator('.tl-track.main .tl-clip').first();
+  await first.click();
+  await expect(first).toHaveClass(/selected/);
+  const b = (await first.boundingBox())!;
+  // the right grip sticks out 10 px over the next clip: the next clip's left grip must not take the click
+  const hit = await page.evaluate(([x, y]) => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    return el?.classList.contains('handle') && el.classList.contains('r') && el.parentElement?.classList.contains('selected');
+  }, [b.x + b.width + 5, b.y + b.height / 2]);
+  expect(hit).toBe(true);
+  await page.keyboard.press('Escape');
+});
+
+test('keyframes: right click a diamond → how the movement arrives at it (ease in / out…) or delete it', async () => {
+  const clip = page.locator('.tl-track.main .tl-clip').first();
+  const b = (await clip.boundingBox())!;
+  const ruler = (await page.locator('.tl-ruler').boundingBox())!;
+  const y = ruler.y + ruler.height / 2;
+  await clip.click({ position: { x: b.width / 2, y: b.height - 6 } });
+  await expect(clip).toHaveClass(/selected/);
+  await page.mouse.click(b.x + b.width * 0.2, y);
+  await page.locator('.kbtns .kb').first().click();
+  await page.mouse.click(b.x + b.width * 0.7, y);
+  await page.locator('.kbtns .kb').first().click();
+  const marks = clip.locator('.kf');
+  await expect(marks).toHaveCount(2);
+  // the second diamond: how the movement from the first one arrives at it (CapCut)
+  await marks.last().click({ button: 'right' });
+  await expect(page.locator('.ctx-menu .ctx-header')).toBeVisible();
+  await page.locator('.ctx-menu .ctx-item').nth(1).click(); // Desaceleración
+  await expect(clip.locator('.kf.eased')).toHaveCount(1);
+  await marks.last().click({ button: 'right' });
+  await expect(page.locator('.ctx-menu .ctx-item').nth(1).locator('svg')).toHaveCount(1); // ✓ on the chosen one
+  await page.keyboard.press('Escape');
+  // nothing arrives at the first diamond: its curves are off
+  await marks.first().click({ button: 'right' });
+  await expect(page.locator('.ctx-menu .ctx-item').first()).toBeDisabled();
+  await page.keyboard.press('Escape');
+  // click a diamond = it's picked: ⌫ deletes that keyframe, not the clip
+  const clipsBefore = await page.locator('.tl-clip').count();
+  await marks.first().click();
+  await expect(clip.locator('.kf.picked')).toHaveCount(1);
+  await page.keyboard.press('Backspace');
+  await expect(marks).toHaveCount(1);
+  expect(await page.locator('.tl-clip').count()).toBe(clipsBefore);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Meta+z');
+  await expect(marks).toHaveCount(0);
+});
+
+test('phone: keyframes show on the clip; tap one = its curve menu, drag = move it', async () => {
+  await page.setViewportSize({ width: 412, height: 900 });
+  // the phone editor starts at its home screen: open the project we were editing (the newest)
+  await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
+  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  // finished exports listed at the bottom would cover the timeline: clear them (their × buttons)
+  const jobs = page.locator('.export-jobs .ej-row .icon-btn.sm');
+  while (await jobs.count()) await jobs.last().click();
+  const head = (await page.locator('.mt-playhead').boundingBox())!;
+  const clip = page.locator('.mt-row.main .mt-clip').first();
+  await expect(clip).toBeVisible();
+  // slide the timeline so the playhead (the middle of the screen) is a bit inside the first clip
+  const c0 = (await clip.boundingBox())!;
+  await page.locator('.mt').evaluate((el, dx) => {
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+    el.scrollLeft += dx;
+    window.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
+  }, c0.x + 30 - head.x);
+  await page.waitForTimeout(400);
+  const cb = (await clip.boundingBox())!;
+  await clip.click({ position: { x: head.x - cb.x - 10, y: cb.height - 8 } });
+  await expect(clip).toHaveClass(/sel/);
+  const diamondBtn = page.locator('button.icon-btn:has(svg.lucide-diamond)');
+  await diamondBtn.click();
+  await page.locator('.mt').evaluate((el) => {
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }));
+    el.scrollLeft += 50;
+    window.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
+  });
+  await page.waitForTimeout(400);
+  await diamondBtn.click();
+  const marks = clip.locator('.mt-kf');
+  await expect(marks).toHaveCount(2);
+  // tap the second diamond: the playhead goes there and its menu opens with the curves (how it arrives there)
+  const k0 = (await marks.last().boundingBox())!;
+  await page.mouse.click(k0.x + k0.width / 2, k0.y + k0.height / 2);
+  await expect(page.locator('.ctx-menu .ctx-header')).toBeVisible();
+  await page.locator('.ctx-menu .ctx-item').first().click(); // Aceleración
+  await expect(clip.locator('.mt-kf.eased')).toHaveCount(1);
+  // drag the second one: it moves (and keeps being a keyframe)
+  const k1 = marks.last();
+  const t1 = Number(await k1.getAttribute('data-key-time'));
+  const kb = (await k1.boundingBox())!;
+  await page.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(kb.x + kb.width / 2 + 30, kb.y + kb.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await marks.last().getAttribute('data-key-time'))).toBeGreaterThan(t1 + 0.1);
+  await expect(page.locator('.ctx-menu')).toHaveCount(0); // a drag is not a tap
+  for (let i = 0; i < 4; i++) await page.locator('[title="Deshacer"], [title="Undo"]').first().click();
+  await expect(marks).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+test('sharpness when enlarging (FSR): a zoomed-in clip comes out crisper, same picture, and it can be turned off', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const clip = page.locator('.tl-track.main .tl-clip').first();
+  const b = (await clip.boundingBox())!;
+  const ruler = (await page.locator('.tl-ruler').boundingBox())!;
+  await clip.click({ position: { x: b.width / 2, y: b.height - 6 } });
+  await page.mouse.click(b.x + b.width / 2, ruler.y + ruler.height / 2);
+  const escala = page.locator('.panel.right .prop').filter({ has: page.locator('.prop-head span', { hasText: /^(Escala|Scale)$/ }) }).first();
+  const before = await escala.locator('.num input').inputValue();
+  await escala.locator('.num input').fill('400');
+  await escala.locator('.num input').press('Enter');
+  await page.waitForTimeout(500);
+  // the preview's pixels (kept in the page), and how much detail (edges) they have
+  const snap = () =>
+    page.evaluate(() => {
+      const c = document.querySelector('.canvas-wrap canvas') as HTMLCanvasElement;
+      const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      const w = window as unknown as { __snaps?: Uint8ClampedArray[] };
+      (w.__snaps ??= []).push(d);
+      let g = 0;
+      for (let y = 0; y < c.height - 1; y += 2)
+        for (let x = 0; x < c.width - 1; x += 2) {
+          const i = (y * c.width + x) * 4;
+          g += Math.abs(d[i + 1] - d[i + 5]) + Math.abs(d[i + 1] - d[i + c.width * 4 + 1]);
+        }
+      return g;
+    });
+  const setSharp = async (on: boolean) => {
+    await page.locator('.topbar .settings-btn').click();
+    await page.locator('.set-tabs [data-tab="performance"]').click();
+    const sw = page.locator('[data-pref="sharpZoom"]');
+    if ((await sw.getAttribute('aria-checked')) !== String(on)) await sw.click();
+    await expect(sw).toHaveAttribute('aria-checked', String(on));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+  };
+  await setSharp(true);
+  const sharp = await snap();
+  await setSharp(false);
+  const plain = await snap();
+  await setSharp(true);
+  const diff = await page.evaluate(() => {
+    const [a, b] = (window as unknown as { __snaps: Uint8ClampedArray[] }).__snaps.slice(-2);
+    let sum = 0;
+    let changed = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+      sum += d;
+      if (d > 6) changed++;
+    }
+    return { mean: sum / (a.length / 4) / 3, changed: changed / (a.length / 4) };
+  });
+  expect(diff.changed).toBeGreaterThan(0.002); // FSR really drew it
+  expect(diff.mean).toBeLessThan(6); // …and it's the same picture (not flipped, not shifted)
+  expect(sharp).toBeGreaterThan(plain); // with crisper edges
+  // Escape (closing Configuración) also unselected the clip: select it again to put its scale back
+  await clip.click({ position: { x: b.width / 2, y: b.height - 6 } });
+  await escala.locator('.num input').fill(before);
+  await escala.locator('.num input').press('Enter');
 });

@@ -1,4 +1,4 @@
-import type { Key, KeyTracks, MediaClip } from '../types';
+import type { Ease, Key, KeyTracks, MediaClip } from '../types';
 
 /**
  * Keyframes for ANY numeric setting of a clip ("fotogramas clave").
@@ -36,6 +36,24 @@ export function withPath<T>(obj: T, path: string, v: unknown): T {
 
 const geometric = (path: string) => path === 'transform.scale';
 
+/** The curves offered on a keyframe (CapCut's names). `undefined` = Lineal. */
+export const EASES: { id: Ease | undefined; label: string }[] = [
+  { id: 'in', label: 'Aceleración' },
+  { id: 'out', label: 'Desaceleración' },
+  { id: 'inout', label: 'Aceleración y desaceleración' },
+  { id: undefined, label: 'Lineal' },
+];
+
+/** 0…1 → 0…1 along the curve (cubic: clearly visible, still smooth). */
+export function ease(u: number, e?: Ease): number {
+  if (e === 'in') return u * u * u;
+  if (e === 'out') return 1 - (1 - u) ** 3;
+  if (e === 'inout') return u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+  return u;
+}
+/** The same movement played backwards (reversed clips): speeding up becomes slowing down. */
+export const flipEase = (e?: Ease): Ease | undefined => (e === 'in' ? 'out' : e === 'out' ? 'in' : e);
+
 export function interp(keys: Key[], s: number, path = ''): number {
   if (s <= keys[0].t) return keys[0].v;
   const last = keys[keys.length - 1];
@@ -49,7 +67,7 @@ export function interp(keys: Key[], s: number, path = ''): number {
   }
   const a = keys[lo];
   const b = keys[hi];
-  const u = (s - a.t) / (b.t - a.t || 1);
+  const u = ease((s - a.t) / (b.t - a.t || 1), b.e); // the curve belongs to the key it arrives at
   // zooms feel even when the scale changes geometrically
   if (geometric(path) && a.v > 0 && b.v > 0) return a.v * Math.pow(b.v / a.v, u);
   return a.v + (b.v - a.v) * u;
@@ -114,8 +132,10 @@ export const visibleKeyTimes = keyTimes;
 export const hasKeyAt = (c: MediaClip, path: string, s: number) => !!c.keyframes?.[path]?.some((k) => Math.abs(k.t - s) < KF_EPS);
 
 function upsert(keys: Key[] | undefined, k: Key, eps = KF_EPS): Key[] {
+  const old = keys?.find((x) => Math.abs(x.t - k.t) < eps);
   const out = (keys ?? []).filter((x) => Math.abs(x.t - k.t) >= eps);
-  out.push(k);
+  // changing the value of a keyframe keeps its curve
+  out.push(old?.e && !k.e ? { ...k, e: old.e } : k);
   return out.sort((a, b) => a.t - b.t);
 }
 
@@ -175,9 +195,51 @@ export function moveKeys(c: MediaClip, from: number, to: number): MediaClip {
     const moving = keys.filter((k) => Math.abs(k.t - from) < KF_EPS);
     if (!moving.length) continue;
     const rest = keys.filter((k) => Math.abs(k.t - from) >= KF_EPS && Math.abs(k.t - to) >= KF_EPS);
-    out = setTrack(out, p, [...rest, ...moving.map((k) => ({ t: to, v: k.v }))].sort((a, b) => a.t - b.t));
+    out = setTrack(out, p, [...rest, ...moving.map((k) => ({ ...k, t: to }))].sort((a, b) => a.t - b.t));
   }
   return out;
+}
+
+/** The curve of the keyframe(s) at source time s (how the movement from the previous keyframe arrives there). */
+export function easeAt(c: MediaClip, s: number): Ease | undefined {
+  for (const [, keys] of tracksOf(c)) {
+    const k = keys.find((x) => Math.abs(x.t - s) < KF_EPS);
+    if (k?.e) return k.e;
+  }
+  return undefined;
+}
+
+/** Is there a keyframe before source time s (so a curve arriving at s has somewhere to come from)? */
+export const hasKeyBefore = (c: MediaClip, s: number) => liveTracks(c).some(([, ks]) => ks.some((k) => Math.abs(k.t - s) < KF_EPS) && ks.some((k) => k.t < s - KF_EPS));
+
+/** Set the curve of every keyframe at source time s (all properties of that diamond). */
+export function setEaseAt(c: MediaClip, s: number, e: Ease | undefined): MediaClip {
+  let out = c;
+  for (const [p, keys] of tracksOf(c)) {
+    if (!keys.some((k) => Math.abs(k.t - s) < KF_EPS)) continue;
+    out = setTrack(
+      out,
+      p,
+      keys.map((k) => {
+        if (Math.abs(k.t - s) >= KF_EPS) return k;
+        const { e: _old, ...rest } = k;
+        return e ? { ...rest, e } : rest;
+      }),
+    );
+  }
+  return out;
+}
+
+/** Keys of a stretch of footage played backwards, placed with `place` (source time → new source time). */
+export function reverseKeys(keys: Key[], place: (t: number) => number): Key[] {
+  const sorted = [...keys].sort((a, b) => a.t - b.t);
+  // the stretch from key i to i+1 (curve on i+1, where it arrived) now arrives at key i: its curve moves there, mirrored
+  return sorted
+    .map((k, i): Key => {
+      const e = i < sorted.length - 1 ? flipEase(sorted[i + 1].e) : undefined;
+      return e ? { t: place(k.t), v: k.v, e } : { t: place(k.t), v: k.v };
+    })
+    .sort((a, b) => a.t - b.t);
 }
 
 /** Delete every keyframe at source time s. */

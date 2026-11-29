@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Adjustments, AudioFx, Clip, MediaClip, MediaItem, ProjectSettings, TextClip, TextStyle, Track, TrackKind, Transform } from '../types';
+import type { Adjustments, AudioFx, Clip, Ease, MediaClip, MediaItem, ProjectSettings, TextClip, TextStyle, Track, TrackKind, Transform } from '../types';
 import { isMediaClip } from '../types';
 import { uid } from '../lib/util';
 import { isAudioKind, sourceDuration } from '../lib/timeline';
@@ -125,6 +125,8 @@ export interface EditorState extends Snapshot {
   clearKeys: (id: string, paths?: string[]) => void;
   moveKeys: (id: string, from: number, to: number, commit?: boolean) => void;
   deleteKeysAt: (id: string, s: number) => void;
+  /** Curve of the keyframe(s) at source time s, until the next one. */
+  setKeyEase: (id: string, s: number, e: Ease | undefined) => void;
   /** replace a media clip by a computed version of it */
   editMedia: (id: string, fn: (c: MediaClip, time: number) => MediaClip, commit?: boolean) => void;
   moveClip: (id: string, start: number, trackId: string) => void;
@@ -365,7 +367,7 @@ function copyChange(before: MediaClip, after: MediaClip, other: MediaClip, time:
       if (keys?.length) {
         // it's animated there: move its whole animation by the same amount
         const delta = now - kf.valueAt(before, path, tRef);
-        out = { ...out, keyframes: { ...out.keyframes, [path]: keys.map((k) => ({ t: k.t, v: k.v + delta })) } };
+        out = { ...out, keyframes: { ...out.keyframes, [path]: keys.map((k) => ({ ...k, v: k.v + delta })) } };
       } else out = kf.withPath(out, path, now);
     } else out = kf.withPath(out, path, raw === undefined ? undefined : structuredClone(raw));
   }
@@ -676,6 +678,7 @@ export const useEditor = create<EditorState>((set, get) => {
     clearKeys: (id, paths) => get().editMedia(id, (c, t) => kf.clearKeys(c, t >= c.start && t < c.start + c.duration ? t : c.start, paths)),
     moveKeys: (id, from, to, commit = true) => get().editMedia(id, (c) => kf.moveKeys(c, from, to), commit),
     deleteKeysAt: (id, s) => get().editMedia(id, (c) => kf.deleteKeysAt(c, s)),
+    setKeyEase: (id, s, e) => get().editMedia(id, (c) => kf.setEaseAt(c, s, e)),
 
     moveClip: (id, start, trackId) => {
       const { clips } = get();

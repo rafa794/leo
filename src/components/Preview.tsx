@@ -17,6 +17,7 @@ const HANDLE_CSS = 12; // corner handle size in screen pixels
 const MAX_BACKING = 4096;
 const MAX_VIEW_ZOOM = 8;
 let lastCtrlWheel = 0; // Safari sends a pinch both ways: use one
+const TWIST_SNAP = 1; // degrees around 0° / 90° / 180° where the trackpad twist sticks
 /** a clip can be made up to 100× bigger (10 000 %); the Escala slider itself goes to 1200 % */
 export const MAX_CLIP_SCALE = 100;
 export const MAX_SCALE_SLIDER = 12;
@@ -514,7 +515,8 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       last = now;
       raw += deltaCw;
       const k = Math.round(raw / 90) * 90;
-      let r = Math.abs(raw - k) < 4 ? k : raw;
+      // a small magnet (±1°): it still finds 0° / 90°… but you can leave it to 1° (±4° jumped from 0 to 4.4°)
+      let r = Math.abs(raw - k) < TWIST_SNAP ? k : raw;
       if (r === k && snapped !== k) buzz();
       snapped = r === k ? k : null;
       r = ((((r + 180) % 360) + 360) % 360) - 180; // −180…180, like the Girar slider

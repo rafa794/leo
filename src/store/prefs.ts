@@ -27,6 +27,8 @@ export interface Prefs {
   previewQuality: 'auto' | 'high' | 'medium' | 'low';
   /** colours of the app (lib/themes.ts) */
   theme: string;
+  /** "Nitidez al ampliar": pictures shown bigger than their own pixels are enlarged with FSR 1 (lib/upscale.ts) */
+  sharpZoom: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -41,6 +43,7 @@ export const DEFAULT_PREFS: Prefs = {
   hwEncode: true,
   previewQuality: 'auto',
   theme: 'dark',
+  sharpZoom: true,
 };
 
 const KEY = 'orion.prefs';

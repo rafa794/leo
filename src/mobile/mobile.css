@@ -68,6 +68,12 @@
 .mt-thumbs { display: flex; height: 100%; overflow: hidden; border-radius: 6px; pointer-events: none; }
 .mt-thumbs img { height: 100%; object-fit: cover; flex: none; }
 .mt-label { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 16px); pointer-events: none; }
+/* keyframes on the clip: shown on every clip; the selected clip's can be tapped (menu) and dragged */
+.mt-kfs { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.mt-kf { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: var(--key); border: 1px solid #000; transform: rotate(45deg); opacity: .75; }
+.mt-kf.eased { border-radius: 3px; }
+.mt-kfs.on .mt-kf { opacity: 1; pointer-events: auto; touch-action: none; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; }
+.mt-kfs.on .mt-kf::before { content: ""; position: absolute; inset: -11px; } /* finger-sized, invisibly */
 .mt-dur { position: absolute; left: 4px; top: 4px; font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: rgba(0, 0, 0, .6); pointer-events: none; }
 /* the selected clip's white frame is its "grips": they sit OUTSIDE the video (no picture under them, like CapCut).
    The clip is only what's between them, so the grip's INNER edge is the clip's first / last pixel — that edge is

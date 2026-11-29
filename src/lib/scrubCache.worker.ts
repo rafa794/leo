@@ -14,7 +14,7 @@ import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input } from 'mediabunny';
  */
 
 type In =
-  | { type: 'build'; key: string; file: File; width: number; perSecond: number; maxPictures: number; prefix: string }
+  | { type: 'build'; key: string; file: File; width: number; quality?: number; perSecond: number; maxPictures: number; prefix: string }
   | { type: 'pause'; on: boolean }
   | { type: 'cancel'; key: string };
 
@@ -29,7 +29,7 @@ const cancelled = new Set<string>();
 const post = (m: CacheOut) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m);
 const waitIfPaused = () => (paused ? new Promise<void>((r) => (resume = r)) : Promise.resolve());
 
-async function build(key: string, file: File, width: number, perSecond: number, maxPictures: number, prefix: string) {
+async function build(key: string, file: File, width: number, perSecond: number, maxPictures: number, prefix: string, quality = 0.6) {
   const dir = await navigator.storage.getDirectory();
   const binName = `${prefix}${key}.bin`;
   const jsonName = `${prefix}${key}.json`;
@@ -47,6 +47,7 @@ async function build(key: string, file: File, width: number, perSecond: number, 
   const h = Math.max(2, Math.round((w * track.displayHeight) / track.displayWidth / 2) * 2);
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext('2d', { alpha: false })!;
+  ctx.imageSmoothingQuality = 'high'; // made once in the background: the good filter costs nothing that matters
   const rotation = track.rotation;
 
   const fileHandle = await dir.getFileHandle(binName, { create: true });
@@ -72,7 +73,7 @@ async function build(key: string, file: File, width: number, perSecond: number, 
           ctx.restore();
         } else ctx.drawImage(frame, 0, 0, w, h);
         // WebP: about a third smaller than JPEG at the same look (JPEG where it can't be made)
-        const blob = canvas.convertToBlob({ type: 'image/webp', quality: 0.6 });
+        const blob = canvas.convertToBlob({ type: 'image/webp', quality });
         writing = writing.then(async () => {
           const b = await blob;
           mime ||= b.type;
@@ -150,7 +151,7 @@ self.onmessage = (e: MessageEvent<In>) => {
   } else if (m.type === 'build') {
     cancelled.delete(m.key);
     chain = chain.then(() =>
-      build(m.key, m.file, m.width, m.perSecond, m.maxPictures, m.prefix).catch((err) => post({ type: 'failed', key: m.key, reason: String((err as Error)?.message ?? err).slice(0, 160) })),
+      build(m.key, m.file, m.width, m.perSecond, m.maxPictures, m.prefix, m.quality).catch((err) => post({ type: 'failed', key: m.key, reason: String((err as Error)?.message ?? err).slice(0, 160) })),
     );
   }
 };

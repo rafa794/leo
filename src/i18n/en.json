@@ -317,7 +317,6 @@
   "Fotograma anterior (←)": "Previous frame (←)",
   "Fotograma clave anterior": "Previous keyframe",
   "Fotograma clave siguiente": "Next keyframe",
-  "Fotograma clave — clic: ir · arrastrar: mover · clic derecho: borrar": "Keyframe — click: go to · drag: move · right-click: delete",
   "Fotograma congelado {0} s": "Freeze frame {0} s",
   "Fotograma siguiente (→)": "Next frame (→)",
   "Fotogramas/s": "Frames/s",
@@ -1008,5 +1007,15 @@
   "Arrastra una transición a la unión entre dos clips de la línea de tiempo (o haz clic para ponerla en el corte más cercano a la aguja). Haz clic en ella en la línea de tiempo para cambiar su duración o quitarla.": "Drag a transition onto the join between two clips on the timeline (or click to put it on the cut nearest the playhead). Click it on the timeline to change its length or remove it.",
   "Pon dos clips seguidos en la pista principal para añadir una transición": "Put two clips one after the other on the main track to add a transition",
   "Transición añadida en el corte más cercano a la aguja": "Transition added on the cut nearest the playhead",
-  "Transición: clic para cambiar su duración o quitarla": "Transition: click to change its length or remove it"
+  "Transición: clic para cambiar su duración o quitarla": "Transition: click to change its length or remove it",
+  "Aceleración": "Ease in",
+  "Desaceleración": "Ease out",
+  "Aceleración y desaceleración": "Ease in and out",
+  "Lineal": "Linear",
+  "Automática: en ordenador la vista previa usa siempre la máxima calidad, también al arrastrar rápido.": "Automatic: on a computer the preview always uses the highest quality, fast drags included.",
+  "Curva desde el fotograma clave anterior": "Curve from the previous keyframe",
+  "Curva (añade otro fotograma clave antes)": "Curve (add another keyframe before this one)",
+  "Nitidez al ampliar": "Sharpness when enlarging",
+  "Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.": "When a video or photo is shown bigger than its resolution (zoomed in a lot, or a 720p video in a 4K project), it is enlarged with AMD FSR 1: clean edges and a bit more sharpness, no waiting. The same in the preview and the exported video.",
+  "Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar": "Keyframe — click: select (⌫ deletes it) · drag: move · right click: curve or delete"
 }

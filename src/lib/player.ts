@@ -8,7 +8,7 @@ const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse
 import { onSegmenterChange } from '../ai/segmenter';
 import { flattenLeaves, leafGain, type Leaf } from './timeline';
 import { getPreviewFx, onFxReady } from '../ai/voice';
-import { prefs } from '../store/prefs';
+import { prefs, usePrefs } from '../store/prefs';
 
 type FxVoice = { node: AudioBufferSourceNode; gain: GainNode; startCtx: number; offset: number; rate: number; buffer: AudioBuffer };
 
@@ -580,6 +580,8 @@ useEditor.subscribe((s, prev) => {
 // Redraw once AI models / processed audio are ready
 onSegmenterChange(() => player.invalidate());
 onFxReady(() => player.invalidate());
+// "Nitidez al ampliar" turned on / off in Configuración
+usePrefs.subscribe((p, prev) => p.sharpZoom !== prev.sharpZoom && player.invalidate());
 // sound while dragging the playhead (if turned on in Configuración)
 useEditor.subscribe((s, prev) => {
   if (s.time !== prev.time && !s.playing) player.scrubSound(s.time);

@@ -116,7 +116,11 @@ export default function SettingsDialog() {
   const dt = useDeviceTier();
   const best = dt.measures.uhd ?? dt.measures.qhd ?? dt.measures.hd;
   const cls = dt.measures.uhd ? '4K' : dt.measures.qhd ? '2K' : 'HD';
-  const tierNote = !best
+  // computers: Automática is always the full quality (preview, fast drags and their picture cache)
+  const computer = !(window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  const tierNote = computer
+    ? 'Automática: en ordenador la vista previa usa siempre la máxima calidad, también al arrastrar rápido.'
+    : !best
     ? ''
     : dt.tier === 'high'
       ? `Automática: este dispositivo decodifica ${best.fps} fotogramas por segundo con tus vídeos ${cls}, así que usa la calidad alta.`
@@ -228,6 +232,9 @@ export default function SettingsDialog() {
                   {tierNote}
                 </p>
               )}
+              <Row label="Nitidez al ampliar" hint="Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.">
+                <Switch id="sharpZoom" on={p.sharpZoom} onChange={(v) => set({ sharpZoom: v })} />
+              </Row>
               <Row label="Acelerar la exportación por hardware" hint="Usa el codificador de vídeo del equipo: mucho más rápido. Desactívalo solo si una exportación sale con fallos.">
                 <Switch id="hwEncode" on={p.hwEncode} onChange={(v) => set({ hwEncode: v })} />
               </Row>

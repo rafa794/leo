@@ -6,6 +6,7 @@ import { player } from './player';
 import { useLayout } from '../store/layout';
 import { TRANSFORM_KEYS } from './keyframes';
 import { openPasteAttributes } from '../components/PasteAttributes';
+import { dropKey, pickedKey } from './keySelection';
 
 /** CapCut-like keyboard shortcuts. */
 export function useShortcuts() {
@@ -26,7 +27,12 @@ export function useShortcuts() {
         s.splitAtPlayhead();
       } else if (k === 'delete' || k === 'backspace') {
         e.preventDefault();
-        if (s.focusArea === 'timeline') s.deleteSelected();
+        // a picked keyframe diamond: delete that keyframe, not the clip
+        const key = s.focusArea === 'timeline' ? pickedKey() : null;
+        if (key) {
+          s.deleteKeysAt(key.clipId, key.t);
+          dropKey();
+        } else if (s.focusArea === 'timeline') s.deleteSelected();
       } else if (mod && k === ',') {
         e.preventDefault();
         openSettings();

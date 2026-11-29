@@ -315,7 +315,6 @@
   "Fotograma anterior (←)": "Quadro anterior (←)",
   "Fotograma clave anterior": "Quadro-chave anterior",
   "Fotograma clave siguiente": "Próximo quadro-chave",
-  "Fotograma clave — clic: ir · arrastrar: mover · clic derecho: borrar": "Quadro-chave — clique: ir · arrastar: mover · clique direito: excluir",
   "Fotograma congelado {0} s": "Quadro congelado {0} s",
   "Fotograma siguiente (→)": "Próximo quadro (→)",
   "Fotogramas/s": "Quadros/s",
@@ -1001,5 +1000,15 @@
   "Arrastra una transición a la unión entre dos clips de la línea de tiempo (o haz clic para ponerla en el corte más cercano a la aguja). Haz clic en ella en la línea de tiempo para cambiar su duración o quitarla.": "Arraste uma transição para a junção entre dois clipes na linha do tempo (ou clique para colocá-la no corte mais próximo do cursor). Clique nela na linha do tempo para mudar a duração ou removê-la.",
   "Pon dos clips seguidos en la pista principal para añadir una transición": "Coloque dois clipes seguidos na faixa principal para adicionar uma transição",
   "Transición añadida en el corte más cercano a la aguja": "Transição adicionada no corte mais próximo do cursor",
-  "Transición: clic para cambiar su duración o quitarla": "Transição: clique para mudar a duração ou removê-la"
+  "Transición: clic para cambiar su duración o quitarla": "Transição: clique para mudar a duração ou removê-la",
+  "Aceleración": "Aceleração",
+  "Desaceleración": "Desaceleração",
+  "Aceleración y desaceleración": "Aceleração e desaceleração",
+  "Lineal": "Linear",
+  "Automática: en ordenador la vista previa usa siempre la máxima calidad, también al arrastrar rápido.": "Automática: no computador a pré-visualização usa sempre a qualidade máxima, também ao arrastar rápido.",
+  "Curva desde el fotograma clave anterior": "Curva desde o quadro-chave anterior",
+  "Curva (añade otro fotograma clave antes)": "Curva (adicione outro quadro-chave antes)",
+  "Nitidez al ampliar": "Nitidez ao ampliar",
+  "Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.": "Quando um vídeo ou uma foto aparece maior que a sua resolução (muito zoom, ou um vídeo 720p num projeto 4K), é ampliado com AMD FSR 1: bordas limpas e um pouco mais de nitidez, sem esperas. Igual na pré-visualização e no vídeo exportado.",
+  "Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar": "Quadro-chave — clique: selecionar (⌫ exclui) · arrastar: mover · clique direito: curva ou excluir"
 }

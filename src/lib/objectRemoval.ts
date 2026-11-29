@@ -121,7 +121,7 @@ const find = (id: string) => useEditor.getState().clips.find((c) => c.id === id)
 function shiftKeys(kf: KeyTracks | undefined, a: number): KeyTracks | undefined {
   if (!kf) return kf;
   const out: KeyTracks = {};
-  for (const [p, keys] of Object.entries(kf)) if (keys?.length) out[p] = keys.map((k): Key => ({ t: k.t - a, v: k.v }));
+  for (const [p, keys] of Object.entries(kf)) if (keys?.length) out[p] = keys.map((k): Key => ({ ...k, t: k.t - a }));
   return out;
 }
 

@@ -1,9 +1,11 @@
 import { mainCuts } from './Joints';
+import { keyMenuItems } from './keyMenu';
+import { dropKey, pickKey, useKeySel } from '../lib/keySelection';
 import { TRANSITION_DRAG_TYPE, applyTransition } from './TransitionsPanel';
 import { openTransitions, useTransitionPicker } from './TransitionPicker';
 import { transitionWindows } from '../lib/transitions';
 import { setPrefs, usePrefs } from '../store/prefs';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   MoreHorizontal,
   Plus,
@@ -22,7 +24,7 @@ import { MAIN_TRACK, MAX_ZOOM, MIN_CLIP, MIN_ZOOM, projectDuration, useEditor } 
 import { clipHasAudio, isAudioKind, sourceDuration } from '../lib/timeline';
 import ContextMenu, { type MenuItem, type MenuState } from './ContextMenu';
 import type { Clip, MediaClip, MediaItem, Track } from '../types';
-import { animated, liveKeys, srcTime, timelineTime, valueAt, visibleKeyTimes } from '../lib/keyframes';
+import { animated, easeAt, liveKeys, srcTime, timelineTime, valueAt, visibleKeyTimes } from '../lib/keyframes';
 import { isMediaClip } from '../types';
 import { player } from '../lib/player';
 import { formatTime } from '../lib/util';
@@ -207,6 +209,7 @@ const ClipView = memo(function ClipView(props: {
 /** Keyframes of a clip as little diamonds: click = go there, drag = move it, right click = delete. */
 function KeyMarks({ clip, zoom, onMenu }: { clip: MediaClip; zoom: number; onMenu: (e: React.MouseEvent, clip: MediaClip, t: number) => void }) {
   const marks: React.ReactNode[] = [];
+  const picked = useKeySel((k) => (k.sel?.clipId === clip.id ? k.sel.t : null));
   const times = visibleKeyTimes(clip);
   // recorded movements have many keys: draw them smaller and skip the ones that would overlap
   const xs = times.map((t) => (timelineTime(clip, t) - clip.start) * zoom);
@@ -219,9 +222,9 @@ function KeyMarks({ clip, zoom, onMenu }: { clip: MediaClip; zoom: number; onMen
     marks.push(
       <div
         key={t}
-        className={`kf ${dense ? 'dense' : ''}`}
+        className={`kf ${dense ? 'dense' : ''} ${easeAt(clip, t) ? 'eased' : ''} ${picked !== null && Math.abs(picked - t) < 1e-4 ? 'picked' : ''}`}
         style={{ left: x }}
-        title="Fotograma clave — clic: ir · arrastrar: mover · clic derecho: borrar"
+        title="Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar"
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -233,6 +236,7 @@ function KeyMarks({ clip, zoom, onMenu }: { clip: MediaClip; zoom: number; onMen
           const st = useEditor.getState();
           st.select([clip.id]);
           st.setFocusArea('timeline');
+          pickKey(clip.id, t); // ⌫ now deletes this keyframe (not the clip)
           player.seek(timelineTime(clip, t) + 1e-4);
           const x0 = e.clientX;
           let from = t;
@@ -253,6 +257,7 @@ function KeyMarks({ clip, zoom, onMenu }: { clip: MediaClip; zoom: number; onMen
             if (Math.abs(to - from) < 1e-6) return;
             useEditor.getState().moveKeys(clip.id, from, to, false);
             from = to;
+            pickKey(clip.id, to);
             player.seek(timelineTime(cur, to) + 1e-4);
           };
           const up = () => {
@@ -328,16 +333,46 @@ export default function Timeline() {
   const innerH = (rows.at(-1)?.top ?? RULER_H) + (rows.at(-1)?.h ?? 0) + 60;
   const mediaById = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
 
+  // Zoom keeps a moment of the video still on screen, like stretching the timeline around it:
+  // pinch / ⌘+wheel → the moment under the pointer; slider, + / − keys → the playhead (brought to the middle
+  // if it was off screen). `zoomAnchor` = the time to keep and its x inside the visible area.
+  const leadSec = lead / zoom;
+  const leadSecRef = useRef(leadSec);
+  leadSecRef.current = leadSec;
+  const prevZoom = useRef(zoom);
+  const zoomAnchor = useRef<{ t: number; x: number } | 'none' | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const z0 = prevZoom.current;
+    prevZoom.current = zoom;
+    const a = zoomAnchor.current;
+    zoomAnchor.current = null;
+    if (!el || z0 === zoom || a === 'none') return;
+    let anchor = a;
+    if (!anchor) {
+      const t = useEditor.getState().time;
+      const x = PAD + (leadSec + t) * z0 - el.scrollLeft;
+      anchor = { t, x: x >= 0 && x <= el.clientWidth ? x : el.clientWidth / 2 };
+    }
+    el.scrollLeft = PAD + (leadSec + anchor.t) * zoom - anchor.x;
+  }, [zoom, leadSec]);
+
   useEffect(() => {
     const el = scrollRef.current!;
     const ro = new ResizeObserver(() => setViewW(el.clientWidth));
     ro.observe(el);
-    // pinch / ctrl+wheel to zoom
+    // pinch / ctrl+wheel to zoom, around the pointer
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const s = useEditor.getState();
+      const x = e.clientX - el.getBoundingClientRect().left;
+      const prev = zoomAnchor.current;
+      // several wheel events can arrive before the timeline redraws: keep the moment picked by the first one
+      const t = prev && prev !== 'none' ? prev.t : Math.max(0, (x + el.scrollLeft - PAD) / s.zoom - leadSecRef.current);
+      zoomAnchor.current = { t, x };
       s.setZoom(s.zoom * Math.exp(-e.deltaY * 0.01));
+      if (useEditor.getState().zoom === s.zoom) zoomAnchor.current = null; // at the limit: nothing to redraw
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
@@ -838,10 +873,7 @@ export default function Timeline() {
     setMenu({
       x: e.clientX,
       y: e.clientY,
-      items: [
-        { label: 'Ir a este fotograma clave', icon: <Diamond size={14} />, onClick: () => player.seek(timelineTime(clip, t) + 1e-4) },
-        { label: 'Eliminar fotograma clave', icon: <Trash2 size={14} />, danger: true, onClick: () => useEditor.getState().deleteKeysAt(clip.id, t) },
-      ],
+      items: keyMenuItems(clip, t),
     });
   };
 
@@ -872,12 +904,14 @@ export default function Timeline() {
   const hasSel = selectedIds.length > 0;
   const fit = () => {
     const d = Math.max(5, duration);
-    setZoom(Math.max(MIN_ZOOM, (viewW - PAD * 2 - 40) / d));
+    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (viewW - PAD * 2 - 40) / d));
+    if (z !== zoom) zoomAnchor.current = 'none';
+    setZoom(z);
     if (scrollRef.current) scrollRef.current.scrollLeft = 0;
   };
 
   return (
-    <section className={`timeline ${stack.length ? 'inside' : ''}`}>
+    <section className={`timeline ${stack.length ? 'inside' : ''}`} onPointerDownCapture={(e) => !(e.target as HTMLElement).closest('.kf') && dropKey()}>
       <div className="tl-toolbar">
         <button className="icon-btn" title="Deshacer (⌘Z)" disabled={!canUndo} onClick={undo}>
           <Undo2 size={16} />

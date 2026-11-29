@@ -8,6 +8,9 @@ import { player } from '../lib/player';
 import { formatTime } from '../lib/util';
 import { isMediaClip, type Clip, type MediaClip, type Track } from '../types';
 import { buzz } from '../components/Preview';
+import ContextMenu, { type MenuState } from '../components/ContextMenu';
+import { keyMenuItems } from '../components/keyMenu';
+import { easeAt, srcTime, timelineTime, visibleKeyTimes } from '../lib/keyframes';
 
 /**
  * Phone timeline (like the mobile editors people know): the playhead stays in the middle and the
@@ -47,6 +50,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   const press = useRef<{ timer: number; x: number; y: number; off: () => void } | null>(null);
   const swallowClick = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [keyMenu, setKeyMenu] = useState<MenuState | null>(null);
 
   // tell the editor how tall the rows are, so the timeline takes only that (and the preview gets the rest)
   const content = useRef<HTMLDivElement>(null);
@@ -233,6 +237,71 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     window.addEventListener('pointercancel', up);
   };
 
+  /* ---- keyframe diamonds of the selected clip: tap = go there + its menu (curve, delete), drag = move it ---- */
+  const startKey = (e: React.PointerEvent, clip: MediaClip, t: number) => {
+    e.stopPropagation(); // not a press on the clip, not a swipe of the timeline
+    e.preventDefault();
+    const st = useEditor.getState();
+    if (st.playing) player.pause();
+    const x0 = e.clientX;
+    const target = e.currentTarget as HTMLElement;
+    let from = t;
+    let moved = false;
+    const lo = clip.trimStart;
+    const hi = clip.trimStart + clip.duration * clip.speed - 1e-3;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 6) return;
+      if (!moved) useEditor.getState().checkpoint();
+      moved = true;
+      const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as MediaClip | undefined;
+      if (!cur) return;
+      let tl = timelineTime(cur, t) + (ev.clientX - x0) / zoom;
+      tl = Math.round(tl * fps) / fps; // whole frames
+      const to = Math.min(hi, Math.max(lo, srcTime(cur, tl)));
+      if (Math.abs(to - from) < 1e-6) return;
+      useEditor.getState().moveKeys(clip.id, from, to, false);
+      from = to;
+      player.showAt(timelineTime(cur, to) + 1e-4); // the preview shows that moment while the timeline stays put
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      player.showAt(null);
+      const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as MediaClip | undefined;
+      if (!cur) return;
+      player.seek(timelineTime(cur, from) + 1e-4); // the playhead goes to the diamond
+      if (moved) return;
+      const r = target.getBoundingClientRect();
+      setKeyMenu({ x: window.innerWidth / 2 - 130, y: r.bottom + 10, items: keyMenuItems(cur, from) });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+  const keyMarks = (clip: MediaClip, sel: boolean) => {
+    const times = visibleKeyTimes(clip);
+    const out: React.ReactNode[] = [];
+    let lastX = -Infinity;
+    for (const t of times) {
+      const x = (timelineTime(clip, t) - clip.start) * zoom;
+      if (x - lastX < 8) continue; // recorded movements have many keys: skip the ones that would overlap
+      lastX = x;
+      out.push(
+        <div
+          key={t}
+          className={`mt-kf ${easeAt(clip, t) ? 'eased' : ''}`}
+          data-key-time={t}
+          style={{ left: x }}
+          onPointerDown={sel ? (e) => startKey(e, clip, t) : undefined}
+          onClick={sel ? (e) => e.stopPropagation() : undefined}
+          onTouchStart={sel ? (e) => e.stopPropagation() : undefined}
+        />,
+      );
+    }
+    return out;
+  };
+
   /* ---- hold a clip = drag it: main track → reorder (squares, like other mobile editors); other rows → move in time ---- */
   const cancelPress = () => {
     if (!press.current) return;
@@ -407,6 +476,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       >
         {body}
         {clip.type !== 'text' && h >= ROW_H.main && <span className="mt-dur">{clip.duration.toFixed(1)}s</span>}
+        {isMediaClip(clip) && clip.keyframes ? <div className={`mt-kfs ${sel ? 'on' : ''}`}>{keyMarks(clip, sel)}</div> : null}
         {sel && (
           <>
             <div className="mt-handle l" onPointerDown={(e) => startTrim(e, clip, 'l')} />
@@ -532,6 +602,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         </div>
       )}
       <div className={`mt-playhead ${playing ? 'playing' : ''}`} />
+      {keyMenu && <ContextMenu menu={keyMenu} onClose={() => setKeyMenu(null)} />}
       <button className="mt-plus" style={{ top: 28 + 6 + above.length * (ROW_H.other + 6) + (ROW_H.main - 40) / 2 }} title="Añadir vídeos o fotos al final" onClick={onAdd}>
         <Plus size={22} />
       </button>

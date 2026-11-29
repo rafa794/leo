@@ -1,6 +1,7 @@
 import { AudioBufferSink, AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, Mp4OutputFormat, Output, QUALITY_VERY_HIGH, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny';
 import { MAIN_TRACK, useEditor } from '../store/editor';
-import type { Clip, Key, KeyTracks, MediaClip, MediaItem } from '../types';
+import type { Clip, KeyTracks, MediaClip, MediaItem } from '../types';
+import { reverseKeys } from './keyframes';
 import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
 
@@ -108,7 +109,7 @@ function flipKeys(kf: KeyTracks, a: number, b: number, to: number): KeyTracks {
   const out: KeyTracks = {};
   for (const [p, keys] of Object.entries(kf)) {
     if (!keys?.length) continue;
-    out[p] = keys.map((k): Key => ({ t: to + (b - k.t), v: k.v })).sort((x, y) => x.t - y.t);
+    out[p] = reverseKeys(keys, (t) => to + (b - t));
   }
   return out;
 }

@@ -21,6 +21,60 @@ describe('keyframes', () => {
     expect(kf.interp(keys, 1, 'transform.scale')).toBeCloseTo(2);
   });
 
+  it('curves: ease in starts slow, ease out ends slow, in-out is symmetric; ends always reached', () => {
+    // the curve sits on the key the movement arrives at
+    const mk = (e?: 'in' | 'out' | 'inout') => [
+      { t: 0, v: 0 },
+      { t: 1, v: 100, ...(e ? { e } : {}) },
+    ];
+    expect(kf.interp(mk(), 0.25)).toBeCloseTo(25);
+    expect(kf.interp(mk('in'), 0.25)).toBeLessThan(25);
+    expect(kf.interp(mk('out'), 0.25)).toBeGreaterThan(25);
+    expect(kf.interp(mk('inout'), 0.5)).toBeCloseTo(50);
+    expect(kf.interp(mk('inout'), 0.25)).toBeLessThan(25);
+    for (const e of ['in', 'out', 'inout'] as const) {
+      expect(kf.interp(mk(e), 0)).toBe(0);
+      expect(kf.interp(mk(e), 1)).toBe(100);
+    }
+  });
+
+  it('curves survive moving a keyframe and changing its value; set / clear on a diamond', () => {
+    resetEditor(fakeMedia());
+    ed().addMediaClip('m1');
+    let c = mediaClips()[0];
+    c = kf.setValues(c, 1, { opacity: 0.2, 'transform.x': 5 }, true);
+    c = kf.setValues(c, 3, { opacity: 1, 'transform.x': 50 }, true);
+    const s = kf.srcTime(c, 1);
+    c = kf.setEaseAt(c, s, 'out');
+    expect(kf.easeAt(c, s)).toBe('out');
+    expect(c.keyframes!['transform.x']![0].e).toBe('out');
+    expect(kf.hasKeyBefore(c, s)).toBe(false); // nothing arrives at the first one
+    expect(kf.hasKeyBefore(c, kf.srcTime(c, 3))).toBe(true);
+    c = kf.setValues(c, 1, { opacity: 0.4 });
+    expect(c.keyframes!.opacity![0]).toEqual({ t: s, v: 0.4, e: 'out' });
+    c = kf.moveKeys(c, s, s + 0.5);
+    expect(kf.easeAt(c, s + 0.5)).toBe('out');
+    c = kf.setEaseAt(c, s + 0.5, undefined);
+    expect(kf.easeAt(c, s + 0.5)).toBeUndefined();
+    expect('e' in c.keyframes!.opacity![0]).toBe(false);
+  });
+
+  it('reversing keys mirrors the curves onto the other end of each stretch', () => {
+    // 0→1 arrives with 'in', 1→3 even, 3→4 arrives with 'out'
+    const keys = [
+      { t: 0, v: 0 },
+      { t: 1, v: 10, e: 'in' as const },
+      { t: 3, v: 20 },
+      { t: 4, v: 0, e: 'out' as const },
+    ];
+    const r = kf.reverseKeys(keys, (t) => 4 - t);
+    expect(r.map((k) => k.t)).toEqual([0, 1, 3, 4]);
+    // backwards: 0→1 (was 3→4, 'out') arrives with 'in'; 1→3 even; 3→4 (was 0→1, 'in') arrives with 'out'
+    expect(r.map((k) => k.e)).toEqual([undefined, 'in', undefined, 'out']);
+    // the reversed movement passes through the same values backwards
+    for (const t of [0.3, 1.7, 3.6]) expect(kf.interp(r, 4 - t)).toBeCloseTo(kf.interp(keys, t));
+  });
+
   it('withPath / getPath work on nested values without mutating', () => {
     const o = { transform: { x: 1 } };
     const n = kf.withPath(o, 'transform.y', 5);

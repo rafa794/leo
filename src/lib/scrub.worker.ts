@@ -19,7 +19,7 @@ import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, type EncodedPacket, 
  */
 
 type In =
-  | { type: 'open'; id: string; file: File; width: number }
+  | { type: 'open'; id: string; file: File; width: number; smooth?: ImageSmoothingQuality }
   | { type: 'target'; id: string; t: number; have: boolean }
   | { type: 'close'; id: string }
   | { type: 'stats'; id: string };
@@ -67,6 +67,7 @@ class Source {
     readonly id: string,
     file: File,
     width: number,
+    private smooth: ImageSmoothingQuality = 'low',
   ) {
     this.ready = (async () => {
       let failed = false;
@@ -90,6 +91,8 @@ class Source {
         const h = Math.max(2, Math.round((w * track.displayHeight) / track.displayWidth / 2) * 2);
         this.canvas = new OffscreenCanvas(w, h);
         this.ctx = this.canvas.getContext('2d', { alpha: false });
+        // computers: the good filter when shrinking (4K → preview size without jagged edges); phones keep the fast one
+        if (this.ctx) this.ctx.imageSmoothingQuality = this.smooth;
         const stats = await track.computePacketStats(60).catch(() => null);
         if (stats?.averagePacketRate) this.frameDur = 1 / stats.averagePacketRate;
         this.openDecoder();
@@ -334,7 +337,7 @@ self.onmessage = (e: MessageEvent<In>) => {
   const m = e.data;
   if (m.type === 'open') {
     sources.get(m.id)?.close();
-    sources.set(m.id, new Source(m.id, m.file, m.width));
+    sources.set(m.id, new Source(m.id, m.file, m.width, m.smooth));
   } else if (m.type === 'target') {
     sources.get(m.id)?.setTarget(m.t, m.have);
   } else if (m.type === 'stats') {

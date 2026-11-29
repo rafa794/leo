@@ -310,7 +310,6 @@
   "Fotograma anterior (←)": "Image précédente (←)",
   "Fotograma clave anterior": "Image clé précédente",
   "Fotograma clave siguiente": "Image clé suivante",
-  "Fotograma clave — clic: ir · arrastrar: mover · clic derecho: borrar": "Image clé — clic : aller · glisser : déplacer · clic droit : supprimer",
   "Fotograma congelado {0} s": "Arrêt sur image {0} s",
   "Fotograma siguiente (→)": "Image suivante (→)",
   "Fotogramas/s": "Images/s",
@@ -994,5 +993,15 @@
   "Arrastra una transición a la unión entre dos clips de la línea de tiempo (o haz clic para ponerla en el corte más cercano a la aguja). Haz clic en ella en la línea de tiempo para cambiar su duración o quitarla.": "Faites glisser une transition sur la jonction entre deux clips de la timeline (ou cliquez pour la placer sur la coupe la plus proche de la tête de lecture). Cliquez dessus dans la timeline pour changer sa durée ou la retirer.",
   "Pon dos clips seguidos en la pista principal para añadir una transición": "Placez deux clips à la suite sur la piste principale pour ajouter une transition",
   "Transición añadida en el corte más cercano a la aguja": "Transition ajoutée sur la coupe la plus proche de la tête de lecture",
-  "Transición: clic para cambiar su duración o quitarla": "Transition : cliquez pour changer sa durée ou la retirer"
+  "Transición: clic para cambiar su duración o quitarla": "Transition : cliquez pour changer sa durée ou la retirer",
+  "Aceleración": "Accélération",
+  "Desaceleración": "Décélération",
+  "Aceleración y desaceleración": "Accélération et décélération",
+  "Lineal": "Linéaire",
+  "Automática: en ordenador la vista previa usa siempre la máxima calidad, también al arrastrar rápido.": "Automatique : sur ordinateur, l’aperçu utilise toujours la qualité maximale, même en glissant vite.",
+  "Curva desde el fotograma clave anterior": "Courbe depuis l’image clé précédente",
+  "Curva (añade otro fotograma clave antes)": "Courbe (ajoutez une autre image clé avant)",
+  "Nitidez al ampliar": "Netteté à l’agrandissement",
+  "Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.": "Quand une vidéo ou une photo est affichée plus grande que sa résolution (beaucoup de zoom, ou une vidéo 720p dans un projet 4K), elle est agrandie avec AMD FSR 1 : des bords nets et un peu plus de netteté, sans attente. Pareil dans l’aperçu et dans la vidéo exportée.",
+  "Fotograma clave — clic: seleccionar (⌫ lo borra) · arrastrar: mover · clic derecho: curva o borrar": "Image clé — clic : sélectionner (⌫ la supprime) · glisser : déplacer · clic droit : courbe ou supprimer"
 }

@@ -5,6 +5,8 @@ import { cutout } from '../ai/segmenter';
 import { animated } from './keyframes';
 import { colorPass, needsColorPass } from './gl';
 import { stabAt } from './stabilize';
+import { UPSCALE_FROM, upscalePass } from './upscale';
+import { prefs } from '../store/prefs';
 
 export interface FrameSource {
   image: CanvasImageSource;
@@ -282,14 +284,14 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     ctx.rotate(sb.a);
     ctx.scale(sb.k, sb.k);
   }
-  if (cr) {
-    // the color pass may have made the picture smaller than the source: scale the crop to it
-    const iw = (image as { width: number }).width || src.width;
-    const ih = (image as { height: number }).height || src.height;
-    const kx = iw / src.width;
-    const ky = ih / src.height;
-    ctx.drawImage(image, sx * kx, sy * ky, sw * kx, sh * ky, -w / 2, -h / 2, w, h);
-  } else ctx.drawImage(image, -w / 2, -h / 2, w, h);
+  // the color pass (or a scrub frame) may be smaller than the source: the crop in the picture's own pixels
+  const kx = ((image as { width: number }).width || src.width) / src.width;
+  const ky = ((image as { height: number }).height || src.height) / src.height;
+  const sharp = prefs().sharpZoom && !fallbackFilter ? enlargeSharp(ctx, image, w, h, sx * kx, sy * ky, sw * kx, sh * ky) : false;
+  if (sharp) {
+    /* drawn by enlargeSharp */
+  } else if (cr) ctx.drawImage(image, sx * kx, sy * ky, sw * kx, sh * ky, -w / 2, -h / 2, w, h);
+  else ctx.drawImage(image, -w / 2, -h / 2, w, h);
   if (an.flash) {
     // "Destello": a white flash over the picture
     ctx.globalAlpha = an.flash;
@@ -300,6 +302,44 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   }
   ctx.restore();
   return { clipId: clip.id, cx, cy, w, h, rotation };
+}
+
+/**
+ * "Nitidez al ampliar" (Configuración): a picture shown bigger than its own pixels is enlarged with FSR 1
+ * (lib/upscale.ts) — only the part that's on the canvas. The context already holds the clip's whole placement
+ * (position, turn, flip, stabilizer), so the visible part is found by mapping the canvas corners back.
+ * (ix, iy, iw, ih) = the part of `image` drawn at [-w/2, -h/2, w, h]. Returns false to draw the plain picture.
+ */
+function enlargeSharp(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, image: CanvasImageSource, w: number, h: number, ix: number, iy: number, iw: number, ih: number): boolean {
+  const m = ctx.getTransform();
+  const dev = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)); // canvas pixels per local unit
+  const k = (w / iw) * dev; // canvas pixels per picture pixel
+  if (k < UPSCALE_FROM) return false;
+  const inv = m.inverse();
+  const cw = ctx.canvas.width;
+  const ch = ctx.canvas.height;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [px, py] of [[0, 0], [cw, 0], [0, ch], [cw, ch]]) {
+    const q = inv.transformPoint({ x: px, y: py });
+    x0 = Math.min(x0, q.x);
+    y0 = Math.min(y0, q.y);
+    x1 = Math.max(x1, q.x);
+    y1 = Math.max(y1, q.y);
+  }
+  // → picture pixels, a little margin for the filter, inside the drawn part
+  const toX = (lx: number) => ix + ((lx + w / 2) / w) * iw;
+  const toY = (ly: number) => iy + ((ly + h / 2) / h) * ih;
+  const rx0 = Math.max(ix, Math.floor(toX(x0)) - 2);
+  const ry0 = Math.max(iy, Math.floor(toY(y0)) - 2);
+  const rx1 = Math.min(ix + iw, Math.ceil(toX(x1)) + 2);
+  const ry1 = Math.min(iy + ih, Math.ceil(toY(y1)) + 2);
+  if (rx1 - rx0 < 1 || ry1 - ry0 < 1) return false;
+  const out = upscalePass.run(image, rx0, ry0, rx1 - rx0, ry1 - ry0, (rx1 - rx0) * k, (ry1 - ry0) * k);
+  if (!out) return false;
+  const lx = ((rx0 - ix) / iw) * w - w / 2;
+  const ly = ((ry0 - iy) / ih) * h - h / 2;
+  ctx.drawImage(out, lx, ly, ((rx1 - rx0) / iw) * w, ((ry1 - ry0) / ih) * h);
+  return true;
 }
 
 export function fontString(clip: TextClip, px: number) {

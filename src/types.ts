@@ -50,7 +50,11 @@ export interface Transform {
 export interface Key {
   t: number;
   v: number;
+  /** How the value ARRIVES at this key from the previous one (CapCut): speeding up, slowing down or both. None = even. */
+  e?: Ease;
 }
+/** Keyframe curves ("Aceleración", "Desaceleración", "Aceleración y desaceleración"). */
+export type Ease = 'in' | 'out' | 'inout';
 /** Keyframes per property path, e.g. { x: [...], 'adjust.temp': [...] } */
 export type KeyTracks = Partial<Record<string, Key[]>>;
 

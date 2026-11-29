@@ -78,7 +78,7 @@ class ScrubSource {
       return;
     }
     byId.set(this.id, this);
-    w.postMessage({ type: 'open', id: this.id, file, width });
+    w.postMessage({ type: 'open', id: this.id, file, width, smooth: PHONE ? 'low' : 'high' });
   }
 
   info(frameDur: number, failed: boolean) {

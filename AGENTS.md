@@ -142,6 +142,21 @@ tests/unit, tests/app     Vitest and Playwright suites
 - **Times**: clip `start`/`duration` are timeline seconds; `trimStart` is source seconds; `speed` maps one to the
   other. **Keyframe times are in SOURCE time** (`srcTime` / `timelineTime`), so they stay on the same moment of
   the footage when a clip is trimmed, split or sped up. Splitting prunes keys outside each part.
+- **Keyframe curves**: a key may carry `e` ('in' | 'out' | 'inout' = Aceleración / Desaceleración / Aceleración y
+  desaceleración; none = Lineal): how the movement from the PREVIOUS key arrives at this one, like CapCut (`ease()` in
+  `lib/keyframes.ts`; the first diamond has none). Set per diamond (all properties at that time) from its menu
+  (`components/keyMenu.tsx`): right click on computers, tap on phones. Moving / re-valuing a key keeps its curve;
+  reversing a clip mirrors them (`reverseKeys`).
+- **Picked keyframe (computers)**: clicking a diamond picks it (`lib/keySelection.ts`, `.kf.picked`); ⌫ / Supr then
+  deletes that keyframe instead of the clip. Clicking elsewhere in the timeline or selecting another clip forgets it.
+- **Nitidez al ampliar** (pref `sharpZoom`, on by default): a picture drawn bigger than its own pixels (×1.15+) is
+  enlarged with AMD FSR 1 (EASU + RCAS, MIT, `lib/upscale.ts`), only the visible part (`enlargeSharp` in `render.ts`
+  maps the canvas corners back through the context's transform). Same in preview and export; falls back to the plain
+  picture without WebGL2. The AI upscaler idea (Real-ESRGAN as a background job) is parked: too slow on CPUs.
+- **Trackpad twist** sticks at 0° / 90° / 180° only within ±1° (`TWIST_SNAP`): ±4° made it jump from 0° to 4.4°.
+- **Phone keyframes**: diamonds are drawn on every clip in `MobileTimeline`; on the selected clip tap = go there + menu,
+  drag = move (whole frames). Desktop timeline zoom keeps the moment under the pointer (pinch / ⌘+wheel) or the
+  playhead (slider, + / −) in place.
 - **Undo**: call `checkpoint()` once at the start of a gesture, then update with `commit = false`.
 - **Linked edit**: with several clips selected, inspector changes apply only the changed property to all of them.
 - **Filters and effects** ("Filtros" / "Efectos" tabs in the inspector, tools on the phone): a filter is `clip.lut`
@@ -167,7 +182,7 @@ tests/unit, tests/app     Vitest and Playwright suites
     the decoder = key frame alone + flush (instant feedback); backward = from the key frame before. Frames are shrunk
     on an OffscreenCanvas in the worker (0.6 ms) and sent as ImageBitmaps. Never hold `VideoFrame`s: the chip stalls.
   - Frames are as wide as the preview canvas (`scrubWidth`), kept within a memory budget (~200 MB phones).
-  - `scrubCache.ts`: 6 pictures/s of every video (WebP; 854 / 640 / 480 px by quality), made in the background once,
+  - `scrubCache.ts`: 6 pictures/s of every video (WebP; phones 854 / 640 / 480 px at 60 %, computers 1280 / 854 / 640 px at 80 %, by quality; computers shrink with `imageSmoothingQuality` high), made in the background once,
     paused while playing / scrubbing, stored in OPFS (`orion-scrub3-*`), shown when a fast drag outruns the decoder:
     ≥ 30 different pictures/s at any speed. Configuración → Espacio shows its size and deletes it.
   - Resting finger: the `<video>` seeks there meanwhile, so play starts at once and never shows an older frame.

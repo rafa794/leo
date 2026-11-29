@@ -101,6 +101,7 @@ const resources = [
   { name: 'Nord — colores del tema «Océano»', license: 'MIT', url: 'https://github.com/nordtheme/nord' },
   { name: 'Tokyo Night — colores del tema «Medianoche»', license: 'MIT', url: 'https://github.com/enkia/tokyo-night-vscode-theme' },
   { name: 'Dracula — colores del tema «Drácula»', license: 'MIT', url: 'https://github.com/dracula/dracula-theme' },
+  { name: 'AMD FidelityFX Super Resolution 1 (FSR 1) — «Nitidez al ampliar»', license: 'MIT', url: 'https://github.com/GPUOpen-Effects/FidelityFX-FSR', note: 'Sombreadores EASU y RCAS adaptados a WebGL2 (src/lib/upscale.ts).' },
   { name: 'Música y efectos (Openverse: Jamendo, Freesound)', license: 'CC0 / CC BY', url: 'https://openverse.org', note: 'No van dentro de la app: se buscan y descargan cuando los eliges. Las pistas CC BY exigen citar al autor en tus vídeos (botón «Copiar créditos»).' },
 ];
 

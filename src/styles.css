@@ -254,7 +254,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .tl-clip.audio { background: var(--audio); }
 .tl-clip.text { background: var(--text-clip); }
 .tl-clip.caption { background: var(--caption); }
-.tl-clip.selected { border-color: var(--hi); box-shadow: 0 0 0 1px var(--hi); z-index: 2; }
+.tl-clip.selected { border-color: var(--hi); box-shadow: 0 0 0 1px var(--hi); }
 .tl-clip.dragging { opacity: 0.85; z-index: 3; cursor: grabbing; }
 .tl-clip .thumbs { position: absolute; inset: 0; display: flex; overflow: hidden; pointer-events: none; }
 .tl-clip .thumbs img { height: 100%; flex: none; opacity: .9; }
@@ -268,7 +268,9 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
    clip's first / last pixel, and that is what the magnet sticks to the playhead. */
 .tl-clip.selected { overflow: visible; border: none; padding: 1.5px; box-shadow: 0 -1.5px 0 var(--hi), 0 1.5px 0 var(--hi); }
 .tl-clip.selected .thumbs, .tl-clip.selected canvas.wave { border-radius: 5px; }
-.tl-clip.selected .handle { background: var(--hi); width: 10px; top: -1.5px; bottom: -1.5px; }
+/* the selected clip's grips stick out over its neighbours: they must win over the next clip's own (invisible)
+   grip and a transition block on the cut, so the clip itself makes no stacking layer and the grips sit on top */
+.tl-clip.selected .handle { background: var(--hi); width: 10px; top: -1.5px; bottom: -1.5px; z-index: 5; }
 .tl-clip.selected .handle.l { left: -10px; border-radius: 6px 0 0 6px; }
 .tl-clip.selected .handle.r { right: -10px; border-radius: 0 6px 6px 0; }
 .tl-clip.selected .handle::after { content: ''; position: absolute; left: 4px; top: 35%; bottom: 35%; width: 2px; background: var(--hi-contrast); border-radius: 2px; }
@@ -384,6 +386,8 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .kf-toggle:disabled { opacity: 0.35; cursor: default; }
 .tl-clip .kf { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: #fde047; border: 1px solid #000; transform: rotate(45deg); z-index: 3; cursor: pointer; }
 .tl-clip .kf:hover { background: #fff; }
+.tl-clip .kf.eased { border-radius: 3px; } /* has a curve (Aceleración…) */
+.tl-clip .kf.picked { background: var(--hi); border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); z-index: 4; } /* ⌫ deletes it */
 .tl-clip .kf.dense { width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border: none; }
 
 /* ---------- media inspector (CapCut-style tabs) ---------- */
