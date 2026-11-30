@@ -25,8 +25,9 @@ The promise to users, which every change must keep:
 - **Free for real**: every feature, no watermark, no "Pro" tier, no account, no ads.
 - **Private / local**: editing, export and AI run on the user's device. Nothing is uploaded, no telemetry.
 - **Runs on modest machines**: no feature may *require* a dedicated GPU or a powerful computer.
-  A smooth-slow-motion feature (RIFE via WebGPU) was built and **removed** for this reason. CPU-only or WebGL-light
-  approaches are fine; anything heavy must degrade gracefully.
+  A smooth-slow-motion feature (RIFE via WebGPU) was built and **removed** for this reason; it came back (0.1.9) as an
+  opt-in CPU background job (see "Cámara lenta fluida"). CPU-only or WebGL-light approaches are fine; anything heavy
+  must degrade gracefully (background job with progress + cancel, never a requirement).
 - **Free tools and services only**: open-source libraries, free models downloaded once, free hosting
   (GitHub Releases, Cloudflare Pages). Never add paid APIs, paid SDKs or trackers.
 
@@ -180,7 +181,8 @@ tests/unit, tests/app     Vitest and Playwright suites
 - **Nitidez al ampliar** (pref `sharpZoom`, on by default): a picture drawn bigger than its own pixels (×1.15+) is
   enlarged with AMD FSR 1 (EASU + RCAS, MIT, `lib/upscale.ts`), only the visible part (`enlargeSharp` in `render.ts`
   maps the canvas corners back through the context's transform). Same in preview and export; falls back to the plain
-  picture without WebGL2. The AI upscaler idea (Real-ESRGAN as a background job) is parked: too slow on CPUs.
+  picture without WebGL2. For PHOTOS there is an AI upscaler (Real-ESRGAN, see "Editor de fotos 0.1.9"); for video it
+  stays parked: too slow on CPUs.
 - **Speed keeps the pitch** (like CapCut): `clip.changePitch` ("Cambiar tono del audio", off by default). Preview:
   `<video>.preservesPitch`; voice-effect preview and the export mix: WSOLA in `lib/timeStretch.ts` (40 ms grains,
   ±8 ms similarity search on a decimated mono copy; ~0.3 s per minute of stereo).
@@ -197,11 +199,49 @@ tests/unit, tests/app     Vitest and Playwright suites
   drawn by the same single shader pass with the clip's own time (so preview and export match). Keep them cheap:
   a handful of texture reads per pixel, no extra passes, nothing that needs a dedicated GPU. New effect = an entry in
   `EFFECTS` + a branch in the shader's `warp` / `fetch` / `effectColor` + its name in the translations.
+- **AI models are downloaded once** through `fetchModel()` (`lib/modelCache.ts`, Cache Storage `orion-ai-v1`, works in
+  workers, progress callback; URLs pinned in `lib/aiModels.ts` or next to their code) — Configuración → Espacio counts
+  and deletes them. MediaPipe tasks get the bytes as `modelAssetBuffer`, try the GPU delegate with a timeout and fall
+  back to the CPU (some Android WebViews never answer the GPU request). "Quitar fondo" shows the download progress.
+- **Borrar objetos / «Borrar con IA»**: photos default to **LaMa** ("Alta", Apache-2.0, ~200 MB download, 512×512 fixed,
+  a few seconds on a laptop CPU) — it rebuilds the surroundings convincingly; MI-GAN is "Rápida" and the only option
+  for videos. The painted mask is grown (`dilateMask`/`growBy`) and the result blended back with a soft edge
+  (`softMask`): strokes never cover an object's edge / shadow, and a hard seam looked like a smudge. "Selección
+  inteligente" = tap an object (MediaPipe Interactive Segmenter "MagicTouch", legacy API). The same dialog
+  (`EraseDialog`, modes) also does Clonar / Mosaico / Desenfoque by hand on photos (baked into a new picture).
 - **Borrar objetos (beta)**: MI-GAN 512 Places2 (MIT, Picsart) converted to ONNX with the authors' own
   `create_onnx_pipeline.py`, run on the CPU by onnxruntime-web in `ai/inpaint.worker.ts`. The model ships with the app
   in `public/models/migan/` split in two parts (Cloudflare Pages takes files ≤ 25 MiB); the worker joins them. Only a
   crop around the painted area goes to the model (fast on 4K). Photos → a new generated picture; videos → the same area
   repainted on every frame via mediabunny `Conversion` (audio copied). Both switch the clip's media and are undoable.
+- **Editor de fotos 0.1.9 (like Hypic)**: the "Retoque" tab / phone tool (`components/PhotoTools.tsx`) holds the tools
+  that change the picture itself; each bakes a NEW generated picture (`replacePicture()` in `lib/objectRemoval.ts`,
+  one undo step), never touching the original:
+  - Face (`RetouchDialog` + engine `lib/faceRetouch.ts`, MediaPipe Face Landmarker): Retrato IA (preset), Rostro
+    (slim face, eyes, nose, mouth, smile, chin, forehead = landmark-driven warps), Piel (frequency-separation smoothing,
+    wrinkles, dark circles, teeth, brighten), Maquillaje (lips / blush colour blend, brows). WebGL2 with a CPU fallback;
+    small faces in full-body shots are found by retrying on tiles.
+  - Remodelar (`LiquifyDialog` + `lib/liquify.ts`): push / twirl / pinch / bloat / restore on a displacement field.
+  - Pincel (`DrawDialog`): pen / neon / marker / emoji pattern / text along the stroke / eraser → a transparent PNG the
+    canvas' size added as its own layer. "Formas" = code-drawn shapes in the stickers panel (colour editable).
+  - Mejorar calidad ×2/×4 (`lib/aiUpscale.ts`, Real-ESRGAN general x4v3 BSD-3, tiled in a worker, background job);
+    in a photo project the canvas grows with it (the export is the project size).
+  - Ajustar: one-tap Automático / Mejorar / Intensificar color / Borrar neblina / Flash / Iluminación
+    (`lib/autoAdjust.ts`, they only SET normal sliders), new Exposición, Claridad, Borrar neblina, Grano and HSL per
+    colour band (`adjust.hsl.<band><H|S|L>`, optional fields: old projects unchanged). Effects got an "Artístico" group
+    (sketch, watercolour, oil/Kuwahara, cartoon, halftone, pastel) — the free answer to generative "AI effects", which
+    need a GPU / a server and are NOT offered.
+  - Fondo del lienzo (`settings.bgStyle`: colour / blurred copy of the main picture / transparent → PNG).
+  - Collage (`lib/collage.ts`: a plain-colour base picture + each photo as a cropped layer) and Editar en lote
+    (`lib/batch.ts`: edit the first photo, save all with its adjust / filter / effect) from the start screens.
+  - Sliders stick to 0 / 100 % / right angles while dragged near them (magnet in `Prop`, with a buzz on phones).
+- **Cámara lenta fluida** (`lib/smoothSlow.ts`, `ai/interp.worker.ts`, RIFE v4 ONNX MIT, ~22 MB): for a slowed video
+  clip, makes a copy of the part it uses with N× the frames (same duration, same source time axis, audio copied) on the
+  CPU at ≤ 640 px with the real frames' detail put back where nothing moves; `clip.smoothFrom` undoes it. Slow
+  (minutes) and opt-in, a background job.
+- **Testing AI pieces**: onnxruntime-web doesn't load in `vite` dev from a worktree; test on a build (`vite build` +
+  `vite preview`), where `window.__orion` (localhost with a port only) exposes test helpers. A background browser tab
+  throttles timers: MediaPipe / workers look "stuck" there.
 - **Background jobs** (`lib/busy.ts`): long jobs (erase in video, reverse, stabilizer analysis) mirror themselves into
   `useBusy` (`syncTasks`), show in the bottom-right card with progress and cancel, and never block editing. An export
   started meanwhile waits ("En espera… exportaremos cuando termine") and rebuilds its snapshot when it starts, so the
@@ -486,8 +526,9 @@ Things CapCut keeps behind "Pro" that Leo should offer free (CPU-friendly versio
 - Transitions between clips; premium-like effects, filters, fonts and templates (free assets only).
 - Long video → short highlights (e.g. detect loud moments in the audio); AI color correction, curves, HSL.
 - Phone editor: long-press to reorder clips, transitions button between clips, dedicated volume panel.
-- Photo editor next steps (the base is built, see §5): AI detail / upscale and resize for photos, more photo-only
-  tools (collage / grid layouts, frames, brush / drawing, healing).
+- Photo editor next steps (0.1.9 built most of Hypic's tools, see §5): templates, frames, "Selectivo" (local
+  adjustment points), AI background replace (needs a free, CPU-friendly model), resize for social sizes.
 - Promotion helpers: tutorial pages on the website (SEO). Search Console + Cloudflare Web Analytics are set up by the maintainer in their dashboards.
 
-Rejected: anything that needs a GPU to be usable (e.g. RIFE smooth slow motion), paid services, accounts, tracking.
+Rejected: anything that needs a GPU to be usable, generative AI effects / "Sustituir con IA" (need a GPU or a paid
+server), paid services, accounts, tracking.

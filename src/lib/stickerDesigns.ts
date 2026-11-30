@@ -7,7 +7,7 @@ import { fontWeight, loadFont } from './fonts';
  * Everything is canvas 2D with the fonts that ship with the app.
  */
 
-export type DesignCat = 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes';
+export type DesignCat = 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas';
 export interface DesignParams {
   id: string;
   text?: string;
@@ -39,6 +39,7 @@ export const DESIGN_CATS: [DesignCat, string][] = [
   ['redes', 'Redes y creadores'],
   ['deportes', 'Deportes'],
   ['memes', 'Memes y frases'],
+  ['formas', 'Formas'],
 ];
 export const DESIGN_SUBS: [string, string][] = [
   ['navidad', 'Navidad'],
@@ -1843,6 +1844,66 @@ add({ id: 'm-continued', cat: 'memes', name: 'Continuará', text: 'CONTINUARÁ',
     c.stroke();
     text(c, t, w * 0.44, h / 2 + 2, w * 0.7, h * 0.4, 'Bebas Neue', { fill: b });
   } });
+
+/* ---------- Formas: plain shapes (one colour + optional outline), like the "Forma" tab of photo apps ---------- */
+const shape = (id: string, name: string, w: number, h: number, outline: boolean, fn: (c: Ctx, w: number, h: number) => void) =>
+  add({ id: `f-${id}`, cat: 'formas', name, colors: ['#ffffff', '#111111'], w, h, outline: false,
+    draw: (c, W, H, _t, [fill, line]) => {
+      fn(c, W, H);
+      c.fillStyle = fill;
+      c.fill();
+      if (outline) {
+        c.lineWidth = Math.max(W, H) * 0.02;
+        c.strokeStyle = line;
+        c.lineJoin = 'round';
+        c.stroke();
+      }
+    } });
+const P = (pts: [number, number][]) => (c: Ctx, w: number, h: number) => path(c, pts.map(([x, y]) => [x * w, y * h]));
+shape('bubble', 'Bocadillo', 512, 400, true, (c, w, h) => {
+  c.beginPath();
+  c.roundRect(w * 0.04, h * 0.04, w * 0.92, h * 0.68, w * 0.06);
+  c.moveTo(w * 0.22, h * 0.7);
+  c.lineTo(w * 0.16, h * 0.96);
+  c.lineTo(w * 0.42, h * 0.7);
+});
+shape('thought', 'Pensamiento', 512, 420, true, (c, w, h) => {
+  c.beginPath();
+  c.ellipse(w * 0.5, h * 0.38, w * 0.46, h * 0.34, 0, 0, Math.PI * 2);
+  c.moveTo(w * 0.27, h * 0.82);
+  c.arc(w * 0.22, h * 0.82, w * 0.05, 0, Math.PI * 2);
+  c.moveTo(w * 0.15, h * 0.95);
+  c.arc(w * 0.12, h * 0.95, w * 0.03, 0, Math.PI * 2);
+});
+shape('tag', 'Etiqueta', 512, 260, true, P([[0.03, 0.1], [0.75, 0.1], [0.97, 0.5], [0.75, 0.9], [0.03, 0.9]]));
+shape('arrow-r', 'Flecha derecha', 512, 300, true, P([[0.03, 0.33], [0.6, 0.33], [0.6, 0.06], [0.97, 0.5], [0.6, 0.94], [0.6, 0.67], [0.03, 0.67]]));
+shape('arrow-l', 'Flecha izquierda', 512, 300, true, P([[0.97, 0.33], [0.4, 0.33], [0.4, 0.06], [0.03, 0.5], [0.4, 0.94], [0.4, 0.67], [0.97, 0.67]]));
+shape('arrow-up', 'Flecha arriba', 300, 512, true, P([[0.33, 0.97], [0.33, 0.4], [0.06, 0.4], [0.5, 0.03], [0.94, 0.4], [0.67, 0.4], [0.67, 0.97]]));
+shape('arrow-both', 'Flecha doble', 512, 280, true, P([[0.03, 0.5], [0.26, 0.06], [0.26, 0.32], [0.74, 0.32], [0.74, 0.06], [0.97, 0.5], [0.74, 0.94], [0.74, 0.68], [0.26, 0.68], [0.26, 0.94]]));
+shape('star', 'Estrella', 512, 512, true, (c, w) => starPath(c, w / 2, w * 0.53, w * 0.47, w * 0.19, 5));
+shape('star4', 'Destello', 512, 512, false, (c, w) => starPath(c, w / 2, w / 2, w * 0.48, w * 0.12, 4));
+shape('hexagon', 'Hexágono', 512, 512, true, (c, w) => starPath(c, w / 2, w / 2, w * 0.47, w * 0.47, 3, 0));
+shape('pentagon', 'Pentágono', 512, 512, true, (c, w) => {
+  const pts: [number, number][] = [];
+  for (let i = 0; i < 5; i++) pts.push([w / 2 + Math.cos(-Math.PI / 2 + (i * 2 * Math.PI) / 5) * w * 0.47, w * 0.53 + Math.sin(-Math.PI / 2 + (i * 2 * Math.PI) / 5) * w * 0.47]);
+  path(c, pts);
+});
+shape('circle', 'Círculo', 512, 512, true, (c, w) => {
+  c.beginPath();
+  c.arc(w / 2, w / 2, w * 0.46, 0, Math.PI * 2);
+});
+shape('square', 'Cuadrado', 512, 512, true, (c, w) => {
+  c.beginPath();
+  c.roundRect(w * 0.05, w * 0.05, w * 0.9, w * 0.9, w * 0.06);
+});
+shape('heart', 'Corazón', 512, 480, true, (c, w, h) => {
+  c.beginPath();
+  c.moveTo(w / 2, h * 0.95);
+  c.bezierCurveTo(w * -0.15, h * 0.5, w * 0.12, h * -0.12, w / 2, h * 0.24);
+  c.bezierCurveTo(w * 0.88, h * -0.12, w * 1.15, h * 0.5, w / 2, h * 0.95);
+});
+shape('banner', 'Cinta', 640, 220, true, P([[0.02, 0.15], [0.98, 0.15], [0.9, 0.5], [0.98, 0.85], [0.02, 0.85], [0.1, 0.5]]));
+shape('burst', 'Explosión', 512, 512, true, (c, w) => starPath(c, w / 2, w / 2, w * 0.48, w * 0.33, 14));
 
 export const DESIGNS: Design[] = D;
 const byId = new Map(D.map((d) => [d.id, d]));

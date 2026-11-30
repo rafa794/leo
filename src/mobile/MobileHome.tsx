@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Coffee, Film, Globe, ImagePlus, Settings, Trash2 } from 'lucide-react';
+import { Coffee, Film, Globe, ImagePlus, Images, LayoutGrid, Settings, Trash2 } from 'lucide-react';
 import { openSettings } from '../components/SettingsDialog';
 import { deleteProject, listProjects, onProjectChange, type ProjectSummary } from '../lib/project';
 import { openAbout } from '../components/AboutDialog';
@@ -7,7 +7,19 @@ import { openLanguagePicker } from '../components/LanguagePicker';
 import { getLang } from '../i18n';
 
 /** Phone start screen: a big "new project" button and your projects, like mobile editors. */
-export default function MobileHome({ onNew, onNewPhoto, onOpen }: { onNew: () => void; onNewPhoto: () => void; onOpen: (id: string) => void }) {
+export default function MobileHome({
+  onNew,
+  onNewPhoto,
+  onOpen,
+  onCollage,
+  onBatch,
+}: {
+  onNew: () => void;
+  onNewPhoto: () => void;
+  onOpen: (id: string) => void;
+  onCollage: () => void;
+  onBatch: () => void;
+}) {
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   useEffect(() => {
     const load = () => listProjects().then((l) => setList(l.filter((p) => p.clips > 0)));
@@ -48,6 +60,14 @@ export default function MobileHome({ onNew, onNewPhoto, onOpen }: { onNew: () =>
           </span>
           <b>Editar foto</b>
           <span className="hint">Recorta, ajusta, filtros, textos, stickers e IA</span>
+        </button>
+      </div>
+      <div className="m-mini-row">
+        <button className="home-mini-card" data-start="collage" onClick={onCollage}>
+          <LayoutGrid size={18} /> Collage
+        </button>
+        <button className="home-mini-card" data-start="batch" onClick={onBatch}>
+          <Images size={18} /> Editar en lote
         </button>
       </div>
       <h3 className="m-home-h">Proyectos</h3>

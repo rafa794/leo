@@ -78,6 +78,17 @@ export interface Adjustments {
   vignette: number; // 0..100
   sharpen: number; // 0..100
   blur: number; // 0..30 px at 1080p
+  /* ---- added in 0.1.9 (optional: older projects look the same) ---- */
+  /** stops ×50: −100…100 = −2…+2 EV */
+  exposure?: number;
+  /** "Claridad": local contrast of the mid-tones, −100…100 */
+  clarity?: number;
+  /** "Borrar neblina": −100 (adds haze) … 100 (removes it) */
+  dehaze?: number;
+  /** "Grano": film grain 0…100 */
+  grain?: number;
+  /** HSL by colour band (red, orange, yellow, green, aqua, blue, purple, magenta) + H / S / L, −100…100, e.g. greenS */
+  hsl?: Partial<Record<string, number>>;
 }
 
 export interface ChromaKey {
@@ -195,6 +206,7 @@ export interface MediaClip extends BaseClip {
   crop?: { l: number; t: number; r: number; b: number };
   /** clip turned into its reversed copy ("Revertir"): what it was, to undo it */
   reversedFrom?: { mediaId: string; trimStart: number };
+  smoothFrom?: { mediaId: string; trimStart: number; factor: number }; // "Cámara lenta fluida" (lib/smoothSlow.ts): original video, its second at the new file's 0, frame multiplier
   /** animated properties (any numeric setting: position, scale, color, volume, mask…) */
   keyframes?: KeyTracks;
   /** "Seguimiento" (stickers / photos above the video): the object it follows */
@@ -311,6 +323,10 @@ export interface ProjectSettings {
   height: number;
   fps: number;
   background: string;
+  /** "Fondo": what fills the canvas around the picture — the colour (default), a blurred copy of the main picture, or nothing (PNG with transparency) */
+  bgStyle?: 'color' | 'blur' | 'transparent';
+  /** blur strength for bgStyle 'blur', 0…100 (default 50) */
+  bgBlur?: number;
   /** 'photo' = a photo project (lib/photoMode.ts): one picture + layers, no timeline; absent = video */
   mode?: 'photo';
   /** a photo made from a video's frame: the video project it came from ("Volver al vídeo") */

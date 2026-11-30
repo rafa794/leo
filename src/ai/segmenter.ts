@@ -3,6 +3,7 @@
  * free selfie_multiclass model. Runs 100% locally in the browser (GPU when available).
  */
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { fetchModel } from '../lib/modelCache';
 
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
@@ -12,8 +13,11 @@ let loading: Promise<ImageSegmenter> | null = null;
 let failed = false;
 let lastTs = 0;
 const listeners = new Set<() => void>();
+/** download progress of the model, 0…1 (shown under the toggle) */
+let progress = 0;
 
 export const segmenterState = () => (segmenter ? 'ready' : failed ? 'error' : loading ? 'loading' : 'idle');
+export const segmenterProgress = () => progress;
 export const onSegmenterChange = (fn: () => void) => {
   listeners.add(fn);
   return () => {
@@ -24,17 +28,30 @@ export const onSegmenterChange = (fn: () => void) => {
 export function ensureSegmenter(): Promise<ImageSegmenter> {
   if (segmenter) return Promise.resolve(segmenter);
   if (loading) return loading;
+  failed = false;
+  progress = 0;
+  // the model is downloaded once (with progress) and kept on the device: works offline afterwards
+  const bytes = fetchModel(MODEL_URL, (l, t) => {
+    progress = t ? l / t : 0;
+    listeners.forEach((f) => f());
+  });
   const create = async (delegate: 'GPU' | 'CPU') => {
     const fileset = await FilesetResolver.forVisionTasks(`${import.meta.env.BASE_URL}mediapipe-wasm`);
     return ImageSegmenter.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      baseOptions: { modelAssetBuffer: await bytes, delegate },
       runningMode: 'VIDEO',
       outputConfidenceMasks: true,
       outputCategoryMask: false,
     });
   };
-  loading = create('GPU')
-    .catch(() => create('CPU'))
+  // some Android WebViews never answer when asked for the GPU: give up on it after a while and use the CPU
+  const gpu = Promise.race([create('GPU'), bytes.then(() => new Promise<never>((_, no) => setTimeout(() => no(new Error('gpu timeout')), 8000)))]);
+  loading = gpu
+    .catch(async (e) => {
+      await bytes; // a failed download is a real error, not a GPU problem
+      void e;
+      return create('CPU');
+    })
     .then((s) => {
       // warm-up: the first inference compiles GPU shaders and is slow, do it now
       const warm = document.createElement('canvas');
@@ -51,6 +68,7 @@ export function ensureSegmenter(): Promise<ImageSegmenter> {
     })
     .catch((e) => {
       failed = true;
+      loading = null;
       listeners.forEach((l) => l());
       throw e;
     });

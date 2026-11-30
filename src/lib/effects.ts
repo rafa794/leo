@@ -36,6 +36,13 @@ export const EFFECTS: EffectDef[] = [
   { id: 'glow', name: 'Resplandor', code: 20, intensity: 50 },
   { id: 'bars', name: 'Barras de cine', code: 21, intensity: 60 },
   { id: 'rainbow', name: 'Arcoíris', code: 22, intensity: 50, animated: true },
+  // "Artístico": the free, on-device answer to the AI style effects of photo apps (drawn by the shader, no model)
+  { id: 'sketch', name: 'Boceto a lápiz', code: 23, intensity: 90 },
+  { id: 'watercolor', name: 'Acuarela', code: 24, intensity: 80 },
+  { id: 'oil', name: 'Óleo', code: 25, intensity: 80 },
+  { id: 'cartoon', name: 'Dibujo animado', code: 26, intensity: 80 },
+  { id: 'halftone', name: 'Semitono', code: 27, intensity: 70 },
+  { id: 'pastel', name: 'Pastel soñador', code: 28, intensity: 70 },
 ];
 
 export const EFFECT_GROUPS: [string, string[]][] = [
@@ -44,6 +51,7 @@ export const EFFECT_GROUPS: [string, string[]][] = [
   ['Movimiento', ['shake', 'pulse', 'wave', 'flash']],
   ['Divertidos', ['mirror', 'kaleido', 'split', 'bulge']],
   ['Estilo', ['neon', 'comic', 'duotone', 'invert', 'rainbow']],
+  ['Artístico', ['sketch', 'watercolor', 'oil', 'cartoon', 'halftone', 'pastel']],
 ];
 
 const byId = new Map(EFFECTS.map((e) => [e.id, e]));

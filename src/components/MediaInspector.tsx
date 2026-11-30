@@ -1,27 +1,31 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import DesignEditor from './DesignEditor';
+import SmoothSlow from './SmoothSlow';
+import CanvasBackground from './CanvasBackground';
+import PhotoTools from './PhotoTools';
 import {
-  Check, Eraser,
+  Check, Eraser, Sparkles,
   Loader2,
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   ChevronLeft, ChevronRight, Diamond, Download, Combine, FolderInput, Waves, Snowflake, Rewind, FlipHorizontal2, FlipVertical2, Pipette, RotateCcw, RotateCw, Undo2, Ungroup, Upload,
 } from 'lucide-react';
-import { useEditor, MIN_CLIP, defaultAdjust } from '../store/editor';
+import { useEditor, MIN_CLIP, MAIN_TRACK, defaultAdjust } from '../store/editor';
 import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
 import { openEraser } from './EraseDialog';
 import { STAB_DEFAULT, analyzeClip, cancelAnalysis, onStabJobs, stabCovers, stabJob, stabPath } from '../lib/stabilize';
-import { onSegmenterChange, segmenterState, ensureSegmenter } from '../ai/segmenter';
+import { onSegmenterChange, segmenterState, segmenterProgress, ensureSegmenter } from '../ai/segmenter';
 import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
 import type { AudioFx } from '../types';
 import { TRANSFORM_KEYS, hasKeyAt, keyTimes, srcTime, timelineTime, valueAt } from '../lib/keyframes';
-import { BUILTIN_LUTS, FILTER_GROUPS, importCube, importedLuts, onLutsChange } from '../lib/gl';
+import { BUILTIN_LUTS, FILTER_GROUPS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
+import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
 import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { loadBase, lookThumb } from '../lib/lookPreview';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
-import { isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
+import { buzz, isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
 import Range from './Range';
 import { setMaskEdit } from './MaskOverlay';
 import TrackPanel from './TrackPanel';
@@ -102,6 +106,23 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
   const toSlider = (x: number) => (log ? Math.log(Math.max(x, 1e-6)) : x);
   const fromSlider = (x: number) => (log ? Math.exp(x) : x);
   const [text, setText] = useState<string | null>(null);
+  // magnet: the slider sticks to 0 (centred / straight / neutral), 100 % size and right angles while it's dragged
+  // near them (within 2 % of the slider's length), with a tiny buzz on phones
+  const snaps = path === 'transform.rotation' ? [-180, -90, 0, 90, 180] : path === 'transform.scale' ? [100] : lo < 0 && hi > 0 ? [0] : [];
+  const stuck = useRef<number | null>(null);
+  const dragging = useRef(false); // only a drag sticks: arrow keys must be able to step off 0
+  const magnet = (x: number) => {
+    if (!dragging.current) return fromSlider(x);
+    const span = toSlider(hi) - toSlider(lo);
+    const near = snaps.find((p) => p >= lo && p <= hi && Math.abs(toSlider(p) - x) < span * 0.02);
+    if (near === undefined) {
+      stuck.current = null;
+      return fromSlider(x);
+    }
+    if (stuck.current !== near) buzz();
+    stuck.current = near;
+    return near;
+  };
   return (
     <div className="prop">
       <div className="prop-head">
@@ -114,14 +135,22 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
           max={toSlider(hi)}
           step={log ? 0.001 : (step ?? 1)}
           value={toSlider(shown)}
-          onPointerDown={() => store.checkpoint()}
-          onKeyDown={() => store.checkpoint()}
+          onPointerDown={() => {
+            store.checkpoint();
+            dragging.current = true;
+          }}
+          onPointerUp={() => (dragging.current = false)}
+          onPointerCancel={() => (dragging.current = false)}
+          onKeyDown={() => {
+            dragging.current = false;
+            store.checkpoint();
+          }}
           onChange={(e) => {
             // the ends are exact (a log slider's steps don't fall exactly on 1200 %)
             const x = Number(e.target.value);
             if (log && x >= toSlider(hi) - 0.0015) set(hi);
             else if (log && x <= toSlider(lo) + 0.0015) set(lo);
-            else set(fromSlider(x));
+            else set(magnet(x));
           }}
           onDoubleClick={() => set(path.startsWith('adjust.') ? 0 : shown, true)}
         />
@@ -338,6 +367,11 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
       </Group>
 
       <CropGroup clip={clip} />
+      {clip.trackId === MAIN_TRACK && !multi && (
+        <Group title="Fondo del lienzo" id="canvas-bg">
+          <CanvasBackground />
+        </Group>
+      )}
       {clip.type === 'video' && !multi && <ClipToolsGroup clip={clip} />}
       {clip.type === 'image' && !multi && <DesignEditor clip={clip} />}
       {clip.type === 'image' && !multi && (
@@ -593,7 +627,19 @@ const prefixed = (c: MediaClip, prefix: string) => Object.keys(c.keyframes ?? {}
 function VideoBackground({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
   const [segState, setSegState] = useState(segmenterState());
-  useEffect(() => onSegmenterChange(() => setSegState(segmenterState())), []);
+  const [segPct, setSegPct] = useState(segmenterProgress());
+  useEffect(
+    () =>
+      onSegmenterChange(() => {
+        setSegState(segmenterState());
+        setSegPct(segmenterProgress());
+      }),
+    [],
+  );
+  // turned on in an earlier session: load the model now so the progress shows here
+  useEffect(() => {
+    if (clip.removeBg && segmenterState() === 'idle') ensureSegmenter().catch(() => {});
+  }, [clip.removeBg]);
   const [picking, setPicking] = useState(isPickingColor());
   useEffect(() => onColorPickChange(() => setPicking(isPickingColor())), []);
   useEffect(() => () => startColorPick(null), []);
@@ -612,8 +658,23 @@ function VideoBackground({ clip }: { clip: MediaClip }) {
           store.updateClip(clip.id, { removeBg: !clip.removeBg });
         }}
       />
-      {clip.removeBg && segState === 'loading' && <p className="hint">Cargando modelo de IA…</p>}
-      {clip.removeBg && segState === 'error' && <p className="hint" style={{ color: 'var(--danger)' }}>No se pudo cargar el modelo (¿sin conexión?).</p>}
+      {clip.removeBg && segState === 'loading' && (
+        <div className="seg-loading" data-testid="bg-loading">
+          <p className="hint">{segPct < 1 ? `Descargando el modelo de IA (solo la primera vez)… ${Math.round(segPct * 100)} %` : 'Preparando la IA…'}</p>
+          <div className={`progress ${segPct >= 1 || !segPct ? 'indeterminate' : ''}`}>
+            <div style={{ width: `${Math.round(segPct * 100)}%` }} />
+          </div>
+        </div>
+      )}
+      {clip.removeBg && segState === 'ready' && <p className="hint">Listo: el fondo se quita en el visor y al exportar.</p>}
+      {clip.removeBg && segState === 'error' && (
+        <p className="hint" style={{ color: 'var(--danger)' }}>
+          No se pudo cargar el modelo (¿sin conexión?).{' '}
+          <button className="btn small" onClick={() => ensureSegmenter().catch(() => {})}>
+            Reintentar
+          </button>
+        </p>
+      )}
 
       <Group
         title="Chroma key"
@@ -840,6 +901,7 @@ function SpeedTab({ clip }: { clip: MediaClip }) {
             onClick={() => store.updateClip(clip.id, { changePitch: !clip.changePitch })}
           />
         )}
+        {clip.type === 'video' && <SmoothSlow clip={clip} />}
       </Group>
     </>
   );
@@ -968,8 +1030,11 @@ const ADJ: [keyof MediaClip['adjust'], string, number, number][] = [
   ['tint', 'Tinte', -100, 100],
   ['saturation', 'Saturación', -100, 100],
   ['vibrance', 'Intensidad', -100, 100],
+  ['exposure', 'Exposición', -100, 100],
   ['brightness', 'Brillo', -100, 100],
   ['contrast', 'Contraste', -100, 100],
+  ['clarity', 'Claridad', -100, 100],
+  ['dehaze', 'Borrar neblina', -100, 100],
   ['highlights', 'Resaltados', -100, 100],
   ['shadows', 'Sombras', -100, 100],
   ['whites', 'Blancos', -100, 100],
@@ -977,8 +1042,20 @@ const ADJ: [keyof MediaClip['adjust'], string, number, number][] = [
   ['fade', 'Atenuar', 0, 100],
   ['vignette', 'Viñeta', 0, 100],
   ['sharpen', 'Nitidez', 0, 100],
+  ['grain', 'Grano', 0, 100],
   ['blur', 'Desenfoque', 0, 30],
 ];
+const HSL_COLORS: [string, string, string][] = [
+  ['red', 'Rojos', '#e5484d'],
+  ['orange', 'Naranjas', '#f76b15'],
+  ['yellow', 'Amarillos', '#ffd60a'],
+  ['green', 'Verdes', '#30a46c'],
+  ['aqua', 'Aguamarinas', '#12a594'],
+  ['blue', 'Azules', '#0090ff'],
+  ['purple', 'Morados', '#8e4ec6'],
+  ['magenta', 'Magentas', '#d6409f'],
+];
+const HSL_PATHS = HSL_BANDS.flatMap((b) => ['H', 'S', 'L'].map((x) => `adjust.hsl.${b}${x}`));
 const ADJ_PATHS = ADJ.map(([k]) => `adjust.${k}`);
 
 function AdjustTab({ clip }: { clip: MediaClip }) {
@@ -993,15 +1070,52 @@ function AdjustTab({ clip }: { clip: MediaClip }) {
     });
     st.setStatus('Color aplicado a todos los clips de vídeo');
   };
+  const base = useLookBase(clip);
+  const [band, setBand] = useState(3);
+  const [lastQuick, setLastQuick] = useState<QuickAdjust | null>(null);
+  const quick = (id: QuickAdjust) => {
+    const c = base?.canvas;
+    const stats = c ? pictureStats(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data) : null;
+    store.checkpoint();
+    const cur = (useEditor.getState().clips.find((x) => x.id === clip.id) as MediaClip | undefined) ?? clip;
+    store.updateClip(clip.id, { adjust: { ...cur.adjust, ...quickAdjust(id, stats) } }, false);
+    setLastQuick(id);
+  };
+  const hslBand = HSL_COLORS[band];
   return (
     <>
-      <Group title="Ajustar" clip={clip} paths={ADJ_PATHS} onReset={() => store.updateClip(clip.id, { adjust: defaultAdjust(), keyframes: stripKeys(clip, prefixed(clip, 'adjust.')) })}>
+      <div className="quick-adjust" data-testid="quick-adjust">
+        {QUICK_ADJUSTS.map((q) => (
+          <button key={q.id} className={`quick-adj ${lastQuick === q.id ? 'on' : ''}`} data-quick={q.id} title={q.hint} onClick={() => quick(q.id)}>
+            <Sparkles size={16} />
+            <span>{q.label}</span>
+          </button>
+        ))}
+      </div>
+      <Group title="Ajustar" clip={clip} paths={ADJ_PATHS} onReset={() => (setLastQuick(null), store.updateClip(clip.id, { adjust: defaultAdjust(), keyframes: stripKeys(clip, prefixed(clip, 'adjust.')) }))}>
         {ADJ.map(([k, label, min, max]) => (
           <Prop key={k} clip={clip} path={`adjust.${k}`} label={label} min={min} max={max} />
         ))}
         <p className="hint" style={{ margin: 0 }}>
           Doble clic en un control lo devuelve a 0. Cada uno tiene su ◆ para cambiar el color a lo largo del clip (por ejemplo, cuando se pone el sol).
         </p>
+      </Group>
+      <Group
+        title="HSL (cada color)"
+        id="hsl"
+        clip={clip}
+        paths={HSL_PATHS}
+        onReset={() => store.updateClip(clip.id, { adjust: { ...clip.adjust, hsl: undefined }, keyframes: stripKeys(clip, prefixed(clip, 'adjust.hsl.')) })}
+      >
+        <div className="hsl-bands">
+          {HSL_COLORS.map(([id, name, col], i) => (
+            <button key={id} className={`hsl-dot ${i === band ? 'on' : ''}`} style={{ background: col }} title={name} data-band={id} onClick={() => setBand(i)} />
+          ))}
+        </div>
+        <p className="hint" style={{ margin: 0 }}>{hslBand[1]}</p>
+        <Prop key={`${hslBand[0]}H`} clip={clip} path={`adjust.hsl.${hslBand[0]}H`} label="Tono" min={-100} max={100} />
+        <Prop key={`${hslBand[0]}S`} clip={clip} path={`adjust.hsl.${hslBand[0]}S`} label="Saturación" min={-100} max={100} />
+        <Prop key={`${hslBand[0]}L`} clip={clip} path={`adjust.hsl.${hslBand[0]}L`} label="Luminosidad" min={-100} max={100} />
       </Group>
       <div className="btn-row">
         <button className="btn small" onClick={applyToAll} title="Copia este color (ajustes y filtro) a todos los clips de vídeo">
@@ -1190,7 +1304,7 @@ function EffectsTab({ clip }: { clip: MediaClip }) {
 
 /* =================== shell =================== */
 
-export type MainTab = 'video' | 'audio' | 'speed' | 'anim' | 'adjust' | 'filters' | 'effects' | 'track';
+export type MainTab = 'video' | 'audio' | 'speed' | 'anim' | 'adjust' | 'filters' | 'effects' | 'track' | 'retouch';
 export type VideoTab = 'basic' | 'bg' | 'mask';
 let lastMain: MainTab = 'video';
 let lastVideo: VideoTab = 'basic';
@@ -1210,6 +1324,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
   // a photo has no time: no animation or tracking
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
   if (visual) tabs.push(['filters', 'Filtros'], ['effects', 'Efectos'], ...(photoMode ? [] : ([['anim', 'Animación']] as [MainTab, string][])), ['adjust', 'Ajustar']);
+  if (clip.type === 'image' && !multi) tabs.push(['retouch', 'Retoque']); // face, brushes, AI erase, upscale (pictures)
   if (canTrack(clip) && !photoMode) tabs.push(['track', 'Seguimiento']); // stickers / photos above the video can follow an object
   const [main, setMain] = useState<MainTab>(tabs.some((t) => t[0] === lastMain) ? lastMain : tabs[0][0]);
   const [vt0, setVt] = useState<VideoTab>(lastVideo);
@@ -1283,6 +1398,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
         {active === 'filters' && <FiltersTab clip={clip} />}
         {active === 'effects' && <EffectsTab clip={clip} />}
         {active === 'track' && <TrackPanel clip={clip} />}
+        {active === 'retouch' && <PhotoTools clip={clip} />}
 
         <div className="section" hidden={!!only}>
           {multi ? (

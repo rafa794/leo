@@ -16,8 +16,8 @@ import { t } from '../i18n';
  * (lib/stickerStore.ts). Click = at the playhead; drag = onto the timeline.
  */
 
-type Section = 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
-const DESIGN_SECTIONS = new Set<Section>(['tienda', 'fechas', 'redes', 'deportes']);
+type Section = 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
+const DESIGN_SECTIONS = new Set<Section>(['tienda', 'fechas', 'redes', 'deportes', 'formas']);
 let lastSection: Section = 'tienda';
 let lastCat = '';
 
@@ -171,6 +171,7 @@ export default function StickersPanel() {
     ['redes', 'Redes y creadores'],
     ['deportes', 'Deportes'],
     ['memes', 'Memes y reacciones'],
+    ['formas', 'Formas'],
     ...PACKS.map((p) => [p.id as Section, p.label] as [Section, string]),
     ['popular', 'Emojis populares'],
     ['offline', 'Sin internet'],

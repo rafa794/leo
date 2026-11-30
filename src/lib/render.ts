@@ -38,6 +38,25 @@ export interface RenderInput {
 
 export const isActive = (c: Clip, t: number) => t >= c.start && t < c.start + c.duration;
 
+/**
+ * "Fondo → Desenfocado": the main-track picture under the playhead, filling the whole canvas, blurred and a bit
+ * darker (like the blurred bars of phone editors). Same in preview and export.
+ */
+function drawBlurredBackground(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, W: number, H: number, input: RenderInput) {
+  const main = input.clips.find((c) => c.trackId === 'main' && isMediaClip(c) && c.type !== 'audio' && c.type !== 'compound' && isActive(c, input.time));
+  if (!main || !isMediaClip(main)) return;
+  const src = input.getSource(main, main.id);
+  if (!src?.width || !src.height) return;
+  const k = Math.max(W / src.width, H / src.height) * 1.08;
+  const w = src.width * k;
+  const h = src.height * k;
+  const amount = (input.settings.bgBlur ?? 50) / 100;
+  ctx.save();
+  ctx.filter = `blur(${Math.round(Math.max(W, H) * (0.01 + 0.05 * amount))}px) brightness(0.85)`;
+  ctx.drawImage(src.image, (W - w) / 2, (H - h) / 2, w, h);
+  ctx.restore();
+}
+
 /** Draws one frame of the composition. Used by both the preview and the exporter. */
 export function renderFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -49,10 +68,11 @@ export function renderFrame(
   const { time, tracks, clips, settings, getSource, pool } = input;
   const hits: HitBox[] = [];
   ctx.save();
-  if (path) ctx.clearRect(0, 0, W, H);
+  if (path || settings.bgStyle === 'transparent') ctx.clearRect(0, 0, W, H);
   else {
     ctx.fillStyle = settings.background;
     ctx.fillRect(0, 0, W, H);
+    if (settings.bgStyle === 'blur') drawBlurredBackground(ctx, W, H, input);
   }
 
   // transitions between main-track clips (top level only): both clips are drawn during one

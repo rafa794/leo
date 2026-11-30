@@ -194,3 +194,5 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-app.photo .photo-layers-list { flex: 1; }
 .m-app.full.photo .photo-layers { visibility: hidden; }
 .m-app.photo .m-resize { display: none; }
+.m-canvas-bg { padding: 12px 4px 4px; display: grid; gap: 8px; }
+.m-mini-row { display: flex; gap: 8px; padding: 0 16px; margin-top: 10px; } .m-mini-row .home-mini-card { flex: 1; justify-content: center; }

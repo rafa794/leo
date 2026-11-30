@@ -2,6 +2,7 @@ import { ArrowLeft, Image as ImageIcon, Trash2, Type } from 'lucide-react';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { isTextClip, type Clip } from '../types';
 import { backToVideo } from '../lib/photoMode';
+import { applyBatch, useBatch } from '../lib/batch';
 
 /**
  * Photo editor's "Capas" bar (instead of the timeline): the picture and everything on top of it, front first.
@@ -14,6 +15,7 @@ export default function PhotoLayers({ compact = false }: { compact?: boolean }) 
   const media = useEditor((s) => s.media);
   const selected = useEditor((s) => s.selectedIds);
   const from = useEditor((s) => s.settings.from);
+  const batch = useBatch();
   const order = new Map(tracks.map((t, i) => [t.id, i]));
   const layers = [...clips].filter((c) => c.type !== 'audio').sort((a, b) => (order.get(a.trackId) ?? 0) - (order.get(b.trackId) ?? 0));
   const st = useEditor.getState();
@@ -29,6 +31,21 @@ export default function PhotoLayers({ compact = false }: { compact?: boolean }) 
         <button className="btn small photo-back" onClick={() => void backToVideo()} title="Volver al vídeo del que salió esta foto">
           <ArrowLeft size={14} /> Volver al vídeo
         </button>
+      )}
+      {batch.files.length > 0 && (
+        <div className="batch-bar" data-testid="batch-bar">
+          <span>
+            {batch.running ? `Guardando ${batch.done} / ${batch.files.length}…` : `Lote de ${batch.files.length} fotos: edita esta y guárdalas todas con el mismo estilo`}
+          </span>
+          <button className="btn small primary" disabled={batch.running} onClick={() => void applyBatch()}>
+            {`Guardar las ${batch.files.length}`}
+          </button>
+          {!batch.running && (
+            <button className="btn small" onClick={() => useBatch.setState({ files: [] })}>
+              Salir del lote
+            </button>
+          )}
+        </div>
       )}
       {!compact && <span className="photo-layers-title">Capas</span>}
       <div className="photo-layers-list">

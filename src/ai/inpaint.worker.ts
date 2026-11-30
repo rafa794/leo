@@ -1,47 +1,58 @@
 /// <reference lib="webworker" />
 /**
- * "Borrar objetos" (object removal): MI-GAN inpainting (Picsart AI Research, MIT licence), 512 Places2 model
- * converted to ONNX with the authors' own pipeline script. It runs on the CPU with onnxruntime-web (WebAssembly):
- * a few hundred ms per picture on a normal laptop, no graphics card needed.
+ * "Borrar objetos" (object removal), two models, both on the CPU with onnxruntime-web (WebAssembly), no graphics card:
  *
- * The model file ships with the app (public/models/migan, split in two pieces because Cloudflare Pages takes
- * files up to 25 MiB) — nothing is downloaded from anywhere else and nothing leaves the device.
+ * - "Alta calidad": LaMa (Samsung AI, Apache-2.0, big-lama exported to ONNX by Carve, 512×512 fixed). Rebuilds the
+ *   surroundings (walls, floors, grass, patterns) believably. ~200 MB downloaded once into Cache Storage
+ *   (`lib/modelCache.ts`); a few seconds per picture on a laptop, longer on phones. Photos only.
+ * - "Rápido": MI-GAN 512 Places2 (Picsart AI Research, MIT), converted with the authors' own pipeline script (it
+ *   resizes and blends by itself). Ships with the app (public/models/migan, two pieces: Cloudflare takes ≤ 25 MiB
+ *   files). A few hundred ms: used for videos (every frame) and as the quick option.
  *
- * In:  RGBA pixels + a mask (255 = erase, 0 = keep), same size.
- * Out: RGBA pixels with the masked area filled in (the rest untouched).
+ * In:  RGBA pixels + a mask (255 = erase, 0 = keep), same size (LaMa: always 512×512, resized by the caller).
+ * Out: RGBA pixels with the masked area filled in.
  */
 import * as ort from 'onnxruntime-web/wasm';
+import { fetchModel } from '../lib/modelCache';
+import { LAMA_URL } from '../lib/aiModels';
+const MIGAN_PARTS = ['migan-512.onnx.partaa', 'migan-512.onnx.partab'];
 
-const PARTS = ['migan-512.onnx.partaa', 'migan-512.onnx.partab'];
+export type InpaintModel = 'lama' | 'migan';
 
-let session: Promise<ort.InferenceSession> | null = null;
-function load(base: string) {
-  session ??= (async () => {
-    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-    const parts = await Promise.all(
-      PARTS.map(async (p) => {
-        const r = await fetch(`${base}models/migan/${p}`);
-        if (!r.ok) throw new Error('No se encontró el modelo para borrar objetos');
-        return new Uint8Array(await r.arrayBuffer());
-      }),
-    );
-    const model = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-    let off = 0;
-    for (const p of parts) {
-      model.set(p, off);
-      off += p.length;
+const sessions: Partial<Record<InpaintModel, Promise<ort.InferenceSession>>> = {};
+
+function load(model: InpaintModel, base: string, progress: (p: number) => void) {
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+  sessions[model] ??= (async () => {
+    let bytes: Uint8Array;
+    if (model === 'lama') bytes = await fetchModel(LAMA_URL, (l, t) => progress(t ? l / t : 0));
+    else {
+      const parts = await Promise.all(
+        MIGAN_PARTS.map(async (p) => {
+          const r = await fetch(`${base}models/migan/${p}`);
+          if (!r.ok) throw new Error('No se encontró el modelo para borrar objetos');
+          return new Uint8Array(await r.arrayBuffer());
+        }),
+      );
+      bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+      let off = 0;
+      for (const p of parts) {
+        bytes.set(p, off);
+        off += p.length;
+      }
     }
-    return ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   })().catch((e) => {
-    session = null;
+    delete sessions[model];
     throw e;
   });
-  return session;
+  return sessions[model]!;
 }
 
 export interface InpaintRequest {
   id: number;
   base: string;
+  model: InpaintModel;
   width: number;
   height: number;
   rgba: Uint8ClampedArray;
@@ -49,32 +60,51 @@ export interface InpaintRequest {
   mask: Uint8Array;
 }
 
-self.onmessage = async (e: MessageEvent<InpaintRequest | { id: number; base: string; warmup: true }>) => {
+type Msg = InpaintRequest | { id: number; base: string; model: InpaintModel; warmup: true };
+
+self.onmessage = async (e: MessageEvent<Msg>) => {
   const msg = e.data;
+  const model = msg.model ?? 'migan';
   try {
-    const s = await load(msg.base);
+    const s = await load(model, msg.base, (p) => self.postMessage({ id: msg.id, progress: p }));
     if ('warmup' in msg) return self.postMessage({ id: msg.id, ok: true });
     const { width: w, height: h, rgba, mask } = msg;
     const n = w * h;
-    // model input: image (1,3,H,W) uint8, mask (1,1,H,W) uint8 with 255 = keep, 0 = hole
-    const img = new Uint8Array(3 * n);
-    const keep = new Uint8Array(n);
-    for (let i = 0; i < n; i++) {
-      img[i] = rgba[i * 4];
-      img[n + i] = rgba[i * 4 + 1];
-      img[2 * n + i] = rgba[i * 4 + 2];
-      keep[i] = mask[i] ? 0 : 255;
-    }
-    const out = await s.run({
-      image: new ort.Tensor('uint8', img, [1, 3, h, w]),
-      mask: new ort.Tensor('uint8', keep, [1, 1, h, w]),
-    });
-    const res = out.result.data as Uint8Array;
     const px = new Uint8ClampedArray(rgba);
-    for (let i = 0; i < n; i++) {
-      px[i * 4] = res[i];
-      px[i * 4 + 1] = res[n + i];
-      px[i * 4 + 2] = res[2 * n + i];
+    if (model === 'lama') {
+      // image (1,3,512,512) float 0…1, mask (1,1,512,512) float 1 = hole → output (1,3,512,512) float 0…255
+      const img = new Float32Array(3 * n);
+      const hole = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        img[i] = rgba[i * 4] / 255;
+        img[n + i] = rgba[i * 4 + 1] / 255;
+        img[2 * n + i] = rgba[i * 4 + 2] / 255;
+        hole[i] = mask[i] ? 1 : 0;
+      }
+      const out = await s.run({ image: new ort.Tensor('float32', img, [1, 3, h, w]), mask: new ort.Tensor('float32', hole, [1, 1, h, w]) });
+      const res = out.output.data as Float32Array;
+      for (let i = 0; i < n; i++) {
+        px[i * 4] = res[i];
+        px[i * 4 + 1] = res[n + i];
+        px[i * 4 + 2] = res[2 * n + i];
+      }
+    } else {
+      // image (1,3,H,W) uint8, mask (1,1,H,W) uint8 with 255 = keep, 0 = hole
+      const img = new Uint8Array(3 * n);
+      const keep = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        img[i] = rgba[i * 4];
+        img[n + i] = rgba[i * 4 + 1];
+        img[2 * n + i] = rgba[i * 4 + 2];
+        keep[i] = mask[i] ? 0 : 255;
+      }
+      const out = await s.run({ image: new ort.Tensor('uint8', img, [1, 3, h, w]), mask: new ort.Tensor('uint8', keep, [1, 1, h, w]) });
+      const res = out.result.data as Uint8Array;
+      for (let i = 0; i < n; i++) {
+        px[i * 4] = res[i];
+        px[i * 4 + 1] = res[n + i];
+        px[i * 4 + 2] = res[2 * n + i];
+      }
     }
     self.postMessage({ id: msg.id, ok: true, rgba: px }, { transfer: [px.buffer] });
   } catch (err) {

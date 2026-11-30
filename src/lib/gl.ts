@@ -23,6 +23,7 @@ uniform sampler3D lut;
 uniform vec2 px;          // 1 / size
 uniform vec2 size;        // processed size in pixels
 uniform float temp, tint, sat, bri, con, hil, sha, whi, bla, vib, fade, vig, shp;
+uniform float expo, clar, dhz, grn; uniform int hslOn; uniform vec3 hsl[8]; // hue shift, saturation, lightness per colour band
 uniform float lutAmt, lutSize;
 uniform int keyOn; uniform vec3 keyCol; uniform float keySim, keySoft;
 uniform int maskType; uniform vec2 mC, mS; uniform float mRot, mFeather, mRound; uniform int mInv;
@@ -124,6 +125,36 @@ vec4 fetch(vec2 p) {
     for (int i = 0; i < 12; i++) s += texture(tex, p - d * float(i) / 11.0);
     return s / 12.0;
   }
+  if (fx == 25) { // óleo: Kuwahara — of four quadrants around the pixel, the colour of the calmest one
+    vec2 r = (3.0 + 7.0 * fxA) * px * max(1.0, size.x / 1280.0);
+    vec3 best = texture(tex, p).rgb;
+    float bestVar = 1e9;
+    for (int q = 0; q < 4; q++) {
+      vec2 dir = vec2(q == 0 || q == 2 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0);
+      vec3 m = vec3(0), m2 = vec3(0);
+      for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
+        vec3 c = texture(tex, p + dir * vec2(float(i), float(j)) * r * 0.5).rgb;
+        m += c; m2 += c * c;
+      }
+      m /= 9.0;
+      float v = dot(m2 / 9.0 - m * m, vec3(1.0));
+      if (v < bestVar) { bestVar = v; best = m; }
+    }
+    return vec4(best, texture(tex, p).a);
+  }
+  if (fx == 24 || fx == 26) { // acuarela / dibujo animado: a soft average that keeps the edges (cheap bilateral)
+    vec4 c0 = texture(tex, p);
+    vec3 acc = c0.rgb; float w = 1.0;
+    float rad = (fx == 24 ? 4.0 : 2.5) * max(1.0, size.x / 1280.0);
+    for (int i = 0; i < 12; i++) {
+      float an = float(i) * 2.39996;
+      float d = sqrt((float(i) + 0.5) / 12.0) * rad;
+      vec3 s = texture(tex, p + vec2(cos(an), sin(an)) * d * px).rgb;
+      float k = exp(-dot(s - c0.rgb, s - c0.rgb) * 18.0);
+      acc += s * k; w += k;
+    }
+    return vec4(acc / w, c0.a);
+  }
   if (fx == 3) { // pixelado
     float b = mix(0.006, 0.07, fxA);
     vec2 cell = vec2(b * aspect(), b);
@@ -144,6 +175,40 @@ float edges(vec2 p) {
   float l = dot(texture(tex, p - vec2(e.x, 0)).rgb, W), r = dot(texture(tex, p + vec2(e.x, 0)).rgb, W);
   float t = dot(texture(tex, p - vec2(0, e.y)).rgb, W), b = dot(texture(tex, p + vec2(0, e.y)).rgb, W);
   return clamp(length(vec2(r - l, b - t)) * 3.0, 0.0, 1.0);
+}
+
+// HSL by colour band: red, orange, yellow, green, aqua, blue, purple, magenta (hue in degrees)
+const float BAND[8] = float[8](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 280.0, 320.0);
+vec3 rgb2hsv(vec3 c) {
+  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+}
+vec3 hsv2rgb(vec3 c) {
+  vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+  return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+vec3 applyHsl(vec3 c) {
+  vec3 h = rgb2hsv(c);
+  float deg = h.x * 360.0;
+  vec3 acc = vec3(0.0);
+  float wsum = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float prev = BAND[(i + 7) % 8], next = BAND[(i + 1) % 8];
+    float d = deg - BAND[i];
+    d = d - 360.0 * floor((d + 180.0) / 360.0);
+    float half_ = d < 0.0 ? mod(BAND[i] - prev + 360.0, 360.0) : mod(next - BAND[i] + 360.0, 360.0);
+    float w = max(0.0, 1.0 - abs(d) / max(half_, 1.0));
+    acc += hsl[i] * w;
+    wsum += w;
+  }
+  float colourful = smoothstep(0.03, 0.25, h.y); // greys don't change
+  h.x = fract(h.x + acc.x * 30.0 / 360.0 * colourful);
+  h.y = clamp(h.y * (1.0 + acc.y * colourful), 0.0, 1.0);
+  h.z = clamp(h.z * (1.0 + acc.z * 0.5 * colourful), 0.0, 1.0);
+  return hsv2rgb(h);
 }
 
 vec3 effectColor(vec3 c, vec2 p) {
@@ -179,6 +244,47 @@ vec3 effectColor(vec3 c, vec2 p) {
     c += g / 12.0 * 2.6 * fxA;
   } else if (fx == 21) { // barras de cine
     if (abs(uv.y - 0.5) > 0.5 - 0.13 * fxA) c = vec3(0);
+  } else if (fx == 23) { // boceto a lápiz: colour dodge of the grey picture by its blurred negative = pencil lines on paper
+    float g = dot(c, W);
+    float b = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float an = float(i) * 0.7854;
+      b += dot(texture(tex, p + vec2(cos(an), sin(an)) * 5.0 * px * max(1.0, size.x / 1280.0)).rgb, W);
+    }
+    b = 1.0 - b / 8.0;
+    float sk = clamp(g / max(1.0 - b, 0.02), 0.0, 1.0);
+    sk = pow(sk, 4.0) * mix(1.0, 0.85 + 0.15 * g, 0.5); // darker strokes, a hint of shading
+    sk *= 0.94 + 0.06 * hash(floor(uv * size / 2.0)); // paper
+    c = mix(c, vec3(sk) * vec3(1.0, 0.985, 0.95), fxA);
+  } else if (fx == 24) { // acuarela: flat washes, darker pigment at the edges, paper grain
+    vec3 w = floor(c * 7.0 + 0.5) / 7.0;
+    w = mix(c, w, 0.5);
+    w *= 1.0 - 0.35 * smoothstep(0.1, 0.5, edges(p));
+    w = mix(w, vec3(1.0), 0.12);
+    w *= 0.93 + 0.07 * hash(floor(uv * size / 3.0));
+    c = mix(c, w, fxA);
+  } else if (fx == 25) { // óleo: a bit more saturated
+    c = mix(c, mix(vec3(dot(c, W)), c, 1.2), fxA);
+  } else if (fx == 26) { // dibujo animado: flat colours + clean dark outlines
+    vec3 hsv = rgb2hsv(c);
+    hsv.z = floor(hsv.z * 6.0 + 0.5) / 6.0;
+    hsv.y = min(1.0, hsv.y * 1.2);
+    vec3 t = hsv2rgb(hsv);
+    t *= 1.0 - smoothstep(0.2, 0.45, edges(p)) * 0.9;
+    c = mix(c, t, fxA);
+  } else if (fx == 27) { // semitono: printed dots
+    float cell = mix(5.0, 12.0, fxA) * max(1.0, size.x / 1280.0);
+    vec2 q = mat2(0.7071, -0.7071, 0.7071, 0.7071) * (uv * size);
+    vec2 f = fract(q / cell) - 0.5;
+    float L = dot(c, W);
+    float dot_ = smoothstep(0.04, 0.0, length(f) - 0.7 * pow(1.0 - L, 0.75));
+    vec3 ink = mix(mix(c, vec3(1.0), 0.65), c * 0.55, dot_);
+    c = mix(c, ink, fxA);
+  } else if (fx == 28) { // pastel soñador: lifted, soft, pinkish highlights + a little glow
+    vec3 t = mix(c, vec3(dot(c, W)), 0.25);
+    t = t * 0.8 + 0.18;
+    t += vec3(0.05, 0.0, 0.04) * smoothstep(0.5, 1.0, dot(c, W));
+    c = mix(c, t, fxA);
   } else if (fx == 22) { // arcoíris
     vec3 hue = 0.5 + 0.5 * cos(6.2832 * (uv.x * 0.6 + uv.y * 0.3 - fxT * 0.25) + vec3(0, 2.1, 4.2));
     c = mix(c, c * (0.45 + hue), 0.6 * fxA);
@@ -195,6 +301,25 @@ void main() {
     vec3 b = (texture(tex, st + vec2(px.x, 0)).rgb + texture(tex, st - vec2(px.x, 0)).rgb + texture(tex, st + vec2(0, px.y)).rgb + texture(tex, st - vec2(0, px.y)).rgb) * 0.25;
     c += (c - b) * shp * 3.0;
   }
+  if (clar != 0.0) { // local contrast: the picture minus a wide blur of it, mostly in the mid-tones
+    vec3 b = vec3(0);
+    for (int i = 0; i < 8; i++) {
+      float an = float(i) * 0.7854;
+      b += texture(tex, st + vec2(cos(an), sin(an)) * 18.0 * px * max(1.0, size.x / 1920.0)).rgb;
+    }
+    b /= 8.0;
+    float Lc = dot(c, W);
+    c += (c - b) * clar * 1.4 * (1.0 - abs(Lc - 0.5) * 1.2);
+  }
+  if (dhz != 0.0) { // haze ≈ the darkest channel lifted: take it away (or add a pale veil when negative)
+    if (dhz > 0.0) {
+      float dk = min(c.r, min(c.g, c.b));
+      float k = 0.55 * dhz;
+      c = (c - vec3(dk * k)) / max(1.0 - dk * k, 0.2);
+      c = mix(vec3(dot(c, W)), c, 1.0 + 0.25 * dhz);
+    } else c = mix(c, vec3(0.82), -dhz * 0.45);
+  }
+  if (expo != 0.0) c *= exp2(expo * 2.0);
   if (keyOn == 1) {
     float d = distance(cbcr(c), cbcr(keyCol));
     a *= smoothstep(keySim, keySim + keySoft + 0.001, d);
@@ -215,6 +340,7 @@ void main() {
   c = mix(vec3(L), c, 1.0 + sat);
   float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   c = mix(vec3(L), c, 1.0 + vib * (1.0 - clamp(chroma, 0.0, 1.0)));
+  if (hslOn == 1) c = applyHsl(clamp(c, 0.0, 1.0));
   c = mix(c, c * 0.75 + 0.14, fade);
   c = clamp(c, 0.0, 1.0);
   if (lutAmt > 0.0) {
@@ -223,6 +349,7 @@ void main() {
   }
   if (fx > 0) c = clamp(effectColor(c, st), 0.0, 1.0);
   if (fx == 21 && abs(uv.y - 0.5) > 0.5 - 0.13 * fxA) a = 1.0; // the bars are solid, even over a cut-out
+  if (grn > 0.0) c = clamp(c + (hash(floor(uv * size)) - 0.5) * 0.22 * grn * (1.0 - 0.5 * dot(c, W)), 0.0, 1.0);
   if (vig > 0.0) c *= 1.0 - vig * smoothstep(0.35, 1.0, length((uv - 0.5) * 1.414));
   if (maskType > 0) a *= maskAlpha();
   o = vec4(c * a, a);
@@ -457,10 +584,16 @@ function hexRgb(hex: string): [number, number, number] {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+/** The HSL colour bands, in the shader's order. */
+export const HSL_BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
+const hslActive = (a: MediaClip['adjust']) => !!a.hsl && Object.values(a.hsl).some((v) => v);
+
 /** Does this clip need the GPU pass at all? (otherwise it's drawn directly, faster) */
 export function needsColorPass(c: MediaClip) {
   const a = c.adjust;
-  const adj = a.temp || a.tint || a.saturation || a.brightness || a.contrast || a.highlights || a.shadows || a.whites || a.blacks || a.vibrance || a.fade || a.vignette || a.sharpen;
+  const adj =
+    a.temp || a.tint || a.saturation || a.brightness || a.contrast || a.highlights || a.shadows || a.whites || a.blacks || a.vibrance || a.fade || a.vignette || a.sharpen ||
+    a.exposure || a.clarity || a.dehaze || a.grain || hslActive(a);
   return !!(adj || (c.lut && c.lut.intensity > 0 && luts.has(c.lut.id)) || c.chroma?.on || c.mask || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)));
 }
 
@@ -501,7 +634,7 @@ class ColorPass {
     const loc = gl.getAttribLocation(prog, 'p');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT'])
+    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT'])
       this.u[n] = gl.getUniformLocation(prog, n);
     this.tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
@@ -560,6 +693,13 @@ class ColorPass {
     gl.uniform1f(u.fade, k(a.fade));
     gl.uniform1f(u.vig, k(a.vignette));
     gl.uniform1f(u.shp, k(a.sharpen));
+    gl.uniform1f(u.expo, k(a.exposure ?? 0));
+    gl.uniform1f(u.clar, k(a.clarity ?? 0));
+    gl.uniform1f(u.dhz, k(a.dehaze ?? 0));
+    gl.uniform1f(u.grn, k(a.grain ?? 0));
+    const on = hslActive(a);
+    gl.uniform1i(u.hslOn, on ? 1 : 0);
+    if (on) gl.uniform3fv(u.hsl, HSL_BANDS.flatMap((b) => [k(a.hsl![`${b}H`] ?? 0), k(a.hsl![`${b}S`] ?? 0), k(a.hsl![`${b}L`] ?? 0)]));
 
     const lut = c.lut && c.lut.intensity > 0 ? luts.get(c.lut.id) : undefined;
     gl.uniform1f(u.lutAmt, lut ? k(c.lut!.intensity) : 0);

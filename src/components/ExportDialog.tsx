@@ -62,7 +62,8 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
   });
   const photoProject = useEditor((s) => s.settings.mode === 'photo');
   const [mode, setMode] = useState<'video' | 'photo'>(photoProject || (whole && onlyPictures) ? 'photo' : 'video');
-  const [photoFormat, setPhotoFormat] = useState<'jpeg' | 'png'>('jpeg');
+  // a transparent background only survives in PNG
+  const [photoFormat, setPhotoFormat] = useState<'jpeg' | 'png'>(useEditor.getState().settings.bgStyle === 'transparent' ? 'png' : 'jpeg');
   const [photoSize, setPhotoSize] = useState(0); // 0 = project size, else short side
   const [saving, setSaving] = useState(false);
   const allTasks = useBusy((s) => s.tasks);

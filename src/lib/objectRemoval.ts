@@ -3,25 +3,34 @@ import { useEditor } from '../store/editor';
 import type { Key, KeyTracks, MediaClip, MediaItem } from '../types';
 import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
+import { hasModel } from './modelCache';
+import { LAMA_URL } from './aiModels';
 
 /**
- * "Borrar objetos" (beta): the user paints what to remove on a frame of the clip; MI-GAN (src/ai/inpaint.worker.ts)
- * fills it in. On a photo it makes a new picture; on a video it repaints the same area on every frame of the part the
- * clip uses (works best with a steady camera and things that stay in place: logos, a person standing, a bin…).
- * Both make new media inside the project (`generated`), switch the clip to it, and can be undone.
+ * "Borrar objetos": the user paints what to remove on a frame of the clip; an inpainting model (src/ai/inpaint.worker.ts)
+ * fills it in. Photos: LaMa ("Alta calidad", rebuilds the surroundings) or MI-GAN ("Rápido"). Videos: MI-GAN repaints
+ * the same area on every frame of the part the clip uses (works best with a steady camera and things that stay in
+ * place: logos, a person standing, a bin…). Both make new media inside the project (`generated`), switch the clip to
+ * it, and can be undone.
+ *
+ * What makes it look real (not a smudge): the painted area is grown a little (strokes rarely cover the object's edge,
+ * its shadow or its blur), the model sees plenty of surroundings, and its result is blended back with a soft edge.
  */
+export type EraseQuality = 'high' | 'fast';
+type Model = 'lama' | 'migan';
 
 let worker: Worker | null = null;
 let seq = 0;
-const waiting = new Map<number, { resolve: (v: Uint8ClampedArray | null) => void; reject: (e: Error) => void }>();
+const waiting = new Map<number, { resolve: (v: Uint8ClampedArray | null) => void; reject: (e: Error) => void; progress?: (p: number) => void }>();
 const base = () => new URL(import.meta.env.BASE_URL, location.href).href;
 
 function getWorker() {
   if (worker) return worker;
   worker = new Worker(new URL('../ai/inpaint.worker.ts', import.meta.url), { type: 'module' });
-  worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; rgba?: Uint8ClampedArray; error?: string }>) => {
+  worker.onmessage = (e: MessageEvent<{ id: number; ok?: boolean; progress?: number; rgba?: Uint8ClampedArray; error?: string }>) => {
     const w = waiting.get(e.data.id);
     if (!w) return;
+    if (e.data.progress !== undefined && e.data.ok === undefined) return w.progress?.(e.data.progress);
     waiting.delete(e.data.id);
     if (e.data.ok) w.resolve(e.data.rgba ?? null);
     else w.reject(new Error(e.data.error || 'No se pudo borrar'));
@@ -34,16 +43,22 @@ function getWorker() {
   return worker;
 }
 
-function call(msg: Record<string, unknown>, transfer: Transferable[] = []) {
+function call(msg: Record<string, unknown>, transfer: Transferable[] = [], progress?: (p: number) => void) {
   const id = ++seq;
   return new Promise<Uint8ClampedArray | null>((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
+    waiting.set(id, { resolve, reject, progress });
     getWorker().postMessage({ ...msg, id, base: base() }, transfer);
   });
 }
 
-/** Loads the model ahead of time (the first use takes a few seconds). */
-export const warmupEraser = () => call({ warmup: true }).then(() => undefined);
+const modelOf = (q: EraseQuality): Model => (q === 'high' ? 'lama' : 'migan');
+
+/** Loads the model ahead of time (the first use takes a few seconds; LaMa is downloaded once, ~200 MB). */
+export const warmupEraser = (quality: EraseQuality = 'fast', progress?: (p: number) => void) =>
+  call({ warmup: true, model: modelOf(quality) }, [], progress).then(() => undefined);
+
+/** Is the high-quality model already on this device? */
+export const highQualityReady = () => hasModel(LAMA_URL);
 
 /** Bounding box of the painted area (null if nothing is painted). */
 export function maskBox(mask: Uint8Array, w: number, h: number) {
@@ -67,12 +82,12 @@ export function maskBox(mask: Uint8Array, w: number, h: number) {
 
 /**
  * The square-ish area sent to the model: the painted box with plenty of surroundings (the model needs context to
- * guess what is behind), at least 512 px, inside the picture. Keeps 4K frames fast.
+ * guess what is behind), at least `min` px, inside the picture. Keeps 4K frames fast.
  */
-export function cropAround(box: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number) {
+export function cropAround(box: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number, min = 512, ctx = 2.5) {
   const bw = box.x1 - box.x0;
   const bh = box.y1 - box.y0;
-  const side = Math.min(Math.max(w, h), Math.max(512, Math.round(Math.max(bw, bh) * 2.5)));
+  const side = Math.min(Math.max(w, h), Math.max(min, Math.round(Math.max(bw, bh) * ctx)));
   const cw = Math.min(w, side);
   const ch = Math.min(h, side);
   const cx = (box.x0 + box.x1) / 2;
@@ -82,19 +97,137 @@ export function cropAround(box: { x0: number; y0: number; x1: number; y1: number
   return { x, y, w: cw, h: ch };
 }
 
+/**
+ * Grows the mask by `r` px (a disc, done as two cheap passes of a distance-ish square/diamond mix). 255 = erase.
+ */
+export function dilateMask(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  if (r < 1) return mask;
+  // horizontal then vertical running max (square), r/√2 then a second pass: close to a disc for our purpose
+  const pass = (src: Uint8Array, rad: number) => {
+    const tmp = new Uint8Array(src.length);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let last = -1e9;
+      for (let x = 0; x < w; x++) {
+        if (src[row + x]) last = x;
+        if (x - last <= rad) tmp[row + x] = 255;
+      }
+      last = 1e9;
+      for (let x = w - 1; x >= 0; x--) {
+        if (src[row + x]) last = x;
+        if (last - x <= rad) tmp[row + x] = 255;
+      }
+    }
+    const out = new Uint8Array(src.length);
+    for (let x = 0; x < w; x++) {
+      let last = -1e9;
+      for (let y = 0; y < h; y++) {
+        if (tmp[y * w + x]) last = y;
+        if (y - last <= rad) out[y * w + x] = 255;
+      }
+      last = 1e9;
+      for (let y = h - 1; y >= 0; y--) {
+        if (tmp[y * w + x]) last = y;
+        if (last - y <= rad) out[y * w + x] = 255;
+      }
+    }
+    return out;
+  };
+  return pass(mask, Math.max(1, Math.round(r * 0.75)));
+}
+
+/** How much to grow a painted area: a little, more for bigger objects (their edges / shadows / motion blur). */
+export const growBy = (box: { x0: number; y0: number; x1: number; y1: number }) =>
+  Math.round(Math.min(24, Math.max(4, Math.max(box.x1 - box.x0, box.y1 - box.y0) * 0.04)));
+
 /** Fills the painted area of a canvas (in place). `mask` is the canvas size, 255 = erase. */
-export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, mask: Uint8Array) {
+export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, mask0: Uint8Array, quality: EraseQuality = 'fast', progress?: (p: number) => void) {
   const w = canvas.width;
   const h = canvas.height;
-  const box = maskBox(mask, w, h);
-  if (!box) return;
-  const c = cropAround(box, w, h);
+  const box0 = maskBox(mask0, w, h);
+  if (!box0) return;
+  const mask = dilateMask(mask0, w, h, growBy(box0));
+  const box = maskBox(mask, w, h)!;
+  const model = modelOf(quality);
+  const c = cropAround(box, w, h, 512, model === 'lama' ? 3 : 2.5);
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   const img = ctx.getImageData(c.x, c.y, c.w, c.h);
   const m = new Uint8Array(c.w * c.h);
   for (let y = 0; y < c.h; y++) m.set(mask.subarray((c.y + y) * w + c.x, (c.y + y) * w + c.x + c.w), y * c.w);
-  const out = await call({ width: c.w, height: c.h, rgba: img.data, mask: m }, [img.data.buffer, m.buffer]);
-  if (out) ctx.putImageData(new ImageData(new Uint8ClampedArray(out), c.w, c.h), c.x, c.y);
+
+  // the model's picture of the crop (LaMa only takes 512 × 512: the crop is resized there and back)
+  let filled: ImageData;
+  if (model === 'lama') {
+    const S = 512;
+    const small = new OffscreenCanvas(S, S);
+    const sctx = small.getContext('2d')!;
+    sctx.imageSmoothingQuality = 'high';
+    const crop = new OffscreenCanvas(c.w, c.h);
+    crop.getContext('2d')!.putImageData(img, 0, 0);
+    sctx.drawImage(crop, 0, 0, S, S);
+    const sm = new Uint8Array(S * S);
+    for (let y = 0; y < S; y++) {
+      const sy = Math.min(c.h - 1, Math.floor(((y + 0.5) * c.h) / S));
+      for (let x = 0; x < S; x++) sm[y * S + x] = m[sy * c.w + Math.min(c.w - 1, Math.floor(((x + 0.5) * c.w) / S))];
+    }
+    // nearest-neighbour shrinking can drop thin strokes: grow by one pixel at 512
+    const sm2 = dilateMask(sm, S, S, 2);
+    const px = sctx.getImageData(0, 0, S, S);
+    const out = await call({ model, width: S, height: S, rgba: px.data, mask: sm2 }, [px.data.buffer, sm2.buffer], progress);
+    if (!out) return;
+    sctx.putImageData(new ImageData(new Uint8ClampedArray(out), S, S), 0, 0);
+    const big = new OffscreenCanvas(c.w, c.h);
+    const bctx = big.getContext('2d')!;
+    bctx.imageSmoothingQuality = 'high';
+    bctx.drawImage(small, 0, 0, c.w, c.h);
+    filled = bctx.getImageData(0, 0, c.w, c.h);
+  } else {
+    const copy = new ImageData(new Uint8ClampedArray(img.data), c.w, c.h);
+    const mc = new Uint8Array(m);
+    const out = await call({ model, width: c.w, height: c.h, rgba: copy.data, mask: mc }, [copy.data.buffer, mc.buffer], progress);
+    if (!out) return;
+    filled = new ImageData(new Uint8ClampedArray(out), c.w, c.h);
+  }
+
+  // blend back with a soft edge: inside the (grown) area the model's pixels, fading to the original over a few px
+  const feather = Math.max(2, Math.round(growBy(box0) * 0.6));
+  const soft = softMask(m, c.w, c.h, feather);
+  const o = img.data;
+  const f = filled.data;
+  for (let i = 0; i < soft.length; i++) {
+    const a = soft[i] / 255;
+    if (!a) continue;
+    const j = i * 4;
+    o[j] = o[j] + (f[j] - o[j]) * a;
+    o[j + 1] = o[j + 1] + (f[j + 1] - o[j + 1]) * a;
+    o[j + 2] = o[j + 2] + (f[j + 2] - o[j + 2]) * a;
+  }
+  ctx.putImageData(img, c.x, c.y);
+}
+
+/** A blurred copy of a 0/255 mask (box blur, two passes), but never below the original inside the hole. */
+export function softMask(m: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const grown = dilateMask(m, w, h, Math.ceil(r / 2));
+  const blur = (src: Float32Array, horiz: boolean) => {
+    const out = new Float32Array(src.length);
+    const n = horiz ? w : h;
+    const lines = horiz ? h : w;
+    for (let l = 0; l < lines; l++) {
+      let acc = 0;
+      const at = (k: number) => (horiz ? l * w + k : k * w + l);
+      for (let k = -r; k <= r; k++) acc += src[at(Math.min(n - 1, Math.max(0, k)))];
+      for (let k = 0; k < n; k++) {
+        out[at(k)] = acc / (2 * r + 1);
+        acc += src[at(Math.min(n - 1, k + r + 1))] - src[at(Math.max(0, k - r))];
+      }
+    }
+    return out;
+  };
+  let f = Float32Array.from(grown);
+  f = blur(blur(f, true), false);
+  const res = new Uint8Array(m.length);
+  for (let i = 0; i < m.length; i++) res[i] = m[i] ? 255 : Math.round(f[i]);
+  return res;
 }
 
 /* ---------------- jobs (progress shown in the dialog) ---------------- */
@@ -149,26 +282,33 @@ export async function sourceFrame(clip: MediaClip, media: MediaItem, time: numbe
 }
 
 /** Photo: erase and switch the clip to the new picture. `mask` is the photo's size. */
-export async function eraseInImage(clipId: string, mask: Uint8Array) {
+export async function eraseInImage(clipId: string, mask: Uint8Array, quality: EraseQuality = 'high', progress?: (p: number) => void) {
   const st = useEditor.getState();
   const clip = find(clipId);
   const media = clip && st.media.find((m) => m.id === clip.mediaId);
   if (!clip || !media) return;
   const canvas = await sourceFrame(clip, media, st.time);
-  await eraseOnCanvas(canvas, mask);
-  const png = /\.png$/i.test(media.name);
+  await eraseOnCanvas(canvas, mask, quality, progress);
+  await replacePicture(clipId, media, canvas, 'sin objetos', 'Objeto borrado');
+}
+
+/**
+ * Photo tools that bake their result (erase, clone, mosaic, face retouch, upscale…): the new picture becomes new media
+ * inside the project and the clip switches to it, as one undo step.
+ */
+export async function replacePicture(clipId: string, media: MediaItem, canvas: HTMLCanvasElement, suffix: string, status: string, forcePng = false) {
+  const png = forcePng || /\.png$/i.test(media.name);
   const type = png ? 'image/png' : 'image/jpeg';
   const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), type, 0.95));
-  const name = `${media.name.replace(/\.[^.]+$/, '')} (sin objetos).${png ? 'png' : 'jpg'}`;
+  const name = `${media.name.replace(/\.[^.]+$/, '').replace(/ \([^)]*\)$/, '')} (${suffix}).${png ? 'png' : 'jpg'}`;
   const item = await importFile(new File([blob], name, { type }));
   item.generated = true;
   const s = useEditor.getState();
   s.checkpoint();
   s.addMedia(item);
   s.updateClip(clipId, { mediaId: item.id }, false);
-  s.setStatus('Objeto borrado');
+  s.setStatus(status);
 }
-
 /**
  * Video: repaints the area on every frame of the part of the video the clip uses (sound copied as is), then switches
  * the clip to the new file. Slow on purpose-free hardware: about the model's time per frame.
@@ -182,7 +322,7 @@ export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: numb
   jobs.set(clipId, job);
   emit();
   try {
-    await warmupEraser();
+    await warmupEraser('fast');
     const a = clip.trimStart;
     const b = Math.min(media.duration, clip.trimStart + clip.duration * clip.speed);
     const input = openInput(media.file);

@@ -13,6 +13,10 @@ import PasteAttributes from './components/PasteAttributes';
 import ExportJobs from './components/ExportJobs';
 import LicensesDialog from './components/LicensesDialog';
 import AboutDialog from './components/AboutDialog';
+import DrawDialog from './components/DrawDialog';
+import CollageDialog from './components/CollageDialog';
+import RetouchDialog from './components/RetouchDialog';
+import LiquifyDialog from './components/LiquifyDialog';
 import EraseDialog from './components/EraseDialog';
 import SuggestionsDialog from './components/SuggestionsDialog';
 import { initAutoFormat } from './lib/autoFormat';
@@ -133,6 +137,10 @@ export default function App() {
             <SettingsDialog />
             <TransitionPicker />
             <EraseDialog />
+      <DrawDialog />
+      <CollageDialog />
+      <RetouchDialog />
+      <LiquifyDialog />
             <SuggestionsDialog />
             <Toast />
           </>
@@ -167,6 +175,10 @@ export default function App() {
       <SettingsDialog />
       <TransitionPicker />
       <EraseDialog />
+      <DrawDialog />
+      <CollageDialog />
+      <RetouchDialog />
+      <LiquifyDialog />
       <SuggestionsDialog />
       <HomeScreen />
       <Toast />

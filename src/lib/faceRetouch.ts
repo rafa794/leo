@@ -1,0 +1,1108 @@
+/**
+ * "Retoque" for the photo editor (like Hypic): Piel, Rostro and Maquillaje, automatic from the face landmarks.
+ *
+ * 1. detectFaces(): MediaPipe Face Landmarker (478 points per face, Apache-2.0), model downloaded once into Cache Storage
+ *    (`modelCache.ts`), IMAGE mode, up to 5 faces. GPU delegate first (6 s timeout: it hangs on some Android
+ *    WebViews), CPU otherwise.
+ * 2. renderRetouch(): everything is relative to each face's size, so a preview copy and the full photo look the same.
+ *    - Masks (skin = face oval minus eyes / brows / lips / nostrils, lips, teeth, under-eyes, wrinkle zones, cheeks,
+ *      brows) are rasterized once per detection from the landmark polygons, feathered, and cached.
+ *    - Colour pass (WebGL2, CPU fallback with the same maths): skin smoothing = frequency separation — the low
+ *      frequencies are replaced by a joint-bilateral blur computed on a small copy where the face is ~320 px wide
+ *      (edges of eyes, nostrils, glasses stay sharp; spots and blotches fade), and part of the fine detail (pores) is
+ *      added back, so the skin doesn't look plastic. Then dark circles, skin brightness, teeth, lips, blush, brows.
+ *    - Geometry ("Rostro"): smooth local warps driven by the landmarks (bigger eyes, slimmer face…), written into a
+ *      displacement field and drawn by the same warp as "Remodelar" (`liquify.ts`). It runs AFTER the colour pass,
+ *      so the masks always sit on the original features.
+ */
+import type { FaceLandmarker } from '@mediapipe/tasks-vision';
+import { fetchModel, hasModel, type Progress } from './modelCache';
+import { Liquify, sourceSize, warpPixels } from './liquify';
+import {
+  FACE_OVAL,
+  LEFT_BROW,
+  LEFT_EYE,
+  LEFT_LOWER_LID,
+  LIPS_INNER,
+  LIPS_OUTER,
+  LM,
+  NOSE_BASE,
+  RIGHT_BROW,
+  RIGHT_EYE,
+  RIGHT_LOWER_LID,
+  SLIM_LEFT,
+  SLIM_RIGHT,
+  SLIM_WEIGHTS,
+  blurRaster,
+  centroid,
+  dist,
+  drawBlob,
+  drawCapsule,
+  faceFrame,
+  faceFromNormalized,
+  falloff,
+  fillPolygon,
+  lerp,
+  newRaster,
+  polyOf,
+  pt,
+  scaleFace,
+  scalePoly,
+  type Face,
+  type FaceFrame,
+  type Raster,
+  type Vec,
+} from './faceMesh';
+
+export type { Face } from './faceMesh';
+export { scaleFace } from './faceMesh';
+
+// ───────────────────────────── detection ─────────────────────────────
+
+/** Pinned (versioned) model path: the cached copy is keyed by this URL. */
+export const FACE_MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+export const isFaceModelCached = () => hasModel(FACE_MODEL_URL);
+
+let landmarker: Promise<{ lm: FaceLandmarker; gpu: boolean }> | null = null;
+
+const timeout = <T>(p: Promise<T>, ms: number, onLate: (v: T) => void) =>
+  new Promise<T>((res, rej) => {
+    let done = false;
+    const t = setTimeout(() => {
+      done = true;
+      rej(new Error('timeout'));
+    }, ms);
+    p.then(
+      (v) => (done ? onLate(v) : (clearTimeout(t), res(v))),
+      (e) => (done ? undefined : (clearTimeout(t), rej(e))),
+    );
+  });
+
+async function createLandmarker(onProgress?: Progress, forceCPU = false) {
+  const [{ FilesetResolver, FaceLandmarker }, model] = await Promise.all([
+    import('@mediapipe/tasks-vision'),
+    fetchModel(FACE_MODEL_URL, onProgress),
+  ]);
+  const fileset = await FilesetResolver.forVisionTasks(`${import.meta.env.BASE_URL}mediapipe-wasm`);
+  const make = (delegate: 'GPU' | 'CPU') =>
+    FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetBuffer: model, delegate },
+      runningMode: 'IMAGE',
+      numFaces: 5,
+      minFaceDetectionConfidence: 0.4,
+      minFacePresenceConfidence: 0.4,
+    });
+  if (!forceCPU) {
+    try {
+      return { lm: await timeout(make('GPU'), 6000, (late) => late.close()), gpu: true };
+    } catch {
+      /* GPU delegate missing or hung: CPU */
+    }
+  }
+  try {
+    return { lm: await make('CPU'), gpu: false };
+  } catch (e) {
+    console.warn('face landmarker', e);
+    throw new Error('No se pudo cargar el detector de caras');
+  }
+}
+
+/** Downloads (once) and starts the face detector. onProgress gets the model download bytes. */
+export function loadFaceDetector(onProgress?: Progress) {
+  if (!landmarker) {
+    landmarker = createLandmarker(onProgress);
+    landmarker.catch(() => (landmarker = null));
+  }
+  return landmarker;
+}
+
+type Img = HTMLCanvasElement | HTMLImageElement | ImageBitmap;
+
+/** Draws part of a picture (sx, sy, sw × sh) into a new canvas of dw × dh. */
+function crop(img: Img, sx: number, sy: number, sw: number, sh: number, dw: number, dh: number) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(dw));
+  c.height = Math.max(1, Math.round(dh));
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** Runs the landmarker; if the GPU delegate loaded but can't run here, goes on with the CPU from then on. */
+async function runDetect(input: HTMLCanvasElement | HTMLImageElement | ImageBitmap, onProgress?: Progress) {
+  const det = await loadFaceDetector(onProgress);
+  try {
+    return det.lm.detect(input).faceLandmarks;
+  } catch (e) {
+    if (!det.gpu) throw e;
+    det.lm.close();
+    landmarker = createLandmarker(undefined, true);
+    return (await landmarker).lm.detect(input).faceLandmarks;
+  }
+}
+
+/** Two detections of the same face (tiles overlap): their centres are closer than half the bigger one. */
+export const sameFace = (a: Face['box'], b: Face['box']) =>
+  Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2) < 0.5 * Math.max(a.w, b.w);
+
+/** Overlapping square tiles (1/div of the short side, 50 % overlap) covering a w × h picture. */
+export function tiles(w: number, h: number, div = 2) {
+  const side = Math.min(w, h) / div, step = side / 2;
+  const pos = (len: number) => {
+    const out: number[] = [];
+    for (let p = 0; p + side < len - 1; p += step) out.push(p);
+    out.push(len - side);
+    return out;
+  };
+  return pos(h).flatMap((y) => pos(w).map((x) => ({ x, y, side })));
+}
+
+/**
+ * Finds up to 5 faces. Landmarks come back in pixels of `img` (its natural size), biggest face first.
+ * Faces too small for the detector on the whole picture (full-body shots, groups) are looked for again in
+ * overlapping tiles. Returns [] when there is no face. Throws (Spanish message) when the model can't be downloaded
+ * or started.
+ */
+export async function detectFaces(img: Img, onProgress?: Progress): Promise<Face[]> {
+  const [w, h] = sourceSize(img);
+  // the detector works on small crops anyway: big photos are shrunk first (faster, same landmarks)
+  const k = 2048 / Math.max(w, h);
+  const input = k < 1 ? crop(img, 0, 0, w, h, w * k, h * k) : img;
+  let faces = (await runDetect(input, onProgress)).filter((l) => l.length >= 468).map((l) => faceFromNormalized(l, w, h));
+  // second try, tile by tile (halves, then quarters of the short side): for each face, keep the tile where it sits
+  // furthest from the tile's edges
+  for (const div of [2, 4]) {
+    if (faces.length || Math.min(w, h) / div < 192) break;
+    const found: { f: Face; margin: number }[] = [];
+    for (const t of tiles(w, h, div)) {
+      const lms = await runDetect(crop(img, t.x, t.y, t.side, t.side, 768, 768));
+      for (const l of lms) {
+        if (l.length < 468) continue;
+        const f = faceFromNormalized(
+          l.map((p) => ({ x: (t.x + p.x * t.side) / w, y: (t.y + p.y * t.side) / h })),
+          w,
+          h,
+        );
+        const b = f.box;
+        const margin = Math.min(b.x - t.x, b.y - t.y, t.x + t.side - b.x - b.w, t.y + t.side - b.y - b.h) / Math.max(1, b.w);
+        const dup = found.findIndex((o) => sameFace(o.f.box, b));
+        if (dup < 0) found.push({ f, margin });
+        else if (margin > found[dup].margin) found[dup] = { f, margin };
+      }
+    }
+    faces = found.map((o) => o.f).slice(0, 5);
+  }
+  return faces.sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h);
+}
+
+// ───────────────────────────── parameters ─────────────────────────────
+
+export interface RetouchParams {
+  // Piel (0…1, brighten −1…1)
+  /** Skin smoothing that keeps pores and edges. */
+  smooth?: number;
+  /** Extra smoothing under the eyes and on the nose-to-mouth folds. */
+  wrinkles?: number;
+  /** Lightens and warms the under-eye area. */
+  darkCircles?: number;
+  /** Teeth whitening (only bright, low-saturation pixels inside the mouth). */
+  whiten?: number;
+  /** Skin brightness (−1 darker … 1 brighter). */
+  brighten?: number;
+  // Rostro (−1…1, 0 = unchanged)
+  /** + slimmer cheeks / jaw, − wider. */
+  slimFace?: number;
+  /** + longer chin, − shorter. */
+  chin?: number;
+  /** + higher forehead, − lower. */
+  forehead?: number;
+  /** + bigger eyes, − smaller. */
+  eyes?: number;
+  /** + wider nose, − narrower. */
+  nose?: number;
+  /** + bigger mouth, − smaller. */
+  mouth?: number;
+  /** + mouth corners up (smile), − down. */
+  smile?: number;
+  // Maquillaje (0…1)
+  lips?: number;
+  /** '#rrggbb' */
+  lipsColor?: string;
+  blush?: number;
+  blushColor?: string;
+  /** Darkens / defines the eyebrows. */
+  brows?: number;
+}
+
+/** "Retrato IA": a natural one-tap beautify. */
+export const RETOUCH_PRESET_AUTO: RetouchParams = {
+  smooth: 0.55,
+  wrinkles: 0.35,
+  darkCircles: 0.35,
+  whiten: 0.3,
+  brighten: 0.12,
+  slimFace: 0.15,
+  eyes: 0.12,
+  nose: -0.1,
+  lips: 0.15,
+  lipsColor: '#c25563',
+  blush: 0.12,
+  blushColor: '#e8767c',
+  brows: 0.1,
+};
+
+export const DEFAULT_LIPS_COLOR = '#c25563';
+export const DEFAULT_BLUSH_COLOR = '#e8767c';
+
+const GEOMETRY = ['slimFace', 'chin', 'forehead', 'eyes', 'nose', 'mouth', 'smile'] as const;
+const COLOUR = ['smooth', 'wrinkles', 'darkCircles', 'whiten', 'brighten', 'lips', 'blush', 'brows'] as const;
+const v = (p: RetouchParams, k: keyof RetouchParams, lo = 0) => Math.max(lo, Math.min(1, Number(p[k]) || 0));
+export const hasGeometry = (p: RetouchParams) => GEOMETRY.some((k) => v(p, k, -1) !== 0);
+export const hasColour = (p: RetouchParams) => COLOUR.some((k) => v(p, k, -1) !== 0);
+
+export function hexToRgb(hex: string | undefined, fallback: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '') ?? /^#?([0-9a-f]{6})$/i.exec(fallback)!;
+  const n = parseInt(m[1], 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+// ───────────────────────────── masks ─────────────────────────────
+
+/**
+ * Feathered masks for all faces, in the faces' own picture pixels (so any render size can use them).
+ * a = skin, lips, teeth, under-eyes; b = wrinkle zones, blush, brows, face size (√(face width / picture width)).
+ */
+export interface FaceMasks {
+  x0: number;
+  y0: number;
+  s: number;
+  w: number;
+  h: number;
+  a: Uint8Array;
+  b: Uint8Array;
+  /** picture size the coordinates refer to */
+  picW: number;
+  picH: number;
+  /** widest face / picture width */
+  maxFace: number;
+}
+
+const maskCache = new WeakMap<readonly Face[], FaceMasks>();
+
+/** Polygon of the band under an eye: from just under the lower lid down to the top of the cheek. */
+export function underEyeBand(f: Face, lid: readonly number[], fr: FaceFrame, top: number, bottom: number): number[] {
+  const pts = lid.map((i) => pt(f, i));
+  const ew = dist(pts[0], pts[pts.length - 1]);
+  const c = lerp(pts[0], pts[pts.length - 1], 0.5);
+  const off = (p: Vec, k: number, spread: number) => ({
+    x: c.x + (p.x - c.x) * spread + fr.down.x * k * ew,
+    y: c.y + (p.y - c.y) * spread + fr.down.y * k * ew,
+  });
+  const upper = pts.map((p) => off(p, top, 1));
+  const lower = pts.map((p) => off(p, bottom, 1.1)).reverse();
+  return [...upper, ...lower].flatMap((p) => [p.x, p.y]);
+}
+
+/** Cheek centre for blush: under the eye, a bit more than halfway down to the mouth corner, slightly outwards. */
+export function cheekCenter(f: Face, fr: FaceFrame, side: 'right' | 'left'): Vec {
+  const e = pt(f, side === 'right' ? LM.rightEyeBottom : LM.leftEyeBottom);
+  const m = pt(f, side === 'right' ? LM.mouthRight : LM.mouthLeft);
+  const along = ((m.x - e.x) * fr.down.x + (m.y - e.y) * fr.down.y) * 0.5;
+  const out = (side === 'right' ? -1 : 1) * 0.03 * fr.w;
+  return { x: e.x + fr.down.x * along + fr.right.x * out, y: e.y + fr.down.y * along + fr.right.y * out };
+}
+
+export function buildMasks(faces: readonly Face[]): FaceMasks | null {
+  if (!faces.length) return null;
+  const cached = maskCache.get(faces);
+  if (cached) return cached;
+  const picW = faces[0].width, picH = faces[0].height;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, minW = Infinity, maxW = 0;
+  const frames = faces.map(faceFrame);
+  faces.forEach((f, i) => {
+    const m = 0.35 * frames[i].w;
+    x0 = Math.min(x0, f.box.x - m);
+    y0 = Math.min(y0, f.box.y - m);
+    x1 = Math.max(x1, f.box.x + f.box.w + m);
+    y1 = Math.max(y1, f.box.y + f.box.h + m);
+    minW = Math.min(minW, frames[i].w);
+    maxW = Math.max(maxW, frames[i].w);
+  });
+  x0 = Math.max(0, Math.floor(x0));
+  y0 = Math.max(0, Math.floor(y0));
+  x1 = Math.min(picW, Math.ceil(x1));
+  y1 = Math.min(picH, Math.ceil(y1));
+  // the smallest face gets ~240 mask px across, within a 1200 px mask
+  const s = Math.min(4, 240 / minW, 1200 / Math.max(1, x1 - x0), 1200 / Math.max(1, y1 - y0));
+  const mw = Math.max(1, Math.ceil((x1 - x0) * s)), mh = Math.max(1, Math.ceil((y1 - y0) * s));
+  const R = () => newRaster(mw, mh, x0, y0, s);
+  const skin = R(), lips = R(), teeth = R(), under = R(), wrk = R(), blush = R(), brows = R(), size = R();
+  // 1) positive shapes for every face, 2) holes, 3) feather (blur radius relative to the biggest face)
+  faces.forEach((f, i) => {
+    const fr = frames[i];
+    fillPolygon(skin, scalePoly(polyOf(f, FACE_OVAL), 0.95), 255);
+    fillPolygon(size, scalePoly(polyOf(f, FACE_OVAL), 1.45), Math.round(Math.sqrt(fr.w / picW) * 255));
+    fillPolygon(lips, polyOf(f, LIPS_OUTER), 255);
+    fillPolygon(teeth, scalePoly(polyOf(f, LIPS_INNER), 1.02), 255);
+    for (const lid of [RIGHT_LOWER_LID, LEFT_LOWER_LID]) {
+      fillPolygon(under, underEyeBand(f, lid, fr, 0.2, 0.62), 255);
+      fillPolygon(wrk, underEyeBand(f, lid, fr, 0.18, 0.75), 255);
+    }
+    // nose-to-mouth folds, a little outside the line from the nose wing to the mouth corner
+    for (const side of [-1, 1] as const) {
+      const wing = pt(f, side < 0 ? LM.rightWing : LM.leftWing), mouth = pt(f, side < 0 ? LM.mouthRight : LM.mouthLeft);
+      const o = (k: number) => ({ x: fr.right.x * side * k * fr.w, y: fr.right.y * side * k * fr.w });
+      const a = { x: wing.x + o(0.035).x, y: wing.y + o(0.035).y };
+      const b = { x: mouth.x + o(0.045).x + fr.down.x * 0.04 * fr.w, y: mouth.y + o(0.045).y + fr.down.y * 0.04 * fr.w };
+      drawCapsule(wrk, a, b, 0.03 * fr.w);
+    }
+    for (const side of ['right', 'left'] as const) drawBlob(blush, cheekCenter(f, fr, side), fr.right, 0.13 * fr.w, 0.085 * fr.w);
+    fillPolygon(brows, scalePoly(polyOf(f, RIGHT_BROW), 1.15), 255);
+    fillPolygon(brows, scalePoly(polyOf(f, LEFT_BROW), 1.15), 255);
+  });
+  faces.forEach((f) => {
+    for (const eye of [RIGHT_EYE, LEFT_EYE]) {
+      fillPolygon(skin, scalePoly(polyOf(f, eye), 1.4), 0, 'min');
+      fillPolygon(under, scalePoly(polyOf(f, eye), 1.15), 0, 'min');
+      fillPolygon(wrk, scalePoly(polyOf(f, eye), 1.15), 0, 'min');
+    }
+    for (const brow of [RIGHT_BROW, LEFT_BROW]) fillPolygon(skin, scalePoly(polyOf(f, brow), 1.25), 0, 'min');
+    fillPolygon(skin, scalePoly(polyOf(f, LIPS_OUTER), 1.12), 0, 'min');
+    fillPolygon(wrk, scalePoly(polyOf(f, LIPS_OUTER), 1.08), 0, 'min');
+    fillPolygon(lips, scalePoly(polyOf(f, LIPS_INNER), 1.04), 0, 'min');
+    fillPolygon(skin, scalePoly(polyOf(f, NOSE_BASE), 1.1), 110, 'mul');
+  });
+  const fw = maxW * s; // biggest face, mask pixels
+  blurRaster(skin, 0.022 * fw);
+  blurRaster(lips, Math.max(1, 0.008 * fw));
+  blurRaster(teeth, Math.max(1, 0.005 * fw));
+  blurRaster(under, 0.03 * fw);
+  blurRaster(wrk, 0.022 * fw);
+  blurRaster(blush, 0.02 * fw);
+  blurRaster(brows, Math.max(1, 0.01 * fw));
+  const n = mw * mh, a = new Uint8Array(n * 4), b = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    a[i * 4] = skin.data[i];
+    a[i * 4 + 1] = lips.data[i];
+    a[i * 4 + 2] = teeth.data[i];
+    a[i * 4 + 3] = under.data[i];
+    b[i * 4] = wrk.data[i];
+    b[i * 4 + 1] = blush.data[i];
+    b[i * 4 + 2] = brows.data[i];
+    b[i * 4 + 3] = size.data[i];
+  }
+  const out: FaceMasks = { x0, y0, s, w: mw, h: mh, a, b, picW, picH, maxFace: maxW / picW };
+  maskCache.set(faces, out);
+  return out;
+}
+
+/** One channel of the masks as a Raster (tests / debugging). ch: 0…3 of a, 4…7 of b. */
+export function maskChannel(m: FaceMasks, ch: number): Raster {
+  const src = ch < 4 ? m.a : m.b, c = ch % 4;
+  const r = newRaster(m.w, m.h, m.x0, m.y0, m.s);
+  for (let i = 0; i < r.data.length; i++) r.data[i] = src[i * 4 + c];
+  return r;
+}
+
+// ───────────────────────────── geometry ("Rostro") ─────────────────────────────
+
+interface WarpOp {
+  c: Vec;
+  /** ellipse radii along the face's right / down axes */
+  rx: number;
+  ry: number;
+  /** 'move': the content moves by t; 'scale': the content grows by k around c (k < 0 shrinks) */
+  kind: 'move' | 'scale';
+  t?: Vec;
+  k?: number;
+  /** scale only along the face's right axis (nose) */
+  lateral?: boolean;
+  /** moves in the same group are blended (partition of unity) so overlapping anchors never add up */
+  group?: number;
+}
+
+/**
+ * The landmark warps of one face as a backward offset e(p) (the picture is read at p + e(p)), plus the box it can
+ * touch. Pure (no DOM): unit-tested.
+ */
+export function faceWarp(f: Face, p: RetouchParams) {
+  const fr = faceFrame(f);
+  const W = fr.w, H = fr.h, D = fr.down, Rt = fr.right;
+  const ops: WarpOp[] = [];
+  const add = (a: Vec, b: Vec, k: number) => ({ x: a.x + b.x * k, y: a.y + b.y * k });
+  const slim = v(p, 'slimFace', -1);
+  if (slim) {
+    SLIM_RIGHT.forEach((i, n) => ops.push({ kind: 'move', c: pt(f, i), rx: 0.3 * W, ry: 0.3 * W, t: { x: Rt.x * 0.06 * W * slim * SLIM_WEIGHTS[n], y: Rt.y * 0.06 * W * slim * SLIM_WEIGHTS[n] }, group: 1 }));
+    SLIM_LEFT.forEach((i, n) => ops.push({ kind: 'move', c: pt(f, i), rx: 0.3 * W, ry: 0.3 * W, t: { x: -Rt.x * 0.06 * W * slim * SLIM_WEIGHTS[n], y: -Rt.y * 0.06 * W * slim * SLIM_WEIGHTS[n] }, group: 2 }));
+  }
+  const chin = v(p, 'chin', -1);
+  if (chin) ops.push({ kind: 'move', c: add(pt(f, LM.chin), D, 0.05 * W), rx: 0.45 * W, ry: 0.3 * W, t: { x: D.x * 0.08 * H * chin, y: D.y * 0.08 * H * chin } });
+  const fh = v(p, 'forehead', -1);
+  if (fh) ops.push({ kind: 'move', c: add(pt(f, LM.foreheadTop), D, 0.05 * W), rx: 0.55 * W, ry: 0.35 * W, t: { x: -D.x * 0.07 * H * fh, y: -D.y * 0.07 * H * fh } });
+  const eyes = v(p, 'eyes', -1);
+  if (eyes) {
+    const hasIris = f.points.length >= 478 * 2;
+    for (const [eye, outer, inner, iris] of [
+      [RIGHT_EYE, LM.rightEyeOuter, LM.rightEyeInner, LM.rightIris],
+      [LEFT_EYE, LM.leftEyeOuter, LM.leftEyeInner, LM.leftIris],
+    ] as const) {
+      const ew = dist(pt(f, outer), pt(f, inner));
+      const c = hasIris ? lerp(pt(f, iris), centroid(f, eye), 0.5) : centroid(f, eye);
+      ops.push({ kind: 'scale', c, rx: 1.05 * ew, ry: 1.05 * ew, k: 0.2 * eyes });
+    }
+  }
+  const nose = v(p, 'nose', -1);
+  if (nose) {
+    const a = pt(f, LM.rightWing), b = pt(f, LM.leftWing), nw = dist(a, b);
+    ops.push({ kind: 'scale', c: lerp(lerp(a, b, 0.5), pt(f, LM.noseTip), 0.3), rx: 0.85 * nw, ry: 1.3 * nw, k: 0.25 * nose, lateral: true });
+  }
+  const mouthCorners = [pt(f, LM.mouthRight), pt(f, LM.mouthLeft)];
+  const mw = dist(mouthCorners[0], mouthCorners[1]);
+  const mouth = v(p, 'mouth', -1);
+  if (mouth) ops.push({ kind: 'scale', c: centroid(f, LIPS_OUTER), rx: 0.75 * mw, ry: 0.6 * mw, k: 0.18 * mouth });
+  const smile = v(p, 'smile', -1);
+  if (smile)
+    mouthCorners.forEach((c, n) => {
+      const out = n === 0 ? -1 : 1;
+      ops.push({ kind: 'move', c, rx: 0.4 * mw, ry: 0.4 * mw, t: { x: (-D.x * 0.1 + Rt.x * out * 0.03) * mw * smile, y: (-D.y * 0.1 + Rt.y * out * 0.03) * mw * smile } });
+    });
+  // the box every op can reach
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, reach = 0;
+  for (const o of ops) {
+    const r = Math.max(o.rx, o.ry);
+    x0 = Math.min(x0, o.c.x - r);
+    y0 = Math.min(y0, o.c.y - r);
+    x1 = Math.max(x1, o.c.x + r);
+    y1 = Math.max(y1, o.c.y + r);
+    reach = Math.max(reach, o.t ? Math.hypot(o.t.x, o.t.y) : Math.abs(o.k ?? 0) * r);
+  }
+  const groups = new Map<number, { x: number; y: number; w: number }>();
+  const offset = (x: number, y: number, e: { x: number; y: number }) => {
+    e.x = e.y = 0;
+    groups.clear();
+    for (const o of ops) {
+      const dx = x - o.c.x, dy = y - o.c.y;
+      const u = (dx * Rt.x + dy * Rt.y) / o.rx, w2 = (dx * D.x + dy * D.y) / o.ry;
+      const w = falloff(Math.sqrt(u * u + w2 * w2));
+      if (w <= 0) continue;
+      if (o.kind === 'move') {
+        if (o.group) {
+          const g = groups.get(o.group) ?? { x: 0, y: 0, w: 0 };
+          g.x += o.t!.x * w;
+          g.y += o.t!.y * w;
+          g.w += w;
+          groups.set(o.group, g);
+        } else {
+          e.x -= o.t!.x * w;
+          e.y -= o.t!.y * w;
+        }
+      } else if (o.lateral) {
+        const along = dx * Rt.x + dy * Rt.y;
+        e.x -= Rt.x * along * o.k! * w;
+        e.y -= Rt.y * along * o.k! * w;
+      } else {
+        e.x -= dx * o.k! * w;
+        e.y -= dy * o.k! * w;
+      }
+    }
+    for (const g of groups.values()) {
+      const n = Math.max(1, g.w);
+      e.x -= g.x / n;
+      e.y -= g.y / n;
+    }
+  };
+  return { ops: ops.length, box: { x0, y0, x1, y1 }, reach, offset };
+}
+
+/** The displacement field of all faces' "Rostro" settings, for a picture of w × h (faces in those pixels). */
+export function geometryField(faces: readonly Face[], p: RetouchParams, w: number, h: number): Liquify | null {
+  if (!hasGeometry(p)) return null;
+  const liq = new Liquify(w, h, Math.max(2, Math.ceil(Math.max(w, h) / 400)));
+  for (const f of faces) {
+    const fw = faceWarp(scaleFace(f, w, h), p);
+    if (!fw.ops) continue;
+    liq.compose(fw.box.x0, fw.box.y0, fw.box.x1, fw.box.y1, fw.offset, fw.reach * 1.5);
+  }
+  return liq;
+}
+
+// ───────────────────────────── colour maths (shared by the CPU path; mirrored in GLSL) ─────────────────────────────
+
+const lum = (r: number, g: number, b: number) => 0.3 * r + 0.59 * g + 0.11 * b;
+function setLum(c: number[], l: number, o: number[]) {
+  const d = l - lum(c[0], c[1], c[2]);
+  let r = c[0] + d, g = c[1] + d, b = c[2] + d;
+  const L = lum(r, g, b), n = Math.min(r, g, b), x = Math.max(r, g, b);
+  if (n < 0) {
+    const k = L / Math.max(1e-6, L - n);
+    r = L + (r - L) * k;
+    g = L + (g - L) * k;
+    b = L + (b - L) * k;
+  }
+  if (x > 1) {
+    const k = (1 - L) / Math.max(1e-6, x - L);
+    r = L + (r - L) * k;
+    g = L + (g - L) * k;
+    b = L + (b - L) * k;
+  }
+  o[0] = r;
+  o[1] = g;
+  o[2] = b;
+}
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+interface Shade {
+  smooth: number;
+  wrinkles: number;
+  dark: number;
+  whiten: number;
+  bright: number;
+  lips: number;
+  blush: number;
+  brows: number;
+  lipC: number[];
+  blushC: number[];
+}
+const shadeParams = (p: RetouchParams): Shade => ({
+  smooth: v(p, 'smooth'),
+  wrinkles: v(p, 'wrinkles'),
+  dark: v(p, 'darkCircles'),
+  whiten: v(p, 'whiten'),
+  bright: v(p, 'brighten', -1),
+  lips: v(p, 'lips'),
+  blush: v(p, 'blush'),
+  brows: v(p, 'brows'),
+  lipC: hexToRgb(p.lipsColor, DEFAULT_LIPS_COLOR),
+  blushC: hexToRgb(p.blushColor, DEFAULT_BLUSH_COLOR),
+});
+
+/**
+ * One pixel of the colour pass. col: 0…1 rgb (changed in place). a, b: the masks (0…1). base: the bilateral-smoothed
+ * low frequencies, low: the plain low frequencies at the same scale (col − low = pores and fine detail).
+ */
+export function shadePixel(col: number[], a: number[], b: number[], base: number[], low: number[], P: Shade) {
+  const sm = clamp01(P.smooth * a[0] * 0.9 + P.wrinkles * b[0] + 0.4 * P.dark * a[3]);
+  if (sm > 0) {
+    const keep = 0.5 - 0.3 * clamp01(P.wrinkles * b[0] * 1.5);
+    for (let c = 0; c < 3; c++) col[c] += (clamp01(base[c] + (col[c] - low[c]) * keep) - col[c]) * sm;
+  }
+  const dk = P.dark * a[3];
+  if (dk > 0) {
+    const l = lum(col[0], col[1], col[2]);
+    for (let c = 0; c < 3; c++) col[c] += (1 - col[c]) * 0.3 * dk * (1 - l);
+    col[0] += 0.02 * dk;
+    col[1] += 0.005 * dk;
+    col[2] -= 0.02 * dk;
+  }
+  const br = P.bright * a[0];
+  if (br !== 0) {
+    const g = Math.pow(2, -0.5 * br);
+    for (let c = 0; c < 3; c++) col[c] = Math.pow(clamp01(col[c]), g);
+  }
+  const th = P.whiten * a[2];
+  if (th > 0) {
+    const l = lum(col[0], col[1], col[2]);
+    const mx = Math.max(col[0], col[1], col[2]), mn = Math.min(col[0], col[1], col[2]);
+    const sat = mx > 0 ? (mx - mn) / mx : 0;
+    const w = th * smoothstep(0.22, 0.42, l) * (1 - smoothstep(0.3, 0.55, sat));
+    for (let c = 0; c < 3; c++) {
+      col[c] += (l - col[c]) * 0.75 * w;
+      col[c] += (1 - col[c]) * 0.3 * w;
+    }
+  }
+  const t = [0, 0, 0];
+  const lp = P.lips * a[1];
+  if (lp > 0) {
+    const l = lum(col[0], col[1], col[2]);
+    setLum(P.lipC, l + (lum(P.lipC[0], P.lipC[1], P.lipC[2]) - l) * 0.3, t);
+    for (let c = 0; c < 3; c++) col[c] += (t[c] - col[c]) * 0.85 * lp;
+  }
+  const bl = P.blush * b[1] * Math.min(1, a[0] * 2);
+  if (bl > 0) {
+    const l = lum(col[0], col[1], col[2]);
+    const m = [0, 1, 2].map((c) => col[c] + (P.blushC[c] - col[c]) * 0.7);
+    setLum(m, l * 0.98, t);
+    for (let c = 0; c < 3; c++) col[c] += (t[c] - col[c]) * 0.55 * bl;
+  }
+  const bw = P.brows * b[2];
+  if (bw > 0) {
+    const l = lum(col[0], col[1], col[2]);
+    const k = 1 - 0.35 * bw * (1 - 0.6 * l);
+    for (let c = 0; c < 3; c++) col[c] *= k;
+  }
+  for (let c = 0; c < 3; c++) col[c] = clamp01(col[c]);
+}
+
+/** Width of the smoothing copy relative to the output: the widest face becomes ~320 px (never upscaled). */
+export const smallScaleFor = (maxFace: number, outW: number) => Math.min(1, 320 / Math.max(1, maxFace * outW));
+
+// ───────────────────────────── CPU path ─────────────────────────────
+
+/** Mip pyramid of an RGBA image (each level = 2×2 box average of the previous), for the CPU path. */
+function pyramid(src: Uint8ClampedArray, w: number, h: number, levels: number) {
+  const out = [{ d: src as ArrayLike<number> & { [i: number]: number }, w, h }];
+  for (let k = 1; k <= levels; k++) {
+    const p = out[k - 1];
+    const nw = Math.max(1, p.w >> 1), nh = Math.max(1, p.h >> 1);
+    const d = new Uint8ClampedArray(nw * nh * 4);
+    for (let j = 0; j < nh; j++)
+      for (let i = 0; i < nw; i++) {
+        const x0 = Math.min(p.w - 1, i * 2), x1 = Math.min(p.w - 1, i * 2 + 1);
+        const y0 = Math.min(p.h - 1, j * 2), y1 = Math.min(p.h - 1, j * 2 + 1);
+        for (let c = 0; c < 4; c++)
+          d[(j * nw + i) * 4 + c] =
+            (p.d[(y0 * p.w + x0) * 4 + c] + p.d[(y0 * p.w + x1) * 4 + c] + p.d[(y1 * p.w + x0) * 4 + c] + p.d[(y1 * p.w + x1) * 4 + c]) / 4;
+      }
+    out.push({ d, w: nw, h: nh });
+  }
+  return out;
+}
+type Pyr = ReturnType<typeof pyramid>;
+
+/** Bilinear read of a pyramid level at uv (0…1), trilinear between levels; rgb 0…1 into o. */
+function sampleLod(pyr: Pyr, u: number, vv: number, lod: number, o: number[]) {
+  lod = Math.max(0, Math.min(pyr.length - 1, lod));
+  const l0 = Math.floor(lod), l1 = Math.min(pyr.length - 1, l0 + 1), f = lod - l0;
+  const one = (lv: Pyr[number], k: number) => {
+    const x = Math.min(lv.w - 1, Math.max(0, u * lv.w - 0.5)), y = Math.min(lv.h - 1, Math.max(0, vv * lv.h - 0.5));
+    const i = Math.floor(x), j = Math.floor(y), i1 = Math.min(lv.w - 1, i + 1), j1 = Math.min(lv.h - 1, j + 1);
+    const tx = x - i, ty = y - j;
+    for (let c = 0; c < 3; c++) {
+      const val =
+        (lv.d[(j * lv.w + i) * 4 + c] * (1 - tx) + lv.d[(j * lv.w + i1) * 4 + c] * tx) * (1 - ty) +
+        (lv.d[(j1 * lv.w + i) * 4 + c] * (1 - tx) + lv.d[(j1 * lv.w + i1) * 4 + c] * tx) * ty;
+      o[c] = k === 0 ? val / 255 : o[c] + (val / 255 - o[c]) * f;
+    }
+  };
+  one(pyr[l0], 0);
+  if (f > 0 && l1 !== l0) one(pyr[l1], 1);
+}
+
+function sampleMask(m: FaceMasks, data: Uint8Array, px: number, py: number, o: number[]) {
+  const fx = (px - m.x0) * m.s - 0.5, fy = (py - m.y0) * m.s - 0.5;
+  if (fx < -0.5 || fy < -0.5 || fx > m.w - 0.5 || fy > m.h - 0.5) {
+    o[0] = o[1] = o[2] = o[3] = 0;
+    return;
+  }
+  const x = Math.min(m.w - 1, Math.max(0, fx)), y = Math.min(m.h - 1, Math.max(0, fy));
+  const i = Math.floor(x), j = Math.floor(y), i1 = Math.min(m.w - 1, i + 1), j1 = Math.min(m.h - 1, j + 1);
+  const tx = x - i, ty = y - j;
+  for (let c = 0; c < 4; c++)
+    o[c] =
+      ((data[(j * m.w + i) * 4 + c] * (1 - tx) + data[(j * m.w + i1) * 4 + c] * tx) * (1 - ty) +
+        (data[(j1 * m.w + i) * 4 + c] * (1 - tx) + data[(j1 * m.w + i1) * 4 + c] * tx) * ty) /
+      255;
+}
+
+/** Ring taps of the joint-bilateral blur: 3 rings × 8 directions (alternate rings turned by 22.5°). */
+const RINGS = [1, 2, 3].flatMap((k) =>
+  Array.from({ length: 8 }, (_, i) => {
+    const a = ((i + (k % 2) * 0.5) * Math.PI) / 4;
+    return { r: k / 3, x: Math.cos(a), y: Math.sin(a), ws: Math.exp(-(k / 3) * (k / 3)) };
+  }),
+);
+
+/**
+ * The colour pass on the CPU (the same maths as the shaders): RGBA in, RGBA out (straight alpha), w × h,
+ * with the masks / faces in a picW × picH picture. Pure: unit-tested.
+ */
+export function retouchPixels(src: Uint8ClampedArray, w: number, h: number, masks: FaceMasks, p: RetouchParams): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(src);
+  const P = shadeParams(p);
+  if (!hasColour(p)) return out;
+  const ss = smallScaleFor(masks.maxFace, w);
+  const L = Math.log2(1 / ss);
+  const pyr = pyramid(src, w, h, Math.ceil(L + 2.5));
+  const kx = masks.picW / w, ky = masks.picH / h; // picture px per output px
+  // output rectangle the masks cover
+  const rx0 = Math.max(0, Math.floor(masks.x0 / kx)), ry0 = Math.max(0, Math.floor(masks.y0 / ky));
+  const rx1 = Math.min(w, Math.ceil((masks.x0 + masks.w / masks.s) / kx)), ry1 = Math.min(h, Math.ceil((masks.y0 + masks.h / masks.s) / ky));
+  // 1) bilateral on the small copy (only where the skin masks are)
+  const sw = Math.max(1, Math.ceil(w * ss)), sh = Math.max(1, Math.ceil(h * ss));
+  const base = new Float32Array(sw * sh * 3);
+  const ma = [0, 0, 0, 0], mb = [0, 0, 0, 0], c0 = [0, 0, 0], g0 = [0, 0, 0], c = [0, 0, 0];
+  const needBase = P.smooth > 0 || P.wrinkles > 0 || P.dark > 0;
+  if (needBase) {
+    const sx0 = Math.floor(rx0 * ss), sy0 = Math.floor(ry0 * ss), sx1 = Math.min(sw, Math.ceil(rx1 * ss)), sy1 = Math.min(sh, Math.ceil(ry1 * ss));
+    for (let j = sy0; j < sy1; j++)
+      for (let i = sx0; i < sx1; i++) {
+        const u = (i + 0.5) / sw, vv = (j + 0.5) / sh;
+        sampleMask(masks, masks.a, u * masks.picW, vv * masks.picH, ma);
+        sampleMask(masks, masks.b, u * masks.picW, vv * masks.picH, mb);
+        sampleLod(pyr, u, vv, L, c0);
+        const k = (j * sw + i) * 3;
+        if (ma[0] + mb[0] + ma[3] < 0.004) {
+          base[k] = c0[0];
+          base[k + 1] = c0[1];
+          base[k + 2] = c0[2];
+          continue;
+        }
+        const R = Math.max(1, 0.035 * mb[3] * mb[3] * sw);
+        sampleLod(pyr, u, vv, L + 1.5, g0);
+        const sig = 0.05 + 0.07 * clamp01(mb[0] * P.wrinkles);
+        const inv = 1 / (2 * sig * sig);
+        let wsum = 0.05, ar = g0[0] * 0.05, ag = g0[1] * 0.05, ab = g0[2] * 0.05;
+        const add = (col: number[], ws: number) => {
+          const dr = col[0] - g0[0], dg = col[1] - g0[1], db = col[2] - g0[2];
+          const wgt = ws * Math.exp(-(dr * dr + dg * dg + db * db) * inv);
+          wsum += wgt;
+          ar += col[0] * wgt;
+          ag += col[1] * wgt;
+          ab += col[2] * wgt;
+        };
+        add(c0, 1);
+        for (const t of RINGS) {
+          const r = t.r * R;
+          sampleLod(pyr, u + (t.x * r) / sw, vv + (t.y * r) / sh, L + Math.max(0, Math.log2((r * 0.785) / 1.5)), c);
+          add(c, t.ws);
+        }
+        base[k] = ar / wsum;
+        base[k + 1] = ag / wsum;
+        base[k + 2] = ab / wsum;
+      }
+  }
+  // 2) full resolution
+  const col = [0, 0, 0], bs = [0, 0, 0], low = [0, 0, 0];
+  for (let j = ry0; j < ry1; j++)
+    for (let i = rx0; i < rx1; i++) {
+      const px = (i + 0.5) * kx, py = (j + 0.5) * ky;
+      sampleMask(masks, masks.a, px, py, ma);
+      sampleMask(masks, masks.b, px, py, mb);
+      if (ma[0] + ma[1] + ma[2] + ma[3] + mb[0] + mb[1] + mb[2] < 0.002) continue;
+      const q = (j * w + i) * 4;
+      col[0] = src[q] / 255;
+      col[1] = src[q + 1] / 255;
+      col[2] = src[q + 2] / 255;
+      if (needBase) {
+        // bilinear read of the small base
+        const x = Math.min(sw - 1, Math.max(0, ((i + 0.5) / w) * sw - 0.5)), y = Math.min(sh - 1, Math.max(0, ((j + 0.5) / h) * sh - 0.5));
+        const i0 = Math.floor(x), j0 = Math.floor(y), i1 = Math.min(sw - 1, i0 + 1), j1 = Math.min(sh - 1, j0 + 1);
+        const tx = x - i0, ty = y - j0;
+        for (let ch = 0; ch < 3; ch++)
+          bs[ch] =
+            (base[(j0 * sw + i0) * 3 + ch] * (1 - tx) + base[(j0 * sw + i1) * 3 + ch] * tx) * (1 - ty) +
+            (base[(j1 * sw + i0) * 3 + ch] * (1 - tx) + base[(j1 * sw + i1) * 3 + ch] * tx) * ty;
+        sampleLod(pyr, (i + 0.5) / w, (j + 0.5) / h, L + 1, low);
+      }
+      shadePixel(col, ma, mb, bs, low, P);
+      out[q] = col[0] * 255; // Uint8ClampedArray rounds
+      out[q + 1] = col[1] * 255;
+      out[q + 2] = col[2] * 255;
+    }
+  return out;
+}
+
+// ───────────────────────────── WebGL2 path ─────────────────────────────
+
+const VS = `#version 300 es
+in vec2 p;
+void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+
+const COMMON = `#version 300 es
+precision highp float;
+uniform sampler2D src;   // premultiplied, mipmapped
+uniform sampler2D mA;
+uniform sampler2D mB;
+uniform vec2 pic;        // picture size the masks refer to
+uniform vec3 mReg;       // masks: x0, y0, scale
+uniform vec2 mSize;
+uniform vec2 outS;       // size of what this pass draws
+uniform float L;         // mip level of the smoothing copy
+uniform vec4 p1;         // smooth, wrinkles, darkCircles, whiten
+uniform vec4 p2;         // brighten, lips, blush, brows
+out vec4 o;
+vec3 unpm(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
+void masks(vec2 uv, out vec4 a, out vec4 b) {
+  vec2 m = (uv * pic - mReg.xy) * mReg.z / mSize;
+  if (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) { a = vec4(0.0); b = vec4(0.0); return; }
+  a = texture(mA, m);
+  b = texture(mB, m);
+}
+vec2 uvHere() { return vec2(gl_FragCoord.x, outS.y - gl_FragCoord.y) / outS; }
+`;
+
+const BILATERAL = `${COMMON}
+void main() {
+  vec2 uv = uvHere();
+  vec4 a, b; masks(uv, a, b);
+  vec3 c0 = unpm(textureLod(src, uv, L));
+  if (a.r + b.r + a.a < 0.004) { o = vec4(c0, 1.0); return; }
+  float R = max(1.0, 0.035 * b.a * b.a * outS.x);
+  vec3 g0 = unpm(textureLod(src, uv, L + 1.5));
+  float sig = 0.05 + 0.07 * clamp(b.r * p1.y, 0.0, 1.0);
+  float inv = 1.0 / (2.0 * sig * sig);
+  float ws = 0.05; vec3 acc = g0 * 0.05;
+  vec3 d = c0 - g0; float w = exp(-dot(d, d) * inv); ws += w; acc += c0 * w;
+  for (int k = 1; k <= 3; k++) {
+    float rk = float(k) / 3.0;
+    float r = rk * R;
+    float lod = L + max(0.0, log2(r * 0.785 / 1.5));
+    float sp = exp(-rk * rk);
+    for (int i = 0; i < 8; i++) {
+      float ang = (float(i) + float(k % 2) * 0.5) * 0.78539816;
+      vec3 c = unpm(textureLod(src, uv + vec2(cos(ang), sin(ang)) * r / outS, lod));
+      d = c - g0; w = sp * exp(-dot(d, d) * inv); ws += w; acc += c * w;
+    }
+  }
+  o = vec4(acc / ws, 1.0);
+}`;
+
+const FINAL = `${COMMON}
+uniform sampler2D base;
+uniform vec3 lipC;
+uniform vec3 blushC;
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+vec3 setLum(vec3 c, float l) {
+  c += l - lum(c);
+  float L2 = lum(c), n = min(c.r, min(c.g, c.b)), x = max(c.r, max(c.g, c.b));
+  if (n < 0.0) c = L2 + (c - L2) * L2 / max(1e-6, L2 - n);
+  if (x > 1.0) c = L2 + (c - L2) * (1.0 - L2) / max(1e-6, x - L2);
+  return c;
+}
+void main() {
+  vec2 uv = uvHere();
+  vec4 c = textureLod(src, uv, 0.0);
+  vec4 a, b; masks(uv, a, b);
+  if (a.r + a.g + a.b + a.a + b.r + b.g + b.b < 0.002) { o = c; return; }
+  vec3 col = unpm(c);
+  float sm = clamp(p1.x * a.r * 0.9 + p1.y * b.r + 0.4 * p1.z * a.a, 0.0, 1.0);
+  if (sm > 0.0) {
+    vec3 bs = texture(base, vec2(uv.x, 1.0 - uv.y)).rgb; // drawn bottom-up by the first pass
+    vec3 low = unpm(textureLod(src, uv, L + 1.0));
+    float keep = 0.5 - 0.3 * clamp(p1.y * b.r * 1.5, 0.0, 1.0);
+    col = mix(col, clamp(bs + (col - low) * keep, 0.0, 1.0), sm);
+  }
+  float dk = p1.z * a.a;
+  if (dk > 0.0) {
+    float l = lum(col);
+    col += (1.0 - col) * 0.3 * dk * (1.0 - l);
+    col += vec3(0.02, 0.005, -0.02) * dk;
+  }
+  float br = p2.x * a.r;
+  if (br != 0.0) col = pow(clamp(col, 0.0, 1.0), vec3(exp2(-0.5 * br)));
+  float th = p1.w * a.b;
+  if (th > 0.0) {
+    float l = lum(col);
+    float mx = max(col.r, max(col.g, col.b)), mn = min(col.r, min(col.g, col.b));
+    float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
+    float w = th * smoothstep(0.22, 0.42, l) * (1.0 - smoothstep(0.3, 0.55, sat));
+    col += (vec3(l) - col) * 0.75 * w;
+    col += (1.0 - col) * 0.3 * w;
+  }
+  float lp = p2.y * a.g;
+  if (lp > 0.0) {
+    float l = lum(col);
+    col += (setLum(lipC, l + (lum(lipC) - l) * 0.3) - col) * 0.85 * lp;
+  }
+  float bl = p2.z * b.g * min(1.0, a.r * 2.0);
+  if (bl > 0.0) {
+    float l = lum(col);
+    col += (setLum(mix(col, blushC, 0.7), l * 0.98) - col) * 0.55 * bl;
+  }
+  float bw = p2.w * b.b;
+  if (bw > 0.0) col *= 1.0 - 0.35 * bw * (1.0 - 0.6 * lum(col));
+  o = vec4(clamp(col, 0.0, 1.0) * c.a, c.a);
+}`;
+
+interface RetouchGL {
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  bil: WebGLProgram;
+  fin: WebGLProgram;
+  src: WebGLTexture;
+  mA: WebGLTexture;
+  mB: WebGLTexture;
+  small: WebGLTexture;
+  fbo: WebGLFramebuffer;
+  smallSize: [number, number];
+  masks: FaceMasks | null;
+}
+let RG: RetouchGL | null | undefined;
+
+function setupGL(): RetouchGL | null {
+  if (RG !== undefined) return RG;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true, antialias: false });
+    if (!gl) return (RG = null);
+    const sh = (type: number, code: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, code);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader');
+      return s;
+    };
+    const vs = sh(gl.VERTEX_SHADER, VS);
+    const prog = (fs: string) => {
+      const p = gl.createProgram()!;
+      gl.attachShader(p, vs);
+      gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+      gl.bindAttribLocation(p, 0, 'p');
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link');
+      return p;
+    };
+    const bil = prog(BILATERAL), fin = prog(FINAL);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const tex = (min: number) => {
+      const t = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    const src = tex(gl.LINEAR_MIPMAP_LINEAR), mA = tex(gl.LINEAR), mB = tex(gl.LINEAR), small = tex(gl.LINEAR);
+    const fbo = gl.createFramebuffer()!;
+    canvas.addEventListener('webglcontextlost', () => (RG = undefined));
+    return (RG = { canvas, gl, bil, fin, src, mA, mB, small, fbo, smallSize: [0, 0], masks: null });
+  } catch (e) {
+    console.warn('face retouch: WebGL2 not available', e);
+    return (RG = null);
+  }
+}
+
+function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement | null {
+  const g = setupGL();
+  if (!g) return null;
+  const { gl, canvas } = g;
+  const w = src.width, h = src.height;
+  const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+  if (Math.max(w, h, masks.w, masks.h) > max) return null;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) return null;
+  const P = shadeParams(p);
+  const ss = smallScaleFor(masks.maxFace, w);
+  const L = Math.log2(1 / ss);
+  const sw = Math.max(1, Math.ceil(w * ss)), sh = Math.max(1, Math.ceil(h * ss));
+  if (g.masks !== masks) {
+    gl.activeTexture(gl.TEXTURE1);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (const [t, d] of [
+      [g.mA, masks.a],
+      [g.mB, masks.b],
+    ] as const) {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, masks.w, masks.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    g.masks = masks;
+  }
+  // source, with mipmaps (they are the low-frequency copies)
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, g.src);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, g.mA);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, g.mB);
+  const uniforms = (prog: WebGLProgram, ow: number, oh: number) => {
+    gl.useProgram(prog);
+    const u = (n: string) => gl.getUniformLocation(prog, n);
+    gl.uniform1i(u('src'), 0);
+    gl.uniform1i(u('mA'), 1);
+    gl.uniform1i(u('mB'), 2);
+    gl.uniform1i(u('base'), 3);
+    gl.uniform2f(u('pic'), masks.picW, masks.picH);
+    gl.uniform3f(u('mReg'), masks.x0, masks.y0, masks.s);
+    gl.uniform2f(u('mSize'), masks.w, masks.h);
+    gl.uniform2f(u('outS'), ow, oh);
+    gl.uniform1f(u('L'), L);
+    gl.uniform4f(u('p1'), P.smooth, P.wrinkles, P.dark, P.whiten);
+    gl.uniform4f(u('p2'), P.bright, P.lips, P.blush, P.brows);
+    gl.uniform3f(u('lipC'), P.lipC[0], P.lipC[1], P.lipC[2]);
+    gl.uniform3f(u('blushC'), P.blushC[0], P.blushC[1], P.blushC[2]);
+  };
+  // 1) joint-bilateral smoothing on the small copy
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, g.small);
+  if (g.smallSize[0] !== sw || g.smallSize[1] !== sh) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    g.smallSize = [sw, sh];
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null); // not bound while it is the render target
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, g.small, 0);
+  uniforms(g.bil, sw, sh);
+  gl.viewport(0, 0, sw, sh);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  // 2) full resolution
+  gl.bindTexture(gl.TEXTURE_2D, g.small);
+  uniforms(g.fin, w, h);
+  gl.viewport(0, 0, w, h);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (gl.getError() !== gl.NO_ERROR) return null;
+  return canvas;
+}
+
+function colourCPU(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement {
+  const w = src.width, h = src.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, w, h);
+  img.data.set(retouchPixels(img.data, w, h, masks, p));
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+/** Forces the CPU path (tests / comparisons). */
+export const retouchDebug = { forceCPU: false };
+
+/**
+ * Draws `src` with the retouch into `out` (created if missing; resized to src's size) and returns it.
+ * `faces` may come from any size of the same picture (they are scaled). Fast enough to re-run while a slider moves
+ * on a preview-size canvas; the same call on the full photo gives the final result.
+ */
+export function renderRetouch(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, out?: HTMLCanvasElement): HTMLCanvasElement {
+  const w = src.width, h = src.height;
+  const o = out ?? document.createElement('canvas');
+  if (o.width !== w) o.width = w;
+  if (o.height !== h) o.height = h;
+  const ctx = o.getContext('2d')!;
+  let pic: HTMLCanvasElement = src;
+  const masks = faces.length && hasColour(p) ? buildMasks(faces) : null;
+  if (masks) pic = (!retouchDebug.forceCPU && colourGL(src, masks, p)) || colourCPU(src, masks, p);
+  const field = faces.length ? geometryField(faces, p, w, h) : null;
+  if (field && !field.isIdentity()) {
+    if (retouchDebug.forceCPU) {
+      // warp on the CPU too
+      const sctx = (pic === src ? copyCanvas(src) : pic).getContext('2d', { willReadFrequently: true })!;
+      const sd = sctx.getImageData(0, 0, w, h);
+      const od = ctx.createImageData(w, h);
+      warpPixels(sd.data, w, h, od.data, w, h, field);
+      ctx.putImageData(od, 0, 0);
+      return o;
+    }
+    return field.render(pic, o, 1);
+  }
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(pic, 0, 0);
+  return o;
+}
+
+function copyCanvas(src: HTMLCanvasElement) {
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  c.getContext('2d')!.drawImage(src, 0, 0);
+  return c;
+}

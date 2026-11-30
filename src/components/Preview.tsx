@@ -594,7 +594,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   return (
     <section className={`preview ${cinema && idle ? 'idle' : ''}`} onPointerMove={wake} onContextMenu={openMenu}>
       <div className="stage" ref={stageRef}>
-        <div className="canvas-wrap" style={{ width: cssW, height: cssH, transform: view.z > 1 ? `translate(${view.x}px, ${view.y}px) scale(${view.z})` : undefined }}>
+        <div className={`canvas-wrap ${settings.bgStyle === 'transparent' ? 'see-through' : ''}`} style={{ width: cssW, height: cssH, transform: view.z > 1 ? `translate(${view.x}px, ${view.y}px) scale(${view.z})` : undefined }}>
           <canvas
             ref={canvasRef}
             width={cw}

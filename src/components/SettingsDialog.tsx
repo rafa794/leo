@@ -25,7 +25,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 // subtitles (Whisper) and the voices of "Texto a voz" (Piper): downloaded once, kept by the browser
-const MODELS_CACHES = ['transformers-cache', 'orion-voices-v1'];
+const MODELS_CACHES = ['transformers-cache', 'orion-voices-v1', 'orion-ai-v1']; // orion-ai-v1: LaMa, RIFE, Real-ESRGAN, MediaPipe models (lib/modelCache.ts)
 
 function fmtBytes(b: number | null) {
   if (b === null) return '…';

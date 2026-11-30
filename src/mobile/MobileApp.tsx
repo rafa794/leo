@@ -5,6 +5,7 @@ import {
   AudioLines, Camera, Captions, Coffee, ChevronDown, Crop, ChevronLeft, Copy, Diamond, Download, Eraser, Film, Gauge, Layers, Maximize2, Minimize2, Move, Music,
   Pause, Pencil, Play, Redo2, Rewind, Scissors, SlidersHorizontal, Snowflake, Sparkles, Sticker, Trash2, Type, Undo2, Volume2, X,
   CircleDashed, Mic, Minus, Plus, RectangleHorizontal, CaseSensitive, Palette, MessageCircle, Crosshair, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
+  Brush,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { useLayout, type LeftTab } from '../store/layout';
@@ -24,6 +25,10 @@ import { openEraser } from '../components/EraseDialog';
 import ProjectBar from '../components/ProjectBar';
 import LeftPanel from '../components/LeftPanel';
 import { TextSheet, type TextTab } from '../components/TextEditor';
+import CanvasBackground from '../components/CanvasBackground';
+import { openDraw } from '../components/DrawDialog';
+import { startCollage } from '../components/CollageDialog';
+import { startBatch } from '../lib/batch';
 import MediaInspector, { type MainTab, type VideoTab } from '../components/MediaInspector';
 import { FORMATS } from '../components/TopBar';
 import MobileTimeline from './MobileTimeline';
@@ -220,26 +225,24 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     s.select([base.id]);
     setSheet({ kind: 'clip', only, sub, title });
   };
+  const onBaseRun = (f: (id: string) => void) => () => {
+    const base = useEditor.getState().clips.find((c) => c.trackId === MAIN_TRACK);
+    if (base) f(base.id);
+  };
   const photoTools: Tool[] = [
-    { id: 'crop', label: 'Recortar', icon: <Crop size={22} />, run: onBase('video', 'Recortar y girar', 'basic') },
-    { id: 'filters', label: 'Filtros', icon: <Aperture size={22} />, run: onBase('filters', 'Filtros') },
+    { id: 'retouch', label: 'Retoque', icon: <Sparkles size={22} />, run: onBase('retouch', 'Retoque') },
     { id: 'adjust', label: 'Ajustar', icon: <SlidersHorizontal size={22} />, run: onBase('adjust', 'Ajustar') },
+    { id: 'filters', label: 'Filtros', icon: <Aperture size={22} />, run: onBase('filters', 'Filtros') },
     { id: 'effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: onBase('effects', 'Efectos') },
+    { id: 'erase', label: 'Borrar/mosaico', icon: <Eraser size={22} />, run: onBaseRun((id) => openEraser(id)) },
+    { id: 'crop', label: 'Recortar', icon: <Crop size={22} />, run: onBase('video', 'Recortar y girar', 'basic') },
+    { id: 'draw', label: 'Pincel', icon: <Brush size={22} />, run: () => openDraw() },
     { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => openLeft('text', 'Texto') },
     { id: 'stickers', label: 'Stickers', icon: <Sticker size={22} />, run: () => openLeft('stickers', 'Stickers') },
     { id: 'bg', label: 'Quitar fondo', icon: <Eraser size={22} />, run: onBase('video', 'Quitar fondo', 'bg') },
-    {
-      id: 'erase',
-      label: 'Borrar objetos',
-      icon: <Eraser size={22} />,
-      run: () => {
-        const base = useEditor.getState().clips.find((c) => c.trackId === MAIN_TRACK);
-        if (base) openEraser(base.id);
-      },
-    },
+    { id: 'format', label: 'Fondo', icon: <RectangleHorizontal size={22} />, run: () => setSheet({ kind: 'format', title: 'Formato y fondo' }) },
     { id: 'mask', label: 'Máscara', icon: <CircleDashed size={22} />, run: onBase('video', 'Máscara', 'mask') },
     { id: 'overlay', label: 'Añadir foto', icon: <Layers size={22} />, run: () => add('overlay') },
-    { id: 'format', label: 'Formato', icon: <RectangleHorizontal size={22} />, run: () => setSheet({ kind: 'format', title: 'Formato' }) },
   ];
   // copy / cut a clip, then paste it at the playhead (also from the general bar, after deselecting)
   const pasteTool: Tool = { id: 'paste', label: 'Pegar', icon: <ClipboardPaste size={22} />, run: () => useEditor.getState().paste() };
@@ -291,6 +294,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
                 { id: 'bg', label: 'Quitar fondo', icon: <Eraser size={22} />, run: clipTool('video', 'Quitar fondo', 'bg') },
                 { id: 'mask', label: 'Máscara', icon: <CircleDashed size={22} />, run: clipTool('video', 'Máscara', 'mask') },
                 { id: 'erase', label: 'Borrar objetos', icon: <Eraser size={22} />, run: () => openEraser(sel.id) },
+                ...(media?.type === 'image' ? [{ id: 'retouch', label: 'Retoque', icon: <Sparkles size={22} />, run: clipTool('retouch', 'Retoque') }] : []),
                 ...(canTrack(sel) ? [{ id: 'track', label: 'Seguimiento', icon: <Crosshair size={22} />, run: clipTool('track', 'Seguimiento') }] : []),
               ]
             : []),
@@ -337,6 +341,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         <MobileHome
           onNew={() => add('new')}
           onNewPhoto={() => add('photo')}
+          onCollage={() => startCollage(() => setHome(false))}
+          onBatch={() => startBatch(() => setHome(false))}
           onOpen={async (id) => {
             await openProject(id);
             setHome(false);
@@ -471,6 +477,12 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
                     <span className="hint">{f.label.split(' · ').slice(1).join(' · ')}</span>
                   </button>
                 ))}
+              </div>
+            )}
+            {sheet.kind === 'format' && (
+              <div className="m-canvas-bg">
+                <b>Fondo</b>
+                <CanvasBackground />
               </div>
             )}
           </div>

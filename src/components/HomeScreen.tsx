@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import { ArrowRight, Coffee, Film, Globe, ImagePlus, Settings, Trash2 } from 'lucide-react';
+import { ArrowRight, Coffee, Film, Globe, ImagePlus, Images, LayoutGrid, Settings, Trash2 } from 'lucide-react';
+import { startCollage } from './CollageDialog';
+import { startBatch } from '../lib/batch';
 import { useEditor } from '../store/editor';
 import { currentProject, deleteProject, listProjects, newProject, onProjectChange, openProject, type ProjectSummary } from '../lib/project';
 import { newPhotoProject } from '../lib/photoMode';
@@ -101,6 +103,14 @@ export default function HomeScreen() {
             </span>
             <b>Editar foto</b>
             <span>Recorta, ajusta, filtros, textos, stickers y herramientas con IA</span>
+          </button>
+        </div>
+        <div className="home-mini">
+          <button className="home-mini-card" data-start="collage" disabled={busy} onClick={() => startCollage(close)}>
+            <LayoutGrid size={18} /> Collage
+          </button>
+          <button className="home-mini-card" data-start="batch" disabled={busy} onClick={() => startBatch(close)}>
+            <Images size={18} /> Editar en lote
           </button>
         </div>
         {list && list.length > 0 && (
