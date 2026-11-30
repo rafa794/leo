@@ -3,13 +3,13 @@ import type { MenuItem } from './ContextMenu';
 import { EASES, easeAt, hasKeyBefore, timelineTime } from '../lib/keyframes';
 import { player } from '../lib/player';
 import { useEditor } from '../store/editor';
-import type { MediaClip } from '../types';
+import type { KeyClip } from '../types';
 
 /**
  * The menu of a keyframe diamond (right click on computers, tap on phones): its curve — how the movement
  * from the previous keyframe ARRIVES at this one, speeding up / slowing down (CapCut's presets) — go there, delete.
  */
-export function keyMenuItems(clip: MediaClip, s: number): MenuItem[] {
+export function keyMenuItems(clip: KeyClip, s: number): MenuItem[] {
   const cur = easeAt(clip, s);
   const first = !hasKeyBefore(clip, s); // nothing arrives at the first diamond
   return [

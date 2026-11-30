@@ -1,5 +1,7 @@
 import { useEditor, projectDuration } from '../store/editor';
 import { onFontLoaded } from './fonts';
+import { onGlTransitions } from './glTransition';
+import { animFrame } from './animatedImage';
 import type { Clip, MediaClip, Track } from '../types';
 import { renderFrame, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame } from './scrub';
@@ -375,6 +377,12 @@ class PreviewEngine {
     if (clip.type === 'image') {
       const img = this.getImage(clip.mediaId);
       if (!img || !img.complete || !img.naturalWidth) return null;
+      const m = useEditor.getState().media.find((x) => x.id === clip.mediaId);
+      if (m?.animated) {
+        // animated sticker: the frame for this moment of the clip (its own time, so preview = export)
+        const f = animFrame(m.url, this.desiredSrc(key, true));
+        if (f) return { image: f, width: img.naturalWidth, height: img.naturalHeight };
+      }
       return { image: img, width: img.naturalWidth, height: img.naturalHeight };
     }
     const el = this.elements.get(key) as HTMLVideoElement | undefined;
@@ -397,10 +405,11 @@ class PreviewEngine {
   };
 
   /** Source time a leaf should show now. */
-  private desiredSrc(key: string) {
+  private desiredSrc(key: string, loop = false) {
     const leaf = this.getLeaves().find((l) => l.key === key);
     if (!leaf) return 0;
     const t = this.currentTime;
+    if (loop) return leaf.src0 + (t - leaf.t0) * leaf.rate; // animated stickers loop for as long as the clip lasts
     const m = useEditor.getState().media.find((x) => x.id === leaf.clip.mediaId);
     return Math.max(0, Math.min((m?.duration ?? Infinity) - 0.04, leaf.src0 + (t - leaf.t0) * leaf.rate));
   }
@@ -607,6 +616,7 @@ onFxReady(() => player.invalidate());
 usePrefs.subscribe((p, prev) => p.sharpZoom !== prev.sharpZoom && player.invalidate());
 // a text's font arrived after it was drawn with the fallback: draw it again
 onFontLoaded(() => player.invalidate());
+onGlTransitions(() => player.invalidate());
 // sound while dragging the playhead (if turned on in Configuración)
 useEditor.subscribe((s, prev) => {
   if (s.time !== prev.time && !s.playing) player.scrubSound(s.time);

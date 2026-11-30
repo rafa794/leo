@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
+import { newPhotoProject, usePhotoMode } from '../lib/photoMode';
+import { Check, FileDown, FileUp, FolderOpen, FolderSearch, ImagePlus, Loader2, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import {
   canPickFolder, currentProject, deleteProject, exportProjectFile, importProjectFile, listProjects, missingMedia, newProject, onProjectChange,
@@ -32,6 +33,7 @@ function savedText(t?: number) {
 
 /** Project name, autosave status, projects list and "relink videos" banner. */
 export default function ProjectBar() {
+  const photoMode = usePhotoMode();
   const [, force] = useState(0);
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<ProjectSummary[]>([]);
@@ -61,6 +63,9 @@ export default function ProjectBar() {
   const cur = currentProject();
   const st = projectStatus();
   const missing = missingMedia();
+  // closing the notice hides it until other videos go missing
+  const missingKey = missing.map((m) => m.id).join(',');
+  const [hiddenFor, setHiddenFor] = useState('');
   const [needClick, setNeedClick] = useState(0);
   useEffect(() => {
     if (!missing.length) {
@@ -119,13 +124,17 @@ export default function ProjectBar() {
           {st.state === 'saving' ? <Loader2 size={12} className="spin" /> : st.state === 'error' ? <TriangleAlert size={12} /> : st.state === 'saved' ? <Check size={12} /> : null}
           {st.state === 'saving' ? 'Guardando…' : st.state === 'error' ? 'No se pudo guardar' : st.state === 'saved' ? savedText(st.at) : ''}
         </span>
+        {photoMode && <span className="photo-badge" title="Estás editando una foto">Foto</span>}
         <button className="btn small" onClick={() => setOpen(true)} title="Tus proyectos">
           <FolderOpen size={14} /> Proyectos
         </button>
       </div>
 
-      {missing.length > 0 && (
-        <div className="missing-banner">
+      {missing.length > 0 && hiddenFor !== missingKey && (
+        <div className="missing-banner" data-testid="missing-banner">
+          <button className="icon-btn sm missing-close" title="Ocultar este aviso (los vídeos seguirán faltando)" onClick={() => setHiddenFor(missingKey)}>
+            <X size={14} />
+          </button>
           <TriangleAlert size={15} />
           <span>
             {hasGallery
@@ -217,7 +226,27 @@ export default function ProjectBar() {
                   })
                 }
               >
-                <Plus size={14} /> Nuevo proyecto
+                <Plus size={14} /> Nuevo vídeo
+              </button>
+              <button
+                className="btn small"
+                data-testid="new-photo"
+                onClick={() => {
+                  const input = document.createElement('input');
+                  input.type = 'file';
+                  input.accept = 'image/*';
+                  input.onchange = () => {
+                    const f = input.files?.[0];
+                    if (f)
+                      run(async () => {
+                        await newPhotoProject(f);
+                        setOpen(false);
+                      });
+                  };
+                  input.click();
+                }}
+              >
+                <ImagePlus size={14} /> Nueva foto
               </button>
               <button className="btn small" onClick={() => run(exportProjectFile)} disabled={!cur} title="Descarga el proyecto como archivo (sin los vídeos) para guardarlo o llevarlo a otro ordenador">
                 <FileDown size={14} /> Guardar como archivo
@@ -249,7 +278,8 @@ export default function ProjectBar() {
                   <div className="info">
                     <b translate="no">{p.name}</b>
                     <span className="hint">
-                      {p.clips} clips · {ago(p.updatedAt)}
+                      {p.photo ? <span className="photo-badge">Foto</span> : null} {p.photo ? '' : `${p.clips} clips · `}
+                      {ago(p.updatedAt)}
                       {p.id === cur?.id ? ' · abierto' : ''}
                     </span>
                   </div>

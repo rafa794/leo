@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  * allow a web page to download their files directly, so the local server fetches them instead.
  * Only these public libraries are allowed.
  */
-const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org'];
+const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org', 'incompetech.com', 'audionautix.com', 'joshwoodward.com', 'archive.org'];
 
 function downloadProxy(): Plugin {
   const handler = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
@@ -28,7 +28,7 @@ function downloadProxy(): Plugin {
       return res.end('Sitio no permitido');
     }
     try {
-      const r = await fetch(url, { redirect: 'follow' });
+      const r = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' } });
       if (!r.ok) {
         res.statusCode = r.status;
         return res.end('No se pudo descargar');

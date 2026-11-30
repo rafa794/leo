@@ -1,7 +1,7 @@
 import { useEditor } from '../store/editor';
-import { DEFAULT_TRANSITION, TRANSITIONS } from '../lib/transitions';
+import { DEFAULT_TRANSITION } from '../lib/transitions';
 import { mainCuts } from './Joints';
-import { Tile } from './TransitionPicker';
+import { TransitionGallery } from './TransitionGallery';
 
 /** dataTransfer type for a transition dragged from this panel onto a cut of the timeline */
 export const TRANSITION_DRAG_TYPE = 'application/x-orion-transition';
@@ -29,29 +29,17 @@ export default function TransitionsPanel() {
   return (
     <>
       <div className="panel-title">Transiciones</div>
-      <div className="panel-body">
+      <div className="panel-body tr-panel">
         <p className="hint" style={{ marginTop: 0 }}>
-          Arrastra una transición a la unión entre dos clips de la línea de tiempo (o haz clic para ponerla en el corte más cercano a la aguja). Haz clic en ella en la línea de tiempo para cambiar su duración o quitarla.
+          Arrastra una transición a la unión entre dos clips (o haz clic para ponerla en el corte más cercano a la aguja). Pasa el ratón por encima para verla.
         </p>
-        <div className="tr-grid">
-          {TRANSITIONS.map((t) => (
-            <button
-              key={t.id}
-              className="tr-item"
-              data-transition-tile={t.id}
-              draggable
-              title={t.name}
-              onDragStart={(e) => {
-                e.dataTransfer.setData(TRANSITION_DRAG_TYPE, t.id);
-                e.dataTransfer.effectAllowed = 'copy';
-              }}
-              onClick={() => clickApply(t.id)}
-            >
-              <Tile id={t.id} />
-              <span>{t.name}</span>
-            </button>
-          ))}
-        </div>
+        <TransitionGallery
+          onPick={clickApply}
+          draggable={(id) => (e) => {
+            e.dataTransfer.setData(TRANSITION_DRAG_TYPE, id);
+            e.dataTransfer.effectAllowed = 'copy';
+          }}
+        />
       </div>
     </>
   );

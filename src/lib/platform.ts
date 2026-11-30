@@ -65,7 +65,7 @@ export async function shareFile(uri: string, title: string) {
 export async function fetchLibraryFile(url: string, onProgress?: (p: number) => void): Promise<Blob> {
   if (isNative) {
     onProgress?.(0.3);
-    const r = await CapacitorHttp.request({ url, method: 'GET', responseType: 'blob' });
+    const r = await CapacitorHttp.request({ url, method: 'GET', responseType: 'blob', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' } });
     if (r.status >= 400) throw new Error('No se pudo descargar');
     const bin = atob(String(r.data));
     const bytes = new Uint8Array(bin.length);

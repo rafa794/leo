@@ -1,6 +1,6 @@
-import type { TextClip, TextStyle } from '../types';
-import { fontWeight, requestFont } from './fonts';
-import { animState, isLight, type AnimState } from './textStyles';
+import type { Clip, TextClip, TextStyle } from '../types';
+import { fontsReady, fontWeight, notifyLoaded, requestFont } from './fonts';
+import { animState, effectAlgo, isLight, type AnimState } from './textStyles';
 
 /**
  * Draws a text clip: font, colours, stroke, glow, shadow, background, curve, the "Efectos", the "Burbujas" and the
@@ -17,6 +17,15 @@ export interface TextHit {
   w: number;
   h: number;
   rotation: number;
+}
+
+/** "May./min.": TT / tt / Tt (older texts: the uppercase switch). */
+export function applyCase(text: string, s: TextStyle) {
+  const c = s.case ?? (s.uppercase ? 'upper' : undefined);
+  if (c === 'upper') return text.toUpperCase();
+  if (c === 'lower') return text.toLowerCase();
+  if (c === 'title') return text.toLowerCase().replace(/(^|[\s¿¡"«(-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase());
+  return text;
 }
 
 export function fontString(clip: TextClip, px: number) {
@@ -273,12 +282,175 @@ function bubblePaths(id: string, w: number, h: number, px: number): { main: Path
       b.closePath();
       return { main: [b] };
     }
+    case 'speech-r':
+    case 'speech-sq':
+    case 'chat':
+    case 'chat-l':
+    case 'whisper': {
+      const right = id === 'speech-r' || id === 'chat';
+      const sq = id === 'speech-sq';
+      const chat = id === 'chat' || id === 'chat-l';
+      const b = P();
+      b.roundRect(-W2 - px * 0.3, -H2 - px * 0.22, w + px * 0.6, h + px * 0.44, sq ? px * 0.05 : chat ? px * 0.55 : px * 0.45);
+      const t = P();
+      const s = right ? 1 : -1;
+      if (chat) {
+        // the little hook of chat apps, at the bottom corner
+        const x = s * (W2 + px * 0.3);
+        t.moveTo(x - s * px * 0.5, H2 + px * 0.22);
+        t.quadraticCurveTo(x + s * px * 0.05, H2 + px * 0.25, x + s * px * 0.25, H2 + px * 0.42);
+        t.quadraticCurveTo(x - s * px * 0.05, H2 + px * 0.1, x - s * px * 0.05, H2 - px * 0.2);
+        t.closePath();
+      } else {
+        t.moveTo(s * W2 * 0.45, H2 + px * 0.1);
+        t.lineTo(s * W2 * 0.75, H2 + px * 0.95);
+        t.lineTo(s * W2 * 0.05, H2 + px * 0.1);
+        t.closePath();
+      }
+      return { main: [b, t] };
+    }
+    case 'oval-plain': {
+      const b = P();
+      b.ellipse(0, 0, W2 * 1.22 + px * 0.3, H2 * 1.45 + px * 0.35, 0, 0, Math.PI * 2);
+      return { main: [b] };
+    }
+    case 'roundrect':
+    case 'sticker': {
+      const b = P();
+      b.roundRect(-W2 - px * 0.4, -H2 - px * 0.28, w + px * 0.8, h + px * 0.56, px * 0.35);
+      return { main: [b] };
+    }
+    case 'cloud': {
+      const rx = W2 * 1.1 + px * 0.3;
+      const ry = H2 * 1.25 + px * 0.3;
+      const out: Path2D[] = [];
+      const core = P();
+      core.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      out.push(core);
+      const k = Math.max(8, Math.round((rx + ry) / (px * 0.6)));
+      for (let i = 0; i < k; i++) {
+        const a = (i / k) * Math.PI * 2;
+        const c = P();
+        c.arc(Math.cos(a) * rx, Math.sin(a) * ry, px * (0.5 + 0.15 * noise(i + 3)), 0, Math.PI * 2);
+        out.push(c);
+      }
+      return { main: out };
+    }
+    case 'burst2': {
+      const b = P();
+      const n = 12;
+      for (let i = 0; i < n * 2; i++) {
+        const a = (i / (n * 2)) * Math.PI * 2 + 0.1;
+        const outer = i % 2 === 0;
+        const j = outer ? 0.8 + 0.5 * noise(i + 11) : 1;
+        const rx = (outer ? W2 * 1.55 + px * 1.1 : W2 * 1.1 + px * 0.3) * j;
+        const ry = (outer ? H2 * 2 + px * 1.1 : H2 * 1.3 + px * 0.3) * j;
+        if (i === 0) b.moveTo(Math.cos(a) * rx, Math.sin(a) * ry);
+        else b.lineTo(Math.cos(a) * rx, Math.sin(a) * ry);
+      }
+      b.closePath();
+      return { main: [b] };
+    }
+    case 'badge': {
+      const r = Math.max(W2 + px * 0.6, H2 + px * 0.6);
+      const b = P();
+      const n = 24;
+      for (let i = 0; i < n * 2; i++) {
+        const a = (i / (n * 2)) * Math.PI * 2;
+        const rr = i % 2 === 0 ? r * 1.12 : r;
+        if (i === 0) b.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else b.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      b.closePath();
+      const ring = P();
+      ring.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+      return { main: [b], dark: [ring] };
+    }
+    case 'hexagon': {
+      const rx = W2 + px * 0.8;
+      const ry = H2 + px * 0.35;
+      const b = P();
+      b.moveTo(-rx, 0);
+      b.lineTo(-rx + px * 0.5, -ry);
+      b.lineTo(rx - px * 0.5, -ry);
+      b.lineTo(rx, 0);
+      b.lineTo(rx - px * 0.5, ry);
+      b.lineTo(-rx + px * 0.5, ry);
+      b.closePath();
+      return { main: [b] };
+    }
+    case 'ticket': {
+      const x0 = -W2 - px * 0.5;
+      const x1 = W2 + px * 0.5;
+      const y0 = -H2 - px * 0.3;
+      const y1 = H2 + px * 0.3;
+      const r = px * 0.25;
+      const b = P();
+      b.moveTo(x0, y0);
+      b.lineTo(x1, y0);
+      b.lineTo(x1, -r);
+      b.arc(x1, 0, r, -Math.PI / 2, Math.PI / 2, true);
+      b.lineTo(x1, y1);
+      b.lineTo(x0, y1);
+      b.lineTo(x0, r);
+      b.arc(x0, 0, r, Math.PI / 2, -Math.PI / 2, true);
+      b.closePath();
+      return { main: [b] };
+    }
+    case 'lower': {
+      const b = P();
+      b.rect(-W2 - px * 0.4, -H2 - px * 0.2, w + px * 0.8, h + px * 0.4);
+      const accent = P();
+      accent.rect(-W2 - px * 0.62, -H2 - px * 0.2, px * 0.18, h + px * 0.4);
+      return { main: [b], dark: [accent] };
+    }
+    case 'arrow-l': {
+      const b = P();
+      const x0 = -W2 - px * 0.2;
+      const x1 = W2 + px * 0.35;
+      const y0 = -H2 - px * 0.15;
+      const y1 = H2 + px * 0.15;
+      const head = (y1 - y0) * 0.75;
+      b.moveTo(x1, y0);
+      b.lineTo(x0, y0);
+      b.lineTo(x0, y0 - px * 0.3);
+      b.lineTo(x0 - head, 0);
+      b.lineTo(x0, y1 + px * 0.3);
+      b.lineTo(x0, y1);
+      b.lineTo(x1, y1);
+      b.closePath();
+      return { main: [b] };
+    }
     default:
       return { main: [] };
   }
 }
 
 function drawBubble(ctx: Ctx, id: string, w: number, h: number, px: number, color: string) {
+  if (id === 'whisper') {
+    // a dashed outline: something said quietly
+    ctx.save();
+    const parts = bubblePaths('speech', w, h, px).main;
+    ctx.fillStyle = color;
+    for (const p of parts) ctx.fill(p);
+    ctx.setLineDash([px * 0.18, px * 0.14]);
+    ctx.strokeStyle = isLight(color) ? '#111111' : '#ffffff';
+    ctx.lineWidth = px * 0.06;
+    ctx.stroke(parts[0]);
+    ctx.restore();
+    return;
+  }
+  if (id === 'stamp') {
+    ctx.save();
+    ctx.rotate(-0.08);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = px * 0.1;
+    ctx.strokeRect(-w / 2 - px * 0.4, -h / 2 - px * 0.3, w + px * 0.8, h + px * 0.6);
+    ctx.lineWidth = px * 0.04;
+    ctx.strokeRect(-w / 2 - px * 0.58, -h / 2 - px * 0.48, w + px * 1.16, h + px * 0.96);
+    ctx.restore();
+    return;
+  }
   if (id === 'frame') {
     ctx.strokeStyle = color;
     ctx.lineWidth = px * 0.07;
@@ -290,7 +462,7 @@ function drawBubble(ctx: Ctx, id: string, w: number, h: number, px: number, colo
   const { main, dark } = bubblePaths(id, w, h, px);
   const light = isLight(color);
   ctx.save();
-  if (id === 'paper' || id === 'note') {
+  if (id === 'paper' || id === 'note' || id === 'sticker') {
     ctx.shadowColor = 'rgba(0,0,0,0.35)';
     ctx.shadowBlur = px * 0.3;
     ctx.shadowOffsetY = px * 0.08;
@@ -301,7 +473,7 @@ function drawBubble(ctx: Ctx, id: string, w: number, h: number, px: number, colo
     for (const p of dark) ctx.fill(p);
   }
   // outline: drawn under the fill at double width, so only its outer half shows (no lines between the pieces)
-  if (light && id !== 'paper' && id !== 'note') {
+  if (light && !['paper', 'note', 'sticker', 'chat-l', 'roundrect', 'oval-plain', 'ticket'].includes(id)) {
     ctx.strokeStyle = '#111111';
     ctx.lineJoin = 'round';
     ctx.lineWidth = px * 0.14;
@@ -321,6 +493,126 @@ function shade(hex: string) {
 }
 
 /* ---------------- the text ---------------- */
+
+/* ---------------- stickers placed around a text (templates: a megaphone next to "ATTENTION"…) ---------------- */
+
+const decoCache = new Map<string, { img: HTMLImageElement; ready: Promise<void> }>();
+function decoEntry(file: string) {
+  let e = decoCache.get(file);
+  if (!e) {
+    const img = new Image();
+    img.src = `${import.meta.env.BASE_URL}stickers/${file}`;
+    const ready = img.decode().then(
+      () => notifyLoaded(),
+      () => {},
+    );
+    e = { img, ready };
+    decoCache.set(file, e);
+  }
+  return e;
+}
+/** Loads the stickers these texts use (the export waits for them, like for fonts). */
+export async function decosReady(clips: TextClip[]) {
+  await Promise.all(clips.flatMap((c) => (c.style.deco ?? []).map((d) => decoEntry(d.file).ready)));
+}
+/** Everything the texts need before drawing them for the export: fonts and stickers. */
+export async function textAssetsReady(clips: Clip[]) {
+  const texts: TextClip[] = [];
+  const walk = (cs: Clip[]) => cs.forEach((c) => (c.type === 'text' ? texts.push(c) : c.type === 'compound' && c.compound && walk(c.compound.clips)));
+  walk(clips);
+  await Promise.all([fontsReady(clips), decosReady(texts)]);
+}
+/** Are the stickers of this look loaded (thumbnails are only cached once they are)? */
+export const decosLoaded = (s: TextStyle) => (s.deco ?? []).every((d) => decoEntry(d.file).img.complete && decoEntry(d.file).img.naturalWidth > 0);
+
+function drawDecos(ctx: Ctx, s: TextStyle, boxW: number, boxH: number, px: number, front: boolean) {
+  for (const d of s.deco ?? []) {
+    if (!!d.front !== front) continue;
+    const { img } = decoEntry(d.file);
+    if (!img.complete || !img.naturalWidth) continue;
+    const size = d.s * px;
+    ctx.save();
+    ctx.translate((d.ax * boxW) / 2 + d.dx * px, (d.ay * boxH) / 2 + d.dy * px);
+    if (d.r) ctx.rotate((d.r * Math.PI) / 180);
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+}
+
+/* ---------------- fills made of a little picture (stripes, worn paint) ---------------- */
+
+const patternCache = new Map<string, CanvasImageSource>();
+function patternTile(kind: string, a: string, b: string, size: number): CanvasImageSource {
+  const key = `${kind}|${a}|${b}|${size}`;
+  const hit = patternCache.get(key);
+  if (hit) return hit;
+  const n = Math.max(4, Math.round(size));
+  const cv: OffscreenCanvas | HTMLCanvasElement = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(n, n) : Object.assign(document.createElement('canvas'), { width: n, height: n });
+  const g = cv.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  g.fillStyle = a;
+  g.fillRect(0, 0, n, n);
+  if (kind === 'scan') {
+    g.fillStyle = b;
+    g.fillRect(0, n / 2, n, n / 2);
+  } else if (kind === 'candy') {
+    g.fillStyle = b;
+    g.beginPath();
+    for (const o of [-n, 0, n]) {
+      g.moveTo(o, n);
+      g.lineTo(o + n / 2, n);
+      g.lineTo(o + n, 0);
+      g.lineTo(o + n / 2, 0);
+      g.closePath();
+    }
+    g.fill();
+  } else if (kind === 'grunge') {
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 26; i++) {
+      g.beginPath();
+      g.arc(noise(i) * n, noise(i + 99) * n, (0.015 + 0.05 * noise(i + 7) ** 2) * n, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  if (patternCache.size > 64) patternCache.clear();
+  patternCache.set(key, cv);
+  return cv;
+}
+
+function darker(hex: string, k: number) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const f = (c: number) => Math.round(c * (1 - k));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
+function star4(ctx: Ctx, x: number, y: number, r: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 - Math.PI / 2;
+    const rr = i % 2 === 0 ? r : r * 0.28;
+    if (i === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+function heart(ctx: Ctx, x: number, y: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.9);
+  ctx.bezierCurveTo(x - r * 1.6, y - r * 0.1, x - r * 0.8, y - r * 1.3, x, y - r * 0.5);
+  ctx.bezierCurveTo(x + r * 0.8, y - r * 1.3, x + r * 1.6, y - r * 0.1, x, y + r * 0.9);
+  ctx.fill();
+}
+/** Places around a box for little decorations (relative: -1…1 of the half sizes), always the same. */
+const AROUND: [number, number, number][] = [
+  [-1.08, -0.9, 0.55],
+  [1.1, -0.75, 0.42],
+  [0.92, 1.05, 0.34],
+  [-0.7, 1.1, 0.3],
+  [0.15, -1.25, 0.26],
+  [-1.25, 0.35, 0.22],
+];
 
 const METALS: Record<string, [number, string][]> = {
   gold: [
@@ -345,13 +637,39 @@ const METALS: Record<string, [number, string][]> = {
     [0.5, '#7dd3fc'],
     [1, '#0284c7'],
   ],
+  silver: [
+    [0, '#fafafa'],
+    [0.5, '#d4d4d8'],
+    [0.52, '#a1a1aa'],
+    [1, '#f4f4f5'],
+  ],
+  bronze: [
+    [0, '#fde68a'],
+    [0.45, '#d97706'],
+    [0.55, '#92400e'],
+    [1, '#f59e0b'],
+  ],
+  rosegold: [
+    [0, '#ffe4e6'],
+    [0.45, '#f9a8a8'],
+    [0.55, '#be7b7b'],
+    [1, '#fecdd3'],
+  ],
+  rainbow: [
+    [0, '#f43f5e'],
+    [0.2, '#f97316'],
+    [0.4, '#facc15'],
+    [0.6, '#22c55e'],
+    [0.8, '#3b82f6'],
+    [1, '#a855f7'],
+  ],
 };
 
 export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: number, an: AnimState = animState(clip, time)): TextHit {
   const s = clip.style;
   const px = Math.max(4, s.fontSize * H);
-  const text = s.uppercase ? clip.text.toUpperCase() : clip.text;
-  const fx = s.effect ?? '';
+  const text = applyCase(clip.text, s);
+  const fx = effectAlgo(s.effect);
   const fxColor = s.effectColor ?? '#ffffff';
   ctx.save();
   ctx.font = fontString(clip, px);
@@ -382,7 +700,9 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   const boxW = blockW + padX * 2;
   const boxH = blockH + sag + padY * 2;
   const bubbleK = s.bubble ? 1.35 : 1;
-  const hit: TextHit = { clipId: clip.id, cx, cy, w: (blockW + px * 0.6) * bubbleK, h: (blockH + sag + px * 0.4) * bubbleK, rotation };
+  const k = Math.max(0.01, s.scale ?? 1);
+  const sk = k * an.scale; // canvas shadows ignore the transform: blur / offsets are scaled by hand
+  const hit: TextHit = { clipId: clip.id, cx, cy, w: (blockW + px * 0.6) * bubbleK * k, h: (blockH + sag + px * 0.4) * bubbleK * k, rotation };
 
   const alpha = clamp(an.alpha * (s.opacity ?? 1), 0, 1);
   if (alpha <= 0.002 || !text.trim()) {
@@ -393,7 +713,7 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   ctx.translate(cx + an.dx * px, cy + an.dy * px);
   const rot = rotation + an.rot;
   if (rot) ctx.rotate((rot * Math.PI) / 180);
-  ctx.scale(an.scale * an.sx, an.scale * an.sy);
+  ctx.scale(an.scale * an.sx * k, an.scale * an.sy * k);
   const filters: string[] = [];
   if (an.blur > 0.002) filters.push(`blur(${(an.blur * px).toFixed(1)}px)`);
   if (an.hue) filters.push(`hue-rotate(${Math.round(an.hue)}deg)`);
@@ -457,7 +777,68 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+  } else if (fx === 'torn') {
+    ctx.fillStyle = fxColor;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.3)';
+    ctx.shadowBlur = px * 0.25 * sk;
+    for (const p of bubblePaths('paper', boxW - padX, boxH - padY, px).main) ctx.fill(p);
+    ctx.restore();
+  } else if (fx === 'splash') {
+    ctx.fillStyle = fxColor;
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + noise(i) * 0.4;
+      const rx = (boxW / 2) * (0.55 + 0.5 * noise(i + 3));
+      const ry = (boxH / 2) * (0.5 + 0.6 * noise(i + 5));
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * rx, Math.sin(a) * ry, px * (0.25 + 0.35 * noise(i + 9)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, 0, boxW * 0.48, boxH * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 4; i++) {
+      // drips
+      const x = (noise(i + 30) - 0.5) * boxW * 0.8;
+      ctx.beginPath();
+      ctx.roundRect(x - px * 0.06, 0, px * 0.12, boxH * 0.45 + px * (0.3 + noise(i + 40) * 0.6), px * 0.06);
+      ctx.arc(x, boxH * 0.45 + px * (0.3 + noise(i + 40) * 0.6), px * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (fx === 'halftone') {
+    ctx.fillStyle = fxColor;
+    const step = px * 0.16;
+    const rx = boxW * 0.62;
+    const ry = boxH * 0.85;
+    for (let y = -ry; y <= ry; y += step)
+      for (let x = -rx; x <= rx; x += step) {
+        const d = Math.hypot(x / rx, y / ry);
+        if (d > 1) continue;
+        ctx.beginPath();
+        ctx.arc(x, y, step * 0.48 * (1 - d * 0.85), 0, Math.PI * 2);
+        ctx.fill();
+      }
+  } else if (fx === 'burst') {
+    const b = new Path2D();
+    const n = 14;
+    for (let i = 0; i < n * 2; i++) {
+      const a = (i / (n * 2)) * Math.PI * 2;
+      const out = i % 2 === 0;
+      const rx = out ? boxW * 0.66 + px * 0.5 * noise(i) : boxW * 0.5;
+      const ry = out ? boxH * 0.95 + px * 0.5 * noise(i + 1) : boxH * 0.6;
+      if (i === 0) b.moveTo(Math.cos(a) * rx, Math.sin(a) * ry);
+      else b.lineTo(Math.cos(a) * rx, Math.sin(a) * ry);
+    }
+    b.closePath();
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = px * 0.14;
+    ctx.stroke(b);
+    ctx.fillStyle = fxColor;
+    ctx.fill(b);
   }
+  drawDecos(ctx, s, boxW, boxH, px, false);
 
   /* ---- the letters: each layer goes through every line (or every letter, when they move on their own) ---- */
   const nChars = lines.reduce((a, l) => a + Array.from(l).length, 0);
@@ -530,7 +911,7 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   };
   const fillText = (str: string, x: number, y: number) => ctx.fillText(str, x, y);
   const strokeText = (str: string, x: number, y: number) => ctx.strokeText(str, x, y);
-  const fillWith = (style: (y: number) => string | CanvasGradient) => layer((str, x, y) => {
+  const fillWith = (style: (y: number) => string | CanvasGradient | CanvasPattern) => layer((str, x, y) => {
     ctx.fillStyle = style(y);
     ctx.fillText(str, x, y);
   });
@@ -580,9 +961,35 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
     copies(1, () => [-px * 0.05, -px * 0.01], () => '#ff1f5a');
     copies(1, () => [px * 0.05, px * 0.01], () => '#00e5ff');
     ctx.globalAlpha = a0;
+  } else if (fx === 'pixel') {
+    copies(4, (k) => [Math.round(k * px * 0.035), Math.round(k * px * 0.035)], () => fxColor);
+  } else if (fx === 'emboss') {
+    const a0 = ctx.globalAlpha;
+    ctx.globalAlpha = a0 * 0.75;
+    copies(1, () => [px * 0.035, px * 0.035], () => '#111111');
+    copies(1, () => [-px * 0.03, -px * 0.03], () => '#ffffff');
+    ctx.globalAlpha = a0;
+  } else if (fx === 'sticker' || fx === 'triple') {
+    ctx.lineJoin = 'round';
+    if (fx === 'sticker') {
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = px * 0.18 * sk;
+      ctx.shadowOffsetY = px * 0.05 * sk;
+    }
+    ctx.strokeStyle = fx === 'sticker' ? fxColor : '#111111';
+    ctx.lineWidth = strokeW + px * (fx === 'sticker' ? 0.36 : 0.5);
+    layer(strokeText);
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    if (fx === 'triple') {
+      ctx.strokeStyle = fxColor;
+      ctx.lineWidth = strokeW + px * 0.3;
+      layer(strokeText);
+    }
   } else if (fx === 'softshadow') {
     ctx.shadowColor = 'rgba(0,0,0,0.85)';
-    ctx.shadowBlur = px * 0.6;
+    ctx.shadowBlur = px * 0.6 * sk;
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     layer(fillText);
     ctx.shadowColor = 'transparent';
@@ -592,7 +999,7 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   const glow = (s.glow ?? 0) + an.glow + (fx === 'neon' ? 0.8 : 0);
   if (glow > 0.01) {
     ctx.shadowColor = s.glowColor ?? (fx === 'neon' ? s.color : s.color);
-    ctx.shadowBlur = px * 0.55 * Math.min(2, glow);
+    ctx.shadowBlur = px * 0.55 * Math.min(2, glow) * sk;
     ctx.fillStyle = fx === 'neon' ? s.color : (s.glowColor ?? s.color);
     layer(fillText);
     if (glow > 0.5) layer(fillText);
@@ -605,9 +1012,9 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
     const d = (s.shadowDist ?? 0.05) * px;
     const a = ((s.shadowAngle ?? 90) * Math.PI) / 180;
     ctx.shadowColor = s.shadowColor ? withAlpha(s.shadowColor, 0.85) : 'rgba(0,0,0,0.55)';
-    ctx.shadowBlur = (s.shadowBlur ?? 0.15) * px;
-    ctx.shadowOffsetX = Math.cos(a) * d;
-    ctx.shadowOffsetY = Math.sin(a) * d;
+    ctx.shadowBlur = (s.shadowBlur ?? 0.15) * px * sk;
+    ctx.shadowOffsetX = Math.cos(a) * d * sk;
+    ctx.shadowOffsetY = Math.sin(a) * d * sk;
   };
   const clearShadow = () => {
     ctx.shadowColor = 'transparent';
@@ -639,7 +1046,7 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
     shadowPending = false;
     if (fx === 'glowline') {
       ctx.shadowColor = s.strokeColor;
-      ctx.shadowBlur = px * 0.4;
+      ctx.shadowBlur = px * 0.4 * sk;
     }
     ctx.strokeStyle = s.strokeColor;
     ctx.lineWidth = strokeW;
@@ -661,7 +1068,21 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
         ]),
       );
     else if (fx === 'neon') fillWith(() => mixWhite(s.color, 0.65));
-    else fillWith(() => s.color);
+    else if (fx === 'shine')
+      fillWith((y) =>
+        vgrad(y, [
+          [0, mixWhite(s.color, 0.5)],
+          [0.38, s.color],
+          [0.46, '#ffffff'],
+          [0.56, s.color],
+          [1, darker(s.color, 0.35)],
+        ]),
+      );
+    else if (fx === 'scanline' || fx === 'candy' || fx === 'grunge') {
+      const tile = patternTile(fx === 'scanline' ? 'scan' : fx, s.color, fx === 'scanline' ? darker(s.color, 0.45) : fxColor, fx === 'grunge' ? px * 1.2 : fx === 'scanline' ? Math.max(3, px * 0.09) : px * 0.4);
+      const pat = ctx.createPattern(tile, 'repeat');
+      fillWith(() => pat ?? s.color);
+    } else fillWith(() => s.color);
     clearShadow();
   }
   // underline
@@ -672,6 +1093,17 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
       ctx.fillRect(lineLeft(i), lineY(i) + px * 0.5, widths[i], Math.max(1, px * 0.07));
     });
   }
+  // little things around the text
+  if (fx === 'sparkle' || fx === 'hearts') {
+    ctx.fillStyle = fxColor;
+    if (fx === 'sparkle') {
+      ctx.shadowColor = fxColor;
+      ctx.shadowBlur = px * 0.3 * sk;
+    }
+    for (const [ax, ay, r] of AROUND) (fx === 'sparkle' ? star4 : heart)(ctx, (ax * boxW) / 2, (ay * boxH) / 2, r * px);
+    clearShadow();
+  }
+  drawDecos(ctx, s, boxW, boxH, px, true);
   ctx.restore();
   return hit;
 }
@@ -679,4 +1111,11 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
 /** A pretend text clip, for the thumbnails of the panels. */
 export function sampleClip(text: string, style: TextStyle, anim?: TextClip['anim']): TextClip {
   return { id: 'sample', type: 'text', trackId: '', start: 0, duration: 100, text, style, animation: 'none', anim: anim ?? {} };
+}
+
+let measureCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+/** Size of a text on a W×H canvas at time t (its box, as drawn), without drawing it anywhere visible. */
+export function textBox(clip: TextClip, W: number, H: number, t: number): TextHit {
+  measureCtx ??= (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')).getContext('2d') as CanvasRenderingContext2D;
+  return drawText(measureCtx, W, H, clip, t);
 }

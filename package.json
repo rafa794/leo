@@ -1,10 +1,16 @@
 {
   "name": "leo",
   "private": true,
-  "version": "0.1.7",
+  "version": "0.1.8",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "start": "node scripts/dev.mjs all",
+    "dev:web": "node scripts/dev.mjs web",
+    "dev:phone": "node scripts/dev.mjs phone",
+    "dev:phone:quick": "node scripts/dev.mjs phone-quick",
+    "dev:desktop": "node scripts/dev.mjs desktop",
+    "dev:stop": "node scripts/dev.mjs stop",
     "build": "node scripts/licenses.mjs && tsc -b && vite build",
     "preview": "vite preview",
     "postinstall": "node scripts/copy-wasm.mjs",

@@ -1,4 +1,14 @@
-import type { Ease, Key, KeyTracks, MediaClip } from '../types';
+import type { Ease, Key, KeyTracks } from '../types';
+
+/** Anything with keyframes: video / photo / audio clips and texts (texts have no speed; trimStart = how much of
+ * their start was cut off, so their keys stay on the same moment when they are split or trimmed). */
+export interface KClip {
+  start: number;
+  duration: number;
+  trimStart?: number;
+  speed?: number;
+  keyframes?: KeyTracks;
+}
 
 /**
  * Keyframes for ANY numeric setting of a clip ("fotogramas clave").
@@ -11,22 +21,56 @@ import type { Ease, Key, KeyTracks, MediaClip } from '../types';
 export const KF_EPS = 1 / 60;
 
 export const TRANSFORM_KEYS = ['transform.x', 'transform.y', 'transform.scale', 'transform.rotation'];
+/** The same for texts ("Transformación" of a text). */
+export const TEXT_TRANSFORM_KEYS = ['style.x', 'style.y', 'style.scale', 'style.rotation'];
+/** Position / size / rotation keys of any clip. */
+export const transformKeys = (c: { type: string }) => (c.type === 'text' ? TEXT_TRANSFORM_KEYS : TRANSFORM_KEYS);
 
 /** Timeline time → time inside the clip's source. */
-export const srcTime = (c: MediaClip, t: number) => c.trimStart + (t - c.start) * c.speed;
+export const srcTime = (c: KClip, t: number) => (c.trimStart ?? 0) + (t - c.start) * (c.speed ?? 1);
 /** Source time → timeline time. */
-export const timelineTime = (c: MediaClip, src: number) => c.start + (src - c.trimStart) / c.speed;
+export const timelineTime = (c: KClip, src: number) => c.start + (src - (c.trimStart ?? 0)) / (c.speed ?? 1);
 
 /* ---------- generic paths ---------- */
+
+/** Colour properties ('style.color'…) are keyframed too: as 0xRRGGBB numbers, each channel moving on its own. */
+export const isColorPath = (path: string) => /(^|\.)(color|strokeColor|background|glowColor|shadowColor|bubbleColor|effectColor)$/.test(path);
+const hexToNum = (h: string) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(h.trim());
+  return m ? parseInt(m[1], 16) : 0;
+};
+const numToHex = (n: number) => `#${(Math.max(0, Math.min(0xffffff, Math.round(n))) | 0).toString(16).padStart(6, '0')}`;
+function mixColor(a: number, b: number, u: number) {
+  const ch = (x: number, sh: number) => (x >> sh) & 255;
+  const m = (sh: number) => Math.round(ch(a, sh) + (ch(b, sh) - ch(a, sh)) * u) << sh;
+  return m(16) | m(8) | m(0);
+}
+
+/** Optional settings that aren't stored until changed (texts): what they are worth meanwhile. */
+const DEFAULTS: Record<string, number> = {
+  'style.scale': 1,
+  'style.opacity': 1,
+  'style.lineHeight': 1.15,
+  'style.bgOpacity': 1,
+  'style.bgRadius': 0.4,
+  'style.shadowBlur': 0.15,
+  'style.shadowDist': 0.05,
+  'style.shadowAngle': 90,
+  'style.glowColor': 0xffffff,
+  'style.bubbleColor': 0xffffff,
+  'style.effectColor': 0xffffff,
+};
 
 export function getPath(obj: unknown, path: string): number {
   let o = obj as Record<string, unknown> | undefined;
   for (const p of path.split('.')) o = o?.[p] as Record<string, unknown> | undefined;
-  return typeof o === 'number' ? o : 0;
+  if (typeof o === 'string' && isColorPath(path) && o) return hexToNum(o);
+  return typeof o === 'number' ? o : (DEFAULTS[path] ?? 0);
 }
 
 /** Immutable set of a nested value. Missing objects along the path are created. */
 export function withPath<T>(obj: T, path: string, v: unknown): T {
+  if (typeof v === 'number' && isColorPath(path)) v = numToHex(v);
   const [head, ...rest] = path.split('.');
   const o = (obj ?? {}) as Record<string, unknown>;
   return { ...o, [head]: rest.length ? withPath(o[head], rest.join('.'), v) : v } as T;
@@ -34,7 +78,7 @@ export function withPath<T>(obj: T, path: string, v: unknown): T {
 
 /* ---------- evaluation ---------- */
 
-const geometric = (path: string) => path === 'transform.scale';
+const geometric = (path: string) => path === 'transform.scale' || path === 'style.scale';
 
 /** The curves offered on a keyframe (CapCut's names). `undefined` = Lineal. */
 export const EASES: { id: Ease | undefined; label: string }[] = [
@@ -68,26 +112,27 @@ export function interp(keys: Key[], s: number, path = ''): number {
   const a = keys[lo];
   const b = keys[hi];
   const u = ease((s - a.t) / (b.t - a.t || 1), b.e); // the curve belongs to the key it arrives at
+  if (isColorPath(path)) return mixColor(a.v, b.v, u);
   // zooms feel even when the scale changes geometrically
   if (geometric(path) && a.v > 0 && b.v > 0) return a.v * Math.pow(b.v / a.v, u);
   return a.v + (b.v - a.v) * u;
 }
 
-const tracksOf = (c: MediaClip): [string, Key[]][] => Object.entries(c.keyframes ?? {}).filter((e): e is [string, Key[]] => !!e[1]?.length);
+const tracksOf = (c: KClip): [string, Key[]][] => Object.entries(c.keyframes ?? {}).filter((e): e is [string, Key[]] => !!e[1]?.length);
 
 /** Is source time s inside the part of the source this clip shows? */
-const inRange = (c: MediaClip, s: number) => s >= c.trimStart - KF_EPS && s <= c.trimStart + c.duration * c.speed + KF_EPS;
+const inRange = (c: KClip, s: number) => s >= (c.trimStart ?? 0) - KF_EPS && s <= (c.trimStart ?? 0) + c.duration * (c.speed ?? 1) + KF_EPS;
 
 /**
  * Keyframes that count for this clip: only those inside its visible part.
  * After a cut (or trimming an edge) the keyframes left outside have NO effect,
  * so each piece only animates with its own keyframes.
  */
-export const liveKeys = (c: MediaClip, path: string) => (c.keyframes?.[path] ?? []).filter((k) => inRange(c, k.t));
-const liveTracks = (c: MediaClip): [string, Key[]][] => tracksOf(c).map(([p, ks]) => [p, ks.filter((k) => inRange(c, k.t))] as [string, Key[]]).filter(([, ks]) => ks.length > 0);
+export const liveKeys = (c: KClip, path: string) => (c.keyframes?.[path] ?? []).filter((k) => inRange(c, k.t));
+const liveTracks = (c: KClip): [string, Key[]][] => tracksOf(c).map(([p, ks]) => [p, ks.filter((k) => inRange(c, k.t))] as [string, Key[]]).filter(([, ks]) => ks.length > 0);
 
 /** Drops the keyframes outside the clip's visible part (used when cutting a clip in two). */
-export function pruneKeys(c: MediaClip): MediaClip {
+export function pruneKeys<C extends KClip>(c: C): C {
   if (!c.keyframes) return c;
   let out = c;
   for (const [p, keys] of tracksOf(c)) {
@@ -97,16 +142,16 @@ export function pruneKeys(c: MediaClip): MediaClip {
   return out;
 }
 
-export const hasKeys = (c: MediaClip, paths?: string[]) => tracksOf(c).some(([p]) => !paths || paths.includes(p));
+export const hasKeys = (c: KClip, paths?: string[]) => tracksOf(c).some(([p]) => !paths || paths.includes(p));
 
 /** Value of a property at timeline time t (keyframed or not). */
-export function valueAt(c: MediaClip, path: string, t: number) {
+export function valueAt(c: KClip, path: string, t: number) {
   const keys = liveKeys(c, path);
   return keys.length ? interp(keys, srcTime(c, t), path) : getPath(c, path);
 }
 
 /** The clip with every keyframed property evaluated at timeline time t. */
-export function animated(c: MediaClip, t: number): MediaClip {
+export function animated<C extends KClip>(c: C, t: number): C {
   const tracks = liveTracks(c);
   if (!tracks.length) return c;
   const s = srcTime(c, t);
@@ -116,7 +161,7 @@ export function animated(c: MediaClip, t: number): MediaClip {
 }
 
 /** Sorted, de-duplicated source times of the clip's keyframes (optionally only some properties). */
-export function keyTimes(c: MediaClip, paths?: string[]): number[] {
+export function keyTimes(c: KClip, paths?: string[]): number[] {
   const all = liveTracks(c)
     .filter(([p]) => !paths || paths.includes(p))
     .flatMap(([, ks]) => ks.map((k) => k.t))
@@ -129,7 +174,7 @@ export function keyTimes(c: MediaClip, paths?: string[]): number[] {
 /** Key times inside the visible part of the clip. */
 export const visibleKeyTimes = keyTimes;
 
-export const hasKeyAt = (c: MediaClip, path: string, s: number) => !!c.keyframes?.[path]?.some((k) => Math.abs(k.t - s) < KF_EPS);
+export const hasKeyAt = (c: KClip, path: string, s: number) => !!c.keyframes?.[path]?.some((k) => Math.abs(k.t - s) < KF_EPS);
 
 function upsert(keys: Key[] | undefined, k: Key, eps = KF_EPS): Key[] {
   const old = keys?.find((x) => Math.abs(x.t - k.t) < eps);
@@ -139,7 +184,7 @@ function upsert(keys: Key[] | undefined, k: Key, eps = KF_EPS): Key[] {
   return out.sort((a, b) => a.t - b.t);
 }
 
-function setTrack(c: MediaClip, path: string, keys: Key[] | undefined): MediaClip {
+function setTrack<C extends KClip>(c: C, path: string, keys: Key[] | undefined): C {
   const kf = { ...(c.keyframes ?? {}) } as KeyTracks;
   if (keys?.length) kf[path] = keys;
   else delete kf[path];
@@ -152,7 +197,7 @@ function setTrack(c: MediaClip, path: string, keys: Key[] | undefined): MediaCli
  * Change values at timeline time t. A property that already has keyframes gets a keyframe at t
  * (CapCut behaviour); otherwise the value changes for the whole clip.
  */
-export function setValues(c: MediaClip, t: number, values: Record<string, number>, forceKey = false): MediaClip {
+export function setValues<C extends KClip>(c: C, t: number, values: Record<string, number>, forceKey = false): C {
   const s = srcTime(c, t);
   let out = c;
   for (const [path, v] of Object.entries(values)) {
@@ -163,7 +208,7 @@ export function setValues(c: MediaClip, t: number, values: Record<string, number
 }
 
 /** ◆ button: add keys for these properties at t, or remove them if they are all there already. */
-export function toggleKeys(c: MediaClip, t: number, paths: string[]): MediaClip {
+export function toggleKeys<C extends KClip>(c: C, t: number, paths: string[]): C {
   const s = srcTime(c, t);
   const allOn = paths.every((p) => hasKeyAt(c, p, s));
   let out = c;
@@ -179,7 +224,7 @@ export function toggleKeys(c: MediaClip, t: number, paths: string[]): MediaClip 
 }
 
 /** Remove the keyframes of these properties (all if omitted), keeping the value at time t. */
-export function clearKeys(c: MediaClip, t: number, paths?: string[]): MediaClip {
+export function clearKeys<C extends KClip>(c: C, t: number, paths?: string[]): C {
   let out = c;
   for (const [p] of tracksOf(c)) {
     if (paths && !paths.includes(p)) continue;
@@ -189,7 +234,7 @@ export function clearKeys(c: MediaClip, t: number, paths?: string[]): MediaClip 
 }
 
 /** Move every keyframe at source time `from` to `to` (dragging a diamond in the timeline). */
-export function moveKeys(c: MediaClip, from: number, to: number): MediaClip {
+export function moveKeys<C extends KClip>(c: C, from: number, to: number): C {
   let out = c;
   for (const [p, keys] of tracksOf(c)) {
     const moving = keys.filter((k) => Math.abs(k.t - from) < KF_EPS);
@@ -201,7 +246,7 @@ export function moveKeys(c: MediaClip, from: number, to: number): MediaClip {
 }
 
 /** The curve of the keyframe(s) at source time s (how the movement from the previous keyframe arrives there). */
-export function easeAt(c: MediaClip, s: number): Ease | undefined {
+export function easeAt(c: KClip, s: number): Ease | undefined {
   for (const [, keys] of tracksOf(c)) {
     const k = keys.find((x) => Math.abs(x.t - s) < KF_EPS);
     if (k?.e) return k.e;
@@ -210,10 +255,10 @@ export function easeAt(c: MediaClip, s: number): Ease | undefined {
 }
 
 /** Is there a keyframe before source time s (so a curve arriving at s has somewhere to come from)? */
-export const hasKeyBefore = (c: MediaClip, s: number) => liveTracks(c).some(([, ks]) => ks.some((k) => Math.abs(k.t - s) < KF_EPS) && ks.some((k) => k.t < s - KF_EPS));
+export const hasKeyBefore = (c: KClip, s: number) => liveTracks(c).some(([, ks]) => ks.some((k) => Math.abs(k.t - s) < KF_EPS) && ks.some((k) => k.t < s - KF_EPS));
 
 /** Set the curve of every keyframe at source time s (all properties of that diamond). */
-export function setEaseAt(c: MediaClip, s: number, e: Ease | undefined): MediaClip {
+export function setEaseAt<C extends KClip>(c: C, s: number, e: Ease | undefined): C {
   let out = c;
   for (const [p, keys] of tracksOf(c)) {
     if (!keys.some((k) => Math.abs(k.t - s) < KF_EPS)) continue;
@@ -243,7 +288,7 @@ export function reverseKeys(keys: Key[], place: (t: number) => number): Key[] {
 }
 
 /** Delete every keyframe at source time s. */
-export function deleteKeysAt(c: MediaClip, s: number): MediaClip {
+export function deleteKeysAt<C extends KClip>(c: C, s: number): C {
   let out = c;
   for (const [p, keys] of tracksOf(c)) {
     if (!keys.some((k) => Math.abs(k.t - s) < KF_EPS)) continue;
@@ -262,7 +307,7 @@ export type Recording = { start: number | null; fixed: number | null; head: numb
 export const newRecording = (): Recording => ({ start: null, fixed: null, head: null, mine: new Set() });
 const REC_STEP = 0.12;
 
-export function recordValues(c: MediaClip, t: number, values: Record<string, number>, rec: Recording): MediaClip {
+export function recordValues<C extends KClip>(c: C, t: number, values: Record<string, number>, rec: Recording): C {
   const s = srcTime(c, t);
   rec.start ??= s;
   const lo = rec.start;
@@ -277,6 +322,6 @@ export function recordValues(c: MediaClip, t: number, values: Record<string, num
   if (rec.head !== null && rec.head !== rec.fixed) rec.mine.delete(rec.head);
   rec.mine.add(s);
   rec.head = s;
-  if (rec.fixed === null || s - rec.fixed >= REC_STEP * c.speed) rec.fixed = s;
+  if (rec.fixed === null || s - rec.fixed >= REC_STEP * (c.speed ?? 1)) rec.fixed = s;
   return out;
 }

@@ -113,7 +113,8 @@ export interface EditorState extends Snapshot {
   toggleMute: (ids: string[]) => void;
   extractAudio: (ids: string[]) => void;
   setAudioFx: (ids: string[], fx: AudioFx) => void;
-  addText: (text?: string, style?: Partial<TextStyle>, anim?: TextClip['anim']) => void;
+  /** `placeholder`: the text is a sample that typing replaces */
+  addText: (text?: string, style?: Partial<TextStyle>, anim?: TextClip['anim'], placeholder?: boolean) => void;
   addCaptions: (items: { start: number; end: number; text: string }[], style?: Partial<TextStyle>) => void;
   removeCaptions: () => void;
   updateClip: (id: string, patch: Partial<MediaClip> | Partial<TextClip>, commit?: boolean) => void;
@@ -129,6 +130,8 @@ export interface EditorState extends Snapshot {
   setKeyEase: (id: string, s: number, e: Ease | undefined) => void;
   /** replace a media clip by a computed version of it */
   editMedia: (id: string, fn: (c: MediaClip, time: number) => MediaClip, commit?: boolean) => void;
+  /** like editMedia, for anything with keyframes (media clips and texts) */
+  editKeyed: (id: string, fn: <C extends MediaClip | TextClip>(c: C, time: number) => C, commit?: boolean) => void;
   moveClip: (id: string, start: number, trackId: string) => void;
   /** Main track: puts a clip at position `index` (0 = first) and closes the gaps. One undo step. */
   reorderMain: (id: string, index: number) => void;
@@ -429,6 +432,8 @@ export const useEditor = create<EditorState>((set, get) => {
     addMediaClip: (mediaId, opts = {}) => get().addMediaClips([mediaId], opts),
 
     addMediaClips: (mediaIds, opts = {}) => {
+      // photo projects: the picture is the base, everything else is a layer on top of it
+      if (get().settings.mode === 'photo' && get().clips.some((c) => c.trackId === MAIN_TRACK)) opts = { ...opts, overlay: true, start: 0 };
       const { media, time } = get();
       const items = mediaIds.map((id) => media.find((m) => m.id === id)).filter((m): m is MediaItem => !!m);
       if (!items.length) return;
@@ -587,7 +592,8 @@ export const useEditor = create<EditorState>((set, get) => {
       );
     },
 
-    addText: (text = 'Escribe aquí', style, anim) => {
+    addText: (text, style, anim, placeholder = text === undefined) => {
+      const words = text ?? 'Escribe aquí';
       const { clips, time } = get();
       checkpoint();
       const dur = 3;
@@ -598,10 +604,11 @@ export const useEditor = create<EditorState>((set, get) => {
         trackId: r.trackId,
         start: time,
         duration: dur,
-        text,
+        text: words,
         style: { ...DEFAULT_TEXT_STYLE, ...style },
         animation: 'none',
         anim: anim ?? {}, // a plain text arrives still (you see it while you type); animations are in "Animaciones"
+        ...(placeholder ? { placeholder: true } : {}),
       };
       apply(r.tracks, [...clips, clip]);
       set({ selectedIds: [clip.id] });
@@ -677,13 +684,19 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setTransform: (id, patch, commit = true) =>
       get().setValues(id, Object.fromEntries(Object.entries(patch).map(([k, v]) => [`transform.${k}`, v as number])), commit),
-    setValues: (id, values, commit = true) => get().editMedia(id, (c, t) => kf.setValues(c, t, values), commit),
+    editKeyed: (id, fn, commit = true) => {
+      const { clips, time } = get();
+      const c = clips.find((x) => x.id === id);
+      if (!c || !(isMediaClip(c) || c.type === 'text')) return;
+      get().updateClip(id, fn(c, time), commit);
+    },
+    setValues: (id, values, commit = true) => get().editKeyed(id, (c, t) => kf.setValues(c, t, values), commit),
     toggleKeys: (id, paths) =>
-      get().editMedia(id, (c, t) => (t >= c.start && t < c.start + c.duration ? kf.toggleKeys(c, t, paths) : c)),
-    clearKeys: (id, paths) => get().editMedia(id, (c, t) => kf.clearKeys(c, t >= c.start && t < c.start + c.duration ? t : c.start, paths)),
-    moveKeys: (id, from, to, commit = true) => get().editMedia(id, (c) => kf.moveKeys(c, from, to), commit),
-    deleteKeysAt: (id, s) => get().editMedia(id, (c) => kf.deleteKeysAt(c, s)),
-    setKeyEase: (id, s, e) => get().editMedia(id, (c) => kf.setEaseAt(c, s, e)),
+      get().editKeyed(id, (c, t) => (t >= c.start && t < c.start + c.duration ? kf.toggleKeys(c, t, paths) : c)),
+    clearKeys: (id, paths) => get().editKeyed(id, (c, t) => kf.clearKeys(c, t >= c.start && t < c.start + c.duration ? t : c.start, paths)),
+    moveKeys: (id, from, to, commit = true) => get().editKeyed(id, (c) => kf.moveKeys(c, from, to), commit),
+    deleteKeysAt: (id, s) => get().editKeyed(id, (c) => kf.deleteKeysAt(c, s)),
+    setKeyEase: (id, s, e) => get().editKeyed(id, (c) => kf.setEaseAt(c, s, e)),
 
     moveClip: (id, start, trackId) => {
       const { clips } = get();
@@ -737,6 +750,10 @@ export const useEditor = create<EditorState>((set, get) => {
           (b as MediaClip).trimStart = c.trimStart + left * c.speed;
           // each piece keeps only its own keyframes: the cut ends the animation of the other piece
           pieces = [kf.pruneKeys(a as MediaClip), kf.pruneKeys(b as MediaClip)];
+        } else if (c.type === 'text') {
+          // texts: the right piece remembers how much of the text came before it (its keyframes stay put)
+          (b as TextClip).trimStart = (c.trimStart ?? 0) + left;
+          pieces = [kf.pruneKeys(a as TextClip), kf.pruneKeys(b as TextClip)];
         }
         next = next.flatMap((x) => (x.id === c.id ? pieces : [x]));
         newIds.push(b.id);

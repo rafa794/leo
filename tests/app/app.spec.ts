@@ -50,6 +50,11 @@ test('first launch asks for the language', async () => {
   await expect(page.locator('.lang-opt')).toHaveCount(4);
   await page.locator('.lang-opt', { hasText: 'Español' }).click();
   await expect(page.locator('.lang-screen')).toHaveCount(0);
+  // then the start screen, outside the editors: video or photo
+  await expect(page.getByTestId('home')).toBeVisible();
+  await expect(page.locator('.home-card')).toHaveCount(2);
+  await page.locator('.home-card[data-start="video"]').click();
+  await expect(page.getByTestId('home')).toHaveCount(0);
 });
 
 test('starts with an empty editor and no errors', async () => {
@@ -248,7 +253,8 @@ test('split at the playhead, then undo and redo', async () => {
 
 test('adds a text', async () => {
   await page.locator('.left-tab', { hasText: 'Texto' }).click();
-  await page.locator('.panel-body .btn, .panel-body button').filter({ hasText: /Añadir texto|Texto por defecto|Añadir/ }).first().click();
+  await page.locator('[data-text-section="add"]').click();
+  await page.locator('.text-panel [data-tile="default-text"]').click();
   await expect(page.locator('.tl-clip.text')).toHaveCount(1);
 });
 
@@ -400,6 +406,9 @@ test('the language is remembered after restarting', async () => {
   await page.reload();
   await page.waitForSelector('.topbar');
   await expect(page.locator('.lang-screen')).toHaveCount(0);
+  // Leo opens on the start screen; the project is there to continue
+  await page.getByTestId('home-continue').click();
+  await expect(page.getByTestId('home')).toHaveCount(0);
   await expect(page.locator('.topbar .btn.primary')).toHaveText(/Export$/, { timeout: 10_000 });
 });
 
@@ -407,7 +416,7 @@ test('phone: home → new project → timeline, clip tools, split, sheets', asyn
   // a phone-sized window switches to the mobile editor
   await page.setViewportSize({ width: 412, height: 900 });
   await expect(page.locator('.m-home')).toBeVisible();
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.m-new').click()]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('.m-new[data-start="video"]').click()]);
   await chooser.setFiles([CLIP1, CLIP2]);
   // straight to the timeline with both clips, nothing selected
   await expect(page.locator('.mt-clip')).toHaveCount(2, { timeout: 30_000 });
@@ -631,7 +640,15 @@ test('transitions: drag one from the panel onto a cut; click it to change, apply
   // computers: no buttons on the cuts, transitions come from their own panel
   await expect(page.locator('.tl-track.main .joint')).toHaveCount(0);
   await page.locator('.left-tab[data-left-tab="transitions"]').click();
-  await expect(page.locator('.tr-item canvas')).toHaveCount(16);
+  // groups like mobile editors, hundreds of them (the big set is loaded on demand)
+  await page.locator('[data-transition-section="trending"]').click();
+  await expect.poll(() => page.locator('.tr-item canvas').count()).toBeGreaterThanOrEqual(30);
+  await page.locator('[data-transition-section="3d"]').click();
+  await expect.poll(() => page.locator('.tr-item canvas').count()).toBeGreaterThanOrEqual(40);
+  await page.getByTestId('transition-search').fill('zoom');
+  await expect.poll(() => page.locator('.tr-item').count()).toBeGreaterThanOrEqual(5);
+  await page.getByTestId('transition-search').fill('');
+  await page.locator('[data-transition-section="trending"]').click();
   const track = page.locator('.tl-track.main');
   const second = await track.locator('.tl-clip').nth(1).boundingBox();
   const tb = await track.boundingBox();
@@ -641,11 +658,16 @@ test('transitions: drag one from the panel onto a cut; click it to change, apply
   // click it: its settings (length, apply to all, remove)
   await mark.first().click();
   await expect(page.locator('.tp')).toBeVisible();
-  await expect(page.locator('.tp-item[data-transition="circle"]')).toHaveClass(/active/);
+  await expect(page.locator('.tp .tr-item[data-transition="circle"]')).toHaveClass(/active/);
+  // one of the big WebGL set, found by searching
+  await page.locator('.tp').getByTestId('transition-search').fill('cube');
+  await page.locator('.tp [data-transition="gl:Cube"] .tr-pick').click();
+  await expect(page.locator('.tp [data-transition="gl:Cube"]')).toHaveClass(/active/);
+  await page.locator('.tp').getByTestId('transition-search').fill('');
   await page.getByTestId('transition-all').click();
   const all = await mark.count();
   expect(all).toBeGreaterThanOrEqual(1);
-  await page.locator('.tp-item[data-transition="none"]').click();
+  await page.locator('.tp .tr-item[data-transition="none"] button').click();
   await expect(mark).toHaveCount(all - 1);
   await page.keyboard.press('Escape');
   await expect(page.locator('.tp')).toHaveCount(0);
@@ -900,48 +922,66 @@ test('speed keeps the voice pitch (unless "Cambiar tono del audio"); export with
   await page.keyboard.press('Meta+z');
 });
 
-test('texts: templates, 76 fonts that ship with the app, bold / italic, styles, effects, bubbles and animations', async () => {
+test('texts like CapCut: left panel (add / effects / templates / yours), right panel (Básico with keyframes, Burbuja, Efectos, Animación), fonts that ship with the app', async () => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.keyboard.press('Escape');
   const before = await page.locator('.tl-clip.text').count();
   await page.locator('.left-tab', { hasText: /^(Texto|Text)$/ }).click(); // the app may be in English here
-  await expect(page.locator('.panel-body [data-template]')).toHaveCount(30);
-  await page.locator('.panel-body [data-template="Bocadillo"]').click();
+  // left: "Agregar texto" → a sample text, selected in the box: typing replaces it
+  await page.locator('[data-text-section="add"]').click();
+  await page.locator('.text-panel [data-tile="default-text"]').click();
   await expect(page.locator('.tl-clip.text')).toHaveCount(before + 1);
   const editor = page.locator('.panel.right .text-editor');
-  await expect(editor).toBeVisible();
-  // fonts: they come with the app (no internet needed) and load when used
-  await editor.locator('[data-text-tab="fonts"]').click();
+  await expect(editor.locator('[data-testid="text-input"]')).toBeFocused();
+  await page.keyboard.type('Me gustan los caballos');
+  await expect(editor.locator('[data-testid="text-input"]')).toHaveValue('Me gustan los caballos');
+  // left: templates and effects in categories (each click adds a new text)
+  await page.locator('[data-text-section="templates"]').click();
+  expect(await page.locator('.text-panel .te-tile').count()).toBeGreaterThan(8);
+  await page.locator('[data-text-section="effects"]').click();
+  expect(await page.locator('.text-panel .te-tile').count()).toBeGreaterThan(8);
+  // right: Texto · Básico — font (they come with the app: no internet), bold / italic, case
+  await editor.locator('[data-text-main="text"]').click();
+  await editor.locator('[data-text-sub="basic"]').click();
+  await editor.locator('[data-testid="font-select"]').click();
   await editor.locator('[data-font-cat="A mano"]').click();
   await editor.locator('[data-font="Pacifico"]').click();
-  await expect(editor.locator('.te-font.active')).toHaveText('Pacifico');
+  await expect(editor.locator('[data-testid="font-select"]')).toHaveText(/Pacifico/);
   await expect.poll(() => page.evaluate(() => document.fonts.check('400 30px "Pacifico"', 'Hola'))).toBe(true);
-  // bold and italic
-  const bold = editor.locator('.te-format [data-format="bold"]').first();
-  const italic = editor.locator('.te-format [data-format="italic"]').first();
-  const wasBold = (await bold.getAttribute('class'))!.includes('active');
-  await bold.click();
-  await expect(bold).toHaveClass(wasBold ? /^(?!.*active)/ : /active/);
+  const italic = editor.locator('[data-format="italic"]');
   await italic.click();
   await expect(italic).toHaveClass(/active/);
-  // styles: colour, stroke, curve
-  await editor.locator('[data-text-tab="style"]').click();
-  await editor.locator('[data-style-sub="curve"]').click();
+  await editor.locator('[data-case="upper"]').click();
+  await expect(editor.locator('[data-case="upper"]')).toHaveClass(/active/);
+  // colour with keyframes: ◆ here, another colour later → two diamonds on the text clip
+  const clip = page.locator('.tl-clip.text.selected');
+  const colorKeys = editor.locator('.te-colorprop').first().locator('.kb');
+  await colorKeys.click();
+  await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
+  await editor.locator('[data-colors="text"] .te-swatch[title="#facc15"]').click();
+  await expect(clip.locator('.kf')).toHaveCount(2);
+  // a switchable group (Curva) changes the picture
   const viewer = page.locator('.preview canvas').first();
   const shot0 = await viewer.screenshot();
-  const curve = editor.locator('[data-slider="curve"] input[type=range]');
-  await curve.focus();
-  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+  await editor.locator('[data-group="curve"] .group-check').check();
   await expect.poll(async () => Buffer.compare(await viewer.screenshot(), shot0) !== 0).toBe(true);
-  // effects and bubbles (tiles are drawn by the real text renderer)
-  await editor.locator('[data-text-tab="effects"]').click();
-  await editor.locator('[data-tile="neon"]').click();
-  await expect(editor.locator('[data-tile="neon"]')).toHaveClass(/active/);
-  await editor.locator('[data-text-tab="bubbles"]').click();
+  // save the look → "Tuyos" › "Mis estilos"
+  await editor.locator('[data-testid="save-preset"]').click();
+  await page.keyboard.type('Caballos');
+  await page.keyboard.press('Enter');
+  await page.locator('[data-text-section="mine"]').click();
+  await page.locator('[data-text-cat="presets"]').click();
+  await expect(page.locator('.text-panel .te-tile', { hasText: 'Caballos' })).toBeVisible();
+  // Burbuja and Efectos (drawn by the real renderer)
+  await editor.locator('[data-text-sub="bubble"]').click();
   await editor.locator('[data-tile="thought"]').click();
   await expect(editor.locator('[data-tile="thought"]')).toHaveClass(/active/);
-  // animations: entrance, exit and loop, each with its own length
-  await editor.locator('[data-text-tab="anim"]').click();
+  await editor.locator('[data-text-sub="effects"]').click();
+  await editor.locator('[data-tile="neon"]').click();
+  await expect(editor.locator('[data-tile="neon"]')).toHaveClass(/active/);
+  // Animación: entrance, exit and loop
+  await editor.locator('[data-text-main="anim"]').click();
   for (const [kind, id] of [
     ['in', 'typewriter'],
     ['out', 'fade'],
@@ -950,14 +990,28 @@ test('texts: templates, 76 fonts that ship with the app, bold / italic, styles, 
     await editor.locator(`[data-anim-kind="${kind}"]`).click();
     await editor.locator(`[data-tile="${id}"]`).click();
     await expect(editor.locator(`[data-tile="${id}"]`)).toHaveClass(/active/);
-    await expect(editor.locator('[data-slider="animDur"]')).toBeVisible();
   }
-  await page.locator('.preview').click({ position: { x: 5, y: 5 } }).catch(() => {});
-  // nothing is requested from Google Fonts any more
+  // Texto a voz: the bank of voices (downloads only when used)
+  await editor.locator('[data-text-main="tts"]').click();
+  expect(await editor.locator('.tts-voice').count()).toBeGreaterThan(4);
+  await expect(editor.locator('[data-testid="tts-make"]')).toBeEnabled();
+  // nothing is requested from Google Fonts
   expect(await page.evaluate(() => [...document.querySelectorAll('link')].some((l) => l.href.includes('googleapis')))).toBe(false);
-  await page.locator('.tl-clip.text').last().click({ position: { x: 10, y: 10 } });
-  await page.keyboard.press('Backspace');
-  await expect(page.locator('.tl-clip.text')).toHaveCount(before);
+});
+
+test('tracking: draw a box on the viewer, the text follows it (position keyframes), and it can be removed', async () => {
+  const editor = page.locator('.panel.right .text-editor');
+  const clip = page.locator('.tl-clip.text.selected');
+  // the text of the test before is selected and the playhead is inside it
+  await editor.locator('[data-text-main="track"]').click();
+  await editor.locator('[data-tile="track-object"]').click();
+  await expect(page.locator('[data-testid="track-box"]')).toBeVisible();
+  await editor.locator('[data-testid="track-start"]').click();
+  await expect(page.locator('[data-testid="track-box"]')).toHaveCount(0);
+  await expect(editor.getByText(/Quitar seguimiento|Stop following/)).toBeVisible({ timeout: 60_000 });
+  expect(await clip.locator('.kf').count()).toBeGreaterThan(1);
+  await editor.getByText(/Quitar seguimiento|Stop following/).click();
+  await expect(editor.locator('[data-tile="track-none"]')).toHaveClass(/active/);
 });
 
 test('phone: zooming the timeline keeps the moment under the fingers; the ◆ button shows + / −', async () => {
@@ -992,7 +1046,7 @@ test('phone: zooming the timeline keeps the moment under the fingers; the ◆ bu
   // ◆+ adds a keyframe at the playhead, ◆− (on one) removes it
   const cb = (await clip.boundingBox())!;
   await page.mouse.click(head.x - 10, cb.y + cb.height - 8); // (clip.click would scroll the wide clip first)
-  await expect(clip).toHaveClass(/sel/);
+  await expect(page.locator('.mt-row.main .mt-clip.sel')).toHaveCount(1); // the clip under the playhead
   const key = page.locator('.m-key');
   await expect(key).toHaveAttribute('data-key-state', 'add');
   await key.click();
@@ -1000,4 +1054,110 @@ test('phone: zooming the timeline keeps the moment under the fingers; the ◆ bu
   await key.click();
   await expect(key).toHaveAttribute('data-key-state', 'add');
   await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+test('computers: dragging the playhead over a 4K video keeps full quality (sharp decoded frames, not the small cache)', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Escape');
+  const mediaTab = page.locator('[data-left-tab="media"]');
+  if (!(await mediaTab.getAttribute('class'))?.includes('active')) await mediaTab.click(); // (a click on the open tab hides the panel)
+  await page.locator('.panel-body input[type=file]').first().setInputFiles([join(ROOT, 'public/_test/detail4k.mp4')]);
+  const item = page.locator('[data-media-id]', { hasText: 'detail4k' });
+  await expect(item).toBeVisible({ timeout: 30_000 });
+  await item.dblclick();
+  const clip = page.locator('.tl-track.main .tl-clip', { hasText: 'detail4k' });
+  await expect(clip).toBeVisible();
+  await page.locator('.timeline [title^="Ajustar a la ventana"], .timeline [title^="Fit"]').first().click();
+  const b = (await clip.boundingBox())!;
+  const ruler = (await page.locator('.tl-ruler').boundingBox())!;
+  const y = ruler.y + ruler.height / 2;
+  // its scrub cache (small pictures for very fast drags) is ready, as it would be in a real project
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __orionScrubCache: { ready: number } }).__orionScrubCache.ready), { timeout: 60_000 }).toBeGreaterThan(0);
+  // a normal drag across the clip (~1.5 s), like a person looking for a moment
+  await page.evaluate(() => Object.assign((window as unknown as { __orionScrubStats: { live: number; cache: number } }).__orionScrubStats, { live: 0, cache: 0, liveWidth: 0 }));
+  await page.mouse.move(b.x + 8, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 30; i++) {
+    await page.mouse.move(b.x + 8 + ((b.width - 16) * i) / 30, y);
+    await page.waitForTimeout(20);
+  }
+  // resting finger: the exact frame, as wide as the preview draws it
+  await page.waitForTimeout(400);
+  const stats = await page.evaluate(() => ({
+    ...(window as unknown as { __orionScrubStats: { live: number; cache: number; liveWidth: number } }).__orionScrubStats,
+    canvas: (document.querySelector('.preview canvas') as HTMLCanvasElement).width,
+  }));
+  await page.mouse.up();
+  expect(stats.live + stats.cache).toBeGreaterThan(10);
+  expect(stats.cache / (stats.live + stats.cache)).toBeLessThan(0.25); // the small cache pictures only for really fast moves
+  expect(stats.liveWidth).toBeGreaterThanOrEqual(Math.min(2560, Math.max(480, stats.canvas)) * 0.9);
+});
+
+test('voice-over: a voice from a text without any text on screen (Audio › Voz en off), on computers and phones', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const audioTab = page.locator('[data-left-tab="audio"]');
+  if (!(await audioTab.getAttribute('class'))?.includes('active')) await audioTab.click();
+  await page.locator('[data-audio-kind="voice"]').click();
+  await page.locator('[data-testid="voiceover-text"]').fill('Hola, esto es una voz en off');
+  await expect(page.locator('[data-testid="voiceover-make"]')).toBeEnabled();
+  expect(await page.locator('.voiceover .tts-voice').count()).toBeGreaterThan(4);
+  // phones: its own tool in the bottom bar
+  await page.setViewportSize({ width: 412, height: 900 });
+  await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
+  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  await expect(page.locator('.mt-playhead')).toBeVisible();
+  if (await page.locator('.m-back').isVisible()) await page.locator('.m-back').click(); // the general tools
+  await page.locator('.m-tool[data-tool="voiceover"]').click();
+  await expect(page.locator('.m-sheet [data-testid="voiceover-text"]')).toBeVisible();
+  await page.locator('.m-sheet-head .icon-btn').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+test('stickers: a big store in groups, searchable in any language, and "Mis stickers" keeps your own (WhatsApp WebP, PNG…)', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('.left-tab[data-left-tab="stickers"]').click();
+  await page.locator('[data-sticker-section="memes"]').click();
+  await expect.poll(() => page.locator('.sticker[data-sticker]').count()).toBeGreaterThan(40);
+  // drawn by Leo (no download): sales, special days, creators, sports — and they stay editable
+  await page.locator('[data-sticker-section="tienda"]').click();
+  await expect.poll(() => page.locator('.sticker.design img').count()).toBeGreaterThan(15);
+  const n0 = await page.locator('.tl-clip').count();
+  await page.locator('.sticker.design[data-design="sale-block"]').click();
+  await expect.poll(() => page.locator('.tl-clip').count()).toBe(n0 + 1);
+  await page.locator('.tl-clip', { hasText: 'SALE' }).click({ position: { x: 6, y: 6 } });
+  await expect(page.getByTestId('design-text')).toBeVisible();
+  await page.getByTestId('design-text').fill('REBAJAS');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __orionDesignText?: string }).__orionDesignText), { timeout: 5000 }).toBe('REBAJAS');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Meta+z');
+  await page.keyboard.press('Meta+z');
+  await expect.poll(() => page.locator('.tl-clip').count()).toBe(n0);
+  await page.locator('[data-sticker-section="fechas"]').click();
+  await expect.poll(() => page.locator('.sticker.design').count()).toBeGreaterThan(20);
+  // illustrations: people, characters, icons (categories)
+  await page.locator('[data-sticker-section="chars"]').click();
+  await expect(page.locator('[data-sticker-cat]').first()).toBeVisible();
+  await page.locator('[data-sticker-section="icons"]').click();
+  await expect(page.locator('[data-sticker-cat="g-deportes"]')).toBeVisible();
+  // packs open into their categories
+  await page.locator('[data-sticker-section="n"]').click();
+  await expect(page.locator('[data-sticker-cat]').first()).toBeVisible();
+  // search by name (Spanish or English words both work)
+  await page.getByTestId('sticker-search').fill('balón');
+  await expect.poll(() => page.locator('.sticker[data-sticker]').count()).toBeGreaterThan(3);
+  await page.getByTestId('sticker-search').fill('fire');
+  await expect.poll(() => page.locator('.sticker[data-sticker]').count()).toBeGreaterThan(3);
+  await page.getByTestId('sticker-search').fill('');
+  // your own
+  await page.locator('[data-sticker-section="mine"]').click();
+  await page.locator('.panel-body input[type=file]').first().setInputFiles([join(ROOT, 'public/icon.png')]);
+  await expect(page.locator('.sticker-mine')).toHaveCount(1);
+  await expect(page.locator('.sticker-mine img')).toBeVisible();
+  const before = await page.locator('.tl-clip').count();
+  await page.locator('.sticker-mine .sticker').click();
+  await expect.poll(() => page.locator('.tl-clip').count()).toBe(before + 1);
+  await page.keyboard.press('Meta+z');
+  await page.locator('.sticker-mine .sticker-del').click();
+  await expect(page.locator('.sticker-mine')).toHaveCount(0);
+  await page.locator('.left-tab[data-left-tab="media"]').click();
 });

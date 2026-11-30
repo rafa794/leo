@@ -1,5 +1,6 @@
 import { Blend, Captions, Film, Music, PanelLeftClose, PanelLeftOpen, Sticker, Type } from 'lucide-react';
 import { useLayout } from '../store/layout';
+import { usePhotoMode } from '../lib/photoMode';
 import MediaPanel from './MediaPanel';
 import AudioPanel from './AudioPanel';
 import StickersPanel from './StickersPanel';
@@ -18,8 +19,13 @@ const TABS = [
 
 export const LEFT_TABS = TABS;
 
+/** what a photo can use: pictures to put on it, texts, stickers (no audio, captions or transitions) */
+const PHOTO_TABS = new Set(['media', 'text', 'stickers']);
+
 export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
-  const tab = useLayout((s) => s.leftTab);
+  const photo = usePhotoMode();
+  const tab0 = useLayout((s) => s.leftTab);
+  const tab = photo && !PHOTO_TABS.has(tab0) ? 'text' : tab0;
   const setTab = (t: (typeof TABS)[number]['id']) => useLayout.getState().set({ leftTab: t });
   const open = useLayout((s) => s.leftOpen) || sheet;
   const setLayout = useLayout((s) => s.set);
@@ -37,7 +43,7 @@ export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
   return (
     <aside className={`panel left ${open ? '' : 'collapsed'}`}>
       <nav className="left-tabs">
-        {TABS.map((t) => (
+        {TABS.filter((t) => !photo || PHOTO_TABS.has(t.id)).map((t) => (
           <button
             key={t.id}
             className={`left-tab ${open && tab === t.id ? 'active' : ''}`}
@@ -53,7 +59,7 @@ export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
             }}
           >
             <t.icon size={20} />
-            {t.label}
+            {photo && t.id === 'media' ? 'Fotos' : t.label}
           </button>
         ))}
         <div style={{ flex: 1 }} />

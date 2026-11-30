@@ -1,5 +1,7 @@
 import { prefs } from '../store/prefs';
-import { fontsReady } from './fonts';
+import { textAssetsReady } from './textDraw';
+import { glAssetsReady } from './glTransition';
+import { animFrame, animsReady } from './animatedImage';
 import {
   AudioBufferSource,
   BufferTarget,
@@ -157,6 +159,18 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[]):
     img.src = media.url;
     await img.decode();
     const src = { image: img, width: img.naturalWidth, height: img.naturalHeight };
+    if (media.animated) {
+      // animated sticker: the frame of each moment (times are the clip's own seconds), decoded before starting
+      await animsReady([media.url]);
+      let i = 0;
+      return {
+        next: async () => {
+          const f = animFrame(media.url, times[Math.min(i++, times.length - 1)] ?? 0);
+          return f ? { image: f, width: img.naturalWidth, height: img.naturalHeight } : src;
+        },
+        close: () => {},
+      };
+    }
     return { next: async () => src, close: () => {} };
   }
   try {
@@ -232,7 +246,8 @@ export async function exportVideo(
   if (!videoCodec) throw new Error('Tu navegador no puede codificar vídeo. Usa Google Chrome actualizado.');
   const audioCodec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000, quality });
 
-  await fontsReady(clips); // texts: their fonts must be loaded before the first frame is drawn
+  await textAssetsReady(clips); // texts: their fonts must be loaded before the first frame is drawn
+  await glAssetsReady(clips);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -262,7 +277,7 @@ export async function exportVideo(
     const f0 = Math.ceil(Math.max(0, l.v0) * fps - 1e-6);
     const f1 = Math.ceil(l.v1 * fps - 1e-6);
     const times: number[] = [];
-    for (let f = f0; f < f1; f++) times.push(Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
+    for (let f = f0; f < f1; f++) times.push(m.animated ? l.src0 + (f / fps - l.t0) * l.rate : Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
     pullers.set(l.key, { p: await createPuller(l.clip, m, times), f0, f1 });
   }
   const pool = new Map<string, HTMLCanvasElement>();
@@ -356,7 +371,8 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
   if (lost.length) throw new Error(`Faltan ${lost.length} vídeo(s): elige su carpeta en el aviso de arriba antes de exportar (${lost.map((m) => m.name).join(', ')})`);
   const current = new Map<string, FrameSource | null>();
   const pullers: FramePuller[] = [];
-  await fontsReady(clips);
+  await textAssetsReady(clips);
+  await glAssetsReady(clips);
   try {
     for (const l of leaves) {
       const m = media.find((x) => x.id === l.clip.mediaId);
@@ -376,5 +392,60 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
     return blob;
   } finally {
     pullers.forEach((p) => p.close());
+  }
+}
+
+/**
+ * The timeline drawn small, frame by frame, between two moments (the same picture as the preview / export) — for
+ * analysis, not for a file: "Seguimiento" follows an object on what you actually see (crops, zooms and keyframes
+ * included). `onFrame` gets each frame's canvas (reused: copy what you need) and may stop early by returning false.
+ */
+export async function renderFrames(
+  job: ExportJob,
+  opts: { width: number; height: number; fps: number; from: number; to: number },
+  onFrame: (canvas: HTMLCanvasElement, time: number, index: number, total: number) => boolean | void | Promise<boolean | void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const { clips, tracks, media } = job;
+  const { width, height, fps, from, to } = opts;
+  const f0 = Math.max(0, Math.round(from * fps));
+  const f1 = Math.max(f0 + 1, Math.round(to * fps));
+  const leaves = flattenLeaves(clips, tracks).filter((l) => !l.hidden && l.clip.type !== 'audio' && l.v1 > from && l.v0 < to);
+  const lost = media.filter((m) => m.missing && leaves.some((l) => l.clip.mediaId === m.id));
+  if (lost.length) throw new Error(`Faltan ${lost.length} vídeo(s): recupéralos antes (${lost.map((m) => m.name).join(', ')})`);
+  const pullers = new Map<string, { p: FramePuller; a: number; b: number }>();
+  const current = new Map<string, FrameSource | null>();
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!;
+  try {
+    for (const l of leaves) {
+      const m = media.find((x) => x.id === l.clip.mediaId);
+      if (!m) continue;
+      const a = Math.max(f0, Math.ceil(Math.max(0, l.v0) * fps - 1e-6));
+      const b = Math.min(f1, Math.ceil(l.v1 * fps - 1e-6));
+      if (b <= a) continue;
+      const times: number[] = [];
+      for (let f = a; f < b; f++) times.push(m.animated ? l.src0 + (f / fps - l.t0) * l.rate : Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
+      pullers.set(l.key, { p: await createPuller(l.clip, m, times), a, b });
+    }
+    await textAssetsReady(clips);
+    await glAssetsReady(clips);
+    const pool = new Map<string, HTMLCanvasElement>();
+    let lastYield = performance.now();
+    for (let f = f0; f < f1; f++) {
+      if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
+      for (const [key, { p, a, b }] of pullers) if (f >= a && f < b) current.set(key, await p.next());
+      const t = f / fps;
+      renderFrame(ctx, width, height, { time: t, tracks, clips, settings: job.settings, getSource: (_c, key) => current.get(key) ?? null, pool });
+      if ((await onFrame(canvas, t, f - f0, f1 - f0)) === false) break;
+      if (performance.now() - lastYield > 12) {
+        await yieldToUI();
+        lastYield = performance.now();
+      }
+    }
+  } finally {
+    pullers.forEach(({ p }) => p.close());
   }
 }

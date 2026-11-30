@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Coffee, Globe, Plus, Settings, Trash2 } from 'lucide-react';
+import { Coffee, Film, Globe, ImagePlus, Settings, Trash2 } from 'lucide-react';
 import { openSettings } from '../components/SettingsDialog';
 import { deleteProject, listProjects, onProjectChange, type ProjectSummary } from '../lib/project';
 import { openAbout } from '../components/AboutDialog';
@@ -7,7 +7,7 @@ import { openLanguagePicker } from '../components/LanguagePicker';
 import { getLang } from '../i18n';
 
 /** Phone start screen: a big "new project" button and your projects, like mobile editors. */
-export default function MobileHome({ onNew, onOpen }: { onNew: () => void; onOpen: (id: string) => void }) {
+export default function MobileHome({ onNew, onNewPhoto, onOpen }: { onNew: () => void; onNewPhoto: () => void; onOpen: (id: string) => void }) {
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   useEffect(() => {
     const load = () => listProjects().then((l) => setList(l.filter((p) => p.clips > 0)));
@@ -33,13 +33,23 @@ export default function MobileHome({ onNew, onOpen }: { onNew: () => void; onOpe
           <Coffee size={20} />
         </button>
       </header>
-      <button className="m-new" onClick={onNew}>
-        <span className="m-new-icon">
-          <Plus size={26} />
-        </span>
-        <b>Nuevo proyecto</b>
-        <span className="hint">Elige tus vídeos o fotos y empieza a editar</span>
-      </button>
+      {/* like InShot: pick what to edit */}
+      <div className="m-new-row">
+        <button className="m-new" data-start="video" onClick={onNew}>
+          <span className="m-new-icon">
+            <Film size={26} />
+          </span>
+          <b>Editar vídeo</b>
+          <span className="hint">Vídeos, fotos y música en una línea de tiempo</span>
+        </button>
+        <button className="m-new photo" data-start="photo" onClick={onNewPhoto}>
+          <span className="m-new-icon">
+            <ImagePlus size={26} />
+          </span>
+          <b>Editar foto</b>
+          <span className="hint">Recorta, ajusta, filtros, textos, stickers e IA</span>
+        </button>
+      </div>
       <h3 className="m-home-h">Proyectos</h3>
       {list && !list.length && <p className="hint m-home-empty">Aquí aparecerán tus proyectos. Se guardan solos mientras editas.</p>}
       <div className="m-projects">
@@ -49,7 +59,8 @@ export default function MobileHome({ onNew, onOpen }: { onNew: () => void; onOpe
             <div className="info">
               <b translate="no">{p.name}</b>
               <span className="hint">
-                {when(p.updatedAt)} · {p.clips} clips
+                {p.photo ? <span className="photo-badge">Foto</span> : null} {when(p.updatedAt)}
+                {p.photo ? '' : ` · ${p.clips} clips`}
               </span>
             </div>
             <button

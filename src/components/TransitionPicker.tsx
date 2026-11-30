@@ -1,60 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { Ban, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { isMediaClip, type MediaClip } from '../types';
-import { beginSide, DEFAULT_TRANSITION, endSide, MAX_TRANSITION, MIN_TRANSITION, TRANSITIONS } from '../lib/transitions';
+import { DEFAULT_TRANSITION, MAX_TRANSITION, MIN_TRANSITION } from '../lib/transitions';
+import { TransitionGallery } from './TransitionGallery';
 import Range from './Range';
 
 /** Which cut's transitions are being chosen (the id of the clip BEFORE the cut). */
 export const useTransitionPicker = create<{ clipId: string | null }>(() => ({ clipId: null }));
 export const openTransitions = (clipId: string) => useTransitionPicker.setState({ clipId });
 const close = () => useTransitionPicker.setState({ clipId: null });
-
-/** A tiny looping preview of a transition (A → B), drawn with the same code as the video. */
-export function Tile({ id }: { id: string }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const c = ref.current!;
-    const ctx = c.getContext('2d')!;
-    const W = c.width;
-    const H = c.height;
-    const face = (bg: string, fg: string, letter: string) => {
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = fg;
-      ctx.font = `700 ${H * 0.5}px Inter, system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(letter, W / 2, H / 2 + 1);
-    };
-    let raf = 0;
-    const t0 = performance.now();
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      const cyc = ((performance.now() - t0) / 1000) % 2.2; // hold A, transition 1.2 s, hold B
-      const p = Math.max(0, Math.min(1, (cyc - 0.4) / 1.2));
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, W, H);
-      for (const role of ['out', 'in'] as const) {
-        ctx.save();
-        const a = beginSide(ctx, W, H, id, role, p);
-        if (a > 0) {
-          ctx.globalAlpha = a;
-          if (role === 'out') face('#2563eb', '#bfdbfe', 'A');
-          else face('#f59e0b', '#451a03', 'B');
-        }
-        ctx.restore();
-        endSide(ctx, W, H, id, role, p);
-      }
-    };
-    tick();
-    return () => cancelAnimationFrame(raf);
-  }, [id]);
-  return <canvas ref={ref} width={96} height={56} />;
-}
 
 /** "Transiciones": the set to pick from for the cut after a clip, its length, apply to all, remove. */
 export default function TransitionPicker() {
@@ -89,27 +45,24 @@ export default function TransitionPicker() {
             <X size={18} />
           </button>
         </div>
-        <div className="tp-grid">
-          <button className={`tp-item ${!cur ? 'active' : ''}`} data-transition="none" onClick={() => st.setTransition(clip.id, null)}>
-            <span className="tp-none">
-              <Ban size={22} />
-            </span>
-            <span>Ninguna</span>
-          </button>
-          {TRANSITIONS.map((t) => (
-            <button
-              key={t.id}
-              className={`tp-item ${cur?.id === t.id ? 'active' : ''}`}
-              data-transition={t.id}
-              onClick={() => {
-                choose(t.id);
-                preview();
-              }}
-            >
-              <Tile id={t.id} />
-              <span>{t.name}</span>
-            </button>
-          ))}
+        <div className="tp-body">
+          <TransitionGallery
+            active={cur?.id}
+            onPick={(id) => {
+              choose(id);
+              preview();
+            }}
+            extra={
+              <div className={`tr-item ${!cur ? 'active' : ''}`} data-transition="none">
+                <button className="tr-pick" onClick={() => st.setTransition(clip.id, null)}>
+                  <span className="tp-none">
+                    <Ban size={22} />
+                  </span>
+                  <span>Ninguna</span>
+                </button>
+              </div>
+            }
+          />
         </div>
         <div className="tp-foot">
           <div className="tp-dur" hidden={!cur}>

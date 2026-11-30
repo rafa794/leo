@@ -2,6 +2,7 @@ import type { MediaItem } from '../types';
 import type { ScrubOut } from './scrub.worker';
 import { cachedFrame } from './scrubCache';
 import { deviceTier } from './deviceTier';
+import { prefs } from '../store/prefs';
 
 /**
  * Fast frames while dragging the playhead (like CapCut).
@@ -18,12 +19,26 @@ const PHONE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)
 // Frames as wide as the preview draws them (no pixels nobody sees), within limits; kept in memory up to a budget
 // (measured on a Galaxy S22: one frame is 1.4 MB at 640 px, 4.1 MB at 1080; 90 of them at 1080 was too much).
 const MIN_WIDTH = 480;
-const MAX_WIDTH = PHONE ? 1280 : 1920;
+const MAX_WIDTH = PHONE ? 1280 : 2560; // computers: as sharp as a retina preview
+/** computers: the scrub cache only when the last decoded frame is this far (s) from the finger */
+const CACHE_AFTER = 0.35;
 const MEMORY = (PHONE ? 200 : 450) * 1e6;
-const scrubWidth = (previewWidth: number) => {
+// The quality setting decides; "Automática" only lowers it on PHONES that measured themselves slow (deviceTier.ts).
+// (Computers used to inherit a "low" measurement stored by the browser and dragged at 640 px even on "Alta".)
+const CAP = { high: Infinity, medium: 1280, low: 640 } as const;
+export const scrubWidth = (previewWidth: number) => {
   const w = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round((previewWidth || 960) / 32) * 32));
-  return deviceTier() === 'low' ? Math.min(w, 640) : w;
+  const q = prefs().previewQuality;
+  const tier = q === 'auto' ? (PHONE ? (deviceTier() ?? 'high') : 'high') : q;
+  return Math.min(w, CAP[tier]);
 };
+
+/**
+ * What the preview showed while dragging: exact / nearby decoded frames ("live", as wide as the preview) or the
+ * scrub cache's smaller pictures. Counted here so a test can check that computers keep full quality while dragging.
+ */
+export const scrubStats = { live: 0, cache: 0, liveWidth: 0 };
+(globalThis as unknown as { __orionScrubStats?: typeof scrubStats }).__orionScrubStats = scrubStats;
 
 interface Frame {
   t: number;
@@ -101,11 +116,24 @@ class ScrubSource {
       worker?.postMessage({ type: 'target', id: this.id, t, have: this.has(t) });
     }
     const live = this.nearest(t);
-    if (live && this.has(t)) return live.bitmap;
-    // a fast drag: the scrub cache's picture when it's nearer to the finger than the last live frame
+    const showLive = () => {
+      if (!live) return null;
+      scrubStats.live++;
+      scrubStats.liveWidth = live.bitmap.width;
+      return live.bitmap;
+    };
+    if (live && this.has(t)) return showLive();
+    // a fast drag: the scrub cache's picture when the last live frame is far from the finger. Its pictures are
+    // smaller (and lossy), so on computers — where the decoder keeps up — they are only for really fast moves:
+    // a live frame a few frames away looks much better than a soft picture of the exact moment.
     const c = cachedFrame(this.file, t, () => this.onFrame?.());
-    if (c && (!live || Math.abs(c.t - t) < Math.abs(live.t - t))) return c.image;
-    return live?.bitmap ?? null;
+    const far = (x: number) => Math.abs(x - t);
+    const useCache = c && (!live || (PHONE ? far(c.t) < far(live.t) : far(live.t) > CACHE_AFTER && far(c.t) < far(live.t)));
+    if (useCache) {
+      scrubStats.cache++;
+      return c.image;
+    }
+    return showLive();
   }
 
   private nearest(t: number): Frame | null {

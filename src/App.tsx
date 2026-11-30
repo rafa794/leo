@@ -22,12 +22,17 @@ import { useEditor } from './store/editor';
 import { LEFT_MIN, PANEL_MAX, RAIL_W, RIGHT_MIN, useCompact, useLayout } from './store/layout';
 import { flushSave, hasPendingSave } from './lib/project';
 import MobileApp from './mobile/MobileApp';
+import PhotoLayers from './components/PhotoLayers';
+import HomeScreen from './components/HomeScreen';
+import { usePhotoMode } from './lib/photoMode';
 
 export default function App() {
   const exportRequest = useEditor((s) => s.exportRequest);
   const requestExport = useEditor((s) => s.requestExport);
   const layout = useLayout();
   const compact = useCompact();
+  const photo = usePhotoMode();
+  const cinema = useLayout((s) => s.cinema);
   useShortcuts();
   useEffect(() => initAutoFormat(), []);
 
@@ -94,7 +99,7 @@ export default function App() {
   };
   // Drag a panel edge to resize it; drag it almost closed and it hides (like in CapCut / VS Code)
   const resizeLeft = (e: React.PointerEvent) => {
-    const w0 = layout.leftOpen ? layout.leftW : 0;
+    const w0 = layout.leftOpen ? ((layout.leftTab === 'text' || layout.leftTab === 'stickers' || layout.leftTab === 'transitions' || layout.leftTab === 'audio') && window.innerWidth >= 1280 ? Math.max(layout.leftW, 430) : layout.leftW) : 0;
     drag(e, (dx) => {
       const w = w0 + dx;
       if (w < LEFT_MIN * 0.6) layout.set({ leftOpen: false });
@@ -110,7 +115,9 @@ export default function App() {
     }, 'col-resize');
   };
 
-  const cols = `${RAIL_W + (layout.leftOpen ? layout.leftW : 0)}px 5px minmax(0, 1fr) 5px ${layout.rightOpen ? layout.rightW : 0}px`;
+  // the "Texto" panel has its own menu on the left (like CapCut): it gets a bit more room on big screens
+  const leftW = (layout.leftTab === 'text' || layout.leftTab === 'stickers' || layout.leftTab === 'transitions' || layout.leftTab === 'audio') && window.innerWidth >= 1280 ? Math.max(layout.leftW, 430) : layout.leftW;
+  const cols = `${RAIL_W + (layout.leftOpen ? leftW : 0)}px 5px minmax(0, 1fr) 5px ${layout.rightOpen ? layout.rightW : 0}px`;
 
   // phones / narrow windows: the mobile editor
   if (compact)
@@ -134,7 +141,7 @@ export default function App() {
     );
 
   return (
-    <div className="app" style={{ ['--timeline-h' as string]: `${layout.timelineH}px` }}>
+    <div className={`app ${photo ? 'photo' : ''} ${cinema ? 'cinema' : ''}`} style={{ ['--timeline-h' as string]: `${layout.timelineH}px` }}>
       <TopBar onExport={() => requestExport({})} />
       <ProjectBar />
       <div className="workspace" style={{ gridTemplateColumns: cols }}>
@@ -144,17 +151,24 @@ export default function App() {
         <div className="vsplit" title="Arrastra para cambiar el tamaño (doble clic: ocultar / mostrar)" onPointerDown={resizeRight} onDoubleClick={() => layout.set({ rightOpen: !layout.rightOpen })} />
         {layout.rightOpen ? <Inspector /> : <div />}
       </div>
-      <div className="splitter" title="Arrastra para cambiar la altura de la línea de tiempo" onPointerDown={resizeTimeline} />
-      <Timeline />
+      {photo ? (
+        <PhotoLayers />
+      ) : (
+        <>
+          <div className="splitter" title="Arrastra para cambiar la altura de la línea de tiempo" onPointerDown={resizeTimeline} />
+          <Timeline />
+        </>
+      )}
       {exportRequest && <ExportDialog clipId={exportRequest.clipId} clipIds={exportRequest.clipIds} onClose={() => requestExport(null)} />}
       <PasteAttributes />
       <ExportJobs />
       <LicensesDialog />
       <AboutDialog />
-            <SettingsDialog />
-            <TransitionPicker />
+      <SettingsDialog />
+      <TransitionPicker />
       <EraseDialog />
       <SuggestionsDialog />
+      <HomeScreen />
       <Toast />
     </div>
   );

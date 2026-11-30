@@ -2,9 +2,9 @@ import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } 
 import { openSettings } from '../components/SettingsDialog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AudioLines, Captions, Coffee, ChevronDown, ChevronLeft, Copy, Diamond, Download, Eraser, Film, Gauge, Layers, Maximize2, Minimize2, Move, Music,
+  AudioLines, Camera, Captions, Coffee, ChevronDown, Crop, ChevronLeft, Copy, Diamond, Download, Eraser, Film, Gauge, Layers, Maximize2, Minimize2, Move, Music,
   Pause, Pencil, Play, Redo2, Rewind, Scissors, SlidersHorizontal, Snowflake, Sparkles, Sticker, Trash2, Type, Undo2, Volume2, X,
-  CircleDashed, Minus, Plus, RectangleHorizontal, CaseSensitive, Palette, MessageCircle, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
+  CircleDashed, Mic, Minus, Plus, RectangleHorizontal, CaseSensitive, Palette, MessageCircle, Crosshair, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { useLayout, type LeftTab } from '../store/layout';
@@ -12,20 +12,24 @@ import { player } from '../lib/player';
 import { importFiles } from '../lib/importFiles';
 import { newProject, openProject } from '../lib/project';
 import { freezeFrame, reverseClip } from '../lib/clipTools';
-import { hasKeyAt, srcTime, TRANSFORM_KEYS } from '../lib/keyframes';
+import { hasKeyAt, srcTime, transformKeys } from '../lib/keyframes';
 import { markFormatChosen, originalSize } from '../lib/autoFormat';
 import { clipHasAudio } from '../lib/timeline';
+import { canTrack } from '../lib/tracker';
+import { showVoiceOver } from '../components/AudioPanel';
 import { isMediaClip, type MediaClip } from '../types';
 import Preview from '../components/Preview';
 import { openAbout } from '../components/AboutDialog';
 import { openEraser } from '../components/EraseDialog';
 import ProjectBar from '../components/ProjectBar';
 import LeftPanel from '../components/LeftPanel';
-import TextEditor, { type TextTab } from '../components/TextEditor';
+import { TextSheet, type TextTab } from '../components/TextEditor';
 import MediaInspector, { type MainTab, type VideoTab } from '../components/MediaInspector';
 import { FORMATS } from '../components/TopBar';
 import MobileTimeline from './MobileTimeline';
 import MobileHome from './MobileHome';
+import PhotoLayers from '../components/PhotoLayers';
+import { frameToPhoto, newPhotoProject, usePhotoMode } from '../lib/photoMode';
 import './mobile.css';
 
 /**
@@ -89,7 +93,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     window.addEventListener('pointercancel', up);
   };
   const fileInput = useRef<HTMLInputElement>(null);
-  const pickMode = useRef<'new' | 'end' | 'overlay'>('end');
+  const pickMode = useRef<'new' | 'end' | 'overlay' | 'photo'>('end');
+  const photo = usePhotoMode();
   const keepOrder = useRef(false);
   const pickedUris = useRef<string[] | null>(null);
   const [gallery, setGallery] = useState<'new' | 'end' | 'overlay' | null>(null);
@@ -113,6 +118,15 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     // from Leo's gallery: remember each file's gallery id, so big videos come back on their own next time
     if (pickedUris.current) tagPicked(files, pickedUris.current);
     pickedUris.current = null;
+    if (mode === 'photo') {
+      try {
+        await newPhotoProject(files[0]);
+        setHome(false);
+      } catch (e) {
+        useEditor.getState().setStatus(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     if (mode === 'new') {
       await newProject();
       setHome(false);
@@ -131,9 +145,9 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     const ids = await importFiles(files, undefined, ordered);
     if (ids.length) useEditor.getState().addMediaClips(ids, { overlay: true, start: s.time });
   };
-  const add = (mode: 'new' | 'end' | 'overlay') => {
+  const add = (mode: 'new' | 'end' | 'overlay' | 'photo') => {
     pickMode.current = mode;
-    if (hasGallery) setGallery(mode); // Android: Leo's own gallery
+    if (hasGallery) setGallery(mode === 'photo' ? 'new' : mode); // Android: Leo's own gallery
     else pick(fileInput.current);
   };
   const galleryView = gallery && (
@@ -187,6 +201,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       },
     },
     { id: 'audio', label: 'Audio', icon: <Music size={22} />, run: () => openLeft('audio', 'Audio') },
+    // a voice from a text, without the text on screen
+    { id: 'voiceover', label: 'Voz en off', icon: <Mic size={22} />, run: () => (showVoiceOver(), openLeft('audio', 'Voz en off')) },
     { id: 'filters', label: 'Filtros', icon: <Aperture size={22} />, run: () => onClipUnder('filters', 'Filtros') },
     { id: 'effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: () => onClipUnder('effects', 'Efectos') },
     { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => openLeft('text', 'Texto') },
@@ -195,6 +211,35 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'captions', label: 'Subtítulos', icon: <Captions size={22} />, run: () => openLeft('captions', 'Subtítulos') },
     { id: 'format', label: 'Formato', icon: <RectangleHorizontal size={22} />, run: () => setSheet({ kind: 'format', title: 'Formato' }) },
     { id: 'media', label: 'Multimedia', icon: <Film size={22} />, run: () => openLeft('media', 'Multimedia') },
+  ];
+  // photo editor: the picture's tools straight away, then what goes on top of it
+  const onBase = (only: MainTab, title: string, sub?: VideoTab) => () => {
+    const s = useEditor.getState();
+    const base = s.clips.find((c) => c.trackId === MAIN_TRACK);
+    if (!base) return;
+    s.select([base.id]);
+    setSheet({ kind: 'clip', only, sub, title });
+  };
+  const photoTools: Tool[] = [
+    { id: 'crop', label: 'Recortar', icon: <Crop size={22} />, run: onBase('video', 'Recortar y girar', 'basic') },
+    { id: 'filters', label: 'Filtros', icon: <Aperture size={22} />, run: onBase('filters', 'Filtros') },
+    { id: 'adjust', label: 'Ajustar', icon: <SlidersHorizontal size={22} />, run: onBase('adjust', 'Ajustar') },
+    { id: 'effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: onBase('effects', 'Efectos') },
+    { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => openLeft('text', 'Texto') },
+    { id: 'stickers', label: 'Stickers', icon: <Sticker size={22} />, run: () => openLeft('stickers', 'Stickers') },
+    { id: 'bg', label: 'Quitar fondo', icon: <Eraser size={22} />, run: onBase('video', 'Quitar fondo', 'bg') },
+    {
+      id: 'erase',
+      label: 'Borrar objetos',
+      icon: <Eraser size={22} />,
+      run: () => {
+        const base = useEditor.getState().clips.find((c) => c.trackId === MAIN_TRACK);
+        if (base) openEraser(base.id);
+      },
+    },
+    { id: 'mask', label: 'Máscara', icon: <CircleDashed size={22} />, run: onBase('video', 'Máscara', 'mask') },
+    { id: 'overlay', label: 'Añadir foto', icon: <Layers size={22} />, run: () => add('overlay') },
+    { id: 'format', label: 'Formato', icon: <RectangleHorizontal size={22} />, run: () => setSheet({ kind: 'format', title: 'Formato' }) },
   ];
   // copy / cut a clip, then paste it at the playhead (also from the general bar, after deselecting)
   const pasteTool: Tool = { id: 'paste', label: 'Pegar', icon: <ClipboardPaste size={22} />, run: () => useEditor.getState().paste() };
@@ -227,6 +272,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           { id: 'text-effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: () => setSheet({ kind: 'text', title: 'Efectos', tab: 'effects' }) },
           { id: 'text-anim', label: 'Animación', icon: <Sparkles size={22} />, run: () => setSheet({ kind: 'text', title: 'Animaciones', tab: 'anim' }) },
           { id: 'text-bubbles', label: 'Burbujas', icon: <MessageCircle size={22} />, run: () => setSheet({ kind: 'text', title: 'Burbujas', tab: 'bubbles' }) },
+          { id: 'text-track', label: 'Seguimiento', icon: <Crosshair size={22} />, run: () => setSheet({ kind: 'text', title: 'Seguimiento', tab: 'track' }) },
+          { id: 'text-tts', label: 'Texto a voz', icon: <AudioLines size={22} />, run: () => setSheet({ kind: 'text', title: 'Texto a voz', tab: 'tts' }) },
           common[0],
           ...editTools,
         ]
@@ -244,6 +291,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
                 { id: 'bg', label: 'Quitar fondo', icon: <Eraser size={22} />, run: clipTool('video', 'Quitar fondo', 'bg') },
                 { id: 'mask', label: 'Máscara', icon: <CircleDashed size={22} />, run: clipTool('video', 'Máscara', 'mask') },
                 { id: 'erase', label: 'Borrar objetos', icon: <Eraser size={22} />, run: () => openEraser(sel.id) },
+                ...(canTrack(sel) ? [{ id: 'track', label: 'Seguimiento', icon: <Crosshair size={22} />, run: clipTool('track', 'Seguimiento') }] : []),
               ]
             : []),
           ...(media?.type === 'video'
@@ -256,9 +304,12 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           ...editTools,
         ];
   // "Eliminar" two places after "Dividir" (easy to reach), not at the end of the bar
+  const NOT_IN_PHOTOS = new Set(['split', 'speed', 'anim', 'track', 'text-anim', 'text-track', 'text-tts', 'freeze', 'reverse', 'extract', 'vol', 'cut', 'copy', 'paste']);
+  const isBase = sel?.trackId === MAIN_TRACK;
   const clipTools = (() => {
-    const del = clipTools0.find((t) => t.id === 'del');
-    const rest = clipTools0.filter((t) => t !== del);
+    const list = photo ? clipTools0.filter((t) => !NOT_IN_PHOTOS.has(t.id) && !(isBase && (t.id === 'del' || t.id === 'dup'))) : clipTools0;
+    const del = list.find((t) => t.id === 'del');
+    const rest = list.filter((t) => t !== del);
     const at = rest.findIndex((t) => t.id === 'split');
     if (del && at >= 0) rest.splice(Math.min(rest.length, at + 2), 0, del);
     return rest;
@@ -271,7 +322,9 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   }, [sel?.id]);
 
   /* ---- keyframe button (position / size / rotation of the selected clip at the playhead) ---- */
-  const keyOn = useEditor((s) => !!media && inside && TRANSFORM_KEYS.every((p) => hasKeyAt(media, p, srcTime(media, s.time))));
+  // media clips and texts: position, size and rotation
+  const keyed = sel && (isMediaClip(sel) || sel.type === 'text') ? sel : undefined;
+  const keyOn = useEditor((s) => !!keyed && inside && transformKeys(keyed).every((p) => hasKeyAt(keyed, p, srcTime(keyed, s.time))));
 
   /* ---- format ---- */
   const orig = originalSize();
@@ -283,6 +336,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       <div className="m-app home">
         <MobileHome
           onNew={() => add('new')}
+          onNewPhoto={() => add('photo')}
           onOpen={async (id) => {
             await openProject(id);
             setHome(false);
@@ -296,9 +350,10 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         {dialogs}
       </div>
     );
+  const toPhoto = () => void frameToPhoto().catch((e) => useEditor.getState().setStatus(e instanceof Error ? e.message : String(e)));
 
   return (
-    <div className={`m-app ${full ? 'full' : ''}`} style={{ ['--mt-h' as string]: `${mtH}px` }}>
+    <div className={`m-app ${full ? 'full' : ''} ${photo ? 'photo' : ''}`} style={{ ['--mt-h' as string]: `${mtH}px` }}>
       <header className="m-top">
         <button className="icon-btn" title="Volver a tus proyectos" onClick={() => (player.pause(), setHome(true), setSheet(null))}>
           <X size={22} />
@@ -328,18 +383,26 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         <button className="icon-btn" title={full ? 'Salir de pantalla completa' : 'Pantalla completa'} onClick={() => setFull(!full)}>
           {full ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
         </button>
+        {!photo && (
+          <button className="icon-btn" title="Editar este fotograma como foto" data-testid="frame-to-photo" disabled={!useEditor.getState().clips.length} onClick={toPhoto}>
+            <Camera size={20} />
+          </button>
+        )}
         <span className="spacer" />
-        <button className="m-play" title="Reproducir / pausa" onClick={() => player.toggle()}>
-          {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
-        </button>
+        {!photo && (
+          <button className="m-play" title="Reproducir / pausa" onClick={() => player.toggle()}>
+            {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
+          </button>
+        )}
         <span className="spacer" />
         {/* like other editors: ◆+ adds a keyframe at the playhead, ◆− (on one) removes it */}
         <button
+          hidden={photo}
           className={`icon-btn m-key ${keyOn ? 'active' : ''}`}
           data-key-state={keyOn ? 'remove' : 'add'}
           title={keyOn ? 'Quitar fotograma clave' : 'Añadir fotograma clave (posición, tamaño y giro)'}
-          disabled={!media || !inside}
-          onClick={() => media && st.toggleKeys(media.id, TRANSFORM_KEYS)}
+          disabled={!keyed || !inside}
+          onClick={() => keyed && st.toggleKeys(keyed.id, transformKeys(keyed))}
         >
           {keyOn ? <Minus size={12} strokeWidth={3} /> : <Plus size={12} strokeWidth={3} />}
           <Diamond size={18} fill={keyOn ? 'currentColor' : 'none'} />
@@ -351,7 +414,11 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <Redo2 size={20} />
         </button>
       </div>
-      <MobileTimeline onNatural={setMtNatural} onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={() => openLeft('text', 'Texto')} />
+      {photo ? (
+        <PhotoLayers compact />
+      ) : (
+        <MobileTimeline onNatural={setMtNatural} onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={() => openLeft('text', 'Texto')} />
+      )}
       <nav className="m-tools">
         {sel ? (
           <>
@@ -366,7 +433,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             ))}
           </>
         ) : (
-          rootTools.map((t) => (
+          (photo ? photoTools : rootTools).map((t) => (
             <button key={t.id} className="m-tool" data-tool={t.id} onClick={t.run}>
               {t.icon}
               <span>{t.label}</span>
@@ -387,7 +454,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <div className="m-sheet-body">
             {sheet.kind === 'left' && <LeftPanel sheet />}
             {sheet.kind === 'clip' && (media ? <MediaInspector key={`${media.id}-${sheet.only}-${sheet.sub}`} clip={media} only={sheet.only} videoSub={sheet.sub} /> : <p className="hint">Selecciona un clip.</p>)}
-            {sheet.kind === 'text' && (sel?.type === 'text' ? <TextEditor key={`${sel.id}-${sheet.tab}`} clip={sel} initialTab={sheet.tab} /> : <p className="hint">Selecciona un texto.</p>)}
+            {sheet.kind === 'text' && (sel?.type === 'text' ? <TextSheet key={`${sel.id}-${sheet.tab}`} clip={sel} initialTab={sheet.tab} /> : <p className="hint">Selecciona un texto.</p>)}
             {sheet.kind === 'format' && (
               <div className="m-formats">
                 {orig && (

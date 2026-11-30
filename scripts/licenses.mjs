@@ -89,6 +89,13 @@ for (const l of libraries) {
 const fluent = join(root, 'public', 'stickers', 'LICENSE-fluentui-emoji.txt');
 
 // the fonts for texts (scripts/fonts.mjs): one line per licence, with every family under it
+/** the authors of the GL transitions in the catalog */
+function glAuthors() {
+  const f = join(root, 'src', 'lib', 'glTransitions.json');
+  if (!existsSync(f)) return 'sus autores';
+  return [...new Set(JSON.parse(readFileSync(f, 'utf8')).map((t) => t.a.trim()).filter(Boolean))].join(', ');
+}
+
 function fontCredits() {
   const file = join(root, 'src', 'lib', 'fonts.json');
   if (!existsSync(file)) return [];
@@ -118,6 +125,22 @@ const resources = [
   { name: 'OpenCV — estabilizador', license: 'Apache-2.0', url: 'https://opencv.org' },
   { name: 'Fluent Emoji (Microsoft) — stickers', license: 'MIT', url: 'https://github.com/microsoft/fluentui-emoji', text: existsSync(fluent) ? readFileSync(fluent, 'utf8').trim() : '' },
   ...fontCredits(),
+  { name: 'Noto Animated Emoji (Google) — stickers animados', license: 'CC-BY-4.0', url: 'https://googlefonts.github.io/noto-emoji-animation/', note: 'Se descargan la primera vez que usas cada uno. Si los usas, menciona «Noto Emoji de Google» en la descripción de tu vídeo.' },
+  { name: 'OpenMoji — stickers planos', license: 'CC-BY-SA-4.0', url: 'https://openmoji.org', note: 'Se descargan la primera vez que usas cada uno. Si los usas, menciona «OpenMoji» en la descripción de tu vídeo.' },
+  { name: 'Open Peeps y Open Doodles (Pablo Stanley) — stickers de personajes', license: 'CC0-1.0', url: 'https://www.openpeeps.com', note: 'Dominio público. Se descargan la primera vez que usas cada uno.' },
+  { name: 'Humaaans (Pablo Stanley) — stickers de personajes', license: 'CC-BY-4.0', url: 'https://www.humaaans.com', note: 'Si los usas, menciona «Humaaans de Pablo Stanley» en la descripción de tu vídeo.' },
+  { name: 'Kenney — stickers de animales, personajes de juego, medallas y juegos de mesa', license: 'CC0-1.0', url: 'https://kenney.nl', note: 'Dominio público. Se descargan la primera vez que usas cada uno.' },
+  { name: 'game-icons.net — iconos', license: 'CC-BY-3.0', url: 'https://game-icons.net', note: 'Cada icono es de su autor (Lorc, Delapouite y otros); Leo apunta autor y licencia en los créditos del proyecto.' },
+  { name: 'Kevin MacLeod (incompetech.com) — música', license: 'CC-BY-4.0', url: 'https://incompetech.com', note: 'Se descarga la primera vez que usas cada tema; Leo apunta el crédito en los créditos del proyecto.' },
+  { name: 'Jason Shaw (audionautix.com) — música', license: 'CC-BY-4.0', url: 'https://audionautix.com' },
+  { name: 'Josh Woodward — música', license: 'CC-BY-4.0', url: 'https://www.joshwoodward.com' },
+  { name: 'Internet Archive (netlabels y copia de Jamendo) — música', license: 'CC-BY / CC0 / dominio público', url: 'https://archive.org', note: 'Búsqueda en directo; solo álbumes con licencia CC BY, CC0 o dominio público.' },
+  { name: 'Unicode CLDR — nombres de los stickers en cada idioma', license: 'Unicode-3.0', url: 'https://cldr.unicode.org' },
+  { name: 'GL Transitions — las transiciones WebGL', license: 'MIT / BSD', url: 'https://gl-transitions.com', note: `Programas de ${glAuthors()}.` },
+  { name: 'Piper (Open Home Foundation) — «Texto a voz»', license: 'MIT', url: 'https://github.com/rhasspy/piper', note: 'Voces de rhasspy/piper-voices; se descargan la primera vez que usas cada una. Solo voces de uso libre: Sara y Héctor (SHARVARD, CC BY 3.0), David (CC0), Carlos (dominio público), Daniela (CC BY-SA 4.0), Aldo (Unlicense), Claudio (Apache 2.0), Kristin, Norman, John y Bryce (dominio público), Joe (CC0), Sally, Clara, Ben, Alan, James y Kiran (CMU ARCTIC), Alba y Cori (CC BY 4.0), Ned (CC BY-SA 4.0), Siwis (CC BY 4.0), Jessica y Pierre (UPMC, CC BY-SA 4.0), Faber, Cadu, Jeff, Tugão, Paola y Thorsten (CC0).' },
+  { name: 'piper-phonemize + eSpeak NG — pronunciación de «Texto a voz»', license: 'MIT / GPL-3.0', url: 'https://github.com/espeak-ng/espeak-ng', note: 'Compilado a WebAssembly por Diffusion Studio (piper-wasm, MIT); envoltorio de @mintplex-labs/piper-tts-web (MIT). Se descarga la primera vez que usas una voz.' },
+  { name: 'MediaPipe Object Detector + EfficientDet-Lite0 (Google) — «Seguimiento» con IA', license: 'Apache-2.0', url: 'https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector', note: 'Reconoce personas y objetos para que el seguimiento no se pierda; se descarga la primera vez (~7 MB).' },
+  { name: 'Seguimiento de objetos (OpenCV, «median flow»)', license: 'Apache-2.0', url: 'https://opencv.org', note: 'Flujo óptico Lucas-Kanade y búsqueda por plantilla, en tu dispositivo.' },
   { name: 'Catppuccin — colores de los temas «Pastel» y «Pastel oscuro»', license: 'MIT', url: 'https://github.com/catppuccin/catppuccin' },
   { name: 'Rosé Pine — colores de los temas «Rosa» y «Noche rosa»', license: 'MIT', url: 'https://github.com/rose-pine/rose-pine-palette' },
   { name: 'Nord — colores del tema «Océano»', license: 'MIT', url: 'https://github.com/nordtheme/nord' },

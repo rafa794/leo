@@ -24,6 +24,10 @@ export interface MediaItem {
   generated?: boolean;
   /** Android: the phone gallery's id of the file (content://…), to get a big video back without choosing it again */
   sourceUri?: string;
+  /** an animated picture (animated WebP / GIF sticker): drawn frame by frame (lib/animatedImage.ts) */
+  animated?: boolean;
+  /** a sticker drawn by code (lib/stickerDesigns.ts): what it was drawn with, so it can be redrawn with other text / colours */
+  design?: { id: string; text?: string; colors: string[] };
 }
 
 export type TrackKind = 'video' | 'audio' | 'text';
@@ -193,6 +197,8 @@ export interface MediaClip extends BaseClip {
   reversedFrom?: { mediaId: string; trimStart: number };
   /** animated properties (any numeric setting: position, scale, color, volume, mask…) */
   keyframes?: KeyTracks;
+  /** "Seguimiento" (stickers / photos above the video): the object it follows */
+  track?: TrackInfo;
 }
 
 export interface TextStyle {
@@ -238,6 +244,26 @@ export interface TextStyle {
   bubbleColor?: string;
   /** turn, degrees */
   rotation?: number;
+  /** "Escala" (Transformación): the whole text, bubble included; 1 = 100 % */
+  scale?: number;
+  /** "May./min.": TT (all capitals), tt (all small), Tt (capital first letters); older texts use `uppercase` */
+  case?: 'upper' | 'lower' | 'title';
+  /** stickers placed around the text (templates) */
+  deco?: TextDeco[];
+}
+
+/** A sticker next to a text: anchored on its box (−1…1 of the half sizes) + offset and size in font sizes. */
+export interface TextDeco {
+  file: string;
+  ax: number;
+  ay: number;
+  dx: number;
+  dy: number;
+  /** size, in font sizes */
+  s: number;
+  r?: number;
+  /** drawn over the text (else behind it) */
+  front?: boolean;
 }
 
 export interface TextAnim {
@@ -255,15 +281,40 @@ export interface TextClip extends BaseClip {
   animation: 'none' | 'pop' | 'fade' | 'slide';
   /** "Animaciones": entrance, exit and loop (lib/textStyles.ts) */
   anim?: { in?: TextAnim; out?: TextAnim; loop?: TextAnim };
+  /** seconds cut off its start (split / trimmed): keeps its keyframes on the same moments */
+  trimStart?: number;
+  /** animated properties ('style.x', 'style.scale', 'style.color'…), times in the text's own seconds */
+  keyframes?: KeyTracks;
+  /** "Seguimiento": the clip whose object this text follows (its position keys were made by the tracker) */
+  track?: TrackInfo;
+  /** still the sample text it was added with: typing replaces it */
+  placeholder?: boolean;
+  /** "Texto a voz": the voice clip made from this text */
+  tts?: { clipId: string; voice: string; speed: number };
+}
+
+/** An object followed by a text or sticker ("Seguimiento"). */
+export interface TrackInfo {
+  /** where the box was drawn: timeline second and box (canvas fractions, centre + size) */
+  at: number;
+  box: { x: number; y: number; w: number; h: number };
+  /** follow the size too (the text grows / shrinks with the object) */
+  scale: boolean;
 }
 
 export type Clip = MediaClip | TextClip;
+/** Clips that can have keyframes (all of them, except compound clips' own wrapper behaves like media). */
+export type KeyClip = MediaClip | TextClip;
 
 export interface ProjectSettings {
   width: number;
   height: number;
   fps: number;
   background: string;
+  /** 'photo' = a photo project (lib/photoMode.ts): one picture + layers, no timeline; absent = video */
+  mode?: 'photo';
+  /** a photo made from a video's frame: the video project it came from ("Volver al vídeo") */
+  from?: string;
 }
 
 export const isMediaClip = (c: Clip): c is MediaClip => c.type !== 'text';

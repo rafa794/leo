@@ -124,3 +124,28 @@ export function clipHasAudio(c: MediaClip, media: MediaItem[]): boolean {
 }
 
 export const isAudioKind = (c: Clip) => c.type === 'audio' || (c.type === 'compound' && c.compound?.kind === 'audio');
+
+/**
+ * The small picture of a clip combinado at a moment of its OWN time (its filmstrip on the timelines): the front-most
+ * picture visible inside it then (nested ones too), from that media's thumbnails. null = nothing visual there.
+ */
+export function compoundThumbAt(content: { clips: Clip[]; tracks: { id: string; kind: string; hidden?: boolean }[] }, t: number, media: Map<string, MediaItem>): string | null {
+  for (const track of content.tracks) {
+    if (track.hidden || track.kind === 'audio') continue;
+    for (const c of content.clips) {
+      if (c.trackId !== track.id || t < c.start || t >= c.start + c.duration || !isMediaClip(c) || c.type === 'audio') continue;
+      const local = c.trimStart + (t - c.start) * c.speed;
+      if (c.type === 'compound') {
+        if (!c.compound || c.compound.kind === 'audio') continue;
+        const inner = compoundThumbAt(c.compound, local, media);
+        if (inner) return inner;
+        continue;
+      }
+      const m = media.get(c.mediaId);
+      if (!m?.thumbnails.length) continue;
+      const idx = c.type === 'image' ? 0 : Math.min(m.thumbnails.length - 1, Math.max(0, Math.floor((local / Math.max(0.01, m.duration)) * m.thumbnails.length)));
+      return m.thumbnails[idx];
+    }
+  }
+  return null;
+}

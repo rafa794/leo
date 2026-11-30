@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useEditor } from '../store/editor';
 import { player } from './player';
 import { useLayout } from '../store/layout';
-import { TRANSFORM_KEYS } from './keyframes';
+import { transformKeys } from './keyframes';
 import { openPasteAttributes } from '../components/PasteAttributes';
 import { dropKey, pickedKey } from './keySelection';
 
@@ -87,11 +87,19 @@ export function useShortcuts() {
         s.toggleMute(s.selectedIds);
       } else if (!mod && k === 'k') {
         e.preventDefault();
-        if (s.selectedIds.length === 1) s.toggleKeys(s.selectedIds[0], TRANSFORM_KEYS);
+        if (s.selectedIds.length === 1) {
+          const c = s.clips.find((x) => x.id === s.selectedIds[0]);
+          if (c) s.toggleKeys(c.id, transformKeys(c));
+        }
         else s.setStatus('Selecciona un clip para ponerle un fotograma clave');
+      } else if (!mod && k === 'f' && e.shiftKey) {
+        e.preventDefault();
+        if (s.settings.mode !== 'photo') void import('./photoMode').then((m) => m.frameToPhoto());
       } else if (!mod && k === 'f') {
         e.preventDefault();
-        useLayout.getState().toggleFocus();
+        useLayout.getState().set({ cinema: !useLayout.getState().cinema });
+      } else if (k === 'escape' && useLayout.getState().cinema) {
+        useLayout.getState().set({ cinema: false });
       } else if (k === 'escape') {
         // Esc with nothing selected leaves the clip combinado
         if (!s.selectedIds.length && s.compoundStack.length) s.exitCompound();

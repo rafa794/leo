@@ -1,7 +1,9 @@
 import TimeReadout from './TimeReadout';
 import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, SkipBack, StepBack, StepForward } from 'lucide-react';
+import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward } from 'lucide-react';
+import ContextMenu, { type MenuState } from './ContextMenu';
+import { frameToPhoto, usePhotoMode } from '../lib/photoMode';
 import { useCompact, useLayout } from '../store/layout';
 import { projectDuration, useEditor } from '../store/editor';
 import { player, rotHandlePos } from '../lib/player';
@@ -9,6 +11,7 @@ import { clamp, formatTime } from '../lib/util';
 import { isMediaClip, type Clip, type Transform } from '../types';
 import type { HitBox } from '../lib/render';
 import MaskOverlay from './MaskOverlay';
+import TrackOverlay from './TrackOverlay';
 import { useDeviceTier } from '../lib/deviceTier';
 import { animated, newRecording, recordValues, valueAt, type Recording } from '../lib/keyframes';
 
@@ -63,13 +66,13 @@ function inside(h: HitBox, p: Pt) {
   return Math.abs(lx) <= h.w / 2 && Math.abs(ly) <= h.h / 2;
 }
 
-/** Current "size" of a clip at the playhead: scale for videos/photos, font size for texts. */
-const getSize = (c: Clip) => (isMediaClip(c) ? valueAt(c, 'transform.scale', useEditor.getState().time) : c.style.fontSize);
+/** Current "size" of a clip at the playhead: its scale (videos / photos / texts). */
+const getSize = (c: Clip) => valueAt(c, isMediaClip(c) ? 'transform.scale' : 'style.scale', useEditor.getState().time);
 
 function setSize(c: Clip, size: number, commit: boolean) {
   const st = useEditor.getState();
   if (isMediaClip(c)) st.setTransform(c.id, { scale: clamp(size, 0.05, MAX_CLIP_SCALE) }, commit);
-  else st.updateClip(c.id, { style: { ...c.style, fontSize: clamp(size, 0.01, 0.6) } }, commit);
+  else st.setValues(c.id, { 'style.scale': clamp(size, 0.05, 20) }, commit); // "Escala" (keyframed if it has keys)
 }
 
 /**
@@ -107,6 +110,40 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const layout = useLayout();
   const focus = !layout.leftOpen && !layout.rightOpen;
   const touch = useCompact();
+  const photo = usePhotoMode();
+  const cinema = layout.cinema && !bare;
+  const time = useEditor((s) => s.time);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  // "Vista completa": the controls hide after a moment without moving the mouse
+  const [idle, setIdle] = useState(false);
+  const idleTimer = useRef(0);
+  const wake = () => {
+    if (!cinema) return;
+    setIdle(false);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 2200);
+  };
+  useEffect(() => {
+    if (cinema) wake();
+    else {
+      clearTimeout(idleTimer.current);
+      setIdle(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cinema]);
+  const toPhoto = () => void frameToPhoto().catch((e) => useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo abrir el fotograma'));
+  const openMenu = (e: React.MouseEvent) => {
+    if (touch) return;
+    e.preventDefault();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        ...(!photo && !empty ? [{ label: 'Editar este fotograma como foto', icon: <Camera size={14} />, shortcut: '⇧F', onClick: toPhoto }] : []),
+        { label: layout.cinema ? 'Salir de la vista completa' : 'Vista completa', icon: layout.cinema ? <Shrink size={14} /> : <Expand size={14} />, shortcut: 'F', onClick: () => layout.set({ cinema: !layout.cinema }) },
+      ],
+    });
+  };
 
   // Fit the canvas inside the stage (never overlapping the controls or the timeline)
   useLayoutEffect(() => {
@@ -376,7 +413,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       }
       const dx = (q.x - p.x) / canvas.width;
       const dy = (q.y - p.y) / canvas.height;
-      const start = t0 ? { x: t0.x, y: t0.y } : !isMediaClip(clip) ? { x: clip.style.x, y: clip.style.y } : { x: 0, y: 0 };
+      const start = t0 ? { x: t0.x, y: t0.y } : !isMediaClip(clip) ? { x: valueAt(clip, 'style.x', s.time), y: valueAt(clip, 'style.y', s.time) } : { x: 0, y: 0 };
       let nx = start.x + dx;
       let ny = start.y + dy;
       // snap to center (not while recording a movement: it would make it jumpy)
@@ -400,7 +437,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         else st.setTransform(cur.id, v.media, false);
       } else if (!isMediaClip(cur)) {
         if (corner) setSize(cur, (getSize0 * Math.hypot(q.x - hit.cx, q.y - hit.cy)) / d0, false);
-        else if (v.text) st.updateClip(cur.id, { style: { ...cur.style, ...v.text } }, false);
+        else if (v.text) st.setValues(cur.id, { 'style.x': v.text.x, 'style.y': v.text.y }, false);
       }
     };
     // while playing, keep recording even if the mouse stands still
@@ -555,7 +592,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const step = (d: number) => player.seek(useEditor.getState().time + d / settings.fps);
 
   return (
-    <section className="preview">
+    <section className={`preview ${cinema && idle ? 'idle' : ''}`} onPointerMove={wake} onContextMenu={openMenu}>
       <div className="stage" ref={stageRef}>
         <div className="canvas-wrap" style={{ width: cssW, height: cssH, transform: view.z > 1 ? `translate(${view.x}px, ${view.y}px) scale(${view.z})` : undefined }}>
           <canvas
@@ -568,6 +605,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
             style={{ width: cssW, height: cssH, cursor }}
           />
           <MaskOverlay k={cw / cssW} />
+          <TrackOverlay />
         </div>
         {view.z > 1 && (
           <div className="view-zoom">
@@ -586,7 +624,25 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
           </div>
         )}
       </div>
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       <div className="transport" hidden={bare}>
+        {cinema && !photo && (
+          <div
+            className="cinema-scrub"
+            title="Ir a este momento"
+            onPointerDown={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              const go = (x: number) => player.seek(clamp((x - r.left) / r.width, 0, 1) * duration);
+              go(e.clientX);
+              const move = (ev: PointerEvent) => go(ev.clientX);
+              const up = () => (window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up));
+              window.addEventListener('pointermove', move);
+              window.addEventListener('pointerup', up);
+            }}
+          >
+            <i style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
+          </div>
+        )}
         <div className="left-side timecode">
           <TimeReadout frames={tcFrames} />
         </div>
@@ -603,19 +659,29 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
           <button className="icon-btn" title="Fotograma siguiente (→)" onClick={() => step(1)}>
             <StepForward size={16} />
           </button>
+          {!photo && !empty && (
+            <button className="icon-btn frame-photo" title="Editar este fotograma como foto (⇧F)" data-testid="frame-to-photo" onClick={toPhoto}>
+              <Camera size={16} />
+            </button>
+          )}
         </div>
         <div className="right-side">
           <span className="hint res">
             {settings.width}×{settings.height}
           </span>
-          <button className={`icon-btn ${layout.leftOpen ? '' : 'dim'}`} title={layout.leftOpen ? 'Ocultar el panel de multimedia' : 'Mostrar el panel de multimedia'} onClick={() => layout.set({ leftOpen: !layout.leftOpen })}>
+          <button className={`icon-btn panel-toggle ${layout.leftOpen ? '' : 'dim'}`} title={layout.leftOpen ? 'Ocultar el panel de multimedia' : 'Mostrar el panel de multimedia'} onClick={() => layout.set({ leftOpen: !layout.leftOpen })}>
             <PanelLeft size={16} />
           </button>
-          <button className={`icon-btn ${layout.rightOpen ? '' : 'dim'}`} title={layout.rightOpen ? 'Ocultar propiedades' : 'Mostrar propiedades'} onClick={() => layout.set({ rightOpen: !layout.rightOpen })}>
+          <button className={`icon-btn panel-toggle ${layout.rightOpen ? '' : 'dim'}`} title={layout.rightOpen ? 'Ocultar propiedades' : 'Mostrar propiedades'} onClick={() => layout.set({ rightOpen: !layout.rightOpen })}>
             <PanelRight size={16} />
           </button>
-          <button className="icon-btn" title={focus ? 'Volver a mostrar los paneles (F)' : 'Ampliar el visor: oculta los paneles laterales (F)'} onClick={layout.toggleFocus}>
-            {focus ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          {!cinema && (
+            <button className="icon-btn" title={focus ? 'Volver a mostrar los paneles' : 'Ampliar el visor: oculta los paneles laterales'} onClick={layout.toggleFocus}>
+              {focus ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          )}
+          <button className="icon-btn" title={cinema ? 'Salir de la vista completa (F / Esc)' : 'Vista completa: solo el vídeo (F)'} data-testid="cinema" onClick={() => layout.set({ cinema: !layout.cinema })}>
+            {cinema ? <Shrink size={16} /> : <Expand size={16} />}
           </button>
         </div>
       </div>

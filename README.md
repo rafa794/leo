@@ -86,10 +86,24 @@ Requirements: Node.js 22+.
 
 ```bash
 git clone https://github.com/rafa794/leo.git
-cd orion
+cd leo
 npm install
-npm run dev            # browser version at http://localhost:5173
+npm start              # development: web editor (big screen) + "Leo Dev" on the phone (if plugged in)
 ```
+
+**Trying your changes** (nothing needs to be pushed; changes show up at once):
+
+| Command | What it does |
+|---|---|
+| `npm start` | Everything: dev server + the web editor in a big Chrome window + "Leo Dev" on the phone if it's plugged in by USB |
+| `npm run dev:web` | Dev server + the web editor in a big Chrome window |
+| `npm run dev:phone` | Dev server + installs and opens "Leo Dev" on the phone (~1 min) |
+| `npm run dev:phone:quick` | Reconnects "Leo Dev" after plugging the cable in again (no reinstall, seconds) |
+| `npm run dev:desktop` | Dev server + the development desktop app (Electron) |
+| `npm run dev:stop` | Stops the dev server and the development desktop app |
+| `npm run dev` | Just the dev server, at http://localhost:5173 |
+
+"Leo Dev" loads the editor from your computer through the USB cable: keep the phone plugged in and the server running while testing.
 
 | Command | What it does |
 |---|---|

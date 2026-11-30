@@ -60,7 +60,8 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
     const items = s.media.filter((m) => used.has(m.id));
     return items.length > 0 && items.every((m) => m.kind === 'image');
   });
-  const [mode, setMode] = useState<'video' | 'photo'>(whole && onlyPictures ? 'photo' : 'video');
+  const photoProject = useEditor((s) => s.settings.mode === 'photo');
+  const [mode, setMode] = useState<'video' | 'photo'>(photoProject || (whole && onlyPictures) ? 'photo' : 'video');
   const [photoFormat, setPhotoFormat] = useState<'jpeg' | 'png'>('jpeg');
   const [photoSize, setPhotoSize] = useState(0); // 0 = project size, else short side
   const [saving, setSaving] = useState(false);
@@ -141,7 +142,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
             </button>
           </div>
         </div>
-        {whole && (
+        {whole && !photoProject && (
           <div className="chips" style={{ marginBottom: 10 }}>
             <button className={`chip ${mode === 'video' ? 'active' : ''}`} data-mode="video" onClick={() => setMode('video')}>
               <Video size={13} /> Vídeo
@@ -154,7 +155,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
         {mode === 'photo' ? (
           <>
             <p className="hint" style={{ marginTop: 0 }}>
-              Guarda lo que se ve en el visor en la posición de la aguja, con filtros, efectos, textos y stickers.
+              {photoProject ? 'Guarda tu foto tal como se ve, con filtros, efectos, textos y stickers.' : 'Guarda lo que se ve en el visor en la posición de la aguja, con filtros, efectos, textos y stickers.'}
             </p>
             <div className="field">
               <label>Nombre del archivo</label>

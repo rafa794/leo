@@ -33,9 +33,11 @@ function load(): LayoutState {
   return DEFAULTS;
 }
 
-export const useLayout = create<LayoutState & { sheet: null | 'left' | 'props'; set: (p: Partial<LayoutState & { sheet: null | 'left' | 'props' }>) => void; toggleFocus: () => void }>((set, get) => ({
+export const useLayout = create<LayoutState & { sheet: null | 'left' | 'props'; cinema: boolean; set: (p: Partial<LayoutState & { sheet: null | 'left' | 'props'; cinema: boolean }>) => void; toggleFocus: () => void }>((set, get) => ({
   ...load(),
   sheet: null,
+  /** "Vista completa": only the video, big, controls when the mouse moves (F / Esc) */
+  cinema: false,
   set: (p) => set(p),
   /** "Ampliar visor": hide both side panels, or bring them back */
   toggleFocus: () => {

@@ -50,6 +50,8 @@ export function registerFonts() {
 const listeners = new Set<() => void>();
 /** Called when a font finished loading (to redraw texts that were drawn with the fallback). */
 export const onFontLoaded = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
+/** Something a text uses (a font, a sticker) arrived: redraw. */
+export const notifyLoaded = () => listeners.forEach((l) => l());
 
 /** Loads the fonts these texts need (only the letters they use), before drawing them for the export. */
 export async function fontsReady(clips: Clip[]): Promise<void> {

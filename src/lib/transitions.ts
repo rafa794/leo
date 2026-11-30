@@ -1,4 +1,5 @@
 import { isMediaClip, type Clip, type MediaClip } from '../types';
+import { isGl } from './glTransition';
 
 const MAIN_TRACK = 'main'; // (store/editor's MAIN_TRACK; not imported to keep the renderer free of the store)
 
@@ -9,7 +10,8 @@ const MAIN_TRACK = 'main'; // (store/editor's MAIN_TRACK; not imported to keep t
  * timeline and the video doesn't get shorter. During the transition the first clip keeps playing its footage past
  * the cut (or holds its last frame when there's no more) and the second one starts a little earlier.
  *
- * Every transition is plain 2D canvas work (alpha, move, clip, scale): cheap, the same in preview and export, no GPU.
+ * The first 16 are plain 2D canvas work (alpha, move, clip, scale). The ~330 "gl:" ones (lib/glTransition.ts) mix
+ * the two pictures in one small WebGL pass; render.ts draws both sides into their own canvases for them.
  */
 
 export interface Transition {
@@ -17,24 +19,48 @@ export interface Transition {
   duration: number;
 }
 
-export const TRANSITIONS: { id: string; name: string }[] = [
-  { id: 'fade', name: 'Fundido' },
-  { id: 'black', name: 'A negro' },
-  { id: 'white', name: 'A blanco' },
-  { id: 'slide-left', name: 'Deslizar ←' },
-  { id: 'slide-right', name: 'Deslizar →' },
-  { id: 'slide-up', name: 'Deslizar ↑' },
-  { id: 'slide-down', name: 'Deslizar ↓' },
-  { id: 'push-left', name: 'Empujar ←' },
-  { id: 'push-right', name: 'Empujar →' },
-  { id: 'push-up', name: 'Empujar ↑' },
-  { id: 'wipe-left', name: 'Barrido ←' },
-  { id: 'wipe-right', name: 'Barrido →' },
-  { id: 'circle', name: 'Círculo' },
-  { id: 'zoom-in', name: 'Acercar' },
-  { id: 'zoom-out', name: 'Alejar' },
-  { id: 'spin', name: 'Girar' },
+export const TRANSITIONS: { id: string; name: string; c: string }[] = [
+  { id: 'fade', name: 'Fundido', c: 'basico' },
+  { id: 'black', name: 'A negro', c: 'basico' },
+  { id: 'white', name: 'A blanco', c: 'luz' },
+  { id: 'slide-left', name: 'Deslizar ←', c: 'deslizar' },
+  { id: 'slide-right', name: 'Deslizar →', c: 'deslizar' },
+  { id: 'slide-up', name: 'Deslizar ↑', c: 'deslizar' },
+  { id: 'slide-down', name: 'Deslizar ↓', c: 'deslizar' },
+  { id: 'push-left', name: 'Empujar ←', c: 'deslizar' },
+  { id: 'push-right', name: 'Empujar →', c: 'deslizar' },
+  { id: 'push-up', name: 'Empujar ↑', c: 'deslizar' },
+  { id: 'wipe-left', name: 'Barrido ←', c: 'mascara' },
+  { id: 'wipe-right', name: 'Barrido →', c: 'mascara' },
+  { id: 'circle', name: 'Círculo', c: 'mascara' },
+  { id: 'zoom-in', name: 'Acercar', c: 'camara' },
+  { id: 'zoom-out', name: 'Alejar', c: 'camara' },
+  { id: 'spin', name: 'Girar', c: 'camara' },
 ];
+
+/** The groups shown in the panels (like other mobile editors). */
+export const TRANSITION_CATS: [string, string][] = [
+  ['basico', 'Básico'],
+  ['deslizar', 'Deslizar'],
+  ['camara', 'Cámara'],
+  ['luz', 'Luz'],
+  ['desenfocar', 'Desenfocar'],
+  ['mascara', 'Máscara'],
+  ['3d', '3D'],
+  ['falla', 'Falla'],
+  ['distorsion', 'Distorsión'],
+  ['creativas', 'Creativas'],
+];
+
+/** "Tendencias": a hand-picked first page. */
+export const TRENDING = [
+  'fade', 'gl:CrossZoom', 'gl:WindowSlices', 'gl:GlitchMemories', 'gl:Swirl', 'gl:Dreamy', 'gl:CrossWarp', 'gl:DoomMelt', 'gl:Cube', 'gl:ZoomInCircles',
+  'gl:BurnThrough', 'gl:RadialWipe', 'gl:DirectionalWarp', 'gl:Ripple', 'gl:Pixelize', 'gl:Bounce', 'gl:FilmBurn', 'gl:Overexposure', 'gl:Kaleidoscope',
+  'gl:Wind', 'gl:HeartWipe', 'gl:Mosaic', 'gl:PolkaDotsCurtain', 'gl:StereoViewer', 'gl:Morph', 'gl:LuminanceMelt', 'gl:WarpSpeed', 'gl:PuzzleCube',
+  'circle', 'spin', 'push-left', 'white',
+];
+
+export const isTransition = (id: string) => isGl(id) || TRANSITIONS.some((t) => t.id === id);
 
 export const DEFAULT_TRANSITION: Transition = { id: 'fade', duration: 0.6 };
 export const MIN_TRANSITION = 0.1;
@@ -67,7 +93,7 @@ export function transitionWindows(clips: Clip[]): Map<string, Windows> {
     const a = main[i];
     const b = main[i + 1];
     const tr = a.transition;
-    if (!tr || !TRANSITIONS.some((t) => t.id === tr.id)) continue;
+    if (!tr || !isTransition(tr.id)) continue;
     const cut = a.start + a.duration;
     if (Math.abs(b.start - cut) > 0.02) continue; // not touching
     const h = Math.max(0, Math.min(tr.duration / 2, a.duration / 2, b.duration / 2));
@@ -94,7 +120,7 @@ export function transitionState(w: Windows | undefined, t: number): { id: string
   return { id: s.side.id, role: s.role, p };
 }
 
-const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+export const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
 
 /**
  * Sets up the canvas before drawing one side of a transition (call inside save / restore).
@@ -111,6 +137,8 @@ export function beginSide(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderi
   switch (id) {
     case 'fade':
       return out ? 1 : e;
+    default:
+      if (isGl(id)) return out ? 1 : e; // a GL one that can't be drawn: cross-fade
     case 'black':
     case 'white':
       return out ? 1 : p < 0.5 ? 0 : 1;

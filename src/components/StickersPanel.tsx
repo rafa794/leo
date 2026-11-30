@@ -1,37 +1,303 @@
-import { STICKERS, STICKER_CATEGORIES, stickerUrl } from '../lib/stickers';
-import { LIBRARY_DRAG_TYPE, addFromLibrary } from '../lib/library';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Loader2, Plus, Search, Trash2 } from 'lucide-react';
+import { STICKERS, stickerUrl } from '../lib/stickers';
+import { LIBRARY_DRAG_TYPE, addFromLibrary, type LibraryDragPayload } from '../lib/library';
+import {
+  addCatalogSticker, addDesignSticker, addMine, addMineToTimeline, animatedPreview, CATS, isIcon, loadCatalog, MEMES, mineUrl, nameOf, PACKS, removeMine, thumbUrl,
+  useMine, useRecent, useStickerBusy, type CatItem, type Mine,
+} from '../lib/stickerStore';
+import { DESIGN_SUBS, DESIGNS, designReady, renderDesign, type Design } from '../lib/stickerDesigns';
+import { t } from '../i18n';
+
+/**
+ * Stickers, like a store: Mis stickers · Recientes · the ones drawn by code (Rebajas y tienda · Fechas especiales ·
+ * Redes y creadores · Deportes · Memes y reacciones: editable text and colours) · Personajes · Iconos · Emojis
+ * (animados, 3D, planos), each with its categories · Sin internet. Downloaded ones come the first time they're used
+ * (lib/stickerStore.ts). Click = at the playhead; drag = onto the timeline.
+ */
+
+type Section = 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
+const DESIGN_SECTIONS = new Set<Section>(['tienda', 'fechas', 'redes', 'deportes']);
+let lastSection: Section = 'tienda';
+let lastCat = '';
+
+const drag = (payload: LibraryDragPayload) => (e: React.DragEvent) => {
+  e.dataTransfer.setData(LIBRARY_DRAG_TYPE, JSON.stringify(payload));
+  e.dataTransfer.effectAllowed = 'copy';
+};
+
+function StoreTile({ item }: { item: CatItem }) {
+  const busy = useStickerBusy((s) => s.busy[item.id]);
+  const [hover, setHover] = useState(false);
+  const anim = animatedPreview(item);
+  const name = nameOf(item);
+  return (
+    <button
+      className={`sticker ${item.s === 'n' ? 'animated' : ''} ${isIcon(item) ? 'icon' : ''}`}
+      title={name}
+      data-sticker={item.id}
+      draggable
+      onDragStart={drag({ kind: 'store', item })}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      onClick={() => void addCatalogSticker(item)}
+    >
+      <img src={hover && anim ? anim : thumbUrl(item)} alt={name} draggable={false} loading="lazy" translate="no" />
+      {busy && (
+        <span className="sticker-busy">
+          <Loader2 size={16} className="spin" />
+        </span>
+      )}
+    </button>
+  );
+}
+
+// small pictures of the designs, made once (they need their fonts first)
+const designThumbs = new Map<string, string>();
+/** the default text in the UI language, keeping its number of lines (translations are looked up on one line) */
+function designText(d: Design) {
+  if (!d.text) return d.text;
+  const lines = d.text.split('\n');
+  const one = lines.join(' ');
+  const tr = t(one);
+  if (tr === one || lines.length === 1) return lines.length === 1 ? tr : d.text;
+  const words = tr.split(' ');
+  const per = Math.ceil(words.length / lines.length);
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i += per) out.push(words.slice(i, i + per).join(' '));
+  return out.join('\n');
+}
+function DesignTile({ d }: { d: Design }) {
+  const key = `${d.id}|${designText(d)}`;
+  const [src, setSrc] = useState(designThumbs.get(key));
+  useEffect(() => {
+    if (src) return;
+    let alive = true;
+    void designReady(d).then(() => {
+      const url = renderDesign({ id: d.id, text: designText(d), colors: d.colors }, 0.25).toDataURL('image/png');
+      designThumbs.set(key, url);
+      if (alive) setSrc(url);
+    });
+    return () => void (alive = false);
+  }, [d, key, src]);
+  const name = t(d.name);
+  const params = () => ({ id: d.id, text: designText(d), colors: d.colors });
+  return (
+    <button
+      className={`sticker design ${d.outline === false ? 'bare' : ''}`}
+      title={name}
+      data-design={d.id}
+      draggable
+      onDragStart={drag({ kind: 'design', design: params(), name })}
+      onClick={() => void addDesignSticker(params(), name)}
+    >
+      {src && <img src={src} alt={name} draggable={false} />}
+    </button>
+  );
+}
+
+function MineTile({ m }: { m: Mine }) {
+  const url = useMine((s) => s.urls[m.id]);
+  useEffect(() => void mineUrl(m), [m]);
+  return (
+    <div className="sticker-mine">
+      <button className="sticker" title={m.name} draggable onDragStart={drag({ kind: 'mine', mine: m })} onClick={() => void addMineToTimeline(m)}>
+        {url && <img src={url} alt={m.name} draggable={false} translate="no" />}
+      </button>
+      <button className="icon-btn sm sticker-del" title="Quitar de Mis stickers" onClick={() => void removeMine(m.id)}>
+        <Trash2 size={12} />
+      </button>
+    </div>
+  );
+}
 
 export default function StickersPanel() {
+  const [catalog, setCatalog] = useState<CatItem[] | null>(null);
+  useEffect(() => void loadCatalog().then(setCatalog), []);
+  const wrap = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWide((w) => (w ? el.clientWidth >= 380 : el.clientWidth >= 420))); // hysteresis: a scrollbar coming and going must not flip it
+    ro.observe(el);
+    setWide(el.clientWidth >= 420);
+    return () => ro.disconnect();
+  }, []);
+  const [section, setSection0] = useState<Section>(lastSection);
+  const setSection = (s: Section) => setSection0((lastSection = s));
+  const [cat, setCat0] = useState(lastCat);
+  const setCat = (c: string) => setCat0((lastCat = c));
+  const [q, setQ] = useState('');
+  const recentIds = useRecent((s) => s.ids);
+  const mine = useMine((s) => s.list);
+  const file = useRef<HTMLInputElement>(null);
+
+  const byId = useMemo(() => new Map((catalog ?? []).map((i) => [i.id, i])), [catalog]);
+  const pack = PACKS.find((p) => p.id === section);
+  const catsOf = (s: Section): [string, string][] => {
+    if (s === 'fechas') return DESIGN_SUBS;
+    const p = PACKS.find((x) => x.id === s);
+    return p ? CATS.filter(([c]) => catalog?.some((i) => p.s.includes(i.s) && i.c === c)) : [];
+  };
+  const hasCats = (s: Section) => s === 'fechas' || PACKS.some((p) => p.id === s);
+
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const designs = useMemo((): Design[] => {
+    if (words.length) return DESIGNS.filter((d) => words.every((w) => `${t(d.name)} ${d.name} ${d.text ?? ''} ${designText(d) ?? ''}`.toLowerCase().includes(w)));
+    if (section === 'recent') return recentIds.filter((id) => id.startsWith('d:')).map((id) => DESIGNS.find((d) => `d:${d.id}` === id)).filter((x): x is Design => !!x);
+    if (section === 'memes') return DESIGNS.filter((d) => d.cat === 'memes');
+    if (section === 'fechas') return DESIGNS.filter((d) => d.cat === 'fechas' && (!cat || d.sub === cat || !DESIGN_SUBS.some(([s]) => s === cat)));
+    if (DESIGN_SECTIONS.has(section)) return DESIGNS.filter((d) => d.cat === section);
+    return [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, section, cat, recentIds]);
+  const items = useMemo((): CatItem[] => {
+    if (!catalog) return [];
+    if (words.length) return catalog.filter((i) => words.every((w) => (nameOf(i) + ' ' + i.k + ' ' + i.g).toLowerCase().includes(w))).slice(0, 400);
+    if (section === 'recent') return recentIds.map((id) => byId.get(id)).filter((x): x is CatItem => !!x);
+    if (section === 'memes') return [...new Set(MEMES)].map((c) => byId.get(`n:${c}`) ?? byId.get(`f:${c}`)).filter((x): x is CatItem => !!x);
+    if (section === 'popular') return catalog.filter((i) => i.s === 'n').sort((a, b) => (a.pop ?? 1e9) - (b.pop ?? 1e9)).slice(0, 120);
+    if (pack) return catalog.filter((i) => pack.s.includes(i.s) && i.c === cat);
+    return [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, q, section, cat, recentIds, byId, pack]);
+
+  const sections: [Section, string][] = [
+    ['mine', 'Mis stickers'],
+    ['recent', 'Recientes'],
+    ['tienda', 'Rebajas y tienda'],
+    ['fechas', 'Fechas especiales'],
+    ['redes', 'Redes y creadores'],
+    ['deportes', 'Deportes'],
+    ['memes', 'Memes y reacciones'],
+    ...PACKS.map((p) => [p.id as Section, p.label] as [Section, string]),
+    ['popular', 'Emojis populares'],
+    ['offline', 'Sin internet'],
+  ];
+  const pick = (s: Section) => {
+    setSection(s);
+    setQ('');
+    const cats = catsOf(s);
+    if (s === 'fechas') setCat('');
+    else if (cats.length && !cats.some(([c]) => c === cat)) setCat(cats[0][0]);
+  };
+  // the remembered category may belong to another section (or the catalog arrived after)
+  useEffect(() => {
+    if (PACKS.some((p) => p.id === section)) {
+      const cats = catsOf(section);
+      if (cats.length && !cats.some(([c]) => c === cat)) setCat(cats[0][0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, section]);
+
+  const nav = wide ? (
+    <nav className="tp-nav">
+      {sections.map(([id, label]) => (
+        <div key={id} className="tp-nav-group">
+          <button className={`tp-nav-item ${section === id && !q ? 'active' : ''}`} data-sticker-section={id} onClick={() => pick(id)}>
+            <span>{label}</span>
+            {hasCats(id) && (section === id ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
+          </button>
+          {hasCats(id) &&
+            section === id &&
+            catsOf(id).map(([c, l]) => (
+              <button key={c} className={`tp-nav-sub ${cat === c && !q ? 'active' : ''}`} data-sticker-cat={c} onClick={() => (setCat(cat === c && id === 'fechas' ? '' : c), setQ(''))}>
+                {l}
+              </button>
+            ))}
+        </div>
+      ))}
+    </nav>
+  ) : (
+    <>
+      <div className="chips look-cats">
+        {sections.map(([id, label]) => (
+          <button key={id} className={`chip ${section === id && !q ? 'active' : ''}`} data-sticker-section={id} onClick={() => pick(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {hasCats(section) && (
+        <div className="chips look-cats">
+          {catsOf(section).map(([c, l]) => (
+            <button key={c} className={`chip ${cat === c ? 'active' : ''}`} data-sticker-cat={c} onClick={() => setCat(cat === c && section === 'fechas' ? '' : c)}>
+              {l}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const loading = !catalog && !DESIGN_SECTIONS.has(section) && section !== 'mine' && section !== 'offline' && section !== 'memes';
   return (
     <>
       <div className="panel-title">Stickers</div>
-      <div className="panel-body">
-        <p className="hint" style={{ marginTop: 0 }}>
-          Haz clic para ponerlo en el cursor, o arrástralo a la línea de tiempo. Muévelo y cambia su tamaño desde las esquinas en el visor.
-        </p>
-        {STICKER_CATEGORIES.map((cat) => (
-          <div key={cat.id} style={{ marginBottom: 14 }}>
-            <div className="lib-cat">{cat.label}</div>
+      <div className={`panel-body text-panel ${wide ? 'wide' : ''}`} ref={wrap}>
+        {nav}
+        <div className="tp-content">
+          <div className="te-search">
+            <Search size={14} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Buscar stickers (rebajas, gol, risa, perro…)')} data-testid="sticker-search" />
+          </div>
+          {loading && <p className="hint">Cargando el catálogo…</p>}
+          {section === 'mine' && !q ? (
+            <>
+              <button className="btn small block" onClick={() => file.current?.click()} data-testid="mine-add">
+                <Plus size={13} /> Añadir los tuyos (PNG, GIF, WebP de WhatsApp…)
+              </button>
+              <input
+                ref={file}
+                type="file"
+                multiple
+                hidden
+                accept="image/png,image/gif,image/webp,image/jpeg"
+                onChange={(e) => {
+                  void addMine(Array.from(e.target.files ?? []));
+                  e.target.value = '';
+                }}
+              />
+              <div className="sticker-grid" style={{ marginTop: 10 }}>
+                {mine.map((m) => (
+                  <MineTile key={m.id} m={m} />
+                ))}
+              </div>
+              <p className="hint">
+                Los tuyos se guardan en este dispositivo. Los stickers de WhatsApp son archivos WebP: guárdalos o compártelos a tu ordenador y añádelos aquí. Lo que añadas de internet es tu responsabilidad (derechos de autor).
+              </p>
+            </>
+          ) : section === 'offline' && !q ? (
             <div className="sticker-grid">
-              {STICKERS.filter((s) => s.cat === cat.id).map((s) => (
-                <button
-                  key={s.file}
-                  className="sticker"
-                  title={s.name}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData(LIBRARY_DRAG_TYPE, JSON.stringify({ kind: 'sticker', sticker: s }));
-                    e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onClick={() => addFromLibrary({ kind: 'sticker', sticker: s })}
-                >
+              {STICKERS.map((s) => (
+                <button key={s.file} className="sticker" title={s.name} draggable onDragStart={drag({ kind: 'sticker', sticker: s })} onClick={() => void addFromLibrary({ kind: 'sticker', sticker: s })}>
                   <img src={stickerUrl(s)} alt={s.name} draggable={false} loading="lazy" />
                 </button>
               ))}
             </div>
-          </div>
-        ))}
-        <p className="hint">Stickers Fluent Emoji de Microsoft (licencia MIT): gratis para cualquier uso, también en vídeos monetizados.</p>
+          ) : (
+            <>
+              {section === 'recent' && !items.length && !designs.length && !q && <p className="hint">Los que uses aparecerán aquí.</p>}
+              {q && catalog && !items.length && !designs.length && <p className="hint">Nada con ese nombre.</p>}
+              {designs.length > 0 && (
+                <div className="sticker-grid designs">
+                  {designs.map((d) => (
+                    <DesignTile key={d.id} d={d} />
+                  ))}
+                </div>
+              )}
+              {designs.length > 0 && items.length > 0 && <div className="sticker-sep" />}
+              <div className="sticker-grid">
+                {items.map((i) => (
+                  <StoreTile key={i.id} item={i} />
+                ))}
+              </div>
+            </>
+          )}
+          {DESIGN_SECTIONS.has(section) && !q && <p className="hint">Hechos por Leo: después de ponerlo puedes cambiar su texto y sus colores en «Sticker», a la derecha.</p>}
+          {pack && !q && <p className="hint">{pack.note}</p>}
+          <p className="hint">Clic para ponerlo en la aguja, o arrástralo a la línea de tiempo. Cada sticker se descarga la primera vez y luego funciona sin internet; dentro de tu proyecto queda guardado.</p>
+        </div>
       </div>
     </>
   );

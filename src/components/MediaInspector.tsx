@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import DesignEditor from './DesignEditor';
 import {
   Check, Eraser,
   Loader2,
@@ -6,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, Diamond, Download, Combine, FolderInput, Waves, Snowflake, Rewind, FlipHorizontal2, FlipVertical2, Pipette, RotateCcw, RotateCw, Undo2, Ungroup, Upload,
 } from 'lucide-react';
 import { useEditor, MIN_CLIP, defaultAdjust } from '../store/editor';
-import type { AnimName, BlendMode, ClipAnimation, ClipEffect, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
+import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
 import { openEraser } from './EraseDialog';
 import { STAB_DEFAULT, analyzeClip, cancelAnalysis, onStabJobs, stabCovers, stabJob, stabPath } from '../lib/stabilize';
@@ -23,11 +24,14 @@ import { clamp } from '../lib/util';
 import { isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
 import Range from './Range';
 import { setMaskEdit } from './MaskOverlay';
+import TrackPanel from './TrackPanel';
+import { canTrack } from '../lib/tracker';
 
 /* =================== small building blocks =================== */
 
 /** ‹ ◆ › — keyframes of one or more properties (CapCut style). */
-function KeyBtns({ clip, paths }: { clip: MediaClip; paths: string[] }) {
+export function KeyBtns({ clip, paths }: { clip: KeyClip; paths: string[] }) {
+  const photo = useEditor((s) => s.settings.mode === 'photo'); // a photo has no time: no keyframes
   const time = useEditor((s) => s.time);
   const store = useEditor.getState();
   const inside = time >= clip.start && time < clip.start + clip.duration;
@@ -38,6 +42,7 @@ function KeyBtns({ clip, paths }: { clip: MediaClip; paths: string[] }) {
   const prev = [...times].reverse().find((t) => t < time - 1e-3);
   const next = times.find((t) => t > time + 1e-3);
   const go = (t?: number) => t !== undefined && player.seek(t + 1e-4);
+  if (photo) return null;
   return (
     <span className="kbtns">
       <button className="kb-nav" disabled={prev === undefined} title="Fotograma clave anterior" onClick={() => go(prev)}>
@@ -59,13 +64,13 @@ function KeyBtns({ clip, paths }: { clip: MediaClip; paths: string[] }) {
 }
 
 /** Value of a (possibly keyframed) property, re-rendering while the playhead moves only if needed. */
-function useValue(clip: MediaClip, path: string) {
+export function useValue(clip: KeyClip, path: string) {
   const time = useEditor((s) => (clip.keyframes?.[path]?.length ? s.time : 0));
   return valueAt(clip, path, time);
 }
 
 interface PropProps {
-  clip: MediaClip;
+  clip: KeyClip;
   path: string;
   label: string;
   min: number;
@@ -83,7 +88,7 @@ interface PropProps {
 }
 
 /** Label · slider · number box · ‹◆›. Changes at the playhead become keyframes when the property is animated. */
-function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', decimals = 0, keys = true, log, typeMax }: PropProps) {
+export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', decimals = 0, keys = true, log, typeMax }: PropProps) {
   const v = useValue(clip, path);
   const store = useEditor.getState();
   const shown = v * scale;
@@ -150,10 +155,30 @@ function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', decimal
   );
 }
 
-function Group({ title, clip, paths, onReset, children, right }: { title: string; clip?: MediaClip; paths?: string[]; onReset?: () => void; children: ReactNode; right?: ReactNode }) {
+export function Group({
+  title,
+  clip,
+  paths,
+  onReset,
+  children,
+  right,
+  toggle,
+  id,
+}: {
+  title: string;
+  clip?: KeyClip;
+  paths?: string[];
+  onReset?: () => void;
+  children: ReactNode;
+  right?: ReactNode;
+  /** a checkbox before the title (Trazo, Fondo…): off = the group is folded and its effect is off */
+  toggle?: { on: boolean; set: (on: boolean) => void };
+  id?: string;
+}) {
   return (
-    <div className="group">
+    <div className={`group ${toggle && !toggle.on ? 'off' : ''}`} data-group={id}>
       <div className="group-head">
+        {toggle && <input type="checkbox" className="group-check" checked={toggle.on} onChange={(e) => toggle.set(e.target.checked)} />}
         <b>{title}</b>
         <span className="spacer" />
         {right}
@@ -162,9 +187,9 @@ function Group({ title, clip, paths, onReset, children, right }: { title: string
             <Undo2 size={13} />
           </button>
         )}
-        {clip && paths && <KeyBtns clip={clip} paths={paths} />}
+        {clip && paths && (!toggle || toggle.on) && <KeyBtns clip={clip} paths={paths} />}
       </div>
-      {children}
+      {(!toggle || toggle.on) && children}
     </div>
   );
 }
@@ -225,6 +250,7 @@ function baseBox(clip: MediaClip) {
 }
 
 function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean }) {
+  const photoMode = useEditor((s) => s.settings.mode === 'photo');
   const store = useEditor.getState();
   const time = useEditor((s) => s.time);
   const rot = valueAt(clip, 'transform.rotation', time);
@@ -305,12 +331,15 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
           </button>
         </div>
         <p className="hint" style={{ margin: '4px 0 0' }}>
-          En el visor: arrastra para mover, esquinas para el tamaño y el círculo de arriba para girar. Dale a ▶ y arrastra para grabar el movimiento (seguir a un jugador).
+          {photoMode
+            ? 'En el visor: arrastra para mover, esquinas para el tamaño y el círculo de arriba para girar.'
+            : 'En el visor: arrastra para mover, esquinas para el tamaño y el círculo de arriba para girar. Dale a ▶ y arrastra para grabar el movimiento (seguir a un jugador).'}
         </p>
       </Group>
 
       <CropGroup clip={clip} />
       {clip.type === 'video' && !multi && <ClipToolsGroup clip={clip} />}
+      {clip.type === 'image' && !multi && <DesignEditor clip={clip} />}
       {clip.type === 'image' && !multi && (
         <Group title="Herramientas">
           <div className="btn-row">
@@ -1161,7 +1190,7 @@ function EffectsTab({ clip }: { clip: MediaClip }) {
 
 /* =================== shell =================== */
 
-export type MainTab = 'video' | 'audio' | 'speed' | 'anim' | 'adjust' | 'filters' | 'effects';
+export type MainTab = 'video' | 'audio' | 'speed' | 'anim' | 'adjust' | 'filters' | 'effects' | 'track';
 export type VideoTab = 'basic' | 'bg' | 'mask';
 let lastMain: MainTab = 'video';
 let lastVideo: VideoTab = 'basic';
@@ -1178,7 +1207,10 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
   if (visual) tabs.push(['video', clip.type === 'image' ? 'Imagen' : 'Vídeo']);
   if (hasAudio || clip.type === 'audio') tabs.push(['audio', 'Audio']);
   if (clip.type !== 'image') tabs.push(['speed', 'Velocidad']);
-  if (visual) tabs.push(['filters', 'Filtros'], ['effects', 'Efectos'], ['anim', 'Animación'], ['adjust', 'Ajustar']);
+  // a photo has no time: no animation or tracking
+  const photoMode = useEditor((s) => s.settings.mode === 'photo');
+  if (visual) tabs.push(['filters', 'Filtros'], ['effects', 'Efectos'], ...(photoMode ? [] : ([['anim', 'Animación']] as [MainTab, string][])), ['adjust', 'Ajustar']);
+  if (canTrack(clip) && !photoMode) tabs.push(['track', 'Seguimiento']); // stickers / photos above the video can follow an object
   const [main, setMain] = useState<MainTab>(tabs.some((t) => t[0] === lastMain) ? lastMain : tabs[0][0]);
   const [vt0, setVt] = useState<VideoTab>(lastVideo);
   // several clips: only what makes sense for all of them (no background removal, mask or tools)
@@ -1207,7 +1239,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
         ) : clip.type !== 'compound' && keyCount === 0 ? null : (
         // the clip's name is already in the header above: here only what adds something
         <div className="hint insp-name">
-          {clip.type === 'compound' ? `${clip.compound?.clips.length ?? 0} clips dentro` : `${keyCount} fotogramas clave`}
+          {clip.type === 'compound' ? ((clip.compound?.clips.length ?? 0) === 1 ? '1 clip dentro' : `${clip.compound?.clips.length ?? 0} clips dentro`) : `${keyCount} fotogramas clave`}
           {keyCount > 0 && (
             <button className="link" title="Quitar todos los fotogramas clave de este clip" onClick={() => store.clearKeys(clip.id)}>
               <Diamond size={11} /> quitar todos
@@ -1250,6 +1282,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
         {active === 'adjust' && <AdjustTab clip={clip} />}
         {active === 'filters' && <FiltersTab clip={clip} />}
         {active === 'effects' && <EffectsTab clip={clip} />}
+        {active === 'track' && <TrackPanel clip={clip} />}
 
         <div className="section" hidden={!!only}>
           {multi ? (

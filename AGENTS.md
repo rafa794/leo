@@ -57,6 +57,8 @@ Repo: https://github.com/rafa794/leo. Releases: GitHub Releases.
 
 ```bash
 npm install                # also copies MediaPipe wasm to public/ (postinstall)
+npm start                  # dev: server + web editor in a big Chrome window + "Leo Dev" on a USB phone (scripts/dev.mjs)
+npm run dev:web | dev:phone | dev:phone:quick | dev:desktop | dev:stop   # one piece each (see README "Trying your changes")
 npm run dev                # browser version, http://localhost:5173
 npm run mac                # desktop app (Electron) from a fresh build
 npm run mac:build          # release/mac-arm64/Leo.app  ← the maintainer uses this app daily
@@ -70,12 +72,18 @@ npm run test:mac-app       # same tests on the packaged Leo.app
 npx tsc --noEmit -p .      # typecheck (must be clean)
 node scripts/i18n-extract.mjs   # refresh src/i18n/strings.json after UI text changes
 node scripts/fonts.mjs          # (re)download the text fonts into public/fonts + src/lib/fonts.json
+node scripts/stickers.mjs       # rebuild the emoji sticker catalog (src/lib/stickerCatalog.json)
+node scripts/illustrations.mjs  # rebuild the illustrated sticker catalog (src/lib/illustrationCatalog.json)
+node scripts/music.mjs [i a j]  # rebuild the free music catalog (src/lib/musicCatalog.json)
+node scripts/transitions.mjs    # rebuild the GL transitions catalog + their still tiles (public/transitions/thumbs.webp)
 npm run promo:shots -- picture.jpg   # promo screenshots (Mac 16:9 + phone 9:16) → promo/ (git-ignored)
 npm run stats              # downloads per installer from GitHub Releases
 ```
 
-After any change the maintainer will use: **typecheck, `npm test`, `npm run test:app`, then rebuild the app he
-uses** (`npm run mac:build`, and `npm run android:live` if a phone is connected).
+While developing: **typecheck** after a change and, now and then, add a unit test for the latest feature — but do NOT
+run the whole suites after every change (too slow). **Before publishing** a release: `npm test` + `npm run test:app`
+(everything, including the tests added along the way), then rebuild the app he uses (`npm run mac:build`, and
+`npm run android:live` if a phone is connected).
 
 ---
 
@@ -93,7 +101,9 @@ src/
   lib/scrub.ts            frames while dragging the playhead: talks to lib/scrub.worker.ts (one WebCodecs decoder kept open)
   lib/scrubCache.ts       "Caché de arrastre": small pictures of each video for fast drags (made by scrubCache.worker.ts, OPFS)
   lib/deviceTier.ts       measures the device once (decode speed with your videos + RAM) for Automática preview quality
-  lib/transitions.ts      the 16 transitions between main-track clips (2D canvas, preview = export)
+  lib/transitions.ts      transitions between main-track clips: 16 in 2D canvas + groups / trending list (preview = export)
+  lib/glTransition.ts     the ~335 "gl:" transitions (GL Transitions, MIT/BSD): catalog glTransitions.json + one WebGL pass
+  components/TransitionGallery.tsx   the grouped, searchable transition grid used by the panel and the picker
   lib/themes.ts           themes (Configuración → General → Tema): CSS variable sets, palettes from MIT theme families
   lib/proxy.ts            only deletes the old 540p proxies (feature removed: too slow on phones)
   lib/exporter.ts         MP4 export; lib/exportQueue.ts background queue
@@ -109,10 +119,23 @@ src/
   lib/fonts.ts            the 76 text fonts (fonts.json catalog, files in public/fonts), registered with FontFace
   lib/textDraw.ts         draws a text clip (preview, export AND the panels' thumbnails): effects, bubbles, curve, animations
   lib/textStyles.ts       text catalog: effects, bubbles, entrance / exit / loop animations, quick styles, templates
-  components/TextEditor.tsx   text editor (desktop inspector + phone sheet): Plantillas · Fuentes · Estilos · Efectos · Animaciones · Burbujas
+  components/TextEditor.tsx   text editor: desktop right panel (Texto[Básico·Burbuja·Efectos] · Animación · Seguimiento · Texto a voz) + phone sheet (TextSheet)
+  components/TextPanel.tsx    left "Texto" panel: Agregar texto · Tuyos · Efectos de texto · Plantillas · Subtítulos automáticos
+  lib/textPresets.ts      "Tuyos": starred effects / templates / voices and saved looks (localStorage)
+  lib/tracker.ts          "Seguimiento": draws the timeline small (exporter.renderFrames) → ai/tracking.ts (in the OpenCV worker) → position keyframes
+  components/TrackPanel.tsx, TrackOverlay.tsx   its panel and the box drawn on the viewer
+  lib/tts.ts              "Texto a voz": the Piper voice bank, voices → WAV → audio clip under the text (ai/tts.worker.ts, ai/piper/)
   lib/gl.ts               WebGL2 color / filter (LUT) / effect / chroma / mask pass, built-in filters (FILTER_GROUPS)
   lib/effects.ts          the "Efectos" catalog (id → shader code); lib/lookPreview.ts = gallery thumbnails
-  lib/library.ts, stickers.ts   free music / SFX (Openverse) and Fluent Emoji 3D stickers
+  lib/library.ts, stickers.ts   sound effects (Openverse) + downloads / credits for audio, and the bundled offline Fluent stickers
+  lib/music.ts            free music library: catalog (musicCatalog.json), filters, favourites, live Internet Archive search; UI in components/MusicLibrary.tsx
+  lib/stickerStore.ts     sticker store (~4,500: Fluent 3D, Noto animated, OpenMoji) downloaded on demand + "Mis stickers"
+  lib/stickerDesigns.ts   ~110 stickers drawn by code (sales, special dates, creators, sports, memes): editable text / colours
+  components/DesignEditor.tsx   the inspector's "Sticker" group that redraws a designed sticker
+  lib/animatedImage.ts    animated WebP / GIF stickers: frames decoded once (ImageDecoder), picked by the clip's time
+  components/HomeScreen.tsx   start screen on computers (outside the editors): video or photo, your projects
+  lib/photoMode.ts        photo editor ("Editar foto"): photo projects, "Editar este fotograma como foto", back to the video
+  components/PhotoLayers.tsx   the photo editor's "Capas" bar (instead of the timeline)
   lib/platform.ts         save / share on Android vs desktop vs browser
   ai/                     workers: whisper, stabilize (OpenCV), voice (RNNoise), inpaint (MI-GAN); segmenter (MediaPipe)
   components/             desktop UI (Timeline, Preview, Inspector/MediaInspector, panels, dialogs)
@@ -130,7 +153,7 @@ electron/                 desktop main process + preload (menus follow the UI la
 android/                  Capacitor project (release signing reads ~/.orion-signing/keystore.properties)
 functions/app/__download.js   Cloudflare Pages Function: proxy for free music downloads (allow-listed hosts)
 website/                  landing page (static, 4 languages, OS-aware download button)
-scripts/                  licenses.mjs (credits), i18n-extract.mjs, build-site.mjs, android-live.mjs
+scripts/                  dev.mjs (npm start / dev:*), licenses.mjs (credits), i18n-extract.mjs, build-site.mjs, android-live.mjs
 tests/unit, tests/app     Vitest and Playwright suites
 ```
 
@@ -196,6 +219,11 @@ tests/unit, tests/app     Vitest and Playwright suites
     paused while playing / scrubbing, stored in OPFS (`orion-scrub3-*`), shown when a fast drag outruns the decoder:
     ≥ 30 different pictures/s at any speed. Configuración → Espacio shows its size and deletes it.
   - Resting finger: the `<video>` seeks there meanwhile, so play starts at once and never shows an older frame.
+- **Scrub frame size follows the quality setting** (`scrubWidth` in `lib/scrub.ts`): computers drag at the preview's
+  own width (up to 2560 px) and only show the scrub cache's smaller pictures when the last decoded frame is > 0.35 s
+  from the finger (phones use the cache whenever it's nearer). A stored "low" device measurement must never shrink a
+  computer's drag (it did: 640 px on "Alta"). `window.__orionScrubStats` counts live / cache frames for the e2e test.
+- Text previews (tiles) sit on `--text-stage` (dark in every theme), like the video they'll be drawn on.
 - **Preview quality "Automática"** (`deviceTier.ts`): computers always full resolution; phones measure themselves once
   per video size class (decode fps + `deviceMemory`, localStorage `orion.deviceTier`) → high (full screen res, cache
   854 px) / medium / low. A forced quality in Configuración is respected everywhere, the scrub cache included.
@@ -205,6 +233,51 @@ tests/unit, tests/app     Vitest and Playwright suites
   the playhead); an applied one is a shaded block with the ⋈ icon over the cut, as long as the transition — click it
   for length / apply to all / remove. No buttons on the cuts. **Phone only**: the ⇄ joint button (`Joints.tsx`),
   shown only when no clip is selected (it would sit on the grips).
+  Hundreds more come from GL Transitions (`gl:<Name>` ids, `lib/glTransition.ts`): `scripts/transitions.mjs` keeps
+  only the ones that need nothing but the two pictures, fixes their settings to the defaults (uniforms → consts),
+  names them in Spanish / English and sorts them into groups (Básico, Deslizar, Cámara, Luz, Desenfocar, Máscara, 3D,
+  Falla, Distorsión, Creativas + Tendencias / Favoritas). `render.ts` draws each side into its own canvas and mixes
+  them with the program (one pass); no WebGL or not compiled yet → cross-fade. Programs compile on first use
+  (~75 ms each on a Mac), so the tiles' still frames come from one pre-made picture and only animate on hover.
+- **Stickers** (left panel): a store of ~4,500 free stickers in `stickerCatalog.json` (names / search words in 4
+  languages from Unicode CLDR), each downloaded the first time it's used into Cache Storage `orion-stickers-v1` and
+  then stored INSIDE the project. Noto (CC BY) and OpenMoji (CC BY-SA) set `media.credit` (listed with the project credits to copy into the description). "Mis
+  stickers" = the user's own PNG / GIF / WebP (e.g. WhatsApp) kept in IndexedDB (`keptFiles`, keys `mine:<id>`).
+  No copyrighted meme pictures are bundled and no Giphy / Tenor (they need keys / accounts and track searches).
+  Illustrations (`illustrationCatalog.json`, `scripts/illustrations.mjs`): Open Peeps, Humaaans, Open Doodles, Kenney,
+  game-icons.net, served by jsDelivr from third-party mirrors PINNED to a commit (Kenney's mirror is too big for
+  jsDelivr's listing, so it falls back to raw.githubusercontent.com). Never unDraw / Icons8 / DrawKit (their licences
+  forbid bundling) nor branded characters. Stickers drawn by code (`lib/stickerDesigns.ts`, "Diseños"): canvas 2D
+  with the bundled fonts, white sticker border by dilation (`stickerOutline`); the media keeps `design = { id, text,
+  colors }` and the inspector's "Sticker" group redraws it into a NEW media (debounced, one undo step per burst).
+  Default texts are Spanish keys translated whole and re-split into the same number of lines.
+- **Start screen** (computers: `components/HomeScreen.tsx`; phones: `mobile/MobileHome.tsx`): OUTSIDE both editors,
+  like the language screen — "¿Qué quieres editar?" (Editar vídeo / Editar foto) + "Tus proyectos" (Foto / Vídeo badge).
+  Shown every time Leo opens (the last project is loaded behind it: "Seguir editando" is instant) and from the
+  editors' Inicio button (house icon in the top bar; the X on phones).
+- **Photo editor** (like InShot, picked on the start screen): a photo project is a
+  normal project with `settings.mode = 'photo'` — the picture on the main track, texts / stickers / other pictures as
+  layers above it, everything at t = 0 (a store subscription in `lib/photoMode.ts` keeps every layer at start 0 and
+  as long as the picture, and the time at 0; `addMediaClips` puts new media on overlays). So it reuses all the
+  picture tools: crop / rotate, adjust, filters, effects, masks, background removal, AI erase, texts, stickers; the
+  export dialog is photo-only (`exportImage`). No timeline → the "Capas" bar; no time-based things (animation,
+  keyframe buttons, tracking, voice, captions, transitions, audio) are offered. "Editar este fotograma como foto"
+  (camera button in the transport / phone controls, right click on the viewer, ⇧F) renders the composed frame at
+  the project size into a new photo project with `settings.from` = the video project ("Volver al vídeo").
+  The future AI photo tools (detail / upscale, expand) belong here.
+- **Vista completa** (`useLayout.cinema`, F / Esc, right click on the viewer): only the viewer, black background,
+  floating controls with a seek bar that hide after ~2 s without mouse movement. The older "Ampliar visor" button
+  still hides only the side panels. Phones keep their own full-screen button.
+- **Música** (Audio panel, `lib/music.ts` + `components/MusicLibrary.tsx`, like CapCut): ~1,800 free tracks in
+  `musicCatalog.json` (`scripts/music.mjs`): Kevin MacLeod / Incompetech, Audionautix, Josh Woodward (needs a browser
+  User-Agent). NOT ccMixter (its files are only served to its own pages: never fake its Referer) nor Scott Buckley
+  (server too slow); plus
+  a LIVE search in the Internet Archive (netlabels + Jamendo backup, CORS ok). Each track has categories, moods,
+  instruments, BPM, length and vocals, so the search box finds "piano", "épica", "lofi"… in Spanish or English and the
+  filters narrow by mood / instrument / tempo / length / instrumental. Licences: CC0 / PD / CC BY only — never NC,
+  ND or BY-SA (music synced to a video is an adaptation: BY-SA would bind the whole video). The credit line goes into
+  `media.credit`. Downloads go through the `__download` proxy (allow-list in vite.config.ts, electron/main.cjs,
+  functions/app/__download.js — keep the three in sync) which sends a browser User-Agent.
 - **Viewer zoom (PC)**: pinch / ⌘(Ctrl)+wheel zooms the VIEW (not the clip) up to 800 %, two fingers / wheel pan,
   "Ajustar" resets; the canvas gets more pixels while zoomed so it stays sharp. ⌥(Alt)+pinch/wheel scales the clip;
   the trackpad twist rotates it (Electron `rotate-gesture`, Safari gesture events; Chrome has no rotation).
@@ -230,6 +303,33 @@ tests/unit, tests/app     Vitest and Playwright suites
   `animation`). Tiles in the panels are rendered by the same code (`components/textThumbs.ts`), so they show exactly
   what you get. New texts arrive without animation (you see them while typing). Caption style AND animation edits go to
   every caption.
+- **Text layout like CapCut** (0.1.8): the left "Texto" panel adds things (a sample text, an effect or a template each
+  ADD a new text; it gets a side menu when ≥ 420 px wide, chips on phones; App widens it to 430 px on big screens); the
+  right panel edits the selected text. "Agregar texto" adds a sample (`placeholder: true`) selected in the box: typing
+  replaces it. Effects are presets (`TEXT_EFFECTS`: id, category, `algo` = how it's drawn, colours); templates
+  (`TEXT_TEMPLATES`, ~70 in categories) may place Fluent stickers around the text (`style.deco`, loaded like fonts).
+- **Keyframes on texts**: `lib/keyframes.ts` works on any `KClip` (media and texts). Text keys are in the text's own
+  seconds (`trimStart` = seconds cut off its start, set by splitting / trimming the left edge). Paths 'style.x',
+  'style.scale', 'style.opacity', 'style.strokeWidth'… and COLOURS ('style.color', 'style.strokeColor'…: stored as
+  0xRRGGBB, each channel interpolated). Unset optional settings have defaults in `DEFAULTS` (scale 1, opacity 1…),
+  never 0. The viewer moves / scales texts through `setValues` (keyframe-aware). ◆ / K on a text = x, y, scale, rotation.
+- **Seguimiento (tracking)**: texts and stickers / photos above the video. The box is drawn on the viewer at the
+  playhead; the tracker follows the object on the COMPOSED picture (so crops, zooms and keyframes are included), at
+  320 px / 30 fps (256 px / 15 fps for clips over 20 s), forwards and backwards from that frame (OpenCV median flow
+  + template matching when the points get lost). The path is thinned (RDP, 0.0025, a key at least every 0.5 s) into
+  normal position (and optional size) keyframes; `clip.track` remembers it. Background job (busy card, cancellable).
+  With "Reconocer personas y objetos con IA" (on by default) every 2nd–3rd rendered frame also goes through MediaPipe's
+  Object Detector (EfficientDet-Lite0, CPU, ~50 ms at 320 px, model downloaded once): `fuse()` in `ai/detector.ts`
+  picks the detection under the box at the start and moves the point-tracker path onto that same thing in later frames
+  (blended corrections) — it keeps following a person who turns around. Offline / no model: plain tracking.
+- **Voz en off**: Audio panel › "Voz en off" (also Texto panel and the phone's bottom bar): text → Piper voice → an
+  audio clip at the playhead, no text clip (`voiceOver()` in `lib/tts.ts`; shared voice picker in `TtsPanel.tsx`).
+- **Texto a voz**: Piper voices (rhasspy/piper-voices on Hugging Face), only licences that allow any use (CC0, public
+  domain, CC BY / BY-SA, Apache, Unlicense, CMU) — never NC ones. The phonemizer's wasm + espeak data (jsDelivr,
+  @diffusionstudio/piper-wasm@1.0.0, checked by SHA-256) and each voice download once into Cache Storage
+  `orion-voices-v1` (Configuración → Espacio counts / deletes it). The result is a WAV stored in the project
+  (`generated`), on an audio track at the text's start; `text.tts` points to it (re-voicing replaces it).
+  onnxruntime-web doesn't load its .wasm in `vite` dev when node_modules is a symlink (worktrees): test TTS on a build.
 - **Phone timeline zoom** keeps the moment under the fingers (pinch) or the mouse (ctrl + wheel), like computers; the
   playhead in the middle shows whatever lands there. The ◆ button reads ◆+ (adds a keyframe) or ◆− (on one: removes it).
 - **Android: missing big videos** come back from the gallery by their remembered id, or else by name + size
@@ -306,7 +406,7 @@ Coffee / donations
 
 ## 8. Testing and verifying
 
-- Always: `npx tsc --noEmit -p .`, `npm test`, `npm run test:app` (Playwright + Electron, **throwaway profile**:
+- Before publishing: `npx tsc --noEmit -p .`, `npm test`, `npm run test:app` (Playwright + Electron, **throwaway profile**:
   never touch the maintainer's real app data or projects).
 - The app suite covers: language picker, import, timeline add/split/undo, every slider's range, mask editing on the
   viewer, background export of a real MP4, projects, dialogs, voice-isolation progress, language switching, and
@@ -386,6 +486,8 @@ Things CapCut keeps behind "Pro" that Leo should offer free (CPU-friendly versio
 - Transitions between clips; premium-like effects, filters, fonts and templates (free assets only).
 - Long video → short highlights (e.g. detect loud moments in the audio); AI color correction, curves, HSL.
 - Phone editor: long-press to reorder clips, transitions button between clips, dedicated volume panel.
+- Photo editor next steps (the base is built, see §5): AI detail / upscale and resize for photos, more photo-only
+  tools (collage / grid layouts, frames, brush / drawing, healing).
 - Promotion helpers: tutorial pages on the website (SEO). Search Console + Cloudflare Web Analytics are set up by the maintainer in their dashboards.
 
 Rejected: anything that needs a GPU to be usable (e.g. RIFE smooth slow motion), paid services, accounts, tracking.

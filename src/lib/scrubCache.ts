@@ -99,6 +99,7 @@ function getWorker() {
     if (m.type === 'done') {
       const index = await loadIndex(m.key);
       states.set(m.key, index ? { kind: 'ready', index } : { kind: 'failed' });
+      if (index) cacheStats.ready++;
       if (index) {
         // the new size is ready: use it, and the one at the old size goes
         const base = baseOf(m.key);
@@ -249,6 +250,10 @@ function decode(key: string, idx: Index, i: number, onReady: () => void) {
  * The cached picture nearest to source time t of this video (null if there's no cache yet, or it's still being
  * read: onReady is called when it's there). Also gets the next ones ready in the direction you're going.
  */
+/** How many videos have their scrub cache ready (tests wait for it). */
+export const cacheStats = { ready: 0 };
+(globalThis as unknown as { __orionScrubCache?: typeof cacheStats }).__orionScrubCache = cacheStats;
+
 export function cachedFrame(file: File, t: number, onReady: () => void): { t: number; image: ImageBitmap } | null {
   const key = active.get(cacheKey(file));
   if (!key) return null;

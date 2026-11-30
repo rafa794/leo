@@ -24,7 +24,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'general', label: 'General' },
 ];
 
-const MODELS_CACHE = 'transformers-cache';
+// subtitles (Whisper) and the voices of "Texto a voz" (Piper): downloaded once, kept by the browser
+const MODELS_CACHES = ['transformers-cache', 'orion-voices-v1'];
 
 function fmtBytes(b: number | null) {
   if (b === null) return '…';
@@ -34,19 +35,21 @@ function fmtBytes(b: number | null) {
 }
 
 async function modelsBytes() {
-  try {
-    if (!(await caches.has(MODELS_CACHE))) return 0;
-    const cache = await caches.open(MODELS_CACHE);
-    let total = 0;
-    for (const req of await cache.keys()) {
-      const res = await cache.match(req);
-      const len = Number(res?.headers.get('content-length') ?? 0);
-      total += len || (res ? (await res.clone().blob()).size : 0);
+  let total = 0;
+  for (const name of MODELS_CACHES) {
+    try {
+      if (!(await caches.has(name))) continue;
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        const res = await cache.match(req);
+        const len = Number(res?.headers.get('content-length') ?? 0);
+        total += len || (res ? (await res.clone().blob()).size : 0);
+      }
+    } catch {
+      /* not available here */
     }
-    return total;
-  } catch {
-    return 0;
   }
+  return total;
 }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -246,10 +249,10 @@ export default function SettingsDialog() {
               <Row label="Espacio que usa Leo" hint="Proyectos, vídeos guardados dentro de ellos y modelos de IA. Todo está solo en este dispositivo.">
                 <b className="set-size" data-size="total">{fmtBytes(sizes.total)}</b>
               </Row>
-              <Row label="Modelos de IA descargados" hint="El de subtítulos se descarga la primera vez que lo usas. Si lo borras, se vuelve a descargar cuando haga falta.">
+              <Row label="Modelos de IA descargados" hint="Los de subtítulos y las voces de «Texto a voz» se descargan la primera vez que los usas. Si los borras, se vuelven a descargar cuando hagan falta.">
                 <span className="set-inline">
                   <b className="set-size" data-size="models">{fmtBytes(sizes.models)}</b>
-                  <button className="icon-btn" title="Borrar los modelos" disabled={!sizes.models} onClick={() => void caches.delete(MODELS_CACHE).then(measure)}>
+                  <button className="icon-btn" title="Borrar los modelos" disabled={!sizes.models} onClick={() => void Promise.all(MODELS_CACHES.map((n) => caches.delete(n))).then(measure)}>
                     <Trash2 size={16} />
                   </button>
                 </span>

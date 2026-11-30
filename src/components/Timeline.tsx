@@ -21,9 +21,9 @@ import {
   Trash2, Type, Undo2, Ungroup, Volume2, VolumeX, ZoomIn, ZoomOut, AudioLines, MousePointerSquareDashed,
 } from 'lucide-react';
 import { MAIN_TRACK, MAX_ZOOM, MIN_CLIP, MIN_ZOOM, projectDuration, useEditor } from '../store/editor';
-import { clipHasAudio, isAudioKind, sourceDuration } from '../lib/timeline';
+import { clipHasAudio, compoundThumbAt, isAudioKind, sourceDuration } from '../lib/timeline';
 import ContextMenu, { type MenuItem, type MenuState } from './ContextMenu';
-import type { Clip, MediaClip, MediaItem, Track } from '../types';
+import type { Clip, KeyClip, MediaClip, MediaItem, Track } from '../types';
 import { animated, easeAt, liveKeys, srcTime, timelineTime, valueAt, visibleKeyTimes } from '../lib/keyframes';
 import { isMediaClip } from '../types';
 import { player } from '../lib/player';
@@ -83,6 +83,10 @@ const Waveform = memo(function Waveform({ peaks, from, to, width, height, gain }
 const ClipView = memo(function ClipView(props: {
   clip: Clip;
   media?: MediaItem;
+  /** every media (a clip combinado shows the pictures of what's inside it) */
+  allMedia?: Map<string, MediaItem>;
+  /** the project's width / height (a clip combinado is drawn at the project's size) */
+  ar?: number;
   zoom: number;
   height: number;
   selected: boolean;
@@ -91,7 +95,7 @@ const ClipView = memo(function ClipView(props: {
   onPointerDown: (e: React.PointerEvent, clip: Clip, mode: 'move' | 'l' | 'r') => void;
   onVolumePointerDown: (e: React.PointerEvent, clip: Clip) => void;
   onContextMenu: (e: React.MouseEvent, clip: Clip) => void;
-  onKeyMenu: (e: React.MouseEvent, clip: MediaClip, t: number) => void;
+  onKeyMenu: (e: React.MouseEvent, clip: KeyClip, t: number) => void;
 }) {
   const { clip, media, zoom, height, selected, dragging, hasAudio, onPointerDown, onVolumePointerDown, onContextMenu, onKeyMenu } = props;
   const width = Math.max(2, clip.duration * zoom);
@@ -108,6 +112,17 @@ const ClipView = memo(function ClipView(props: {
       const srcT = clip.trimStart + ((i * tw) / zoom) * clip.speed;
       const idx = clip.type === 'image' ? 0 : Math.min(media.thumbnails.length - 1, Math.floor((srcT / media.duration) * media.thumbnails.length));
       imgs.push(<img key={i} src={media.thumbnails[idx]} style={{ width: tw }} alt="" />);
+    }
+    thumbs = <div className="thumbs">{imgs}</div>;
+  } else if (clip.type === 'compound' && clip.compound && clip.compound.kind !== 'audio' && props.allMedia) {
+    // its filmstrip: what's visible inside it along its own time
+    const th = height - 6;
+    const tw = Math.max(20, th * (props.ar ?? 16 / 9));
+    const count = Math.min(200, Math.ceil(width / tw));
+    const imgs = [];
+    for (let i = 0; i < count; i++) {
+      const src = compoundThumbAt(clip.compound, clip.trimStart + ((i * tw) / zoom) * clip.speed, props.allMedia);
+      imgs.push(src ? <img key={i} src={src} style={{ width: tw }} alt="" /> : <span key={i} className="thumb-gap" style={{ width: tw }} />);
     }
     thumbs = <div className="thumbs">{imgs}</div>;
   }
@@ -129,7 +144,7 @@ const ClipView = memo(function ClipView(props: {
     if (clip.audioFx === 'isolate') fx.push('Voz aislada');
     if (clip.audioFx === 'remove-voice') fx.push('Sin voz');
   }
-  const name = clip.type === 'text' ? clip.text : clip.type === 'compound' ? `Clip combinado · ${clip.compound?.clips.length ?? 0} clips` : media?.name;
+  const name = clip.type === 'text' ? clip.text : clip.type === 'compound' ? ((clip.compound?.clips.length ?? 0) === 1 ? 'Clip combinado · 1 clip' : `Clip combinado · ${clip.compound?.clips.length ?? 0} clips`) : media?.name;
   // "Voz aislada 42 %" while the AI works on it
   const vfx = useFxStatus(isMedia ? clip.mediaId : undefined, isMedia ? clip.audioFx : undefined);
   const vfxPct = vfx?.status === 'processing' ? Math.round(vfx.progress * 100) : null;
@@ -199,7 +214,7 @@ const ClipView = memo(function ClipView(props: {
           <div style={{ width: `${vfxPct}%` }} />
         </div>
       )}
-      {isMedia && clip.keyframes ? <KeyMarks clip={clip} zoom={zoom} onMenu={onKeyMenu} /> : null}
+      {(isMedia || clip.type === 'text') && clip.keyframes ? <KeyMarks clip={clip as KeyClip} zoom={zoom} onMenu={onKeyMenu} /> : null}
       <div className="handle l" onPointerDown={(e) => onPointerDown(e, clip, 'l')} />
       <div className="handle r" onPointerDown={(e) => onPointerDown(e, clip, 'r')} />
     </div>
@@ -207,7 +222,7 @@ const ClipView = memo(function ClipView(props: {
 });
 
 /** Keyframes of a clip as little diamonds: click = go there, drag = move it, right click = delete. */
-function KeyMarks({ clip, zoom, onMenu }: { clip: MediaClip; zoom: number; onMenu: (e: React.MouseEvent, clip: MediaClip, t: number) => void }) {
+function KeyMarks({ clip, zoom, onMenu }: { clip: KeyClip; zoom: number; onMenu: (e: React.MouseEvent, clip: KeyClip, t: number) => void }) {
   const marks: React.ReactNode[] = [];
   const picked = useKeySel((k) => (k.sel?.clipId === clip.id ? k.sel.t : null));
   const times = visibleKeyTimes(clip);
@@ -241,13 +256,13 @@ function KeyMarks({ clip, zoom, onMenu }: { clip: MediaClip; zoom: number; onMen
           const x0 = e.clientX;
           let from = t;
           let moved = false;
-          const lo = clip.trimStart;
-          const hi = clip.trimStart + clip.duration * clip.speed - 1e-3;
+          const lo = clip.trimStart ?? 0;
+          const hi = (clip.trimStart ?? 0) + clip.duration * ((clip as MediaClip).speed ?? 1) - 1e-3;
           const move = (ev: PointerEvent) => {
             if (!moved && Math.abs(ev.clientX - x0) < 3) return;
             if (!moved) useEditor.getState().checkpoint();
             moved = true;
-            const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as MediaClip | undefined;
+            const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as KeyClip | undefined;
             if (!cur) return;
             // snap to whole frames of the project
             const fps = useEditor.getState().settings.fps;
@@ -332,6 +347,7 @@ export default function Timeline() {
   const innerW = Math.max(viewW, PAD + lead + (duration + 30) * zoom);
   const innerH = (rows.at(-1)?.top ?? RULER_H) + (rows.at(-1)?.h ?? 0) + 60;
   const mediaById = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
+  const settingsAr = useEditor((s) => s.settings.width / s.settings.height);
 
   // Zoom keeps a moment of the video still on screen, like stretching the timeline around it:
   // pinch / ⌘+wheel → the moment under the pointer; slider, + / − keys → the playhead (brought to the middle
@@ -626,6 +642,7 @@ export default function Timeline() {
           dt = Math.min(dt, o.duration - MIN_CLIP);
           const patch: Record<string, number> = { duration: o.duration - dt, start: o.start + dt };
           if (isMediaClip(o)) patch.trimStart = o.trimStart + dt * speed;
+          else if (o.type === 'text') patch.trimStart = (o.trimStart ?? 0) + dt; // its keyframes stay on the same moments
           if (main) {
             // like CapCut: the left edge follows the mouse both ways — trimming leaves a gap, growing goes
             // over the clip before it (or below 0 s). The other clips stay put; the magnet fixes it on release.
@@ -869,7 +886,7 @@ export default function Timeline() {
     });
   };
 
-  const openKeyMenu = (e: React.MouseEvent, clip: MediaClip, t: number) => {
+  const openKeyMenu = (e: React.MouseEvent, clip: KeyClip, t: number) => {
     setMenu({
       x: e.clientX,
       y: e.clientY,
@@ -1039,6 +1056,8 @@ export default function Timeline() {
                       key={c.id}
                       clip={c}
                       media={isMediaClip(c) ? mediaById.get(c.mediaId) : undefined}
+                      allMedia={c.type === 'compound' ? mediaById : undefined}
+                      ar={c.type === 'compound' ? settingsAr : undefined}
                       zoom={zoom}
                       height={h}
                       selected={selectedIds.includes(c.id)}

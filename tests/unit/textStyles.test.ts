@@ -82,3 +82,23 @@ describe('text animations', () => {
     }
   });
 });
+
+describe('text catalog, more', () => {
+  it('template stickers exist; every effect group has effects; presets draw with a known drawing', async () => {
+    const { EFFECT_CATS, effectsIn, effectAlgo, TEMPLATE_CATS, templatesIn } = await import('../../src/lib/textStyles');
+    for (const t of TEXT_TEMPLATES) for (const d of t.style.deco ?? []) expect(existsSync(join('public', 'stickers', d.file)), `${t.name}: ${d.file}`).toBe(true);
+    for (const c of EFFECT_CATS) expect(effectsIn(c).length, c).toBeGreaterThan(2);
+    for (const c of TEMPLATE_CATS) expect(templatesIn(c).length, c).toBeGreaterThan(2);
+    expect(effectAlgo('neon-pink')).toBe('neon');
+    expect(effectAlgo('outline')).toBe('');
+    expect(effectAlgo('gold')).toBe('gold');
+    expect(new Set(TEXT_TEMPLATES.map((t) => t.name)).size).toBe(TEXT_TEMPLATES.length);
+    expect(TEXT_TEMPLATES.length).toBeGreaterThanOrEqual(60);
+  });
+  it('the voice bank only has voices that allow any use', async () => {
+    const { VOICES } = await import('../../src/lib/tts');
+    expect(new Set(VOICES.map((v) => v.id)).size).toBe(VOICES.length);
+    for (const v of VOICES) expect(v.license, v.id).not.toMatch(/NC|non-?commercial/i);
+    for (const l of ['es', 'en', 'fr', 'pt']) expect(VOICES.filter((v) => v.lang === l).length, l).toBeGreaterThan(1);
+  });
+});

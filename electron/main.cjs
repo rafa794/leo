@@ -5,7 +5,7 @@ const fs = require('node:fs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const DEV_URL = process.env.ORION_DEV_URL; // e.g. http://localhost:5173 while developing
-const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org'];
+const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org', 'incompetech.com', 'audionautix.com', 'joshwoodward.com', 'archive.org'];
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp',
@@ -32,7 +32,7 @@ async function downloadProxy(target) {
     return new Response('URL no válida', { status: 400 });
   }
   if (url.protocol !== 'https:' || !ALLOWED_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`))) return new Response('Sitio no permitido', { status: 403 });
-  const r = await net.fetch(url.toString(), { redirect: 'follow' });
+  const r = await net.fetch(url.toString(), { redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' } });
   return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') ?? 'application/octet-stream', 'content-length': r.headers.get('content-length') ?? '' } });
 }
 

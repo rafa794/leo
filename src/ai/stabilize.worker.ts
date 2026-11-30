@@ -13,6 +13,7 @@
  */
 import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import cvModule from '@techstark/opencv-js';
+import { trackFrames } from './tracking';
 
 type CV = typeof cvModule & Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -248,6 +249,20 @@ self.onmessage = async (e: MessageEvent) => {
   const msg = e.data;
   if (msg.type === 'cancel') {
     cancelled.add(msg.id);
+    return;
+  }
+  // "Seguimiento" (ai/tracking.ts) lives here too: one copy of OpenCV in the app
+  if (msg.type === 'track') {
+    try {
+      const { cv } = await loadCv();
+      const [cx, cy, bw, bh] = msg.box as number[];
+      const boxes = trackFrames(cv, msg.frames, msg.w, msg.h, msg.anchor, { cx, cy, w: bw, h: bh }, msg.scale, () => cancelled.has(msg.id), (p) => postMessage({ type: 'progress', id: msg.id, p }));
+      postMessage({ type: 'done', id: msg.id, boxes }, { transfer: [boxes.buffer] });
+    } catch (err) {
+      postMessage({ type: 'error', id: msg.id, error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      cancelled.delete(msg.id);
+    }
     return;
   }
   if (msg.type !== 'analyze') return;

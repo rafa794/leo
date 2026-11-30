@@ -111,3 +111,36 @@ describe('keyframes', () => {
     expect(right.keyframes?.['transform.x']?.length ?? 0).toBe(0);
   });
 });
+
+describe('keyframes on texts', () => {
+  const text = (over: Record<string, unknown> = {}) =>
+    ({ start: 10, duration: 4, style: { x: 0.5, y: 0.5, color: '#ff0000' }, ...over }) as unknown as import('../../src/lib/keyframes').KClip & { style: Record<string, unknown> };
+  it('colours move smoothly between keyframes (each channel)', async () => {
+    const kf = await import('../../src/lib/keyframes');
+    let c = text();
+    c = kf.setValues(c, 10, { 'style.color': 0xff0000 }, true);
+    c = kf.setValues(c, 12, { 'style.color': 0x0000ff }, true);
+    const mid = kf.animated(c, 11) as unknown as { style: { color: string } };
+    expect(mid.style.color).toBe('#800080');
+    expect((kf.animated(c, 13) as unknown as { style: { color: string } }).style.color).toBe('#0000ff');
+  });
+  it('unset text settings start from their defaults, not 0', async () => {
+    const kf = await import('../../src/lib/keyframes');
+    const c = kf.toggleKeys(text(), 11, ['style.scale', 'style.opacity']);
+    expect(c.keyframes?.['style.scale']?.[0].v).toBe(1);
+    expect(c.keyframes?.['style.opacity']?.[0].v).toBe(1);
+  });
+  it('a split / trimmed text keeps its keys on the same moments (trimStart)', async () => {
+    const kf = await import('../../src/lib/keyframes');
+    let c = text();
+    c = kf.setValues(c, 11, { 'style.x': 0.2 }, true);
+    c = kf.setValues(c, 13, { 'style.x': 0.8 }, true);
+    // the right half of a cut at 12 s: starts at 12, 2 s of the text already gone
+    const right = { ...c, start: 12, duration: 2, trimStart: 2 };
+    // its own key is still at 13 s (like video clips, each piece only animates with the keys inside it)
+    expect(kf.keyTimes(right).map((s) => kf.timelineTime(right, s))).toEqual([13]);
+    expect(kf.valueAt(right, 'style.x', 13)).toBeCloseTo(0.8);
+    const left = { ...c, duration: 2 };
+    expect(kf.keyTimes(left).map((s) => kf.timelineTime(left, s))).toEqual([11]);
+  });
+});

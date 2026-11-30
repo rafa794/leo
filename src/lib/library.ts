@@ -26,7 +26,12 @@ export interface AudioResult {
   filetype: string;
 }
 
-export type LibraryDragPayload = { kind: 'sticker'; sticker: Sticker } | { kind: 'audio'; item: AudioResult };
+export type LibraryDragPayload =
+  | { kind: 'sticker'; sticker: Sticker }
+  | { kind: 'audio'; item: AudioResult }
+  | { kind: 'store'; item: import('./stickerStore').CatItem }
+  | { kind: 'mine'; mine: import('./stickerStore').Mine }
+  | { kind: 'design'; design: import('./stickerDesigns').DesignParams; name: string };
 
 const API = 'https://api.openverse.org/v1/audio/';
 const cache = new Map<string, { results: AudioResult[]; pages: number }>();
@@ -108,7 +113,12 @@ export const STICKER_PATCH = { duration: 3, transform: { x: 0, y: 0, scale: 0.3,
 export async function addFromLibrary(payload: LibraryDragPayload, opts: AddMediaOptions = {}) {
   const st = useEditor.getState();
   try {
-    if (payload.kind === 'sticker') {
+    if (payload.kind === 'store' || payload.kind === 'mine' || payload.kind === 'design') {
+      const store = await import('./stickerStore');
+      if (payload.kind === 'store') await store.addCatalogSticker(payload.item, opts);
+      else if (payload.kind === 'design') await store.addDesignSticker(payload.design, payload.name, opts);
+      else await store.addMineToTimeline(payload.mine, opts);
+    } else if (payload.kind === 'sticker') {
       const id = await importSticker(payload.sticker);
       useEditor.getState().addMediaClips([id], { ...opts, overlay: true, patch: STICKER_PATCH });
     } else {

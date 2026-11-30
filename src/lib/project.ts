@@ -53,7 +53,7 @@ export interface ProjectDoc {
   extra?: Record<string, unknown>;
 }
 
-export type ProjectSummary = Pick<ProjectDoc, 'id' | 'name' | 'createdAt' | 'updatedAt' | 'cover'> & { clips: number; missing?: number };
+export type ProjectSummary = Pick<ProjectDoc, 'id' | 'name' | 'createdAt' | 'updatedAt' | 'cover'> & { clips: number; missing?: number; photo?: boolean };
 
 /* ---------------- IndexedDB ---------------- */
 
@@ -271,7 +271,7 @@ export function startAutosave() {
 export async function listProjects(): Promise<ProjectSummary[]> {
   const all = await idbAll<ProjectDoc>('projects');
   return all
-    .map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, updatedAt: p.updatedAt, cover: p.cover, clips: p.clips.length, missing: p.media.filter((m) => !m.stored).length }))
+    .map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, updatedAt: p.updatedAt, cover: p.cover, clips: p.clips.length, missing: p.media.filter((m) => !m.stored).length, photo: p.settings.mode === 'photo' }))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -314,11 +314,14 @@ export async function newProject() {
     await saveNow();
   }
   suspend = true;
+  // a new project is a VIDEO project (a photo one sets its own settings afterwards)
+  const { mode: _mode, from: _from, ...settings } = useEditor.getState().settings;
   useEditor.setState({
     ...freshState(),
     media: [],
     clips: [],
     tracks: [{ id: 'main', kind: 'video', muted: false, hidden: false }],
+    settings,
   });
   suspend = false;
   current = null;
@@ -499,3 +502,10 @@ export async function setCurrentName(name: string) {
   }
   await renameProject(current.id, name);
 }
+
+/** Files the user keeps outside projects ("Mis stickers"), in the same database (keys "mine:…", never a project's). */
+export const keptFiles = {
+  get: (id: string) => idbGet<Blob>('blobs', `mine:${id}`),
+  put: (id: string, blob: Blob) => idbPut('blobs', blob, `mine:${id}`),
+  del: (id: string) => idbDel('blobs', `mine:${id}`),
+};

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_TEXT_STYLE } from '../store/editor';
 import { fontWeight, loadFont, onFontLoaded } from '../lib/fonts';
-import { drawText, fontString, sampleClip } from '../lib/textDraw';
+import { applyCase, decosLoaded, drawText, fontString, sampleClip } from '../lib/textDraw';
 import type { TextStyle } from '../types';
 
 /**
@@ -28,20 +28,20 @@ export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 
   // as big as fits the tile (with room for a bubble around it)
   const H = canvas.height;
   const big = ['thought', 'shout', 'star', 'heart', 'circle', 'oval'];
-  const room = st.bubble ? (big.includes(st.bubble) ? 0.32 : 0.5) : st.effect === 'longshadow' || st.effect === 'extrude' ? 0.78 : 0.86;
+  const room = st.deco?.length ? 0.5 : st.bubble ? (big.includes(st.bubble) ? 0.32 : 0.5) : st.effect === 'longshadow' || st.effect === 'extrude' ? 0.78 : 0.86;
   let fs = 0.36;
   const clip = sampleClip(text, { ...st, fontSize: fs, rotation: st.rotation ?? 0 });
   ctx.font = fontString(clip, fs * H);
   const spaced = ctx as unknown as { letterSpacing?: string };
   if ('letterSpacing' in ctx) spaced.letterSpacing = `${(st.letterSpacing ?? 0) * fs * H}px`;
   const lines = text.split('\n');
-  const widest = Math.max(...lines.map((l) => ctx.measureText(st.uppercase ? l.toUpperCase() : l).width), 1);
+  const widest = Math.max(...lines.map((l) => ctx.measureText(applyCase(l, st)).width), 1);
   if ('letterSpacing' in ctx) spaced.letterSpacing = '0px';
   fs *= Math.min(1, (canvas.width * room) / widest, (room * 0.95) / (lines.length * fs * (st.lineHeight ?? 1.15)));
   clip.style.fontSize = fs;
   drawText(ctx, canvas.width, H, clip, 50);
   const url = canvas.toDataURL('image/png');
-  if (ready) cache.set(key, url);
+  if (ready && decosLoaded(st)) cache.set(key, url); // (redrawn once its font / stickers arrive)
   return url;
 }
 

@@ -1,4 +1,5 @@
-import { beginSide, endSide, transitionState, transitionWindows, visibleWindow } from './transitions';
+import { beginSide, ease, endSide, transitionState, transitionWindows, visibleWindow } from './transitions';
+import { glMix, glReady, isGl } from './glTransition';
 import type { Clip, MediaClip, ProjectSettings, Track } from '../types';
 import { drawText } from './textDraw';
 import { isMediaClip } from '../types';
@@ -68,6 +69,8 @@ export function renderFrame(
       return time >= a && time < b;
     });
     if (tw && onTrack.length > 1) onTrack.sort((a, b) => a.start - b.start); // the outgoing clip first, the incoming one over it
+    // a WebGL transition: each side is drawn into its own canvas, then both are mixed by its program
+    let pair: { id: string; p: number; out?: HTMLCanvasElement; in?: HTMLCanvasElement } | null = null;
     for (const clip of onTrack) {
       const tr = tw ? transitionState(tw.get(clip.id), time) : null;
       if (isMediaClip(clip)) {
@@ -91,6 +94,19 @@ export function renderFrame(
           src = { image: canvas, width: W, height: H };
         } else src = getSource(clip, path + clip.id);
         if (!src) continue;
+        if (tr && isGl(tr.id) && glReady(tr.id)) {
+          const key = `__glt_${tr.role}`;
+          let layer = pool.get(key);
+          if (!layer) pool.set(key, (layer = document.createElement('canvas')));
+          if (layer.width !== W || layer.height !== H) (layer.width = W), (layer.height = H);
+          const lc = layer.getContext('2d')!;
+          lc.fillStyle = settings.background;
+          lc.fillRect(0, 0, W, H);
+          drawMedia(lc, W, H, clip, src, time);
+          pair ??= { id: tr.id, p: ease(tr.p) };
+          pair[tr.role] = layer;
+          continue;
+        }
         if (tr) {
           ctx.save();
           const alpha = beginSide(ctx, W, H, tr.id, tr.role, tr.p);
@@ -102,7 +118,20 @@ export function renderFrame(
         const hit = drawMedia(ctx, W, H, clip, src, time);
         if (hit) hits.push(hit);
       } else {
-        hits.push(drawText(ctx, W, H, clip, time));
+        hits.push(drawText(ctx, W, H, animated(clip, time), time)); // keyframed position, size, colours…
+      }
+    }
+    if (pair) {
+      const mixed = pair.out && pair.in ? glMix(pair.out, pair.in, W, H, pair.id, pair.p) : null;
+      if (mixed) ctx.drawImage(mixed, 0, 0, W, H);
+      else {
+        // one side not ready yet (or no WebGL): cross-fade
+        if (pair.out) ctx.drawImage(pair.out, 0, 0);
+        if (pair.in) {
+          ctx.globalAlpha = pair.out ? pair.p : 1;
+          ctx.drawImage(pair.in, 0, 0);
+          ctx.globalAlpha = 1;
+        }
       }
     }
   }

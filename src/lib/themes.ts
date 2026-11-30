@@ -25,7 +25,16 @@ const flowers = (petal: string, center: string, leaf: string) => {
 };
 
 /** Common light-theme values (dark marks for the playhead and selection, so they show on light backgrounds). */
-const light = (v: Record<string, string>) => ({ '--hi': v['--text'], '--hi-contrast': v['--bg'], '--key': '#b7791f', 'color-scheme': 'light', ...v });
+const light = (v: Record<string, string>) => ({
+  // playhead, selection and grips: the theme's own deep colour (dark enough on light backgrounds, not a grey)
+  '--hi': v['--accent-2'] ?? v['--text'],
+  '--hi-contrast': v['--bg'],
+  '--key': '#b7791f',
+  // behind text previews: a deep shade of the theme's own colour (white texts show, the theme's look stays)
+  '--text-stage': `color-mix(in srgb, ${v['--accent-2'] ?? v['--accent']} 58%, #2a1d2c)`,
+  'color-scheme': 'light',
+  ...v,
+});
 const dark = (v: Record<string, string>) => ({ '--hi': '#ffffff', '--hi-contrast': '#000000', '--key': '#fde047', 'color-scheme': 'dark', ...v });
 
 export const THEMES: Theme[] = [

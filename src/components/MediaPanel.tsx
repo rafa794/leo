@@ -13,6 +13,7 @@ type Box = { x: number; y: number; w: number; h: number };
 export default function MediaPanel() {
   const touch = useCompact(); // phones: there's nothing to drag files from
   const media = useEditor((s) => s.media);
+  const photo = useEditor((s) => s.settings.mode === 'photo');
   const status = useEditor((s) => s.status);
   const selection = useEditor((s) => s.mediaSelection);
   const { addMediaClips, removeMedia, setMediaSelection, setFocusArea, copyMedia } = useEditor.getState();
@@ -148,8 +149,8 @@ export default function MediaPanel() {
         {media.length > 0 && (
           // always visible (disabled when nothing is selected) so the grid doesn't jump while box-selecting
           <div className="media-actions">
-            <button className="btn small primary" disabled={!sel.length} onClick={() => addMediaClips(ordered(sel))} title="Añadir los seleccionados al final de la línea de tiempo, en orden">
-              <ListPlus size={14} /> Añadir {sel.length > 1 ? `${sel.length} ` : ''}a la línea de tiempo
+            <button className="btn small primary" disabled={!sel.length} onClick={() => addMediaClips(ordered(sel))} title={photo ? 'Poner los seleccionados encima de la foto' : 'Añadir los seleccionados al final de la línea de tiempo, en orden'}>
+              <ListPlus size={14} /> {photo ? 'Añadir a la foto' : `Añadir ${sel.length > 1 ? `${sel.length} ` : ''}a la línea de tiempo`}
             </button>
             <button className="btn small" disabled={!sel.length} onClick={() => copyMedia(ordered(sel))} title="Copiar (⌘C) y pegar en la línea de tiempo con ⌘V">
               <Copy size={14} /> Copiar
@@ -185,7 +186,7 @@ export default function MediaPanel() {
                     y: e.clientY,
                     items: [
                       ...(ids.length > 1 ? [{ header: `${ids.length} archivos seleccionados` }] : []),
-                      { label: ids.length > 1 ? `Añadir ${ids.length} a la línea de tiempo` : 'Añadir a la línea de tiempo', icon: <ListPlus size={14} />, onClick: () => addMediaClips(ids) },
+                      { label: photo ? 'Añadir a la foto' : ids.length > 1 ? `Añadir ${ids.length} a la línea de tiempo` : 'Añadir a la línea de tiempo', icon: <ListPlus size={14} />, onClick: () => addMediaClips(ids) },
                       { label: 'Copiar', icon: <Copy size={14} />, shortcut: '⌘C', onClick: () => copyMedia(ids) },
                       { label: 'Seleccionar todo', icon: <CheckSquare size={14} />, shortcut: '⌘A', onClick: () => setSelected(media.map((x) => x.id)) },
                       { separator: true },
@@ -218,7 +219,7 @@ export default function MediaPanel() {
                 </div>
                 <button
                   className="add"
-                  title="Añadir a la línea de tiempo"
+                  title={photo ? 'Añadir a la foto' : 'Añadir a la línea de tiempo'}
                   onClick={(e) => {
                     e.stopPropagation();
                     addMediaClips(isSel ? ordered(sel) : [m.id]);
@@ -248,7 +249,9 @@ export default function MediaPanel() {
         )}
         {media.length > 1 && (
           <p className="hint desktop-only" style={{ marginTop: 12 }}>
-            Haz clic en un hueco y arrastra para seleccionar varios con un recuadro (o ⌘+clic, ⇧+clic). Luego arrástralos a la línea de tiempo, o cópialos con ⌘C y pégalos con ⌘V.
+            {photo
+              ? 'Haz clic en una foto y pulsa «Añadir a la foto» para ponerla encima (un logo, un recorte…).'
+              : 'Haz clic en un hueco y arrastra para seleccionar varios con un recuadro (o ⌘+clic, ⇧+clic). Luego arrástralos a la línea de tiempo, o cópialos con ⌘C y pégalos con ⌘V.'}
           </p>
         )}
         {box && <div className="marquee" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}

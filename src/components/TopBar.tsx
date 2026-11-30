@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Coffee, Download, Globe, Redo2, Settings, Undo2 } from 'lucide-react';
+import { Coffee, Download, Globe, House, Redo2, Settings, Undo2 } from 'lucide-react';
+import { openHome } from './HomeScreen';
+import { saveNow } from '../lib/project';
 import { openSettings } from './SettingsDialog';
 import { openLanguagePicker } from './LanguagePicker';
 import { useLang } from '../i18n';
@@ -56,6 +58,11 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
         <div className="logo-dot">◆</div> Leo
       </div>
       <div className="row" style={{ flex: 'none', gap: 2, marginLeft: 12 }}>
+        {!compact && (
+          <button className="icon-btn" title="Inicio: editar otro vídeo o foto, tus proyectos" data-testid="go-home" onClick={() => void saveNow().finally(openHome)}>
+            <House size={17} />
+          </button>
+        )}
         <button className="icon-btn" title="Deshacer (⌘Z)" disabled={!canUndo} onClick={undo}>
           <Undo2 size={17} />
         </button>
@@ -83,7 +90,7 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
           if (f) setSettings({ width: f.w, height: f.h });
         }}
       >
-        {orig && <option value={-2}>{compact ? 'Original' : `Original del vídeo · ${orig.width}×${orig.height}`}</option>}
+        {orig && <option value={-2}>{compact ? 'Original' : settings.mode === 'photo' ? `Original de la foto · ${orig.width}×${orig.height}` : `Original del vídeo · ${orig.width}×${orig.height}`}</option>}
         {current === -1 && <option value={-1}>{compact ? `${settings.width}×${settings.height}` : `Personalizado · ${settings.width}×${settings.height}`}</option>}
         {FORMATS.map((f, i) => (
           <option key={f.label} value={i}>

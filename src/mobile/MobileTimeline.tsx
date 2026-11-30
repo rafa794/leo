@@ -1,4 +1,5 @@
 import Joints from '../components/Joints';
+import { compoundThumbAt } from '../lib/timeline';
 import TimeReadout from '../components/TimeReadout';
 import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { Plus, Volume2, VolumeX } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { player } from '../lib/player';
 import { formatTime } from '../lib/util';
-import { isMediaClip, type Clip, type MediaClip, type Track } from '../types';
+import { isMediaClip, type Clip, type KeyClip, type MediaClip, type Track } from '../types';
 import { buzz } from '../components/Preview';
 import ContextMenu, { type MenuState } from '../components/ContextMenu';
 import { keyMenuItems } from '../components/keyMenu';
@@ -251,6 +252,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         // the left edge follows the finger; the main track closes any gap when you let go
         const patch: Record<string, number> = { duration: o.duration - d, start: o.start + d };
         if (isMediaClip(o)) patch.trimStart = o.trimStart + d * speed;
+        else if (o.type === 'text') patch.trimStart = (o.trimStart ?? 0) + d; // its keyframes stay on the same moments
         useEditor.setState({ clips: s.clips.map((c) => (c.id === o.id ? ({ ...c, ...patch } as Clip) : c)) });
         player.showAt(o.start + d + 1e-4); // the preview shows the frame where it starts
       }
@@ -273,7 +275,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   };
 
   /* ---- keyframe diamonds of the selected clip: tap = go there + its menu (curve, delete), drag = move it ---- */
-  const startKey = (e: React.PointerEvent, clip: MediaClip, t: number) => {
+  const startKey = (e: React.PointerEvent, clip: KeyClip, t: number) => {
     e.stopPropagation(); // not a press on the clip, not a swipe of the timeline
     e.preventDefault();
     const st = useEditor.getState();
@@ -282,13 +284,13 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     const target = e.currentTarget as HTMLElement;
     let from = t;
     let moved = false;
-    const lo = clip.trimStart;
-    const hi = clip.trimStart + clip.duration * clip.speed - 1e-3;
+    const lo = clip.trimStart ?? 0;
+    const hi = (clip.trimStart ?? 0) + clip.duration * ((clip as MediaClip).speed ?? 1) - 1e-3;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < 6) return;
       if (!moved) useEditor.getState().checkpoint();
       moved = true;
-      const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as MediaClip | undefined;
+      const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as KeyClip | undefined;
       if (!cur) return;
       let tl = timelineTime(cur, t) + (ev.clientX - x0) / zoom;
       tl = Math.round(tl * fps) / fps; // whole frames
@@ -303,7 +305,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       player.showAt(null);
-      const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as MediaClip | undefined;
+      const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as KeyClip | undefined;
       if (!cur) return;
       player.seek(timelineTime(cur, from) + 1e-4); // the playhead goes to the diamond
       if (moved) return;
@@ -314,7 +316,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
   };
-  const keyMarks = (clip: MediaClip, sel: boolean) => {
+  const keyMarks = (clip: KeyClip, sel: boolean) => {
     const times = visibleKeyTimes(clip);
     const out: React.ReactNode[] = [];
     let lastX = -Infinity;
@@ -498,6 +500,19 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
           })}
         </div>
       );
+    } else if (clip.type === 'compound' && clip.compound && clip.compound.kind !== 'audio') {
+      // a clip combinado: the pictures of what's inside it along its own time
+      const tw = h * (16 / 10);
+      const n = Math.max(1, Math.ceil(w / tw));
+      const c = clip as MediaClip;
+      body = (
+        <div className="mt-thumbs">
+          {Array.from({ length: Math.min(n, 60) }, (_, i) => {
+            const src = compoundThumbAt(c.compound!, c.trimStart + ((i * tw) / zoom) * c.speed, mediaById);
+            return src ? <img key={i} src={src} style={{ width: tw }} alt="" draggable={false} /> : <span key={i} className="thumb-gap" style={{ width: tw }} />;
+          })}
+        </div>
+      );
     } else if (m) body = <span className="mt-label" translate="no">{m.name}</span>;
     return (
       <div
@@ -511,7 +526,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       >
         {body}
         {clip.type !== 'text' && h >= ROW_H.main && <span className="mt-dur">{clip.duration.toFixed(1)}s</span>}
-        {isMediaClip(clip) && clip.keyframes ? <div className={`mt-kfs ${sel ? 'on' : ''}`}>{keyMarks(clip, sel)}</div> : null}
+        {(isMediaClip(clip) || clip.type === 'text') && clip.keyframes ? <div className={`mt-kfs ${sel ? 'on' : ''}`}>{keyMarks(clip as KeyClip, sel)}</div> : null}
         {sel && (
           <>
             <div className="mt-handle l" onPointerDown={(e) => startTrim(e, clip, 'l')} />

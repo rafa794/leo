@@ -1,4 +1,4 @@
-import type { TextAnim, TextClip, TextStyle } from '../types';
+import type { TextAnim, TextClip, TextDeco, TextStyle } from '../types';
 
 /**
  * Catalog of the text looks: "Estilos" (quick colour sets), "Efectos", "Burbujas", "Animaciones" and "Plantillas"
@@ -9,34 +9,83 @@ import type { TextAnim, TextClip, TextStyle } from '../types';
 export interface TextEffect {
   id: string;
   name: string;
-  /** what the effect sets when picked (colours it needs) */
+  /** group in the lists ("Tendencias" shows the `trending` ones of every group) */
+  cat: string;
+  trending?: boolean;
+  /** how it is drawn (lib/textDraw.ts); default = id */
+  algo?: string;
+  /** what the effect sets when picked (its colours) */
   patch?: Partial<TextStyle>;
   /** the effect uses effectColor (its colour can be changed) */
   color?: boolean;
 }
 
+export const EFFECT_CATS = ['Tendencias', 'Clásica', 'Brillo', 'Metal', 'Con textura', 'Cómic', 'Colores'];
+
+const BLACK = '#000000';
+const E = (id: string, name: string, cat: string, patch: Partial<TextStyle>, extra: Partial<TextEffect> = {}): TextEffect => ({ id, name, cat, patch, ...extra });
+
 export const TEXT_EFFECTS: TextEffect[] = [
-  { id: 'outline2', name: 'Doble borde', color: true, patch: { effectColor: '#ffffff', strokeWidth: 0.12, strokeColor: '#000000' } },
-  { id: 'neon', name: 'Neón', patch: { color: '#22d3ee', strokeWidth: 0 } },
-  { id: 'hollow', name: 'Solo borde', patch: { strokeWidth: 0 } },
-  { id: 'extrude', name: '3D', color: true, patch: { effectColor: '#7c2d12', color: '#facc15', strokeWidth: 0.06, strokeColor: '#000000' } },
-  { id: 'longshadow', name: 'Sombra larga', color: true, patch: { effectColor: '#000000' } },
-  { id: 'hardshadow', name: 'Sombra cómic', color: true, patch: { effectColor: '#ef4444', strokeWidth: 0.1, strokeColor: '#000000' } },
-  { id: 'softshadow', name: 'Sombra suave', patch: {} },
-  { id: 'gradient', name: 'Degradado', color: true, patch: { color: '#f472b6', effectColor: '#8b5cf6', strokeWidth: 0 } },
-  { id: 'gold', name: 'Oro', patch: { strokeWidth: 0.08, strokeColor: '#3b2500' } },
-  { id: 'chrome', name: 'Cromo', patch: { strokeWidth: 0.08, strokeColor: '#111111' } },
-  { id: 'fire', name: 'Fuego', patch: { strokeWidth: 0.06, strokeColor: '#450a0a' } },
-  { id: 'ice', name: 'Hielo', patch: { strokeWidth: 0.06, strokeColor: '#082f49' } },
-  { id: 'glitch', name: 'Glitch', patch: { strokeWidth: 0 } },
-  { id: 'retro', name: 'Retro', color: true, patch: { effectColor: '#ec4899', color: '#fde047', strokeWidth: 0 } },
-  { id: 'split', name: 'Dos tonos', color: true, patch: { color: '#ffffff', effectColor: '#facc15' } },
-  { id: 'highlight', name: 'Resaltado', color: true, patch: { effectColor: '#facc15', color: '#111111', strokeWidth: 0, shadow: false } },
-  { id: 'box', name: 'Caja por línea', color: true, patch: { effectColor: '#ffffff', color: '#111111', strokeWidth: 0, shadow: false } },
-  { id: 'brush', name: 'Pincel', color: true, patch: { effectColor: '#facc15', color: '#111111', strokeWidth: 0, shadow: false } },
-  { id: 'tape', name: 'Cinta', color: true, patch: { effectColor: '#ef4444', color: '#ffffff', strokeWidth: 0, shadow: false } },
-  { id: 'glowline', name: 'Contorno brillante', patch: { strokeColor: '#a855f7', strokeWidth: 0.1, color: '#ffffff' } },
+  // Clásica
+  E('outline', 'Contorno', 'Clásica', { color: '#ffffff', strokeColor: BLACK, strokeWidth: 0.14 }, { algo: '' }),
+  E('outline2', 'Doble borde', 'Clásica', { effectColor: '#facc15', strokeWidth: 0.12, strokeColor: BLACK, color: '#ffffff' }, { color: true, trending: true }),
+  E('outline2w', 'Doble borde blanco', 'Clásica', { effectColor: '#ffffff', strokeWidth: 0.12, strokeColor: BLACK, color: '#ef4444' }, { algo: 'outline2', color: true }),
+  E('triple', 'Triple borde', 'Clásica', { color: '#ffffff', strokeColor: '#ef4444', effectColor: '#facc15', strokeWidth: 0.1 }, { color: true }),
+  E('softshadow', 'Sombra suave', 'Clásica', {}),
+  E('longshadow', 'Sombra larga', 'Clásica', { effectColor: BLACK }, { color: true }),
+  E('extrude', '3D', 'Clásica', { effectColor: '#7c2d12', color: '#facc15', strokeWidth: 0.06, strokeColor: BLACK }, { color: true, trending: true }),
+  E('hollow', 'Solo borde', 'Clásica', { strokeWidth: 0 }),
+  E('split', 'Dos tonos', 'Clásica', { color: '#ffffff', effectColor: '#facc15' }, { color: true }),
+  E('box', 'Caja por línea', 'Clásica', { effectColor: '#ffffff', color: '#111111', strokeWidth: 0, shadow: false }, { color: true }),
+  E('highlight', 'Resaltado', 'Clásica', { effectColor: '#facc15', color: '#111111', strokeWidth: 0, shadow: false }, { color: true }),
+  // Brillo
+  E('neon', 'Neón', 'Brillo', { color: '#22d3ee', strokeWidth: 0 }, { trending: true }),
+  E('neon-pink', 'Neón rosa', 'Brillo', { color: '#f472b6', strokeWidth: 0 }, { algo: 'neon' }),
+  E('neon-green', 'Neón verde', 'Brillo', { color: '#4ade80', strokeWidth: 0 }, { algo: 'neon' }),
+  E('neon-purple', 'Neón morado', 'Brillo', { color: '#c084fc', strokeWidth: 0 }, { algo: 'neon' }),
+  E('glowline', 'Contorno brillante', 'Brillo', { strokeColor: '#a855f7', strokeWidth: 0.1, color: '#ffffff' }),
+  E('aura', 'Aura', 'Brillo', { color: '#ffffff', strokeWidth: 0, glow: 0.9, glowColor: '#fde047' }, { algo: '' }),
+  E('sparkle', 'Chispas', 'Brillo', { color: '#ffffff', effectColor: '#fde047', strokeWidth: 0.06, strokeColor: BLACK }, { color: true, trending: true }),
+  E('shine', 'Destello', 'Brillo', { color: '#fde047', strokeWidth: 0.06, strokeColor: '#78350f' }),
+  // Metal
+  E('gold', 'Oro', 'Metal', { strokeWidth: 0.08, strokeColor: '#3b2500' }, { trending: true }),
+  E('chrome', 'Cromo', 'Metal', { strokeWidth: 0.08, strokeColor: '#111111' }),
+  E('silver', 'Plata', 'Metal', { strokeWidth: 0.06, strokeColor: '#27272a' }),
+  E('bronze', 'Bronce', 'Metal', { strokeWidth: 0.06, strokeColor: '#3f1d0b' }),
+  E('rosegold', 'Oro rosa', 'Metal', { strokeWidth: 0.06, strokeColor: '#4c1d1d' }),
+  // Con textura
+  E('brush', 'Pincel', 'Con textura', { effectColor: '#facc15', color: '#111111', strokeWidth: 0, shadow: false }, { color: true, trending: true }),
+  E('tape', 'Cinta', 'Con textura', { effectColor: '#ef4444', color: '#ffffff', strokeWidth: 0, shadow: false }, { color: true }),
+  E('torn', 'Papel', 'Con textura', { effectColor: '#f5f0e6', color: '#111111', strokeWidth: 0, shadow: false }, { color: true }),
+  E('splash', 'Salpicadura', 'Con textura', { color: '#ffffff', effectColor: '#ec4899', strokeWidth: 0.1, strokeColor: BLACK }, { color: true, trending: true }),
+  E('halftone', 'Puntos', 'Con textura', { effectColor: '#ef4444', color: '#ffffff', strokeWidth: 0.1, strokeColor: BLACK }, { color: true }),
+  E('grunge', 'Desgastado', 'Con textura', { color: '#ffffff', strokeWidth: 0 }),
+  E('scanline', 'Líneas', 'Con textura', { color: '#22d3ee', strokeWidth: 0 }),
+  E('candy', 'Caramelo', 'Con textura', { color: '#f472b6', effectColor: '#ffffff', strokeWidth: 0.08, strokeColor: '#831843' }, { color: true }),
+  E('glitch', 'Glitch', 'Con textura', { color: '#ffffff', strokeWidth: 0 }, { trending: true }),
+  // Cómic
+  E('burst', 'Explosión', 'Cómic', { color: '#ffffff', effectColor: '#ef4444', strokeWidth: 0.1, strokeColor: BLACK }, { color: true, trending: true }),
+  E('sticker', 'Pegatina', 'Cómic', { color: '#111111', effectColor: '#ffffff', strokeWidth: 0 }, { color: true, trending: true }),
+  E('hardshadow', 'Sombra cómic', 'Cómic', { effectColor: '#ef4444', strokeWidth: 0.1, strokeColor: BLACK }, { color: true }),
+  E('hardshadow-blue', 'Sombra azul', 'Cómic', { effectColor: '#2563eb', color: '#ffffff', strokeWidth: 0.12, strokeColor: BLACK }, { algo: 'hardshadow', color: true }),
+  E('retro', 'Retro', 'Cómic', { effectColor: '#ec4899', color: '#fde047', strokeWidth: 0 }, { color: true }),
+  E('pixel', 'Píxel', 'Cómic', { color: '#a3e635', effectColor: '#166534', strokeWidth: 0 }, { color: true }),
+  E('emboss', 'Relieve', 'Cómic', { color: '#9ca3af', strokeWidth: 0 }),
+  E('hearts', 'Corazones', 'Cómic', { color: '#ffffff', effectColor: '#f43f5e', strokeWidth: 0.1, strokeColor: '#be123c' }, { color: true, trending: true }),
+  // Colores
+  E('gradient', 'Degradado', 'Colores', { color: '#f472b6', effectColor: '#8b5cf6', strokeWidth: 0 }, { color: true }),
+  E('sunset', 'Atardecer', 'Colores', { color: '#fde047', effectColor: '#f43f5e', strokeWidth: 0 }, { algo: 'gradient', color: true }),
+  E('ocean', 'Océano', 'Colores', { color: '#67e8f9', effectColor: '#2563eb', strokeWidth: 0 }, { algo: 'gradient', color: true }),
+  E('rainbow', 'Arcoíris', 'Colores', { strokeWidth: 0.08, strokeColor: '#111111' }, { trending: true }),
+  E('fire', 'Fuego', 'Colores', { strokeWidth: 0.06, strokeColor: '#450a0a' }, { trending: true }),
+  E('ice', 'Hielo', 'Colores', { strokeWidth: 0.06, strokeColor: '#082f49' }),
 ];
+
+const effectById = new Map(TEXT_EFFECTS.map((e) => [e.id, e]));
+export const effectInfo = (id?: string) => (id ? effectById.get(id) : undefined);
+/** How an effect is drawn (presets share drawings: "Neón rosa" is "neon"). Unknown ids draw as themselves. */
+export const effectAlgo = (id?: string) => (id ? (effectById.get(id)?.algo ?? id) : '');
+export const effectsIn = (cat: string) => TEXT_EFFECTS.filter((e) => (cat === 'Tendencias' ? e.trending : e.cat === cat));
 
 export interface Bubble {
   id: string;
@@ -61,6 +110,22 @@ export const BUBBLES: Bubble[] = [
   { id: 'arrow', name: 'Flecha', color: '#22c55e' },
   { id: 'heart', name: 'Corazón', color: '#f43f5e' },
   { id: 'star', name: 'Estrella', color: '#facc15' },
+  { id: 'speech-r', name: 'Bocadillo derecho', color: '#ffffff' },
+  { id: 'speech-sq', name: 'Bocadillo cuadrado', color: '#ffffff' },
+  { id: 'chat', name: 'Mensaje enviado', color: '#3b82f6' },
+  { id: 'chat-l', name: 'Mensaje recibido', color: '#e5e7eb' },
+  { id: 'oval-plain', name: 'Óvalo', color: '#ffffff' },
+  { id: 'roundrect', name: 'Rectángulo redondeado', color: '#ffffff' },
+  { id: 'whisper', name: 'Susurro', color: '#ffffff' },
+  { id: 'cloud', name: 'Nube', color: '#ffffff' },
+  { id: 'burst2', name: 'Explosión', color: '#ef4444' },
+  { id: 'badge', name: 'Insignia', color: '#facc15' },
+  { id: 'hexagon', name: 'Hexágono', color: '#8b5cf6' },
+  { id: 'ticket', name: 'Entrada', color: '#fde68a' },
+  { id: 'lower', name: 'Rótulo', color: '#111827' },
+  { id: 'stamp', name: 'Sello', color: '#dc2626' },
+  { id: 'sticker', name: 'Pegatina', color: '#ffffff' },
+  { id: 'arrow-l', name: 'Flecha izquierda', color: '#22c55e' },
 ];
 
 /** Is this colour light (dark text reads better on it)? */
@@ -275,42 +340,112 @@ export const SWATCHES = ['#ffffff', '#d4d4d8', '#71717a', '#27272a', '#000000', 
 
 export interface TextTemplate {
   name: string;
+  cat: string;
+  trending?: boolean;
   text: string;
   style: Partial<TextStyle>;
   anim?: TextClip['anim'];
 }
 
-const T = (name: string, text: string, style: Partial<TextStyle>, anim?: TextClip['anim']): TextTemplate => ({ name, text, style: { ...NO_FX, shadow: false, ...style }, anim });
+export const TEMPLATE_CATS = ['Tendencias', 'Títulos', 'Redes sociales', 'Noticias', 'Cómic', 'Celebración', 'Elegante', 'Neón', 'Retro', 'Bocadillos', 'Subtítulos'];
+
+const T = (name: string, cat: string, text: string, style: Partial<TextStyle>, anim?: TextClip['anim'], trending = false): TextTemplate => ({
+  // a template replaces the whole look (not just some of it)
+  name,
+  cat,
+  trending,
+  text,
+  style: { ...NO_FX, shadow: false, deco: undefined, curve: 0, letterSpacing: 0, rotation: 0, case: undefined, underline: false, italic: false, ...style },
+  anim,
+});
+/** a sticker next to the text: anchored on the text's box (−1…1), offset and size in font sizes */
+const D = (file: string, ax: number, ay: number, dx: number, dy: number, size: number, r = 0, front = false): TextDeco => ({ file, ax, ay, dx, dy, s: size, r, front });
+const TRENDING = true;
 
 export const TEXT_TEMPLATES: TextTemplate[] = [
-  T('Básico', 'Escribe aquí', { fontFamily: 'Montserrat', strokeWidth: 0.12, strokeColor: '#000000', shadow: true }),
-  T('¡Wow!', '¡WOW!', { fontFamily: 'Anton', color: '#facc15', strokeWidth: 0.12, strokeColor: '#000000', uppercase: true, fontSize: 0.14, effect: 'hardshadow', effectColor: '#ef4444' }, { in: { id: 'pop', dur: 0.4 }, loop: { id: 'pulse', dur: 0.8 } }),
-  T('Viral', 'VIRAL', { fontFamily: 'Bebas Neue', color: '#ffffff', strokeWidth: 0.08, strokeColor: '#000000', fontSize: 0.15, effect: 'outline2', effectColor: '#facc15', rotation: -4 }, { in: { id: 'elastic', dur: 0.6 } }),
-  T('Fuego', 'FINAL', { fontFamily: 'Luckiest Guy', fontSize: 0.13, effect: 'fire', strokeWidth: 0.06, strokeColor: '#450a0a' }, { in: { id: 'shrink', dur: 0.4 }, loop: { id: 'shake', dur: 1 } }),
-  T('Neón', 'NEÓN', { fontFamily: 'Monoton', color: '#f472b6', fontSize: 0.11, effect: 'neon', strokeWidth: 0 }, { in: { id: 'flicker', dur: 0.8 }, loop: { id: 'glow', dur: 1.6 } }),
-  T('Titular', 'TITULAR DEL DÍA', { fontFamily: 'Oswald', color: '#ffffff', fontSize: 0.075, bold: true, background: '#e11d48', bgOpacity: 1, bgRadius: 0.1, strokeWidth: 0 }, { in: { id: 'wipe', dur: 0.5 } }),
-  T('Pregunta', '¿Y tú qué opinas?', { fontFamily: 'Poppins', color: '#111111', fontSize: 0.05, effect: 'box', effectColor: '#ffffff', strokeWidth: 0 }, { in: { id: 'up', dur: 0.4 } }),
-  T('Resaltado', 'Momento clave', { fontFamily: 'Kaushan Script', color: '#111111', fontSize: 0.08, effect: 'highlight', effectColor: '#a3e635', strokeWidth: 0 }, { in: { id: 'wipe', dur: 0.6 } }),
-  T('Cine', 'CINEMATIC', { fontFamily: 'Cinzel', color: '#f5f5f4', fontSize: 0.08, letterSpacing: 0.35, bold: false, strokeWidth: 0, shadow: true, shadowBlur: 0.4, shadowDist: 0 }, { in: { id: 'blur', dur: 1 }, out: { id: 'fade', dur: 0.8 } }),
-  T('Oro', 'CAMPEONES', { fontFamily: 'Alfa Slab One', fontSize: 0.1, effect: 'gold', strokeWidth: 0.08, strokeColor: '#3b2500' }, { in: { id: 'grow', dur: 0.5 }, loop: { id: 'glow', dur: 2 } }),
-  T('Cromo', 'METAL', { fontFamily: 'Black Ops One', fontSize: 0.12, effect: 'chrome', strokeWidth: 0.08, strokeColor: '#111111' }, { in: { id: 'spin', dur: 0.6 } }),
-  T('3D', 'POP!', { fontFamily: 'Titan One', color: '#facc15', fontSize: 0.14, effect: 'extrude', effectColor: '#9a3412', strokeWidth: 0.06, strokeColor: '#000000' }, { in: { id: 'bounce', dur: 0.8 } }),
-  T('Retro', 'RETRO 80', { fontFamily: 'Audiowide', fontSize: 0.1, color: '#fde047', effect: 'retro', effectColor: '#ec4899', strokeWidth: 0 }, { in: { id: 'right', dur: 0.5 } }),
-  T('Glitch', 'GLITCH', { fontFamily: 'Rubik Mono One', fontSize: 0.09, color: '#ffffff', effect: 'glitch', strokeWidth: 0 }, { in: { id: 'flicker', dur: 0.5 }, loop: { id: 'shake', dur: 0.6 } }),
-  T('Bocadillo', '¡Hola!', { fontFamily: 'Bangers', color: '#111111', fontSize: 0.09, bubble: 'speech', bubbleColor: '#ffffff', strokeWidth: 0 }, { in: { id: 'pop', dur: 0.35 } }),
-  T('¡Bam!', 'BAM!', { fontFamily: 'Bangers', color: '#dc2626', fontSize: 0.1, bubble: 'shout', bubbleColor: '#fde047', strokeWidth: 0.06, strokeColor: '#ffffff' }, { in: { id: 'elastic', dur: 0.6 }, loop: { id: 'shake', dur: 0.8 } }),
-  T('Pensando', 'Mmm…', { fontFamily: 'Chewy', color: '#111111', fontSize: 0.08, bubble: 'thought', bubbleColor: '#ffffff', strokeWidth: 0 }, { in: { id: 'grow', dur: 0.5 }, loop: { id: 'float', dur: 2 } }),
-  T('Nota', 'No olvides suscribirte', { fontFamily: 'Caveat', color: '#1f2937', fontSize: 0.07, bubble: 'note', bubbleColor: '#fde68a', strokeWidth: 0, rotation: -3 }, { in: { id: 'drop', dur: 0.8 } }),
-  T('Papel', 'Recuerdos', { fontFamily: 'Special Elite', color: '#292524', fontSize: 0.07, bubble: 'paper', bubbleColor: '#f5f0e6', strokeWidth: 0 }, { in: { id: 'typewriter', dur: 1.2 } }),
-  T('Etiqueta', 'OFERTA', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.07, bubble: 'tag', bubbleColor: '#f97316', strokeWidth: 0 }, { in: { id: 'left', dur: 0.4 }, loop: { id: 'swing', dur: 1.6 } }),
-  T('Banda', 'GRAN FINAL', { fontFamily: 'Russo One', color: '#ffffff', fontSize: 0.07, bubble: 'ribbon', bubbleColor: '#dc2626', strokeWidth: 0 }, { in: { id: 'stretch', dur: 0.5 } }),
-  T('Pincel', 'Vlog diario', { fontFamily: 'Permanent Marker', color: '#111111', fontSize: 0.08, effect: 'brush', effectColor: '#facc15', strokeWidth: 0 }, { in: { id: 'wipe', dur: 0.5 } }),
-  T('Cinta', 'NUEVO', { fontFamily: 'Staatliches', color: '#ffffff', fontSize: 0.09, effect: 'tape', effectColor: '#ef4444', strokeWidth: 0, rotation: -5 }, { in: { id: 'right', dur: 0.4 } }),
-  T('Elegante', 'Feliz aniversario', { fontFamily: 'Great Vibes', color: '#fef3c7', fontSize: 0.1, strokeWidth: 0, shadow: true, shadowBlur: 0.3, shadowDist: 0.03, glow: 0.3, glowColor: '#fbbf24' }, { in: { id: 'letters', dur: 1.4 } }),
-  T('Script', 'Summer', { fontFamily: 'Pacifico', color: '#ffffff', fontSize: 0.11, effect: 'gradient', effectColor: '#fb7185', strokeWidth: 0 }, { in: { id: 'letters', dur: 1 }, loop: { id: 'wave', dur: 1.6 } }),
-  T('Pixel', 'GAME OVER', { fontFamily: 'Press Start 2P', color: '#a3e635', fontSize: 0.05, strokeWidth: 0, effect: 'hardshadow', effectColor: '#166534' }, { in: { id: 'typewriter', dur: 0.8 }, loop: { id: 'blink', dur: 1 } }),
-  T('Subtítulo', 'Así se dice en el vídeo', { fontFamily: 'Inter', color: '#ffffff', fontSize: 0.05, strokeWidth: 0, background: '#000000', bgOpacity: 0.65, bgRadius: 0.25, y: 0.82 }, { in: { id: 'words', dur: 0.8 } }),
-  T('Hielo', 'FRESCO', { fontFamily: 'Teko', fontSize: 0.14, effect: 'ice', strokeWidth: 0.06, strokeColor: '#082f49' }, { in: { id: 'blur', dur: 0.6 } }),
-  T('Cómic', 'ZAS!', { fontFamily: 'Luckiest Guy', color: '#ffffff', fontSize: 0.13, effect: 'hardshadow', effectColor: '#2563eb', strokeWidth: 0.12, strokeColor: '#000000', rotation: 6 }, { in: { id: 'pop', dur: 0.3 }, loop: { id: 'jelly', dur: 0.8 } }),
-  T('Dos tonos', 'DOBLE', { fontFamily: 'Dela Gothic One', fontSize: 0.11, effect: 'split', color: '#ffffff', effectColor: '#22d3ee', strokeWidth: 0 }, { in: { id: 'up', dur: 0.4 } }),
+  // Títulos
+  T('Básico', 'Títulos', 'Escribe aquí', { fontFamily: 'Montserrat', strokeWidth: 0.12, strokeColor: '#000000', shadow: true }),
+  T('¡Wow!', 'Títulos', '¡WOW!', { fontFamily: 'Anton', color: '#facc15', strokeWidth: 0.12, strokeColor: '#000000', uppercase: true, fontSize: 0.14, effect: 'hardshadow', effectColor: '#ef4444' }, { in: { id: 'pop', dur: 0.4 }, loop: { id: 'pulse', dur: 0.8 } }, TRENDING),
+  T('Viral', 'Títulos', 'VIRAL', { fontFamily: 'Bebas Neue', color: '#ffffff', strokeWidth: 0.08, strokeColor: '#000000', fontSize: 0.15, effect: 'outline2', effectColor: '#facc15', rotation: -4 }, { in: { id: 'elastic', dur: 0.6 } }, TRENDING),
+  T('Fuego', 'Títulos', 'FINAL', { fontFamily: 'Luckiest Guy', fontSize: 0.13, effect: 'fire', strokeWidth: 0.06, strokeColor: '#450a0a', deco: [D('fire.png', -1, 0, -0.55, -0.1, 1.1, -10)] }, { in: { id: 'shrink', dur: 0.4 }, loop: { id: 'shake', dur: 1 } }, TRENDING),
+  T('Titular', 'Títulos', 'TITULAR DEL DÍA', { fontFamily: 'Oswald', color: '#ffffff', fontSize: 0.075, bold: true, background: '#e11d48', bgOpacity: 1, bgRadius: 0.1, strokeWidth: 0 }, { in: { id: 'wipe', dur: 0.5 } }),
+  T('Cine', 'Títulos', 'CINEMATIC', { fontFamily: 'Cinzel', color: '#f5f5f4', fontSize: 0.08, letterSpacing: 0.35, bold: false, strokeWidth: 0, shadow: true, shadowBlur: 0.4, shadowDist: 0 }, { in: { id: 'blur', dur: 1 }, out: { id: 'fade', dur: 0.8 } }, TRENDING),
+  T('Capítulo', 'Títulos', 'CAPÍTULO 1', { fontFamily: 'Cinzel', color: '#ffffff', fontSize: 0.06, letterSpacing: 0.5, bold: true, strokeWidth: 0, underline: true }, { in: { id: 'letters', dur: 1.2 }, out: { id: 'fade', dur: 0.6 } }),
+  T('Episodio', 'Títulos', 'EPISODIO 01', { fontFamily: 'Teko', color: '#ffffff', fontSize: 0.12, strokeWidth: 0, effect: 'split', effectColor: '#22d3ee' }, { in: { id: 'right', dur: 0.5 } }),
+  T('Mi vlog', 'Títulos', 'MI VLOG', { fontFamily: 'Rubik', color: '#ffffff', fontSize: 0.15, bold: true, strokeWidth: 0, effect: 'sticker', effectColor: '#f472b6', rotation: -3 }, { in: { id: 'pop', dur: 0.4 }, loop: { id: 'float', dur: 2 } }, TRENDING),
+  T('Top 5', 'Títulos', 'TOP 5', { fontFamily: 'Anton', color: '#ffffff', fontSize: 0.16, strokeWidth: 0.08, strokeColor: '#000000', effect: 'extrude', effectColor: '#dc2626', deco: [D('hundred-points.png', 1, -1, 0.35, 0.1, 0.8, 12, true)] }, { in: { id: 'bounce', dur: 0.8 } }),
+  T('Tutorial', 'Títulos', 'TUTORIAL', { fontFamily: 'Archivo Black', color: '#111111', fontSize: 0.08, effect: 'highlight', effectColor: '#22d3ee', strokeWidth: 0 }, { in: { id: 'wipe', dur: 0.5 } }),
+  T('3D', 'Títulos', 'POP!', { fontFamily: 'Titan One', color: '#facc15', fontSize: 0.14, effect: 'extrude', effectColor: '#9a3412', strokeWidth: 0.06, strokeColor: '#000000' }, { in: { id: 'bounce', dur: 0.8 } }),
+  T('Oro', 'Títulos', 'CAMPEONES', { fontFamily: 'Alfa Slab One', fontSize: 0.1, effect: 'gold', strokeWidth: 0.08, strokeColor: '#3b2500', deco: [D('trophy.png', 0, -1, 0, -0.75, 1.2)] }, { in: { id: 'grow', dur: 0.5 }, loop: { id: 'glow', dur: 2 } }, TRENDING),
+  T('Cromo', 'Títulos', 'METAL', { fontFamily: 'Black Ops One', fontSize: 0.12, effect: 'chrome', strokeWidth: 0.08, strokeColor: '#111111' }, { in: { id: 'spin', dur: 0.6 } }),
+  // Redes sociales
+  T('Suscríbete', 'Redes sociales', 'SUSCRÍBETE', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.065, bubble: 'pill', bubbleColor: '#dc2626', strokeWidth: 0, deco: [D('backhand-index-pointing-right.png', -1, 0, -0.9, 0.05, 1.1, 0, true)] }, { in: { id: 'pop', dur: 0.4 }, loop: { id: 'pulse', dur: 1 } }, TRENDING),
+  T('Dale like', 'Redes sociales', 'DALE LIKE', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.065, bubble: 'pill', bubbleColor: '#2563eb', strokeWidth: 0, deco: [D('thumbs-up.png', -1, 0, -0.85, 0, 1.2, -12, true)] }, { in: { id: 'left', dur: 0.4 }, loop: { id: 'jump', dur: 1.2 } }, TRENDING),
+  T('Comenta', 'Redes sociales', 'COMENTA', { fontFamily: 'Poppins', bold: true, color: '#111111', fontSize: 0.065, bubble: 'speech', bubbleColor: '#ffffff', strokeWidth: 0, deco: [D('index-pointing-at-the-viewer.png', 1, 1, 0.5, 0.3, 1.1, 0, true)] }, { in: { id: 'pop', dur: 0.35 } }),
+  T('Comparte', 'Redes sociales', 'COMPARTE', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.065, bubble: 'pill', bubbleColor: '#16a34a', strokeWidth: 0, deco: [D('rocket.png', 1, 0, 0.85, -0.1, 1.1, 0, true)] }, { in: { id: 'right', dur: 0.4 } }),
+  T('Sígueme', 'Redes sociales', 'SÍGUEME', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.065, bubble: 'pill', bubbleColor: '#db2777', strokeWidth: 0, deco: [D('red-heart.png', 1, -1, 0.2, 0.05, 0.9, 15, true)] }, { in: { id: 'elastic', dur: 0.6 }, loop: { id: 'pulse', dur: 0.9 } }, TRENDING),
+  T('Link en bio', 'Redes sociales', 'LINK EN LA BIO', { fontFamily: 'Poppins', bold: true, color: '#111111', fontSize: 0.06, effect: 'box', effectColor: '#ffffff', strokeWidth: 0, deco: [D('backhand-index-pointing-right.png', -1, 0, -0.85, 0, 1, 0, true)] }, { in: { id: 'up', dur: 0.4 } }),
+  T('Nuevo vídeo', 'Redes sociales', 'NUEVO VÍDEO', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.07, bubble: 'tag', bubbleColor: '#f97316', strokeWidth: 0, deco: [D('sparkles.png', 1, -1, 0.3, 0, 0.9, 0, true)] }, { in: { id: 'left', dur: 0.4 } }),
+  T('Etiqueta', 'Redes sociales', 'OFERTA', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.07, bubble: 'tag', bubbleColor: '#f97316', strokeWidth: 0 }, { in: { id: 'left', dur: 0.4 }, loop: { id: 'swing', dur: 1.6 } }),
+  T('Pregunta', 'Redes sociales', '¿Y tú qué opinas?', { fontFamily: 'Poppins', color: '#111111', fontSize: 0.05, effect: 'box', effectColor: '#ffffff', strokeWidth: 0, deco: [D('thinking-face.png', 1, -1, 0.3, -0.2, 1, 0, true)] }, { in: { id: 'up', dur: 0.4 } }),
+  // Noticias
+  T('Última hora', 'Noticias', 'ÚLTIMA HORA', { fontFamily: 'Oswald', bold: true, color: '#ffffff', fontSize: 0.06, background: '#dc2626', bgOpacity: 1, bgRadius: 0, strokeWidth: 0, y: 0.8, rotation: 0 }, { in: { id: 'wipe', dur: 0.5 }, out: { id: 'wipe', dur: 0.4 } }, TRENDING),
+  T('Breaking', 'Noticias', 'BREAKING NEWS', { fontFamily: 'Bebas Neue', color: '#ffffff', fontSize: 0.08, bubble: 'ribbon', bubbleColor: '#b91c1c', strokeWidth: 0, y: 0.78 }, { in: { id: 'right', dur: 0.5 } }),
+  T('Nombre', 'Noticias', 'Nombre Apellido', { fontFamily: 'Inter', bold: true, color: '#ffffff', fontSize: 0.05, background: '#000000', bgOpacity: 0.75, bgRadius: 0.1, strokeWidth: 0, x: 0.3, y: 0.86, align: 'left' }, { in: { id: 'wipe', dur: 0.5 }, out: { id: 'fade', dur: 0.4 } }),
+  T('Rótulo', 'Noticias', 'Lugar · Fecha', { fontFamily: 'Inter', color: '#111111', fontSize: 0.045, background: '#ffffff', bgOpacity: 1, bgRadius: 0.2, strokeWidth: 0, x: 0.3, y: 0.9 }, { in: { id: 'up', dur: 0.4 } }),
+  T('Dato', 'Noticias', 'DATO CURIOSO', { fontFamily: 'Archivo Black', color: '#111111', fontSize: 0.07, effect: 'box', effectColor: '#facc15', strokeWidth: 0, deco: [D('face-with-monocle.png', 1, -1, 0.35, -0.1, 1.1, 10, true)] }, { in: { id: 'pop', dur: 0.4 } }),
+  T('Verificado', 'Noticias', 'VERIFICADO', { fontFamily: 'Archivo Black', color: '#ffffff', fontSize: 0.065, bubble: 'pill', bubbleColor: '#16a34a', strokeWidth: 0, deco: [D('check-mark-button.png', -1, 0, -0.8, 0, 1, 0, true)] }, { in: { id: 'grow', dur: 0.4 } }),
+  T('Falso', 'Noticias', 'FALSO', { fontFamily: 'Black Ops One', color: '#ffffff', fontSize: 0.09, bubble: 'rect', bubbleColor: '#dc2626', strokeWidth: 0, rotation: -8, deco: [D('cross-mark.png', 1, -1, 0.2, -0.1, 1, 0, true)] }, { in: { id: 'shrink', dur: 0.3 }, loop: { id: 'shake', dur: 0.8 } }),
+  // Cómic
+  T('¡Bam!', 'Cómic', 'BAM!', { fontFamily: 'Bangers', color: '#dc2626', fontSize: 0.1, bubble: 'shout', bubbleColor: '#fde047', strokeWidth: 0.06, strokeColor: '#ffffff' }, { in: { id: 'elastic', dur: 0.6 }, loop: { id: 'shake', dur: 0.8 } }, TRENDING),
+  T('Cómic', 'Cómic', 'ZAS!', { fontFamily: 'Luckiest Guy', color: '#ffffff', fontSize: 0.13, effect: 'hardshadow', effectColor: '#2563eb', strokeWidth: 0.12, strokeColor: '#000000', rotation: 6 }, { in: { id: 'pop', dur: 0.3 }, loop: { id: 'jelly', dur: 0.8 } }),
+  T('Boom', 'Cómic', 'BOOM!', { fontFamily: 'Bangers', color: '#ffffff', fontSize: 0.12, effect: 'burst', effectColor: '#f97316', strokeWidth: 0.1, strokeColor: '#000000', deco: [D('collision.png', 1, -1, 0.3, 0, 1.1, 0, true)] }, { in: { id: 'shrink', dur: 0.35 }, loop: { id: 'shake', dur: 0.7 } }, TRENDING),
+  T('¿Qué?', 'Cómic', '¿¡QUÉ!?', { fontFamily: 'Luckiest Guy', color: '#facc15', fontSize: 0.13, effect: 'hardshadow', effectColor: '#000000', strokeWidth: 0.1, strokeColor: '#000000', deco: [D('exploding-head.png', 0, -1, 0, -0.75, 1.3)] }, { in: { id: 'pop', dur: 0.3 }, loop: { id: 'shake', dur: 0.6 } }, TRENDING),
+  T('Jajaja', 'Cómic', 'JAJAJA', { fontFamily: 'Bangers', color: '#facc15', fontSize: 0.13, strokeWidth: 0.1, strokeColor: '#000000', deco: [D('face-with-tears-of-joy.png', 1, 0, 0.7, 0, 1.2, 12, true)] }, { in: { id: 'words', dur: 0.5 }, loop: { id: 'jelly', dur: 0.6 } }),
+  T('Atención', 'Cómic', 'ATENCIÓN', { fontFamily: 'Black Ops One', color: '#ffffff', fontSize: 0.1, effect: 'sticker', effectColor: '#111111', strokeWidth: 0, deco: [D('megaphone.png', -1, 0, -0.75, -0.2, 1.4, -15, true)] }, { in: { id: 'pop', dur: 0.3 }, loop: { id: 'shake', dur: 0.8 } }, TRENDING),
+  T('Huh', 'Cómic', 'HUH?!', { fontFamily: 'Luckiest Guy', color: '#ffffff', fontSize: 0.13, strokeWidth: 0.12, strokeColor: '#000000', deco: [D('thinking-face.png', 0, -1, 0, -0.8, 1.3)] }, { in: { id: 'drop', dur: 0.6 } }),
+  T('Glitch', 'Cómic', 'GLITCH', { fontFamily: 'Rubik Mono One', fontSize: 0.09, color: '#ffffff', effect: 'glitch', strokeWidth: 0 }, { in: { id: 'flicker', dur: 0.5 }, loop: { id: 'shake', dur: 0.6 } }),
+  // Celebración
+  T('Cumpleaños', 'Celebración', '¡Feliz cumpleaños!', { fontFamily: 'Pacifico', color: '#fde047', fontSize: 0.09, effect: 'gradient', effectColor: '#f472b6', strokeWidth: 0, deco: [D('party-popper.png', -1, -1, -0.3, -0.1, 1.2, -10, true), D('confetti-ball.png', 1, -1, 0.3, -0.1, 1, 10, true)] }, { in: { id: 'letters', dur: 1 }, loop: { id: 'wave', dur: 1.6 } }, TRENDING),
+  T('Récord', 'Celebración', '¡NUEVO RÉCORD!', { fontFamily: 'Luckiest Guy', fontSize: 0.09, effect: 'fire', strokeWidth: 0.06, strokeColor: '#450a0a', deco: [D('sports-medal.png', 0, -1, 0, -0.7, 1.2)] }, { in: { id: 'grow', dur: 0.5 }, loop: { id: 'pulse', dur: 0.9 } }),
+  T('Gracias', 'Celebración', 'Gracias', { fontFamily: 'Great Vibes', color: '#ffffff', fontSize: 0.12, strokeWidth: 0, glow: 0.6, glowColor: '#fbbf24', deco: [D('folded-hands.png', 1, 0, 0.6, 0, 1, 0, true)] }, { in: { id: 'letters', dur: 1.2 } }),
+  T('Fiesta', 'Celebración', 'FIESTA', { fontFamily: 'Monoton', color: '#f472b6', fontSize: 0.1, effect: 'neon', strokeWidth: 0, deco: [D('partying-face.png', 1, -1, 0.3, -0.1, 1.1, 10, true)] }, { in: { id: 'flicker', dur: 0.8 }, loop: { id: 'rainbow', dur: 3 } }),
+  T('Elegante', 'Celebración', 'Feliz aniversario', { fontFamily: 'Great Vibes', color: '#fef3c7', fontSize: 0.1, strokeWidth: 0, shadow: true, shadowBlur: 0.3, shadowDist: 0.03, glow: 0.3, glowColor: '#fbbf24' }, { in: { id: 'letters', dur: 1.4 } }),
+  T('Corazón', 'Celebración', 'Te quiero', { fontFamily: 'Pacifico', color: '#ffffff', fontSize: 0.07, bubble: 'heart', bubbleColor: '#f43f5e', strokeWidth: 0 }, { in: { id: 'elastic', dur: 0.7 }, loop: { id: 'pulse', dur: 0.8 } }),
+  // Elegante
+  T('Script', 'Elegante', 'Summer', { fontFamily: 'Pacifico', color: '#ffffff', fontSize: 0.11, effect: 'gradient', effectColor: '#fb7185', strokeWidth: 0 }, { in: { id: 'letters', dur: 1 }, loop: { id: 'wave', dur: 1.6 } }),
+  T('Rose', 'Elegante', 'Rose', { fontFamily: 'Playfair Display', color: '#ffffff', fontSize: 0.14, bold: false, effect: 'rosegold', strokeWidth: 0, shadow: true, shadowBlur: 0.3 }, { in: { id: 'blur', dur: 1 } }, TRENDING),
+  T('Boda', 'Elegante', 'Nuestra boda', { fontFamily: 'Great Vibes', color: '#ffffff', fontSize: 0.11, strokeWidth: 0, glow: 0.4, glowColor: '#ffffff' }, { in: { id: 'fade', dur: 1.2 }, out: { id: 'fade', dur: 1 } }),
+  T('Minimal', 'Elegante', 'minimal', { fontFamily: 'Montserrat', bold: false, color: '#ffffff', fontSize: 0.06, letterSpacing: 0.45, case: 'lower', strokeWidth: 0 }, { in: { id: 'blur', dur: 0.8 }, out: { id: 'blur', dur: 0.6 } }),
+  T('Revista', 'Elegante', 'EDITORIAL', { fontFamily: 'Bodoni Moda', color: '#ffffff', fontSize: 0.1, bold: true, italic: true, letterSpacing: 0.08, strokeWidth: 0, shadow: true }, { in: { id: 'up', dur: 0.6 } }),
+  T('Papel', 'Elegante', 'Recuerdos', { fontFamily: 'Special Elite', color: '#292524', fontSize: 0.07, bubble: 'paper', bubbleColor: '#f5f0e6', strokeWidth: 0 }, { in: { id: 'typewriter', dur: 1.2 } }),
+  // Neón
+  T('Neón', 'Neón', 'NEÓN', { fontFamily: 'Monoton', color: '#f472b6', fontSize: 0.11, effect: 'neon', strokeWidth: 0 }, { in: { id: 'flicker', dur: 0.8 }, loop: { id: 'glow', dur: 1.6 } }, TRENDING),
+  T('Abierto', 'Neón', 'OPEN', { fontFamily: 'Audiowide', color: '#4ade80', fontSize: 0.12, effect: 'neon-green', strokeWidth: 0 }, { in: { id: 'flicker', dur: 1 }, loop: { id: 'blink', dur: 2 } }),
+  T('Ciber', 'Neón', 'CYBER', { fontFamily: 'Orbitron', color: '#22d3ee', fontSize: 0.11, bold: true, effect: 'scanline', strokeWidth: 0, glow: 0.5, glowColor: '#22d3ee' }, { in: { id: 'flicker', dur: 0.6 }, loop: { id: 'glow', dur: 1.2 } }),
+  T('Morado', 'Neón', 'NIGHT', { fontFamily: 'Righteous', color: '#c084fc', fontSize: 0.12, effect: 'neon-purple', strokeWidth: 0 }, { in: { id: 'fade', dur: 0.8 }, loop: { id: 'glow', dur: 2 } }),
+  T('Hielo', 'Neón', 'FRESCO', { fontFamily: 'Teko', fontSize: 0.14, effect: 'ice', strokeWidth: 0.06, strokeColor: '#082f49' }, { in: { id: 'blur', dur: 0.6 } }),
+  // Retro
+  T('Retro', 'Retro', 'RETRO 80', { fontFamily: 'Audiowide', fontSize: 0.1, color: '#fde047', effect: 'retro', effectColor: '#ec4899', strokeWidth: 0 }, { in: { id: 'right', dur: 0.5 } }),
+  T('Pixel', 'Retro', 'GAME OVER', { fontFamily: 'Press Start 2P', color: '#a3e635', fontSize: 0.05, strokeWidth: 0, effect: 'pixel', effectColor: '#166534' }, { in: { id: 'typewriter', dur: 0.8 }, loop: { id: 'blink', dur: 1 } }, TRENDING),
+  T('Synthwave', 'Retro', 'SYNTHWAVE', { fontFamily: 'Faster One', color: '#fde047', fontSize: 0.1, effect: 'sunset', effectColor: '#ec4899', strokeWidth: 0, glow: 0.4, glowColor: '#ec4899' }, { in: { id: 'stretch', dur: 0.5 } }),
+  T('Arcade', 'Retro', 'PLAYER 1', { fontFamily: 'Press Start 2P', color: '#ffffff', fontSize: 0.045, strokeWidth: 0, effect: 'hardshadow', effectColor: '#2563eb' }, { in: { id: 'typewriter', dur: 0.6 } }),
+  T('Vintage', 'Retro', 'Vintage', { fontFamily: 'Special Elite', color: '#292524', fontSize: 0.08, effect: 'torn', effectColor: '#f5f0e6', strokeWidth: 0 }, { in: { id: 'typewriter', dur: 1 } }),
+  T('Dos tonos', 'Retro', 'DOBLE', { fontFamily: 'Dela Gothic One', fontSize: 0.11, effect: 'split', color: '#ffffff', effectColor: '#22d3ee', strokeWidth: 0 }, { in: { id: 'up', dur: 0.4 } }),
+  // Bocadillos
+  T('Bocadillo', 'Bocadillos', '¡Hola!', { fontFamily: 'Bangers', color: '#111111', fontSize: 0.09, bubble: 'speech', bubbleColor: '#ffffff', strokeWidth: 0 }, { in: { id: 'pop', dur: 0.35 } }, TRENDING),
+  T('Pensando', 'Bocadillos', 'Mmm…', { fontFamily: 'Chewy', color: '#111111', fontSize: 0.08, bubble: 'thought', bubbleColor: '#ffffff', strokeWidth: 0 }, { in: { id: 'grow', dur: 0.5 }, loop: { id: 'float', dur: 2 } }),
+  T('Nota', 'Bocadillos', 'No olvides suscribirte', { fontFamily: 'Caveat', color: '#1f2937', fontSize: 0.07, bubble: 'note', bubbleColor: '#fde68a', strokeWidth: 0, rotation: -3 }, { in: { id: 'drop', dur: 0.8 } }),
+  T('Estrella', 'Bocadillos', '¡WOW!', { fontFamily: 'Luckiest Guy', color: '#7c2d12', fontSize: 0.07, bubble: 'star', bubbleColor: '#facc15', strokeWidth: 0 }, { in: { id: 'spin', dur: 0.6 }, loop: { id: 'pulse', dur: 1 } }),
+  T('Banda', 'Bocadillos', 'GRAN FINAL', { fontFamily: 'Russo One', color: '#ffffff', fontSize: 0.07, bubble: 'ribbon', bubbleColor: '#dc2626', strokeWidth: 0 }, { in: { id: 'stretch', dur: 0.5 } }),
+  T('Pincel', 'Bocadillos', 'Vlog diario', { fontFamily: 'Permanent Marker', color: '#111111', fontSize: 0.08, effect: 'brush', effectColor: '#facc15', strokeWidth: 0 }, { in: { id: 'wipe', dur: 0.5 } }),
+  T('Cinta', 'Bocadillos', 'NUEVO', { fontFamily: 'Staatliches', color: '#ffffff', fontSize: 0.09, effect: 'tape', effectColor: '#ef4444', strokeWidth: 0, rotation: -5 }, { in: { id: 'right', dur: 0.4 } }),
+  T('Resaltado', 'Bocadillos', 'Momento clave', { fontFamily: 'Kaushan Script', color: '#111111', fontSize: 0.08, effect: 'highlight', effectColor: '#a3e635', strokeWidth: 0 }, { in: { id: 'wipe', dur: 0.6 } }),
+  // Subtítulos
+  T('Subtítulo', 'Subtítulos', 'Así se dice en el vídeo', { fontFamily: 'Inter', color: '#ffffff', fontSize: 0.05, strokeWidth: 0, background: '#000000', bgOpacity: 0.65, bgRadius: 0.25, y: 0.82 }, { in: { id: 'words', dur: 0.8 } }),
+  T('Karaoke', 'Subtítulos', 'Cada palabra a su tiempo', { fontFamily: 'Montserrat', bold: true, color: '#ffffff', fontSize: 0.055, strokeWidth: 0.16, strokeColor: '#000000', case: 'upper', y: 0.78 }, { in: { id: 'words', dur: 1.2 } }, TRENDING),
+  T('Amarillo', 'Subtítulos', 'Subtítulo amarillo', { fontFamily: 'Montserrat', bold: true, color: '#facc15', fontSize: 0.055, strokeWidth: 0.16, strokeColor: '#000000', y: 0.8 }, { in: { id: 'pop', dur: 0.2 } }),
+  T('Caja blanca', 'Subtítulos', 'Texto en caja blanca', { fontFamily: 'Poppins', bold: true, color: '#111111', fontSize: 0.05, effect: 'box', effectColor: '#ffffff', strokeWidth: 0, y: 0.8 }, { in: { id: 'up', dur: 0.3 } }),
+  T('Deportivo', 'Subtítulos', 'ASÍ SE JUEGA', { fontFamily: 'Anton', color: '#ffffff', fontSize: 0.065, strokeWidth: 0.2, strokeColor: '#0ea5c4', y: 0.8 }, { in: { id: 'pop', dur: 0.2 } }),
 ];
+export const templatesIn = (cat: string) => TEXT_TEMPLATES.filter((t) => (cat === 'Tendencias' ? t.trending : t.cat === cat));

@@ -2,6 +2,7 @@ import { prefs } from '../store/prefs';
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input } from 'mediabunny';
 import type { MediaItem, MediaKind } from '../types';
 import { uid, withTimeout } from './util';
+import { isAnimated } from './animatedImage';
 
 
 const THUMB_COUNT = 12;
@@ -165,8 +166,10 @@ export async function importFile(file: File): Promise<MediaItem> {
 
   if (kind === 'image') {
     const img = await loadImage(url);
+    const animated = await isAnimated(file);
     return {
       ...base,
+      ...(animated ? { animated: true } : {}),
       duration: Math.max(0.5, prefs().imageSeconds || 5), // Configuración → Duración de las fotos
       width: img.naturalWidth,
       height: img.naturalHeight,
