@@ -251,7 +251,7 @@ function SubTabs<T extends string>({ tabs, value, onChange }: { tabs: [T, string
 
 /* =================== Vídeo =================== */
 
-const BLENDS: [BlendMode, string][] = [
+export const BLENDS: [BlendMode, string][] = [
   ['source-over', 'Normal'],
   ['multiply', 'Multiplicar'],
   ['screen', 'Trama'],
@@ -616,7 +616,7 @@ function StabilizeGroup({ clip }: { clip: MediaClip }) {
   );
 }
 
-function stripKeys(c: MediaClip, paths: string[]) {
+export function stripKeys(c: MediaClip, paths: string[]) {
   if (!c.keyframes) return undefined;
   const kf = { ...c.keyframes };
   paths.forEach((p) => delete kf[p]);
@@ -624,7 +624,7 @@ function stripKeys(c: MediaClip, paths: string[]) {
 }
 const prefixed = (c: MediaClip, prefix: string) => Object.keys(c.keyframes ?? {}).filter((p) => p.startsWith(prefix));
 
-function VideoBackground({ clip }: { clip: MediaClip }) {
+export function VideoBackground({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
   const [segState, setSegState] = useState(segmenterState());
   const [segPct, setSegPct] = useState(segmenterProgress());
@@ -722,7 +722,7 @@ const MASKS: [MaskShape | 'none', string, string][] = [
 ];
 const MASK_PATHS = ['mask.x', 'mask.y', 'mask.w', 'mask.h', 'mask.rotation', 'mask.feather', 'mask.round'];
 
-function VideoMask({ clip }: { clip: MediaClip }) {
+export function VideoMask({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
   const m = clip.mask;
   // while this panel is open, the viewer edits the mask (drag, resize, turn) instead of the clip
@@ -1058,7 +1058,7 @@ const HSL_COLORS: [string, string, string][] = [
 const HSL_PATHS = HSL_BANDS.flatMap((b) => ['H', 'S', 'L'].map((x) => `adjust.hsl.${b}${x}`));
 const ADJ_PATHS = ADJ.map(([k]) => `adjust.${k}`);
 
-function AdjustTab({ clip }: { clip: MediaClip }) {
+export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode }) {
   const store = useEditor.getState();
   const applyToAll = () => {
     const st = useEditor.getState();
@@ -1082,6 +1082,7 @@ function AdjustTab({ clip }: { clip: MediaClip }) {
     setLastQuick(id);
   };
   const hslBand = HSL_COLORS[band];
+  const photoMode = useEditor((s) => s.settings.mode === 'photo');
   return (
     <>
       <div className="quick-adjust" data-testid="quick-adjust">
@@ -1097,7 +1098,7 @@ function AdjustTab({ clip }: { clip: MediaClip }) {
           <Prop key={k} clip={clip} path={`adjust.${k}`} label={label} min={min} max={max} />
         ))}
         <p className="hint" style={{ margin: 0 }}>
-          Doble clic en un control lo devuelve a 0. Cada uno tiene su ◆ para cambiar el color a lo largo del clip (por ejemplo, cuando se pone el sol).
+          {photoMode ? 'Doble clic en un control lo devuelve a 0.' : 'Doble clic en un control lo devuelve a 0. Cada uno tiene su ◆ para cambiar el color a lo largo del clip (por ejemplo, cuando se pone el sol).'}
         </p>
       </Group>
       <Group
@@ -1117,11 +1118,14 @@ function AdjustTab({ clip }: { clip: MediaClip }) {
         <Prop key={`${hslBand[0]}S`} clip={clip} path={`adjust.hsl.${hslBand[0]}S`} label="Saturación" min={-100} max={100} />
         <Prop key={`${hslBand[0]}L`} clip={clip} path={`adjust.hsl.${hslBand[0]}L`} label="Luminosidad" min={-100} max={100} />
       </Group>
-      <div className="btn-row">
-        <button className="btn small" onClick={applyToAll} title="Copia este color (ajustes y filtro) a todos los clips de vídeo">
-          Aplicar a todo
-        </button>
-      </div>
+      {extra}
+      {!photoMode && (
+        <div className="btn-row">
+          <button className="btn small" onClick={applyToAll} title="Copia este color (ajustes y filtro) a todos los clips de vídeo">
+            Aplicar a todo
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -1174,7 +1178,7 @@ function applyLookToAll(clip: MediaClip, what: 'lut' | 'effect') {
 }
 
 let lastFilterCat = 0;
-function FiltersTab({ clip }: { clip: MediaClip }) {
+export function FiltersTab({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
   const [, force] = useState(0);
   useEffect(() => onLutsChange(() => force((n) => n + 1)), []);
@@ -1243,14 +1247,17 @@ function FiltersTab({ clip }: { clip: MediaClip }) {
 }
 
 let lastEffectCat = 0;
-function EffectsTab({ clip }: { clip: MediaClip }) {
+export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: string; skip?: string }) {
   const store = useEditor.getState();
   const [cat, setCat] = useState(lastEffectCat);
   lastEffectCat = cat;
   const base = useLookBase(clip);
   const fx = clip.effect;
   const def = effectDef(fx?.id);
-  const groups: [string, string[]][] = [...EFFECT_GROUPS, ['Todos', EFFECTS.map((e) => e.id)]];
+  // the photo editor shows "Artístico" on its own (only) and the rest without it (skip)
+  const groups: [string, string[]][] = only
+    ? EFFECT_GROUPS.filter(([g]) => g === only)
+    : [...EFFECT_GROUPS.filter(([g]) => g !== skip), ['Todos', EFFECTS.map((e) => e.id).filter((id) => !skip || !EFFECT_GROUPS.find(([g]) => g === skip)?.[1].includes(id))]];
   const c = Math.min(cat, groups.length - 1);
   const thumb = (id: string) => (base ? lookThumb(base.canvas, base.key, { effect: { id, intensity: effectDef(id)!.intensity, speed: 1 } }) : undefined);
   // play a bit of the clip so the effect is seen moving
@@ -1271,7 +1278,7 @@ function EffectsTab({ clip }: { clip: MediaClip }) {
   };
   return (
     <>
-      <div className="chips look-cats">
+      <div className="chips look-cats" hidden={groups.length < 2}>
         {groups.map(([label], i) => (
           <button key={label} className={`chip ${i === c ? 'active' : ''}`} onClick={() => setCat(i)}>
             {label}

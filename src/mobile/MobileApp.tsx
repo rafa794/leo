@@ -267,6 +267,14 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const editTools = [common[3], common[4], ...(canPaste ? [pasteTool] : []), common[1], common[2]];
   const clipTools0: Tool[] = !sel
     ? []
+    : sel.type === 'text' && sel.style.shape
+      ? [
+          { id: 'edit-shape', label: 'Forma', icon: <Pencil size={22} />, run: () => setSheet({ kind: 'text', title: 'Forma' }) },
+          { id: 'shape-anim', label: 'Animación', icon: <Sparkles size={22} />, run: () => setSheet({ kind: 'text', title: 'Animaciones', tab: 'anim' }) },
+          { id: 'shape-track', label: 'Seguimiento', icon: <Crosshair size={22} />, run: () => setSheet({ kind: 'text', title: 'Seguimiento', tab: 'track' }) },
+          common[0],
+          ...editTools,
+        ]
     : sel.type === 'text'
       ? [
           { id: 'edit-text', label: 'Editar', icon: <Pencil size={22} />, run: () => setSheet({ kind: 'text', title: 'Texto' }) },

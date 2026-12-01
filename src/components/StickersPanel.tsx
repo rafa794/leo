@@ -8,6 +8,8 @@ import {
 } from '../lib/stickerStore';
 import { DESIGN_SUBS, DESIGNS, designReady, renderDesign, type Design } from '../lib/stickerDesigns';
 import { t } from '../i18n';
+import { useEditor } from '../store/editor';
+import { isLineKind, newShapeStyle, SHAPES, shapePath, type ShapeDef } from '../lib/shapes';
 
 /**
  * Stickers, like a store: Mis stickers · Recientes · the ones drawn by code (Rebajas y tienda · Fechas especiales ·
@@ -25,6 +27,56 @@ const drag = (payload: LibraryDragPayload) => (e: React.DragEvent) => {
   e.dataTransfer.setData(LIBRARY_DRAG_TYPE, JSON.stringify(payload));
   e.dataTransfer.effectAllowed = 'copy';
 };
+
+/** an editable vector shape: a picture of its outline (drawn once) */
+const shapeIcons = new Map<string, string>();
+function shapeIcon(d: ShapeDef) {
+  let url = shapeIcons.get(d.kind);
+  if (!url) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 96;
+    const g = cv.getContext('2d')!;
+    g.translate(48, 48);
+    g.strokeStyle = '#e5e5e5';
+    g.fillStyle = '#e5e5e5';
+    g.lineWidth = 4;
+    g.lineJoin = 'round';
+    const k = 60 / Math.max(d.shape.w, d.shape.h || 0.001);
+    if (isLineKind(d.kind)) {
+      g.beginPath();
+      g.moveTo(-30, 0);
+      g.lineTo(d.kind === 'arrow' ? 22 : 30, 0);
+      g.stroke();
+      if (d.kind === 'arrow') {
+        g.beginPath();
+        g.moveTo(32, 0);
+        g.lineTo(18, -9);
+        g.lineTo(18, 9);
+        g.closePath();
+        g.fill();
+      }
+    } else g.stroke(shapePath(d.shape, d.shape.w * k, d.shape.h * k));
+    url = cv.toDataURL();
+    shapeIcons.set(d.kind, url);
+  }
+  return url;
+}
+function ShapeTiles() {
+  const add = (d: ShapeDef) => useEditor.getState().addText(t(d.name), newShapeStyle(d.kind), undefined, false);
+  return (
+    <>
+      <div className="sticker-grid shapes" data-testid="vector-shapes">
+        {SHAPES.map((d) => (
+          <button key={d.kind} className="sticker shape-tile" title={d.name} data-shape={d.kind} onClick={() => add(d)}>
+            <img src={shapeIcon(d)} alt={d.name} draggable={false} />
+          </button>
+        ))}
+      </div>
+      <p className="hint">Formas editables: cambia su tamaño, relleno, trazo, terminaciones y sombra a la derecha, con fotogramas clave y animaciones como un texto.</p>
+      <div className="sticker-sep" />
+    </>
+  );
+}
 
 function StoreTile({ item }: { item: CatItem }) {
   const busy = useStickerBusy((s) => s.busy[item.id]);
@@ -280,6 +332,7 @@ export default function StickersPanel() {
             <>
               {section === 'recent' && !items.length && !designs.length && !q && <p className="hint">Los que uses aparecerán aquí.</p>}
               {q && catalog && !items.length && !designs.length && <p className="hint">Nada con ese nombre.</p>}
+              {section === 'formas' && !q && <ShapeTiles />}
               {designs.length > 0 && (
                 <div className="sticker-grid designs">
                   {designs.map((d) => (

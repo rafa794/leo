@@ -7,5 +7,7 @@ the architecture, commands, tests, release process and known traps. **Read it be
 Short version:
 - Talk to the maintainer in Spanish; code and docs in English; UI text in Spanish first + `src/i18n/{en,fr,pt}.json`.
 - Tracks are ordered top → bottom and the top one is in front; keep both timelines in that order.
-- Before finishing: `npx tsc --noEmit -p .`, `npm test`, `npm run test:app`, then rebuild the app (`npm run mac:build`).
+- While developing: `npx tsc --noEmit -p .` after changes (+ a unit test now and then). Only before a release:
+  `npm test`, `npm run test:app`, then rebuild the app (`npm run mac:build`). Publish only when the maintainer asks.
+- Ask multiple-choice questions before big features, then build all of it.
 - Never commit secrets or signing keys, and never reference the maintainer's employer or work accounts.

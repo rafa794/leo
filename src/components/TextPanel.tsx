@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Search, Trash2 } from 'lucide-react';
 import { DEFAULT_TEXT_STYLE, useEditor } from '../store/editor';
-import { EFFECT_CATS, effectInfo, effectsIn, TEMPLATE_CATS, templatesIn, TEXT_EFFECTS, TEXT_TEMPLATES, type TextTemplate } from '../lib/textStyles';
+import { EFFECT_CATS, effectInfo, effectLabel, effectsIn, TEMPLATE_CATS, templatesIn, TEXT_EFFECTS, TEXT_TEMPLATES, type TextTemplate } from '../lib/textStyles';
 import { deletePreset, useTextFavs } from '../lib/textPresets';
 import { textThumb, useFontTick } from './textThumbs';
 import { effectThumb, previewAnim, templateThumb, Tile } from './TextEditor';
@@ -140,15 +140,15 @@ export default function TextPanel() {
           )}
           {section === 'effects' && (
             <div className="te-grid">
-              {(q ? TEXT_EFFECTS.filter((e) => t(e.name).toLowerCase().includes(q.toLowerCase())) : effectsIn(effectCat)).map((e) => (
-                <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={e.name} img={effectThumb(e.id)} onClick={() => addEffect(e.id)} />
+              {(q ? TEXT_EFFECTS.filter((e) => effectLabel(e, t).toLowerCase().includes(q.toLowerCase())) : effectsIn(effectCat)).map((e) => (
+                <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={effectLabel(e, t)} img={effectThumb(e.id)} onClick={() => addEffect(e.id)} />
               ))}
             </div>
           )}
           {section === 'templates' && (
             <div className="te-grid wide">
-              {(q ? TEXT_TEMPLATES.filter((p) => (t(p.name) + ' ' + t(p.text)).toLowerCase().includes(q.toLowerCase())) : templatesIn(templateCat)).map((p) => (
-                <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide img={templateThumb(p)} label={p.name} onClick={() => addTemplate(p)} />
+              {(q ? TEXT_TEMPLATES.filter((p) => (t(p.label ?? p.name) + ' ' + t(p.text)).toLowerCase().includes(q.toLowerCase())) : templatesIn(templateCat)).map((p) => (
+                <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide img={templateThumb(p)} label={p.label ?? p.name} onClick={() => addTemplate(p)} />
               ))}
             </div>
           )}
@@ -192,14 +192,14 @@ function Mine({ which }: { which: 'favs' | 'presets' }) {
       {templates.length > 0 && (
         <div className="te-grid wide">
           {templates.map((p) => (
-            <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide img={templateThumb(p)} label={p.name} onClick={() => addTemplate(p)} />
+            <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide img={templateThumb(p)} label={p.label ?? p.name} onClick={() => addTemplate(p)} />
           ))}
         </div>
       )}
       {effects.length > 0 && (
         <div className="te-grid">
           {effects.map((e) => (
-            <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={e.name} img={effectThumb(e.id)} onClick={() => addEffect(e.id)} />
+            <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={effectLabel(e, t)} img={effectThumb(e.id)} onClick={() => addEffect(e.id)} />
           ))}
         </div>
       )}

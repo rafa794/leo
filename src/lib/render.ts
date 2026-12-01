@@ -9,6 +9,8 @@ import { colorPass, needsColorPass } from './gl';
 import { stabAt } from './stabilize';
 import { UPSCALE_FROM, upscalePass } from './upscale';
 import { prefs } from '../store/prefs';
+import { enterInner, frameBack, frameFront, innerPath, mapHits } from './frames';
+import { drawTexture } from './textures';
 
 export interface FrameSource {
   image: CanvasImageSource;
@@ -66,10 +68,21 @@ export function renderFrame(
   path = '',
 ): HitBox[] {
   const { time, tracks, clips, settings, getSource, pool } = input;
-  const hits: HitBox[] = [];
+  let hits: HitBox[] = [];
   ctx.save();
-  if (path || settings.bgStyle === 'transparent') ctx.clearRect(0, 0, W, H);
-  else {
+  // "Marcos" (photos): the frame first, then everything else drawn smaller inside it
+  const frame = !path && settings.frame ? settings.frame : null;
+  let inner: ReturnType<typeof frameBack> | null = null;
+  if (frame) {
+    ctx.clearRect(0, 0, W, H);
+    inner = frameBack(ctx, W, H, frame);
+    innerPath(ctx, inner);
+    ctx.clip();
+    enterInner(ctx, W, H, inner);
+  }
+  if (path || settings.bgStyle === 'transparent') {
+    if (!frame) ctx.clearRect(0, 0, W, H);
+  } else {
     ctx.fillStyle = settings.background;
     ctx.fillRect(0, 0, W, H);
     if (settings.bgStyle === 'blur') drawBlurredBackground(ctx, W, H, input);
@@ -155,7 +168,13 @@ export function renderFrame(
       }
     }
   }
+  // "Texturas" (photos): light leaks, dust, paper… over the picture and its layers
+  if (!path && settings.texture) drawTexture(ctx, W, H, settings.texture);
   ctx.restore();
+  if (frame && inner) {
+    frameFront(ctx, W, H, frame, inner);
+    hits = mapHits(hits, W, H, inner);
+  }
   return hits;
 }
 

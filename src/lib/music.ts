@@ -11,7 +11,8 @@ import type { AudioResult } from './library';
 
 export interface Track {
   id: string;
-  /** source: i Incompetech · a Audionautix · j Josh Woodward · x Internet Archive (live) */
+  /** source: i Incompetech · a Audionautix · j Josh Woodward · e Jamendo · w Wikimedia Commons · o OpenGameArt ·
+   *  x Internet Archive (selected artists + Musopen in the catalog, the rest live) */
   s: string;
   t: string;
   a: string;
@@ -36,6 +37,12 @@ export interface Track {
   r?: number;
   /** extra search words */
   k: string;
+  /** lead instruments heard in the audio (scripts/music-analyze.mjs), loudest first */
+  ld?: string[];
+  /** a solo: one instrument carries the piece (analysed) */
+  so?: 0 | 1;
+  /** listened to by the analyser */
+  ai?: 1;
 }
 
 export const MUSIC_CATS: [string, string][] = [
@@ -131,6 +138,24 @@ const SOURCE: Record<string, { name: string; base: string; page?: (t: Track) => 
     page: (t) => `https://www.joshwoodward.com/song/${t.p}`,
     credit: (t) => `"${t.t}" by Josh Woodward (joshwoodward.com) — CC BY 4.0`,
   },
+  e: {
+    name: 'jamendo.com',
+    base: 'https://prod-1.storage.jamendo.com/?format=mp32&trackid=',
+    page: (t) => `https://www.jamendo.com/track/${t.p}`,
+    credit: (t) => `"${t.t}" de ${t.a} (jamendo.com/track/${t.p}) — ${t.L === 'cc0' ? 'dominio público' : `CC BY ${t.lv ?? ''}`.trim()}`,
+  },
+  w: {
+    name: 'Wikimedia Commons',
+    base: 'https://upload.wikimedia.org/wikipedia/commons/',
+    page: (t) => `https://commons.wikimedia.org/wiki/${t.p}`,
+    credit: (t) => `"${t.t}" (commons.wikimedia.org/wiki/${t.p}) — ${t.L === 'cc0' ? 'dominio público' : `CC BY ${t.lv ?? ''}`.trim()}`,
+  },
+  o: {
+    name: 'OpenGameArt.org',
+    base: 'https://opengameart.org/sites/default/files/',
+    page: (t) => `https://opengameart.org/content/${t.p}`,
+    credit: (t) => `"${t.t}" de ${t.a} (opengameart.org/content/${t.p}) — ${t.L === 'cc0' ? 'CC0' : `CC BY ${t.lv ?? ''}`.trim()}`,
+  },
   x: {
     name: 'Internet Archive',
     base: 'https://archive.org/download/',
@@ -147,13 +172,13 @@ export function asResult(t: Track): AudioResult {
     id: t.id,
     title: t.t,
     creator: t.a,
-    url: src.base + t.f.split('/').map(encodeURIComponent).join('/'),
+    url: t.s === 'e' ? src.base + t.f : src.base + t.f.split('/').map(encodeURIComponent).join('/'),
     duration: t.d,
     license: t.L === 'cc0' ? 'cc0' : 'by',
     attribution: t.L === 'cc0' ? '' : src.credit(t),
     source: src.name,
     page: src.page?.(t) ?? '',
-    filetype: /\.ogg$/i.test(t.f) ? 'ogg' : 'mp3',
+    filetype: /\.(ogg|oga|opus)$/i.test(t.f) ? 'ogg' : 'mp3',
   };
 }
 
@@ -167,51 +192,247 @@ export interface MusicFilter {
   tempo?: string;
   length?: string;
   instrumental?: boolean;
+  /** the chosen / searched instrument must carry the piece (heard by the analyser), not just appear somewhere */
+  lead?: boolean;
 }
 
-// more words people type for the same thing (Spanish genders / synonyms, English)
-const SYN: Record<string, string> = {
-  epico: 'epica epicas epicos epic', relajante: 'relajada relajado tranquila tranquilo chill calm relax', relajado: 'relajada tranquila tranquilo chill calm',
-  alegre: 'feliz alegria happy contento contenta animada animado', triste: 'tristeza sad melancolica melancolico', tristeza: 'triste sad',
-  oscuro: 'oscura dark sombrio sombria', misterioso: 'misteriosa mystery', intenso: 'intensa energia energetica energetico', divertido: 'divertida graciosa gracioso funny comedia',
-  romantico: 'romantica amor love', inspirador: 'inspiradora motivacion motivadora motivador inspiring', tenso: 'tensa tension',
-  terror: 'miedo horror halloween', humor: 'comedia graciosa funny', navidad: 'navideña navideño christmas villancico', cumple: 'cumpleanos fiesta party birthday',
-  hiphop: 'hip hop rap trap beat beats', electronica: 'electronic edm electro', latina: 'latino latin reggaeton', clasica: 'clasico classical',
-  acustica: 'acustico acoustic', cinematica: 'cine pelicula cinematic trailer', infantil: 'niños ninos kids', gaming: 'juego juegos game 8bit chiptune',
-  deportes: 'deporte gym entrenamiento workout futbol', viajes: 'viaje travel verano', vlog: 'vlog youtube', bateria: 'drums tambor',
-  guitarra: 'guitar', cuerdas: 'violin violines strings orquesta', voz: 'cantada vocal vocals', sintetizador: 'synth sinte',
-};
 const label = (list: [string, string, ...unknown[]][], key: string) => list.find((x) => x[0] === key)?.[1] ?? '';
-const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const hay = new WeakMap<Track, string>();
-/** everything a track can be found by: title, artist, tags and the Spanish names of its categories / moods / instruments */
-function haystack(t: Track, tr: (s: string) => string) {
-  let h = hay.get(t);
-  if (!h) {
+export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+/** singular-ish stem, Spanish and English plurals: trumpets → trumpet, canciones → cancion, guitarras → guitarra */
+const stem = (w: string) => (w.length > 4 && /(ones|ores)$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w);
+
+/**
+ * Words people type → what they mean. Each key is a "concept": an instrument / mood / category key of the lists
+ * above, or `solo`. Spanish, English (and a few French / Portuguese) forms, singular — plurals are stemmed.
+ */
+const CONCEPT_WORDS: Record<string, string> = {
+  // instruments
+  piano: 'piano pianista teclado keys rhodes', guitarra: 'guitarra guitar guitarrista guitare violao', bateria: 'bateria drum drummer percusion percussion tambor',
+  bajo: 'bajo bass contrabajo', sintetizador: 'sintetizador synth synthesizer sinte', cuerdas: 'cuerda string violin violine viola cello chelo violonchelo orquesta orchestra orchestral',
+  metales: 'brass trompeta trumpet trombon trombone tuba trompa horn corneta fanfarria fanfare', saxofon: 'saxofon saxo sax saxophone',
+  flauta: 'flauta flute flautin silbido whistle', ukelele: 'ukelele ukulele uke', campanas: 'campana bell xilofono xylophone glockenspiel marimba celesta carillon',
+  organo: 'organo organ', acordeon: 'acordeon accordion', arpa: 'arpa harp', banjo: 'banjo mandolina mandolin', voz: 'voz vocal vocals cantada cantante singer singing coro choir',
+  solo: 'solo sola unico',
+  // moods
+  alegre: 'alegre feliz alegria happy contento contenta animado animada cheerful upbeat', relajado: 'relajado relajada relajante tranquilo tranquila chill calm calma relax suave',
+  epico: 'epico epica epic heroico heroica', inspirador: 'inspirador inspiradora inspiring motivacion motivador motivadora uplifting', intenso: 'intenso intensa energia energetico energetica energy powerful',
+  groove: 'groove groovy funky', romantico: 'romantico romantica amor love', divertido: 'divertido divertida gracioso graciosa funny comedia',
+  misterioso: 'misterioso misteriosa mystery mysterious', tenso: 'tenso tensa tension suspense', oscuro: 'oscuro oscura dark sombrio', triste: 'triste tristeza sad melancolico melancolica',
+  // categories
+  navidad: 'navidad navideno navidena christmas villancico xmas', cumple: 'cumpleanos cumple fiesta party birthday', terror: 'terror miedo horror halloween',
+  hiphop: 'hiphop hip hop rap trap', electronica: 'electronica electronico electronic edm electro house techno', latina: 'latina latino latin reggaeton salsa cumbia',
+  clasica: 'clasica clasico classical', acustica: 'acustica acustico acoustic', cinematica: 'cine pelicula cinematic trailer', infantil: 'infantil nino kids children',
+  gaming: 'juego videojuego game gaming chiptune 8bit', deportes: 'deporte gym entrenamiento workout futbol sport', viajes: 'viaje travel verano summer', vlog: 'vlog youtube',
+  jazz: 'jazz blues swing', rock: 'rock', pop: 'pop', reggae: 'reggae ska', funk: 'funk soul',
+};
+const CONCEPT = new Map<string, string>();
+for (const [k, words] of Object.entries(CONCEPT_WORDS)) for (const w of words.split(' ')) CONCEPT.set(stem(w), k);
+const INSTRUMENT_KEYS = new Set(INSTRUMENTS.map((x) => x[0]));
+const MOOD_KEYS = new Set(MOODS.map((x) => x[0]));
+const CAT_KEYS = new Set(MUSIC_CATS.map((x) => x[0]));
+
+interface Index {
+  title: Set<string>;
+  artist: Set<string>;
+  tags: Set<string>;
+  /** source instrument words in order (Kevin MacLeod lists the main ones first) */
+  insWords: string[];
+  /** instrument keys in the order the source names them (the first ones are usually the main ones) */
+  order: string[];
+  all: string;
+}
+const idx = new WeakMap<Track, Index>();
+const words = (s: string) => fold(s).split(/[^a-z0-9ñ]+/).filter(Boolean).map(stem);
+function indexOf(t: Track, tr: (s: string) => string): Index {
+  let x = idx.get(t);
+  if (!x) {
     const names = [...t.c.map((c) => label(MUSIC_CATS, c)), ...t.m.map((m) => label(MOODS, m)), ...t.n.map((n) => label(INSTRUMENTS, n))];
-    const syn = [...t.c, ...t.m, ...t.n].map((k) => SYN[k] ?? '').join(' ');
     const lofi = /lo[ -]?fi/i.test(t.k) ? 'lofi' : '';
-    h = fold(`${t.t} ${t.a} ${t.k} ${t.c.join(' ')} ${t.m.join(' ')} ${t.n.join(' ')} ${names.join(' ')} ${names.map(tr).join(' ')} ${syn} ${lofi} ${t.v ? '' : 'instrumental'} ${t.b ? `${t.b}bpm ${t.b} bpm` : ''}`);
-    hay.set(t, h);
+    x = {
+      title: new Set(words(t.t)),
+      artist: new Set(words(t.a)),
+      tags: new Set(words(`${t.k} ${names.join(' ')} ${names.map(tr).join(' ')} ${lofi} ${t.v ? '' : 'instrumental'}`)),
+      insWords: words(t.k),
+      order: [],
+      all: fold(`${t.t} ${t.a} ${t.k}`),
+    };
+    for (const w of x.insWords) {
+      const c = CONCEPT.get(w);
+      if (c && INSTRUMENT_KEYS.has(c) && !x.order.includes(c)) x.order.push(c);
+    }
+    for (const n of t.n) if (!x.order.includes(n)) x.order.push(n);
+    idx.set(t, x);
   }
-  return h;
+  return x;
+}
+
+/** How well a track answers the typed words; -1 = one of the words isn't there at all (every word must match). */
+export function scoreTrack(t: Track, q: string, tr: (s: string) => string = (s) => s, lead = false): number {
+  const qs = words(q);
+  if (!qs.length) return 0;
+  const x = indexOf(t, tr);
+  const wantsSolo = qs.some((w) => CONCEPT.get(w) === 'solo');
+  // a solo: heard by the analyser, or (not analysed yet) a track whose source lists a single instrument
+  const solo = t.ai ? !!t.so : t.n.filter((n) => n !== 'voz').length === 1;
+  let score = 0;
+  for (const w of qs) {
+    const concept = CONCEPT.get(w);
+    if (concept === 'solo') continue;
+    let s = 0;
+    // the word itself and its English form (trompeta → trumpet: most titles are in English)
+    const forms = [w, ...(TO_EN[w] ? words(TO_EN[w]) : [])];
+    if (forms.some((f) => x.title.has(f))) s += 30;
+    else if ([...x.title].some((tw) => forms.some((f) => tw.startsWith(f) && f.length >= 3))) s += 10;
+    if (x.artist.has(w)) s += 8;
+    if (concept && INSTRUMENT_KEYS.has(concept)) {
+      const leadK = t.ld?.indexOf(concept) ?? -1;
+      const rank = x.order.indexOf(concept);
+      // not analysed yet: the first two instruments the source names count as the lead
+      const leads = t.ai ? leadK >= 0 : rank >= 0 && rank < 2;
+      if (leadK === 0) s += 14;
+      else if (leadK > 0) s += 9;
+      // the exact word in the source's instrument list (trumpet ≠ any brass), trompeta → trumpet
+      if (forms.some((e) => x.insWords.includes(e))) s += 6;
+      if (rank >= 0) s += Math.max(1, 5 - rank);
+      if (lead && !leads) return -1;
+      if (wantsSolo && solo && (leadK === 0 || (!t.ai && rank === 0))) s += 10;
+    } else if (concept && (MOOD_KEYS.has(concept) || CAT_KEYS.has(concept))) {
+      if (t.m.includes(concept)) s += 6;
+      if (t.c.includes(concept)) s += 6;
+    }
+    if (!s && x.tags.has(w)) s += 3;
+    if (!s && w.length >= 3 && x.all.includes(w)) s += 1;
+    if (!s) return -1;
+    score += s;
+  }
+  if (wantsSolo) {
+    if (solo) score += 8;
+    else if (!qs.some((w) => x.title.has(w))) return -1;
+  }
+  return score;
 }
 
 export function filterMusic(all: Track[], f: MusicFilter, tr: (s: string) => string = (s) => s): Track[] {
-  const words = fold(f.q).split(/\s+/).filter(Boolean);
   const tempo = TEMPOS.find((x) => x[0] === f.tempo);
   const len = LENGTHS.find((x) => x[0] === f.length);
-  const out = all.filter(
+  const leadOk = (t: Track, k: string) => (t.ai ? !!t.ld?.includes(k) : indexOf(t, tr).order.indexOf(k) in { 0: 1, 1: 1 });
+  const base = all.filter(
     (t) =>
       (!f.cat || t.c.includes(f.cat)) &&
       f.moods.every((m) => t.m.includes(m)) &&
-      f.instruments.every((n) => t.n.includes(n)) &&
+      f.instruments.every((n) => (f.lead ? leadOk(t, n) : t.n.includes(n))) &&
       (!tempo || (t.b >= tempo[2] && t.b <= tempo[3])) &&
       (!len || (t.d >= len[2] && t.d <= len[3])) &&
-      (!f.instrumental || !t.v) &&
-      (!words.length || words.every((w) => haystack(t, tr).includes(w))),
+      (!f.instrumental || !t.v),
   );
-  return out;
+  const q = f.q.trim();
+  if (!q) {
+    // with an instrument filter, the ones where it leads come first
+    if (!f.instruments.length) return base;
+    const rank = (t: Track) => f.instruments.reduce((s, n) => s + (t.ld?.[0] === n ? 3 : t.ld?.includes(n) ? 2 : indexOf(t, tr).order[0] === n ? 1 : 0) + (t.so ? 1 : 0), 0);
+    return base.map((t, i) => [t, rank(t), i] as const).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map((x) => x[0]);
+  }
+  return base
+    .map((t, i) => [t, scoreTrack(t, q, tr, f.lead), i] as const)
+    .filter((x) => x[1] >= 0)
+    .sort((a, b) => b[1] - a[1] || a[2] - b[2])
+    .map((x) => x[0]);
+}
+
+/* ---------- search by phrase (AI): the typed words and every track in the same CLAP space ---------- */
+
+// the text half of the model only understands English: Spanish (and a few French / Portuguese) words are put in English
+const TO_EN: Record<string, string> = {
+  triste: 'sad', alegre: 'happy', feliz: 'happy', lento: 'slow', lenta: 'slow', rapido: 'fast', rapida: 'fast', tranquilo: 'calm', tranquila: 'calm', relajante: 'relaxing',
+  epico: 'epic', epica: 'epic', oscuro: 'dark', oscura: 'dark', suave: 'soft', fuerte: 'loud', romantico: 'romantic', romantica: 'romantic', misterioso: 'mysterious',
+  misteriosa: 'mysterious', divertido: 'funny', divertida: 'funny', energia: 'energy', energetico: 'energetic', energetica: 'energetic', miedo: 'scary', terror: 'horror',
+  piano: 'piano', guitarra: 'guitar', bateria: 'drums', bajo: 'bass', trompeta: 'trumpet', trompetas: 'trumpets', metales: 'brass', violin: 'violin', violines: 'violins',
+  cuerdas: 'strings', orquesta: 'orchestra', flauta: 'flute', saxofon: 'saxophone', saxo: 'saxophone', arpa: 'harp', organo: 'organ', acordeon: 'accordion', campanas: 'bells',
+  sintetizador: 'synthesizer', voz: 'voice', mujer: 'female', hombre: 'male', cantante: 'singer', canto: 'singing', coro: 'choir', sin: 'without', con: 'with', solo: 'solo',
+  musica: 'music', cancion: 'song', fondo: 'background', navidad: 'christmas', fiesta: 'party', verano: 'summer', playa: 'beach', noche: 'night', lluvia: 'rain',
+  boda: 'wedding', viaje: 'travel', deporte: 'sport', gimnasio: 'gym', infantil: 'kids', ninos: 'children', clasica: 'classical', electronica: 'electronic',
+  acustica: 'acoustic', acustico: 'acoustic', latina: 'latin', y: 'and', de: '', la: '', el: '', los: '', las: '', un: 'a', una: 'a', para: 'for', muy: 'very',
+  tension: 'tension', suspense: 'suspense', aventura: 'adventure', heroico: 'heroic', inspirador: 'inspiring', motivador: 'motivational', nostalgico: 'nostalgic',
+  sonador: 'dreamy', baile: 'dance', bailar: 'dance', tambores: 'drums', percusion: 'percussion', silbido: 'whistling', lofi: 'lofi',
+};
+export const toEnglish = (q: string) =>
+  fold(q)
+    .split(/\s+/)
+    .map((w) => (w in TO_EN ? TO_EN[w] : w))
+    .filter(Boolean)
+    .join(' ');
+
+let embedsP: Promise<{ ids: string[]; dim: number; data: Int8Array }> | null = null;
+/** the analysed tracks' audio embeddings (src/lib/musicEmbeds.bin, ~0.5 KB per track), loaded on the first AI search */
+export const loadEmbeds = () =>
+  (embedsP ??= import('./musicEmbeds.bin?url').then(async (m) => {
+    const buf = await (await fetch(m.default)).arrayBuffer();
+    const v = new DataView(buf);
+    const n = v.getUint32(0, true);
+    const dim = v.getUint16(4, true);
+    const ids: string[] = [];
+    const data = new Int8Array(n * dim);
+    const dec = new TextDecoder();
+    let o = 6;
+    for (let i = 0; i < n; i++) {
+      const len = v.getUint16(o, true);
+      ids.push(dec.decode(new Uint8Array(buf, o + 2, len)));
+      o += 2 + len;
+      data.set(new Int8Array(buf, o, dim), i * dim);
+      o += dim;
+    }
+    return { ids, dim, data };
+  }));
+
+let worker: Worker | null = null;
+let seq = 0;
+const pending = new Map<number, { ok: (v: Float32Array) => void; err: (e: Error) => void; progress?: (p: number) => void }>();
+/** the typed words → a CLAP text embedding (model ~125 MB, downloaded once; runs in a worker) */
+export function embedText(text: string, progress?: (p: number) => void): Promise<Float32Array> {
+  if (!worker) {
+    worker = new Worker(new URL('../ai/musicSearch.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => {
+      const { id, type } = e.data;
+      const p = pending.get(id);
+      if (!p) return;
+      if (type === 'progress') p.progress?.(e.data.progress);
+      else {
+        pending.delete(id);
+        if (type === 'done') p.ok(e.data.embed);
+        else p.err(new Error(e.data.error));
+      }
+    };
+  }
+  const id = ++seq;
+  return new Promise((ok, err) => {
+    pending.set(id, { ok, err, progress });
+    worker!.postMessage({ id, text: toEnglish(text) });
+  });
+}
+
+/** Tracks ordered by how close they sound to the phrase (only analysed ones), with the usual filters applied. */
+export async function searchByPhrase(all: Track[], f: MusicFilter, progress?: (p: number) => void): Promise<Track[]> {
+  const { ids, dim, data } = await loadEmbeds();
+  // nothing analysed yet (scripts/music-analyze.mjs): don't download the model for nothing
+  if (!ids.length) throw new Error('La biblioteca todavía no se ha escuchado con IA: esta búsqueda aún no está disponible.');
+  const q = await embedText(f.q, progress);
+  const pos = new Map(ids.map((id, i) => [id, i]));
+  const allowed = filterMusic(all, { ...f, q: '' });
+  const scored: [Track, number][] = [];
+  for (const t of allowed) {
+    const i = pos.get(t.id);
+    if (i === undefined) continue;
+    let s = 0;
+    let n = 0;
+    for (let k = 0; k < dim; k++) {
+      const a = data[i * dim + k];
+      s += a * q[k];
+      n += a * a;
+    }
+    scored.push([t, s / Math.sqrt(n || 1)]);
+  }
+  scored.sort((a, b) => b[1] - a[1]);
+  return scored.slice(0, 300).map((x) => x[0]);
 }
 
 /** "Tendencias": a mix of the most played and the best-described tracks of every source. */

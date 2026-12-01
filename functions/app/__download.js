@@ -3,7 +3,7 @@
  * Some free music / sound libraries don't let a web page download their files directly, so this
  * fetches them instead — only from these public libraries (same list as the Mac app and the dev server).
  */
-const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org', 'incompetech.com', 'audionautix.com', 'joshwoodward.com', 'archive.org'];
+const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org', 'incompetech.com', 'audionautix.com', 'joshwoodward.com', 'archive.org', 'opengameart.org'];
 const allowed = (u) => u.protocol === 'https:' && ALLOWED_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
 
 export async function onRequestGet({ request }) {

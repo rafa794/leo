@@ -1,3 +1,4 @@
+import { fixedOnViewer } from './photoLayers';
 import { useEditor, projectDuration } from '../store/editor';
 import { onFontLoaded } from './fonts';
 import { onGlTransitions } from './glTransition';
@@ -530,8 +531,11 @@ class PreviewEngine {
     if (!s.playing) {
       const hp = this.handlePx;
       ctx.save();
+      const fx = fixedOnViewer();
       for (const h of this.hits) {
-        if (!s.selectedIds.includes(h.clipId)) continue;
+        if (!s.selectedIds.includes(h.clipId) || fx.locked.has(h.clipId)) continue;
+        // the photo editor's base picture: a thin outline only (it can't be moved or resized there)
+        if (fx.still.has(h.clipId)) continue;
         if (h.clipId === this.maskClip && s.clips.some((c) => c.id === h.clipId && c.type !== 'text' && (c as { mask?: unknown }).mask)) continue;
         ctx.save();
         ctx.translate(h.cx, h.cy);

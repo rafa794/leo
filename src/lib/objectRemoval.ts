@@ -296,7 +296,7 @@ export async function eraseInImage(clipId: string, mask: Uint8Array, quality: Er
  * Photo tools that bake their result (erase, clone, mosaic, face retouch, upscale…): the new picture becomes new media
  * inside the project and the clip switches to it, as one undo step.
  */
-export async function replacePicture(clipId: string, media: MediaItem, canvas: HTMLCanvasElement, suffix: string, status: string, forcePng = false) {
+export async function replacePicture(clipId: string, media: MediaItem, canvas: HTMLCanvasElement, suffix: string, status: string, forcePng = false, patch: Partial<MediaClip> = {}) {
   const png = forcePng || /\.png$/i.test(media.name);
   const type = png ? 'image/png' : 'image/jpeg';
   const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), type, 0.95));
@@ -306,8 +306,12 @@ export async function replacePicture(clipId: string, media: MediaItem, canvas: H
   const s = useEditor.getState();
   s.checkpoint();
   s.addMedia(item);
-  s.updateClip(clipId, { mediaId: item.id }, false);
+  const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
+  // "Comparar" shows the very first picture of this clip
+  // any other baked change ends an earlier crop's "start again from the uncropped picture" (it would lose this change)
+  s.updateClip(clipId, { mediaId: item.id, orig: clip?.orig ?? clip?.mediaId, cropFrom: undefined, ...patch }, false);
   s.setStatus(status);
+  return item;
 }
 /**
  * Video: repaints the area on every frame of the part of the video the clip uses (sound copied as is), then switches

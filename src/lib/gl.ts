@@ -1,6 +1,7 @@
 import type { MediaClip, MaskShape } from '../types';
 import { registerProjectExtra } from './project';
 import { effectDef } from './effects';
+import { toneActive, toneKey, toneTable } from './tone';
 
 /**
  * GPU "color pass" for one clip (WebGL2, built into the browser — free).
@@ -20,6 +21,8 @@ in vec2 uv;
 out vec4 o;
 uniform sampler2D tex;
 uniform sampler3D lut;
+uniform sampler2D tone; uniform int toneOn; // "Niveles" + "Curvas": one table per channel (lib/tone.ts)
+uniform int repOn; uniform vec3 repFrom, repTo; uniform float repRange, repSoft; // "Sustituir color" (hsv)
 uniform vec2 px;          // 1 / size
 uniform vec2 size;        // processed size in pixels
 uniform float temp, tint, sat, bri, con, hil, sha, whi, bla, vib, fade, vig, shp;
@@ -341,6 +344,14 @@ void main() {
   float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
   c = mix(vec3(L), c, 1.0 + vib * (1.0 - clamp(chroma, 0.0, 1.0)));
   if (hslOn == 1) c = applyHsl(clamp(c, 0.0, 1.0));
+  if (repOn == 1) { // "Sustituir color": hues near repFrom take repTo's hue (and its saturation / brightness, relatively)
+    vec3 h = rgb2hsv(clamp(c, 0.0, 1.0));
+    float d = abs(h.x - repFrom.x); d = min(d, 1.0 - d);
+    float w = (1.0 - smoothstep(repRange, repRange + repSoft + 0.001, d)) * smoothstep(0.05, 0.2, h.y);
+    vec3 t = vec3(repTo.x, clamp(h.y * repTo.y / max(repFrom.y, 0.05), 0.0, 1.0), clamp(h.z * (0.6 + 0.4 * repTo.z / max(repFrom.z, 0.05)), 0.0, 1.0));
+    c = mix(c, hsv2rgb(t), w);
+  }
+  if (toneOn == 1) { vec3 q = clamp(c, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0; c = vec3(texture(tone, vec2(q.r, 0.5)).r, texture(tone, vec2(q.g, 0.5)).g, texture(tone, vec2(q.b, 0.5)).b); }
   c = mix(c, c * 0.75 + 0.14, fade);
   c = clamp(c, 0.0, 1.0);
   if (lutAmt > 0.0) {
@@ -584,6 +595,22 @@ function hexRgb(hex: string): [number, number, number] {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+/** rgb (0…1) → hsv (0…1), like the shader's rgb2hsv. */
+export function rgbHsv([r, g, b]: [number, number, number]): [number, number, number] {
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const d = mx - mn;
+  let h = 0;
+  if (d > 1e-9) {
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+    if (h < 0) h += 1;
+  }
+  return [h, mx ? d / mx : 0, mx];
+}
+
 /** The HSL colour bands, in the shader's order. */
 export const HSL_BANDS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
 const hslActive = (a: MediaClip['adjust']) => !!a.hsl && Object.values(a.hsl).some((v) => v);
@@ -593,7 +620,7 @@ export function needsColorPass(c: MediaClip) {
   const a = c.adjust;
   const adj =
     a.temp || a.tint || a.saturation || a.brightness || a.contrast || a.highlights || a.shadows || a.whites || a.blacks || a.vibrance || a.fade || a.vignette || a.sharpen ||
-    a.exposure || a.clarity || a.dehaze || a.grain || hslActive(a);
+    a.exposure || a.clarity || a.dehaze || a.grain || hslActive(a) || toneActive(a) || !!a.replace;
   return !!(adj || (c.lut && c.lut.intensity > 0 && luts.has(c.lut.id)) || c.chroma?.on || c.mask || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)));
 }
 
@@ -604,6 +631,8 @@ class ColorPass {
   private tex: WebGLTexture | null = null;
   private lutTex: WebGLTexture | null = null;
   private lutLoaded = '';
+  private toneTex: WebGLTexture | null = null;
+  private toneLoaded = '';
   private u: Record<string, WebGLUniformLocation | null> = {};
   failed = false;
 
@@ -634,7 +663,7 @@ class ColorPass {
     const loc = gl.getAttribLocation(prog, 'p');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT'])
+    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT', 'tone', 'toneOn', 'repOn', 'repFrom', 'repTo', 'repRange', 'repSoft'])
       this.u[n] = gl.getUniformLocation(prog, n);
     this.tex = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
@@ -645,8 +674,14 @@ class ColorPass {
     gl.bindTexture(gl.TEXTURE_3D, this.lutTex);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, 1, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array([0, 0, 0, 1]));
+    this.toneTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.toneTex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
     gl.uniform1i(this.u.tex, 0);
     gl.uniform1i(this.u.lut, 1);
+    gl.uniform1i(this.u.tone, 2);
     this.canvas = canvas;
     this.gl = gl;
     this.prog = prog;
@@ -700,6 +735,25 @@ class ColorPass {
     const on = hslActive(a);
     gl.uniform1i(u.hslOn, on ? 1 : 0);
     if (on) gl.uniform3fv(u.hsl, HSL_BANDS.flatMap((b) => [k(a.hsl![`${b}H`] ?? 0), k(a.hsl![`${b}S`] ?? 0), k(a.hsl![`${b}L`] ?? 0)]));
+
+    const toneOn = toneActive(a);
+    gl.uniform1i(u.toneOn, toneOn ? 1 : 0);
+    if (toneOn) {
+      const key = toneKey(a);
+      if (key !== this.toneLoaded) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, toneTable(a));
+        this.toneLoaded = key;
+      }
+    }
+    const rp = a.replace;
+    gl.uniform1i(u.repOn, rp ? 1 : 0);
+    if (rp) {
+      gl.uniform3f(u.repFrom, ...rgbHsv(hexRgb(rp.from)));
+      gl.uniform3f(u.repTo, ...rgbHsv(hexRgb(rp.to)));
+      gl.uniform1f(u.repRange, 0.01 + (rp.range / 100) * 0.2);
+      gl.uniform1f(u.repSoft, (rp.soft / 100) * 0.12);
+    }
 
     const lut = c.lut && c.lut.intensity > 0 ? luts.get(c.lut.id) : undefined;
     gl.uniform1f(u.lutAmt, lut ? k(c.lut!.intensity) : 0);

@@ -6,6 +6,14 @@ how it is built, the rules the maintainer cares about and the traps that already
 > **Talk to the maintainer in Spanish** (he writes in Spanish). Code, comments, commit messages and docs are in English,
 > except the user-facing UI text, which is written in Spanish first (see *Translations*).
 
+**How the maintainer likes to work**
+- Before a big feature, ask a few **multiple-choice questions** (scope, options, trade-offs), then build ALL of it.
+- While developing: typecheck + now and then a unit test for the newest feature; the full suites only before a release.
+- He tests on his phone (Leo Dev) and in the Mac app; **publish (push, tag, GitHub Release) only when he asks**.
+- He often sends screenshots of other apps (CapCut, Hypic, InShot): copy the *behaviour* with free / open tools,
+  never their assets, names or look one-to-one. Say clearly what can't be done for free (e.g. generative AI).
+- Report honestly what was tested and what wasn't (e.g. "not tried on a real phone").
+
 ---
 
 ## 1. What Leo is
@@ -75,7 +83,8 @@ node scripts/i18n-extract.mjs   # refresh src/i18n/strings.json after UI text ch
 node scripts/fonts.mjs          # (re)download the text fonts into public/fonts + src/lib/fonts.json
 node scripts/stickers.mjs       # rebuild the emoji sticker catalog (src/lib/stickerCatalog.json)
 node scripts/illustrations.mjs  # rebuild the illustrated sticker catalog (src/lib/illustrationCatalog.json)
-node scripts/music.mjs [i a j]  # rebuild the free music catalog (src/lib/musicCatalog.json)
+node scripts/music.mjs [i a j e w x o]  # rebuild the free music catalog (src/lib/musicCatalog.json); one source at a time is safest
+node scripts/music-analyze.mjs  # listen to the catalog with CLAP (hours, resumable, .cache/) → lead instruments / vocals + src/lib/musicEmbeds.bin
 node scripts/transitions.mjs    # rebuild the GL transitions catalog + their still tiles (public/transitions/thumbs.webp)
 npm run promo:shots -- picture.jpg   # promo screenshots (Mac 16:9 + phone 9:16) → promo/ (git-ignored)
 npm run stats              # downloads per installer from GitHub Releases
@@ -115,7 +124,19 @@ src/
   lib/fileAccess.ts       remembered file handles (Chrome / desktop)
   lib/stabilize.ts        stabilizer path smoothing (ADMM, "tube" constraint so borders never show)
   lib/clipTools.ts        freeze frame, reverse
-  lib/objectRemoval.ts    "Borrar objetos" (beta): mask helpers, photo / video erase jobs; components/EraseDialog.tsx = painting UI
+  lib/objectRemoval.ts    "Borrar objetos": LaMa / MI-GAN erase, mask grow + soft blend, photo / video jobs, replacePicture() (bakes a new picture, one undo step)
+  components/EraseDialog.tsx   "Borrar / mosaico": AI erase (brush, box, Selección inteligente), Clonar, Mosaico, Desenfoque
+  lib/modelCache.ts       fetchModel(): downloads an AI model once (progress) into Cache Storage orion-ai-v1; lib/aiModels.ts = pinned URLs
+  components/PhotoTools.tsx    the "Retoque" tab / phone tool: face, reshape, erase modes, brush, AI upscale
+  lib/faceRetouch.ts, faceMesh.ts   face landmarks (MediaPipe) + retouch engine (skin, face shape, makeup; WebGL2 + CPU); UI components/RetouchDialog.tsx
+  lib/liquify.ts          "Remodelar" displacement-field brush; UI components/LiquifyDialog.tsx
+  components/DrawDialog.tsx    "Pincel": drawing → transparent PNG layer
+  lib/aiUpscale.ts        "Mejorar calidad con IA" ×2/×4 (Real-ESRGAN, tiles in ai/upscale.worker.ts)
+  lib/autoAdjust.ts       one-tap adjustments (Automático, Mejorar, Intensificar color, Borrar neblina, Flash, Iluminación)
+  lib/collage.ts          collage layouts + making the project; UI components/CollageDialog.tsx
+  lib/batch.ts            "Editar en lote" (edit the first photo, save all with its look); bar in PhotoLayers.tsx
+  components/CanvasBackground.tsx   "Fondo del lienzo": colour / blurred picture / transparent (settings.bgStyle)
+  lib/smoothSlow.ts       "Cámara lenta fluida" (RIFE in ai/interp.worker.ts), UI components/SmoothSlow.tsx (speed panel)
   lib/attributes.ts       copy / paste attributes
   lib/fonts.ts            the 76 text fonts (fonts.json catalog, files in public/fonts), registered with FontFace
   lib/textDraw.ts         draws a text clip (preview, export AND the panels' thumbnails): effects, bubbles, curve, animations
@@ -138,7 +159,8 @@ src/
   lib/photoMode.ts        photo editor ("Editar foto"): photo projects, "Editar este fotograma como foto", back to the video
   components/PhotoLayers.tsx   the photo editor's "Capas" bar (instead of the timeline)
   lib/platform.ts         save / share on Android vs desktop vs browser
-  ai/                     workers: whisper, stabilize (OpenCV), voice (RNNoise), inpaint (MI-GAN); segmenter (MediaPipe)
+  ai/                     workers: whisper, stabilize (OpenCV), voice (RNNoise), inpaint (LaMa + MI-GAN), upscale (Real-ESRGAN),
+                          interp (RIFE), tts (Piper); MediaPipe helpers: segmenter (quitar fondo), magicTouch (tap to select), detector
   components/             desktop UI (Timeline, Preview, Inspector/MediaInspector, panels, dialogs)
   components/Range.tsx    the slider used everywhere (no native blue sliders)
   components/MaskOverlay.tsx   mask handles drawn over the viewer
@@ -308,16 +330,28 @@ tests/unit, tests/app     Vitest and Playwright suites
 - **Vista completa** (`useLayout.cinema`, F / Esc, right click on the viewer): only the viewer, black background,
   floating controls with a seek bar that hide after ~2 s without mouse movement. The older "Ampliar visor" button
   still hides only the side panels. Phones keep their own full-screen button.
-- **Música** (Audio panel, `lib/music.ts` + `components/MusicLibrary.tsx`, like CapCut): ~1,800 free tracks in
-  `musicCatalog.json` (`scripts/music.mjs`): Kevin MacLeod / Incompetech, Audionautix, Josh Woodward (needs a browser
-  User-Agent). NOT ccMixter (its files are only served to its own pages: never fake its Referer) nor Scott Buckley
-  (server too slow); plus
-  a LIVE search in the Internet Archive (netlabels + Jamendo backup, CORS ok). Each track has categories, moods,
-  instruments, BPM, length and vocals, so the search box finds "piano", "épica", "lofi"… in Spanish or English and the
-  filters narrow by mood / instrument / tempo / length / instrumental. Licences: CC0 / PD / CC BY only — never NC,
-  ND or BY-SA (music synced to a video is an adaptation: BY-SA would bind the whole video). The credit line goes into
-  `media.credit`. Downloads go through the `__download` proxy (allow-list in vite.config.ts, electron/main.cjs,
-  functions/app/__download.js — keep the three in sync) which sends a browser User-Agent.
+- **Música** (Audio panel, `lib/music.ts` + `components/MusicLibrary.tsx`, like CapCut): ~8,500 free tracks in
+  `musicCatalog.json` (`scripts/music.mjs`, one letter per source): i Kevin MacLeod / Incompetech, a Audionautix, j Josh
+  Woodward (needs a browser User-Agent), e Jamendo CC BY / CC0 through **Openverse** (no key; anonymous quota 1,000
+  requests/day, so every answer is cached in `.cache/openverse/`), w Wikimedia Commons classical recordings, x selected
+  free artists + Musopen in the Internet Archive (item licence checked), o OpenGameArt (CC0 / CC BY). NOT ccMixter (its
+  files are only served to its own pages: never fake its Referer), Scott Buckley (too slow), FMA (no public files /
+  API), Pixabay / NCS / YouTube library (licences forbid redistribution). Plus a LIVE Internet Archive search.
+  Licences: CC0 / PD / CC BY only — never NC, ND or BY-SA. The credit line goes into `media.credit`. Downloads go
+  through the `__download` proxy (allow-list in vite.config.ts, electron/main.cjs, functions/app/__download.js — keep
+  the three in sync) which sends a browser User-Agent.
+  - **Search** (`filterMusic` / `scoreTrack`): ranked, whole words with Spanish / English plurals stemmed
+    (trumpets = trumpet = trompeta via `CONCEPT_WORDS`), title > lead instrument > listed instrument > tags; every
+    word must match. "Instrumento protagonista" (`filter.lead`) keeps only tracks where the instrument carries the
+    piece. BPM search was dropped at the maintainer's request (the old "Ritmo" chips remain for sources that have BPM).
+  - **Listened to by AI** (`scripts/music-analyze.mjs`, run on the developer's Mac, hours, resumable): 2 × 10 s of
+    every track (long MP3s: only two byte-range slices are downloaded) → CLAP (LAION larger_clap_music_and_speech,
+    Apache-2.0, Xenova ONNX, pinned revision) embeddings in `.cache/music-analysis.jsonl`; `tag` step z-scores text
+    prompts across the catalog → `ld` (lead instruments), `so` (solo), `v` (vocals), `ai`, and writes
+    `src/lib/musicEmbeds.bin` (int8). Kevin MacLeod's tags list EVERY instrument, that's why this exists.
+  - **"Buscar con IA"** (✨ next to the search box): the phrase (Spanish words → English via `TO_EN`, the text model is
+    English-only) → CLAP text embedding in `ai/musicSearch.worker.ts` (text half ~125 MB, downloaded once, transformers
+    cache) → cosine against `musicEmbeds.bin`.
 - **Viewer zoom (PC)**: pinch / ⌘(Ctrl)+wheel zooms the VIEW (not the clip) up to 800 %, two fingers / wheel pan,
   "Ajustar" resets; the canvas gets more pixels while zoomed so it stays sharp. ⌥(Alt)+pinch/wheel scales the clip;
   the trackpad twist rotates it (Electron `rotate-gesture`, Safari gesture events; Chrome has no rotation).
@@ -348,6 +382,19 @@ tests/unit, tests/app     Vitest and Playwright suites
   right panel edits the selected text. "Agregar texto" adds a sample (`placeholder: true`) selected in the box: typing
   replaces it. Effects are presets (`TEXT_EFFECTS`: id, category, `algo` = how it's drawn, colours); templates
   (`TEXT_TEMPLATES`, ~70 in categories) may place Fluent stickers around the text (`style.deco`, loaded like fonts).
+- **Text effects as layer recipes** (`lib/textRecipes.ts`, drawn by `drawRecipeLetters` / `drawRecipeBg` in
+  `textDraw.ts`): ~60 families (3D block, long shadow, echo, neon tube, metallic, stripes, glitter, marker, slanted tag…)
+  × palettes = ~460 effects (`r:<family>:<palette>` ids) on top of the 47 hand-made ones. Colours may follow the text's
+  (`$c`, `$e`, `$s`, `±k` lighter / darker), so recolouring works. Names = family + palette, translated one by one
+  (`effectLabel`). **Templates**: the 74 hand-made + generated ones (`PHRASES` × `LOOKS` per category in
+  `textStyles.ts`, ≈ 36 per category, 16 categories incl. Intro y final, Ventas, Viajes, Comida, Deporte, Gaming);
+  generated names are ids (`g:cat:i:k`), the tile label is `label`. Template stickers come from `public/stickers`.
+- **Formas** (vector shapes, Stickers › Formas, `lib/shapes.ts`): a shape is a TEXT clip with `style.shape`
+  (rect, ellipse, triangle, parallelogram, trapezoid, line, arrow, star, pentagon, hexagon, heart), so it gets
+  position / scale / rotation / opacity, keyframes (`style.shape.w`, `.h`, `.weight`, `.radius`, `.slant`,
+  `.strokeOpacity`, colours), animations ("Barrido" draws a line / arrow on), tracking, photo layers and the phone UI
+  for free. Fill = `style.color`, outline = `style.strokeColor`; dashes, line ends (arrow, triangle, dot, round),
+  rounded corners, shadow. Inspector: `ShapePanel` in `TextEditor.tsx` (Forma · Animación · Seguimiento).
 - **Keyframes on texts**: `lib/keyframes.ts` works on any `KClip` (media and texts). Text keys are in the text's own
   seconds (`trimStart` = seconds cut off its start, set by splitting / trimming the left edge). Paths 'style.x',
   'style.scale', 'style.opacity', 'style.strokeWidth'… and COLOURS ('style.color', 'style.strokeColor'…: stored as
@@ -448,9 +495,16 @@ Coffee / donations
 
 - Before publishing: `npx tsc --noEmit -p .`, `npm test`, `npm run test:app` (Playwright + Electron, **throwaway profile**:
   never touch the maintainer's real app data or projects).
-- The app suite covers: language picker, import, timeline add/split/undo, every slider's range, mask editing on the
-  viewer, background export of a real MP4, projects, dialogs, voice-isolation progress, language switching, and
-  the **phone flow** (home → new project → timeline → swipe → magnet trim → split → sheets).
+- The app suite covers: language picker, start screen, import, timeline add/split/undo, every slider's range, mask
+  editing on the viewer, filters / effects, stickers (designs, illustrations), transitions, background export of a
+  real MP4, projects, dialogs, voice-isolation progress, language switching, and the **phone flow** (home → new
+  project → timeline → swipe → magnet trim → split → sheets). The new photo / AI tools (0.1.9) have unit tests for
+  their maths (collage, liquify, faceRetouch, aiUpscale, smoothSlow) but no end-to-end test yet.
+- Checking in a browser: `npm run dev` (or a worktree's own vite). `window.__orion` (dev server, or a local
+  `vite preview` on localhost with a port; never in the Android app) exposes `store`, `importFiles`, `newPhotoProject`,
+  `eraseOnCanvas`, `smooth`, `upscale`, `home`. ONNX models (eraser, upscaler, slow motion) don't load in `vite` dev
+  when node_modules is a symlink (worktrees): test them on a build. Keep the tab in front: background tabs throttle
+  timers and MediaPipe / workers look stuck. Test media: `public/_test/` (never the maintainer's own videos).
 - Phone checks: the Android emulator AVD `Medium_Phone_API_35` (no real GPU: imports and redraws are slow there,
   that's not a bug). The maintainer's own phone runs **Leo Dev** (`npm run android:live`): a separate app id
   (`app.orion.editor.dev`) that loads the dev server through `adb reverse`, so code changes appear live.
@@ -465,8 +519,15 @@ Coffee / donations
 
 ## 9. Releases and publishing
 
-- Version in `package.json` (+ `versionName`/`versionCode` in `android/app/build.gradle`).
-- Installers: `npm run dist:all` + `npm run android:release`, then a GitHub Release on `rafa794/leo`.
+- Version in `package.json` (+ `versionName`/`versionCode` in `android/app/build.gradle`; versionCode +1 each release)
+  and `node scripts/licenses.mjs` (the credits show the version).
+- Installers: `npm run dist:all` then `npm run android:release` — one after the other, both write `dist/` — then a
+  GitHub Release on `rafa794/leo`. The machine has several gh accounts; never switch the active one, pass the token:
+  `GH_TOKEN=$(gh auth token -u rafa794) gh release create vX.Y.Z -R rafa794/leo --title "Leo X.Y.Z" --notes "…" <files>`
+  (run inside `release/`). Release notes in English. Push + tag first: `git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z`.
+- **The website's buttons download from the LATEST release.** An APK-only release (he sometimes asks "solo la APK")
+  makes the Mac / Windows / Linux buttons give 404 until a release with every installer is published — tell him.
+  0.1.8 and 0.1.9 were APK-only: the next full release must include all installers.
   Asset names have **no version** (`Leo-mac-arm64.dmg`, `Leo-Setup-x64.exe`, `Leo-Portable.exe`,
   `Leo-linux-x86_64.AppImage`, `Leo-linux-amd64.deb`, `Leo-android.apk`…) so the website's
   `releases/latest/download/<name>` links keep working.
@@ -517,6 +578,19 @@ Coffee / donations
 ---
 
 ## 12. Roadmap / ideas (ask before starting big ones)
+
+**Where things stand (1 Dec 2026, version 0.1.9)** — things to know or finish next:
+- 0.1.8 and 0.1.9 were published with the APK only: the website's desktop buttons 404 until a full release (see §9).
+- The 0.1.9 photo / AI tools were checked in a desktop browser and an Electron build, not yet on a real phone:
+  watch the Android WebView (MediaPipe GPU delegate, memory with big photos, ONNX speed on one thread).
+- Face retouch strengths were tuned on a small face only: adjust them on real portraits (`shadePixel` and the
+  shader in `lib/faceRetouch.ts`).
+- Pages are not cross-origin isolated (no COOP/COEP), so ONNX runs on ONE thread: LaMa ≈ 5–20 s per photo, the
+  upscaler minutes for big photos, smooth slow motion minutes per clip. Turning isolation on would speed them up ×3–4
+  but must not break cross-origin downloads (stickers, music, models).
+- Hypic tools still missing: Plantillas (photo templates), Selectivo (local adjustment points), Ambientes, marcos
+  (frames). Generative "Efectos de IA" / "Sustituir con IA" are NOT possible free and on-device: don't promise them.
+- GitHub Dependabot reports vulnerable dependencies on main: review when there is time (don't upgrade blindly).
 
 Things CapCut keeps behind "Pro" that Leo should offer free (CPU-friendly versions):
 - Object / person removal with AI ("borrar con IA"), face retouch, quality enhance / upscale.

@@ -1,4 +1,5 @@
 import type { TextAnim, TextClip, TextDeco, TextStyle } from '../types';
+import { RECIPE_EFFECTS } from './textRecipes';
 
 /**
  * Catalog of the text looks: "Estilos" (quick colour sets), "Efectos", "Burbujas", "Animaciones" and "Plantillas"
@@ -18,9 +19,11 @@ export interface TextEffect {
   patch?: Partial<TextStyle>;
   /** the effect uses effectColor (its colour can be changed) */
   color?: boolean;
+  /** layered recipes (lib/textRecipes.ts): family + palette names, translated one by one */
+  parts?: [string, string];
 }
 
-export const EFFECT_CATS = ['Tendencias', 'Clásica', 'Brillo', 'Metal', 'Con textura', 'Cómic', 'Colores'];
+export const EFFECT_CATS = ['Tendencias', 'Clásica', '3D', 'Brillo', 'Metal', 'Con textura', 'Cómic', 'Colores', 'Fondo', 'Elegante'];
 
 const BLACK = '#000000';
 const E = (id: string, name: string, cat: string, patch: Partial<TextStyle>, extra: Partial<TextEffect> = {}): TextEffect => ({ id, name, cat, patch, ...extra });
@@ -79,7 +82,11 @@ export const TEXT_EFFECTS: TextEffect[] = [
   E('rainbow', 'Arcoíris', 'Colores', { strokeWidth: 0.08, strokeColor: '#111111' }, { trending: true }),
   E('fire', 'Fuego', 'Colores', { strokeWidth: 0.06, strokeColor: '#450a0a' }, { trending: true }),
   E('ice', 'Hielo', 'Colores', { strokeWidth: 0.06, strokeColor: '#082f49' }),
+  // ~350 more made of layers (family × palette)
+  ...RECIPE_EFFECTS.map((r) => ({ id: r.id, name: r.parts.join(' · '), parts: r.parts, cat: r.cat, trending: r.trending, algo: 'recipe', patch: r.recipe.patch, color: true })),
 ];
+/** the name to show (recipes: "Bloque 3D · Rosa", each half translated by `tr`) */
+export const effectLabel = (e: TextEffect, tr: (s: string) => string = (s) => s) => (e.parts ? `${tr(e.parts[0])} · ${tr(e.parts[1])}` : e.name);
 
 const effectById = new Map(TEXT_EFFECTS.map((e) => [e.id, e]));
 export const effectInfo = (id?: string) => (id ? effectById.get(id) : undefined);
@@ -339,6 +346,8 @@ export const SWATCHES = ['#ffffff', '#d4d4d8', '#71717a', '#27272a', '#000000', 
 /* ---------------- templates ("Plantillas") ---------------- */
 
 export interface TextTemplate {
+  /** name shown under the tile when it isn't `name` (generated ones: the look's name; `name` stays a unique id) */
+  label?: string;
   name: string;
   cat: string;
   trending?: boolean;
@@ -347,7 +356,7 @@ export interface TextTemplate {
   anim?: TextClip['anim'];
 }
 
-export const TEMPLATE_CATS = ['Tendencias', 'Títulos', 'Redes sociales', 'Noticias', 'Cómic', 'Celebración', 'Elegante', 'Neón', 'Retro', 'Bocadillos', 'Subtítulos'];
+export const TEMPLATE_CATS = ['Tendencias', 'Títulos', 'Redes sociales', 'Intro y final', 'Noticias', 'Ventas', 'Cómic', 'Celebración', 'Elegante', 'Neón', 'Retro', 'Bocadillos', 'Subtítulos', 'Viajes', 'Comida', 'Deporte', 'Gaming'];
 
 const T = (name: string, cat: string, text: string, style: Partial<TextStyle>, anim?: TextClip['anim'], trending = false): TextTemplate => ({
   // a template replaces the whole look (not just some of it)
@@ -448,4 +457,155 @@ export const TEXT_TEMPLATES: TextTemplate[] = [
   T('Caja blanca', 'Subtítulos', 'Texto en caja blanca', { fontFamily: 'Poppins', bold: true, color: '#111111', fontSize: 0.05, effect: 'box', effectColor: '#ffffff', strokeWidth: 0, y: 0.8 }, { in: { id: 'up', dur: 0.3 } }),
   T('Deportivo', 'Subtítulos', 'ASÍ SE JUEGA', { fontFamily: 'Anton', color: '#ffffff', fontSize: 0.065, strokeWidth: 0.2, strokeColor: '#0ea5c4', y: 0.8 }, { in: { id: 'pop', dur: 0.2 } }),
 ];
+
+/* ---------- generated templates: each category's phrases × its looks (≈ 36 per category) ---------- */
+type Look = { fx?: string; font: string; size: number; anim: TextClip['anim']; st?: Partial<TextStyle>; deco?: string[]; label?: string };
+const L = (font: string, fx: string | undefined, size: number, anim: TextClip['anim'], st: Partial<TextStyle> = {}, deco?: string[], label?: string): Look => ({ fx, font, size, anim, st, deco, label });
+const A = (id: string, dur = 0.5) => ({ id, dur });
+const POP = { in: A('pop', 0.35) };
+const DECO_AT: [number, number, number, number, number, number][] = [
+  [1, -1, 0.3, -0.1, 1, 12],
+  [-1, 0, -0.8, 0, 1.1, -10],
+  [0, -1, 0, -0.75, 1.2, 0],
+  [1, 0, 0.75, 0, 1, 8],
+];
+const LOOKS: Record<string, Look[]> = {
+  'Títulos': [
+    L('Anton', 'r:blk:3', 0.13, { in: A('bounce', 0.8) }), L('Bebas Neue', 'r:lng:1', 0.15, { in: A('right') }), L('Archivo Black', 'r:grs:0', 0.1, { in: A('elastic', 0.6) }),
+    L('Titan One', 'r:stk:4', 0.12, POP, {}, ['sparkles']), L('Oswald', 'r:skw:1', 0.08, { in: A('wipe') }, { bold: true }), L('Cinzel', 'r:met:0', 0.09, { in: A('blur', 1) }, { letterSpacing: 0.2 }),
+    L('Luckiest Guy', 'r:pow:3', 0.12, { in: A('shrink', 0.4) }, {}, ['fire']), L('Russo One', 'r:chr:0', 0.11, { in: A('stretch') }),
+  ],
+  'Redes sociales': [
+    L('Archivo Black', 'r:pll:4', 0.065, { in: A('pop', 0.4), loop: A('pulse', 1) }, {}, ['backhand-index-pointing-right']), L('Poppins', 'r:bxs:0', 0.06, { in: A('up', 0.4) }, { bold: true }, ['bell']),
+    L('Rubik', 'r:stk2:0', 0.08, { in: A('elastic', 0.6), loop: A('float', 2) }, { bold: true }, ['red-heart']), L('Archivo Black', 'r:pll:8', 0.065, { in: A('left', 0.4) }, {}, ['thumbs-up']),
+    L('Montserrat', 'r:mrk:0', 0.06, { in: A('wipe') }, { bold: true }, ['link']), L('Lilita One', 'r:bub:1', 0.09, POP, {}, ['play-button']),
+    L('Poppins', 'r:dbl:2', 0.06, { in: A('grow', 0.4) }, { bold: true }, ['sparkles']),
+  ],
+  'Intro y final': [
+    L('Cinzel', 'r:eln:0', 0.08, { in: A('blur', 1.2), out: A('fade', 0.8) }, { letterSpacing: 0.3 }), L('Bebas Neue', 'r:tube:0', 0.13, { in: A('flicker', 0.8) }),
+    L('Anton', 'r:met3:0', 0.12, { in: A('grow', 0.6) }), L('Playfair Display', 'r:elg:0', 0.1, { in: A('letters', 1.2) }, { italic: true }),
+    L('Oswald', 'r:frm:0', 0.08, { in: A('wipe', 0.6), out: A('wipe', 0.5) }, { letterSpacing: 0.25 }), L('Righteous', 'r:syn:0', 0.11, { in: A('stretch') }, {}, ['clapper-board']),
+    L('Montserrat', 'r:lng:5', 0.1, { in: A('up', 0.6) }, { bold: true }, ['film-frames']),
+  ],
+  'Noticias': [
+    L('Oswald', 'r:bxs:4', 0.06, { in: A('wipe'), out: A('wipe', 0.4) }, { bold: true, y: 0.82 }), L('Bebas Neue', 'r:rbn:4', 0.08, { in: A('right') }, { y: 0.8 }),
+    L('Inter', 'r:skw:1', 0.055, { in: A('wipe') }, { bold: true, y: 0.84 }), L('Archivo Black', 'r:und:4', 0.07, { in: A('up', 0.4) }, {}, ['loudspeaker']),
+    L('Roboto', 'r:dbl:1', 0.055, { in: A('left', 0.4) }, { bold: true, y: 0.85 }), L('Oswald', 'r:pll:1', 0.06, { in: A('grow', 0.4), loop: A('blink', 2) }, { bold: true }, ['red-exclamation-mark']),
+  ],
+  'Ventas': [
+    L('Anton', 'r:blk:4', 0.15, { in: A('shrink', 0.35), loop: A('pulse', 0.9) }, {}, ['money-bag']), L('Archivo Black', 'r:rbn:3', 0.08, { in: A('right', 0.4) }, {}, ['label']),
+    L('Bebas Neue', 'r:bxs:4', 0.1, { in: A('pop', 0.35), loop: A('swing', 1.6) }, { rotation: -6 }), L('Russo One', 'r:met:0', 0.12, { in: A('grow', 0.5) }, {}, ['gem-stone']),
+    L('Titan One', 'r:stk2:3', 0.11, POP, {}, ['shopping-bags']), L('Oswald', 'r:skw:4', 0.08, { in: A('wipe') }, { bold: true }, ['shopping-cart']),
+    L('Passion One', 'r:dsh2:4', 0.14, { in: A('bounce', 0.8) }, {}, ['wrapped-gift']),
+  ],
+  'Cómic': [
+    L('Bangers', 'r:pow:0', 0.13, { in: A('elastic', 0.6), loop: A('shake', 0.8) }), L('Luckiest Guy', 'r:popd:3', 0.12, POP, {}, ['collision']),
+    L('Bangers', 'r:stk2:1', 0.12, { in: A('shrink', 0.35), loop: A('jelly', 0.8) }, { rotation: 6 }), L('Chewy', 'r:bub:5', 0.12, { in: A('drop', 0.6) }, {}, ['exploding-head']),
+    L('Boogaloo', 'r:jlly:6', 0.13, POP, {}, ['face-with-tears-of-joy']), L('Bangers', undefined, 0.11, { in: A('elastic', 0.6) }, { bubble: 'shout', bubbleColor: '#fde047', color: '#dc2626', strokeWidth: 0.06, strokeColor: '#ffffff' }, undefined, 'Explosión'),
+  ],
+  'Celebración': [
+    L('Pacifico', 'r:grs:2', 0.1, { in: A('letters', 1), loop: A('wave', 1.6) }, {}, ['party-popper']), L('Luckiest Guy', 'r:dts:3', 0.11, POP, {}, ['confetti-ball']),
+    L('Great Vibes', 'r:elg:0', 0.12, { in: A('letters', 1.2) }, {}, ['sparkling-heart']), L('Lobster', 'r:hrt:0', 0.1, { in: A('elastic', 0.7), loop: A('pulse', 0.8) }),
+    L('Titan One', 'r:spk:4', 0.11, { in: A('grow', 0.5) }, {}, ['birthday-cake']), L('Monoton', 'r:tube:1', 0.1, { in: A('flicker', 0.8), loop: A('glow', 1.6) }),
+    L('Fredoka', 'r:bub:0', 0.11, POP, { bold: true }, ['wrapped-gift']),
+  ],
+  'Elegante': [
+    L('Great Vibes', 'r:elg:1', 0.13, { in: A('letters', 1.4) }), L('Playfair Display', 'r:eln:1', 0.1, { in: A('blur', 1) }, { italic: true }),
+    L('Cormorant Garamond', 'r:sft:5', 0.11, { in: A('fade', 1.2) }), L('Sacramento', 'r:halo:7', 0.14, { in: A('letters', 1.4) }),
+    L('Bodoni Moda', 'r:met:3', 0.1, { in: A('up', 0.8) }, { letterSpacing: 0.1 }), L('Dancing Script', 'r:grh:6', 0.12, { in: A('wipe', 0.8) }),
+    L('Cinzel', 'r:sts:4', 0.08, { in: A('blur', 1) }, { letterSpacing: 0.3 }),
+  ],
+  'Neón': [
+    L('Monoton', 'r:tube:1', 0.11, { in: A('flicker', 0.8), loop: A('glow', 1.6) }), L('Audiowide', 'r:neo2:0', 0.11, { in: A('flicker', 1) }),
+    L('Orbitron', 'r:neof:2', 0.1, { in: A('flicker', 0.6), loop: A('blink', 2) }, { bold: true }), L('Righteous', 'r:tube:3', 0.12, { in: A('fade', 0.8), loop: A('glow', 2) }),
+    L('Sacramento', 'r:tube:4', 0.15, { in: A('letters', 1) }), L('Bungee', 'r:neoo:5', 0.1, { in: A('flicker', 0.6) }), L('Teko', 'r:scn:0', 0.14, { in: A('flicker', 0.6) }),
+  ],
+  'Retro': [
+    L('Audiowide', 'r:chr:0', 0.11, { in: A('right') }), L('Press Start 2P', 'r:dsh2:2', 0.05, { in: A('typewriter', 0.8), loop: A('blink', 1) }),
+    L('Faster One', 'r:syn:1', 0.1, { in: A('stretch') }), L('Bungee Shade', 'r:lngs:3', 0.1, POP), L('Righteous', 'r:str:4', 0.12, { in: A('up', 0.4) }),
+    L('Monoton', 'r:syn:2', 0.1, { in: A('flicker', 0.8) }), L('VT323', 'r:scn:2', 0.13, { in: A('typewriter', 0.8) }),
+  ],
+  'Bocadillos': [
+    L('Bangers', undefined, 0.09, POP, { bubble: 'speech', bubbleColor: '#ffffff', color: '#111111', strokeWidth: 0 }, undefined, 'Bocadillo'),
+    L('Chewy', undefined, 0.08, { in: A('grow', 0.5), loop: A('float', 2) }, { bubble: 'thought', bubbleColor: '#ffffff', color: '#111111', strokeWidth: 0 }, undefined, 'Pensamiento'),
+    L('Caveat', undefined, 0.08, { in: A('drop', 0.8) }, { bubble: 'note', bubbleColor: '#fde68a', color: '#1f2937', strokeWidth: 0, rotation: -3 }, undefined, 'Nota'),
+    L('Comic Neue', undefined, 0.07, POP, { bubble: 'oval', bubbleColor: '#ffffff', color: '#111111', strokeWidth: 0, bold: true }, undefined, 'Bocadillo redondo'),
+    L('Fredoka', 'r:mrk:1', 0.08, { in: A('wipe', 0.5) }, { bold: true }), L('Permanent Marker', 'r:bxs:5', 0.07, { in: A('up', 0.4) }, { rotation: -2 }, ['eyes']),
+  ],
+  'Subtítulos': [
+    L('Montserrat', 'r:stk2:0', 0.055, { in: A('words', 1) }, { bold: true, y: 0.8 }), L('Poppins', 'r:bxs:0', 0.05, { in: A('up', 0.3) }, { bold: true, y: 0.82 }),
+    L('Inter', 'r:mrk:0', 0.05, { in: A('words', 0.8) }, { bold: true, y: 0.82 }), L('Montserrat', 'r:gap:3', 0.055, { in: A('pop', 0.2) }, { bold: true, y: 0.8 }),
+    L('Rubik', 'r:sft:1', 0.055, { in: A('words', 1) }, { bold: true, y: 0.8, case: 'upper' }), L('Nunito', 'r:pll:0', 0.05, { in: A('fade', 0.3) }, { bold: true, y: 0.84 }),
+  ],
+  'Viajes': [
+    L('Pacifico', 'r:grs:0', 0.11, { in: A('letters', 1) }, {}, ['airplane']), L('Bebas Neue', 'r:lng:7', 0.14, { in: A('right') }, {}, ['world-map']),
+    L('Permanent Marker', 'r:mrk:0', 0.09, { in: A('wipe') }, {}, ['camera-with-flash']), L('Anton', 'r:blkg:0', 0.13, { in: A('bounce', 0.8) }, {}, ['sun']),
+    L('Satisfy', 'r:halo:4', 0.12, { in: A('letters', 1.2) }, {}, ['beach-with-umbrella']), L('Oswald', 'r:skw:7', 0.08, { in: A('wipe') }, { bold: true }, ['mountain']),
+    L('Lobster', 'r:stk2:7', 0.11, POP, {}, ['globe-showing-europe-africa']),
+  ],
+  'Comida': [
+    L('Lobster', 'r:stk2:4', 0.11, POP, {}, ['pizza']), L('Fredoka', 'r:jlly:3', 0.11, { in: A('bounce', 0.8) }, { bold: true }, ['hamburger']),
+    L('Pacifico', 'r:grs:6', 0.1, { in: A('letters', 1) }, {}, ['ice-cream']), L('Oswald', 'r:bxs:2', 0.07, { in: A('wipe') }, { bold: true }, ['fork-and-knife-with-plate']),
+    L('Caveat', 'r:mrk:4', 0.09, { in: A('wipe', 0.6) }, { bold: true }, ['hot-beverage']), L('Titan One', 'r:wod:0', 0.11, { in: A('grow', 0.5) }, {}, ['taco']),
+    L('Chewy', 'r:dot:4', 0.12, POP, {}, ['birthday-cake']),
+  ],
+  'Deporte': [
+    L('Anton', 'r:blk:4', 0.15, { in: A('shrink', 0.35), loop: A('shake', 0.8) }, {}, ['soccer-ball']), L('Bebas Neue', 'r:skw:1', 0.1, { in: A('wipe') }, {}, ['stopwatch']),
+    L('Teko', 'r:lngs:0', 0.16, { in: A('right', 0.4) }, {}, ['flexed-biceps']), L('Black Ops One', 'r:met3:0', 0.11, { in: A('grow', 0.5) }, {}, ['trophy']),
+    L('Russo One', 'r:dsh2:1', 0.11, { in: A('stretch') }, {}, ['running-shoe']), L('Oswald', 'r:bxs:8', 0.08, { in: A('wipe') }, { bold: true }, ['basketball']),
+    L('Bungee', 'r:pow:7', 0.11, POP, {}, ['fire']),
+  ],
+  'Gaming': [
+    L('Press Start 2P', 'r:dsh2:2', 0.05, { in: A('typewriter', 0.8), loop: A('blink', 1) }, {}, ['video-game']), L('Orbitron', 'r:neo2:3', 0.1, { in: A('flicker', 0.6) }, { bold: true }, ['joystick']),
+    L('Black Ops One', 'r:glt:0', 0.11, { in: A('flicker', 0.5), loop: A('shake', 0.6) }), L('Bungee', 'r:blk:5', 0.11, { in: A('bounce', 0.8) }, {}, ['crossed-swords']),
+    L('Silkscreen', 'r:scn:2', 0.08, { in: A('typewriter', 0.6) }, {}, ['alien-monster']), L('Russo One', 'r:syn:2', 0.11, { in: A('stretch') }, {}, ['game-die']),
+    L('Audiowide', 'r:met:5', 0.1, { in: A('grow', 0.5) }, {}, ['gem-stone']),
+  ],
+};
+// Spanish phrases (translated as whole sentences like every UI text)
+const PHRASES: Record<string, string[]> = {
+  'Títulos': ['GRAN ESTRENO', 'LO NUNCA VISTO', 'EL MEJOR DÍA', 'HISTORIA REAL', 'MI RUTINA', 'ANTES Y DESPUÉS', 'RETO ACEPTADO', 'NO TE LO PIERDAS', 'PARTE 2', 'LA VERDAD', 'ÉPICO', 'INCREÍBLE'],
+  'Redes sociales': ['SUSCRÍBETE', 'ACTIVA LA CAMPANITA', 'DALE A ME GUSTA', 'SÍGUEME PARA MÁS', 'COMPÁRTELO', 'GUARDA ESTE VÍDEO', 'DÉJAME TU COMENTARIO', 'NUEVO VÍDEO CADA SEMANA', 'EN DIRECTO', 'LINK EN MI PERFIL', 'ETIQUETA A UN AMIGO', 'GRACIAS POR VER'],
+  'Intro y final': ['BIENVENIDOS', 'EMPEZAMOS', 'CAPÍTULO 2', 'PARTE 1', 'CONTINUARÁ…', 'FIN', 'HASTA LA PRÓXIMA', 'GRACIAS POR VER', 'INTRO', 'EN EL PRÓXIMO VÍDEO', 'CRÉDITOS', 'NOS VEMOS'],
+  'Noticias': ['EN DIRECTO', 'EXCLUSIVA', 'ÚLTIMA NOTICIA', 'AHORA MISMO', 'URGENTE', 'DESDE EL LUGAR', 'ENTREVISTA', 'REPORTAJE', 'EL TIEMPO', 'RESUMEN', 'OPINIÓN', 'ACTUALIZACIÓN'],
+  'Ventas': ['OFERTA', '-50%', 'REBAJAS', 'NUEVO', 'ÚLTIMAS UNIDADES', 'ENVÍO GRATIS', 'SOLO HOY', '2x1', 'PRECIO ESPECIAL', 'COMPRA YA', 'BLACK FRIDAY', 'LIQUIDACIÓN'],
+  'Cómic': ['POW!', 'KABOOM!', 'ZAP!', '¡OH NO!', '¡PUM!', 'WHAAAT?!', '¡AY!', '¡CRASH!', '¡GENIAL!', '¡SORPRESA!', 'OMG', 'LOL'],
+  'Celebración': ['¡FELICIDADES!', '¡ENHORABUENA!', 'FELIZ AÑO NUEVO', 'FELIZ NAVIDAD', '¡LO LOGRAMOS!', '¡SALUD!', 'BIENVENIDO', 'FELIZ DÍA', '¡SOMOS 1000!', '¡A CELEBRAR!', '¡VIVAN LOS NOVIOS!', 'FELIZ HALLOWEEN'],
+  'Elegante': ['Para siempre', 'Momentos', 'Con amor', 'Serenidad', 'Inspiración', 'Nuevo comienzo', 'Gracias por todo', 'Otoño', 'Primavera', 'Esencia', 'Sueños', 'Belleza'],
+  'Neón': ['LIVE', 'NIGHT CLUB', 'GAME ON', 'PARTY', 'LOVE', 'DJ SET', '24/7', 'NEON NIGHTS', 'BAR', 'DANCE', 'VIBES', 'WOW'],
+  'Retro': ['AÑOS 80', 'DISCO', 'VHS', 'CASSETTE', 'REWIND', 'TOTALMENTE RETRO', 'ARCADE', 'INSERT COIN', 'RADICAL', 'FUNKY', 'BOOMBOX', 'OLD SCHOOL'],
+  'Bocadillos': ['¿En serio?', '¡Mira esto!', 'Jajaja', '¡Hola a todos!', 'Yo cuando…', '¿Sabías que…?', 'Spoiler', 'Plot twist', '¡Ojo!', 'Shhh…', 'Ni idea', 'Te lo dije'],
+  'Subtítulos': ['Esto es lo que pasó', 'Y entonces…', 'Mira lo que encontré', 'Nadie se lo esperaba', 'Paso 1', 'Lo mejor viene ahora', 'Atentos a esto', 'Así quedó', 'Y aquí el resultado', 'Sigue viendo', 'Esto cambió todo', 'Lo más importante'],
+  'Viajes': ['VAMOS DE VIAJE', 'DÍA 1', 'DESTINO', 'AVENTURA', 'ROAD TRIP', 'VERANO', 'A LA PLAYA', 'MONTAÑA', 'BUEN VIAJE', 'DIARIO DE VIAJE', 'DESCUBRIENDO', 'DE VACACIONES'],
+  'Comida': ['RECETA', 'INGREDIENTES', 'DELICIOSO', 'PASO A PASO', '¡QUÉ RICO!', 'HORA DE COMER', 'POSTRE', 'DESAYUNO', 'FÁCIL Y RÁPIDO', 'CENA', 'RESULTADO FINAL', 'A PROBAR'],
+  'Deporte': ['¡GOL!', 'VICTORIA', 'ENTRENAMIENTO', 'MEJORES JUGADAS', 'EL PARTIDO', 'RÉCORD', 'CAMPEONES', 'DÍA DE PIERNA', 'SIN EXCUSAS', 'MVP', 'A POR TODAS', 'RESUMEN DEL PARTIDO'],
+  'Gaming': ['GAME OVER', 'NIVEL 1', 'VICTORIA ÉPICA', 'NUEVO RÉCORD', 'JEFE FINAL', 'LEVEL UP', 'GG', 'MODO DIOS', 'SPEEDRUN', 'PARTIDA', 'RESPAWN', 'HAS GANADO'],
+};
+const GENERATED: TextTemplate[] = Object.entries(PHRASES).flatMap(([cat, phrases]) => {
+  const looks = LOOKS[cat];
+  const out: TextTemplate[] = [];
+  phrases.forEach((text, i) => {
+    for (let k = 0; k < 3; k++) {
+      const look = looks[(i * 3 + k + Math.floor(i / looks.length)) % looks.length];
+      const fx = look.fx ? effectById.get(look.fx) : undefined;
+      const long = text.length > 14;
+      const deco = look.deco?.length ? look.deco.map((f, j) => {
+        const [ax, ay, dx, dy, size, r] = DECO_AT[(i + k + j) % DECO_AT.length];
+        return D(`${f}.png`, ax, ay, dx, dy, size, r, true);
+      }) : undefined;
+      const tpl = T(`g:${cat}:${i}:${k}`, cat, text, {
+        fontFamily: look.font,
+        fontSize: long ? look.size * 0.72 : look.size,
+        ...(fx ? { ...fx.patch, effect: fx.id } : {}),
+        ...look.st,
+        deco,
+      }, look.anim, k === 0 && i < 2);
+      tpl.label = look.label ?? (fx?.parts?.[0] ?? fx?.name ?? '');
+      out.push(tpl);
+    }
+  });
+  return out;
+});
+TEXT_TEMPLATES.push(...GENERATED);
+
 export const templatesIn = (cat: string) => TEXT_TEMPLATES.filter((t) => (cat === 'Tendencias' ? t.trending : t.cat === cat));

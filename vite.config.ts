@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  * allow a web page to download their files directly, so the local server fetches them instead.
  * Only these public libraries are allowed.
  */
-const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org', 'incompetech.com', 'audionautix.com', 'joshwoodward.com', 'archive.org'];
+const ALLOWED_HOSTS = ['jamendo.com', 'freesound.org', 'wikimedia.org', 'ccmixter.org', 'incompetech.com', 'audionautix.com', 'joshwoodward.com', 'archive.org', 'opengameart.org'];
 
 function downloadProxy(): Plugin {
   const handler = async (req: IncomingMessage, res: ServerResponse, next: () => void) => {

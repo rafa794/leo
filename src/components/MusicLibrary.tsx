@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Download, Loader2, Music2, Pause, Play, Plus, Search, SlidersHorizontal, Star, Upload, X } from 'lucide-react';
+import { ChevronRight, Download, Loader2, Music2, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Star, Upload, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { formatTime } from '../lib/util';
 import { LIBRARY_DRAG_TYPE, addFromLibrary, importAudio, type AudioResult } from '../lib/library';
 import { importFiles } from '../lib/importFiles';
 import {
-  asResult, filterMusic, INSTRUMENTS, LENGTHS, loadMusic, MOODS, MUSIC_CATS, searchArchive, TEMPOS, toggleMusicFav, trending, useMusicFavs,
+  asResult, filterMusic, INSTRUMENTS, LENGTHS, loadMusic, MOODS, MUSIC_CATS, searchArchive, searchByPhrase, TEMPOS, toggleMusicFav, trending, useMusicFavs,
   type MusicFilter, type Track,
 } from '../lib/music';
 import { t } from '../i18n';
@@ -16,7 +16,8 @@ import { t } from '../i18n';
  * adding; a star for "Tuyos". ~1,800 free tracks (lib/music.ts) + the Internet Archive searched live.
  */
 type Section = 'mine' | 'trending' | string;
-let last: { section: Section; filter: MusicFilter } = { section: 'trending', filter: { q: '', moods: [], instruments: [] } };
+let last: { section: Section; filter: MusicFilter; ai: boolean } = { section: 'trending', filter: { q: '', moods: [], instruments: [] }, ai: false };
+const insName = (k: string) => INSTRUMENTS.find((x) => x[0] === k)?.[1] ?? k;
 const PAGE = 60;
 // a colour per category for the little covers
 const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
@@ -48,6 +49,10 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
   const setSection = (s: Section) => (setSection0(s), (last = { ...last, section: s }), setShown(PAGE));
   const setFilter = (f: MusicFilter) => (setFilter0(f), (last = { ...last, filter: f }), setShown(PAGE));
   const [showFilters, setShowFilters] = useState(false);
+  // "Buscar con IA": the phrase is compared with what every track sounds like (lib/music.ts searchByPhrase)
+  const [aiOn, setAiOn0] = useState(last.ai);
+  const setAiOn = (v: boolean) => (setAiOn0(v), (last = { ...last, ai: v }), setShown(PAGE));
+  const [ai, setAi] = useState<{ key: string; tracks: Track[] | null; progress?: number; error?: string } | null>(null);
   const [shown, setShown] = useState(PAGE);
   const favs = useMusicFavs((s) => s.list);
   const [busy, setBusy] = useState<Record<string, number>>({});
@@ -55,15 +60,32 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
   const file = useRef<HTMLInputElement>(null);
 
   const q = filter.q.trim();
-  const activeFilters = filter.moods.length + filter.instruments.length + (filter.tempo ? 1 : 0) + (filter.length ? 1 : 0) + (filter.instrumental ? 1 : 0);
+  const activeFilters = filter.moods.length + filter.instruments.length + (filter.tempo ? 1 : 0) + (filter.length ? 1 : 0) + (filter.instrumental ? 1 : 0) + (filter.lead ? 1 : 0);
+  const aiKey = aiOn && q ? JSON.stringify({ ...filter, q }) : '';
+  useEffect(() => {
+    if (!aiKey || !all) return void setAi(null);
+    let alive = true;
+    const timer = setTimeout(() => {
+      setAi((s) => ({ key: aiKey, tracks: null, progress: s?.progress }));
+      searchByPhrase(all, { ...filter, q }, (p) => alive && setAi((s) => (s ? { ...s, progress: p } : s)))
+        .then((tracks) => alive && setAi({ key: aiKey, tracks }))
+        .catch((e) => alive && setAi({ key: aiKey, tracks: [], error: e instanceof Error ? e.message : String(e) }));
+    }, 450);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiKey, all]);
   const cats = useMemo(() => MUSIC_CATS.filter(([c]) => all?.some((x) => x.c.includes(c))), [all]);
   const list = useMemo((): Track[] => {
     if (!all) return [];
+    if (aiKey) return ai?.key === aiKey && ai.tracks ? ai.tracks : [];
     const f = { ...filter, cat: q || section === 'mine' || section === 'trending' ? undefined : section };
     if (section === 'mine' && !q) return filterMusic(favs, f, t);
     if (section === 'trending' && !q && !activeFilters) return trending(all);
     return filterMusic(all, f, t);
-  }, [all, filter, section, favs, q, activeFilters]);
+  }, [all, filter, section, favs, q, activeFilters, aiKey, ai]);
   // a new search forgets the Internet Archive results of the previous one
   useEffect(() => setIa(null), [q]);
 
@@ -108,7 +130,8 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
     const item = asResult(tr);
     const p = busy[item.id];
     const fav = favs.some((x) => x.id === tr.id);
-    const bits = [tr.a, formatTime(tr.d), tr.b ? `${tr.b} BPM` : '', tr.v ? t('Con voz') : ''].filter(Boolean);
+    const lead = tr.ld?.[0] ? (tr.so ? `${t('Solo de')} ${t(insName(tr.ld[0])).toLowerCase()}` : tr.ld.map((k) => t(insName(k))).join(' + ')) : '';
+    const bits = [tr.a, tr.d ? formatTime(tr.d) : '', tr.b ? `${tr.b} BPM` : '', tr.v ? t('Con voz') : ''].filter(Boolean);
     return (
       <div
         key={tr.id}
@@ -133,6 +156,11 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
             <span className={`lic ${item.license}`} title={item.license === 'cc0' ? 'Dominio público: úsalo sin más' : 'Gratis, pero menciona al autor en la descripción (Leo lo apunta en los créditos)'}>
               {item.license === 'cc0' ? 'Libre' : 'Atribución'}
             </span>{' '}
+            {lead && (
+              <span className="mus-lead" title="Lo que más se oye (Leo ha escuchado el tema)">
+                {lead}
+              </span>
+            )}{' '}
             <span translate="no">{bits.join(' · ')}</span>
           </div>
         </div>
@@ -198,6 +226,14 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
               </button>
             )}
           </div>
+          <button
+            className={`icon-btn mus-ai-btn ${aiOn ? 'on' : ''}`}
+            title="Buscar con IA: describe la música con tus palabras («piano triste», «trompetas épicas») y Leo busca la que suena así. La primera vez descarga ~125 MB."
+            data-testid="music-ai"
+            onClick={() => setAiOn(!aiOn)}
+          >
+            <Sparkles size={15} />
+          </button>
           <button className={`icon-btn mus-filter-btn ${showFilters || activeFilters ? 'on' : ''}`} title="Filtros: ánimo, instrumento, ritmo, duración" data-testid="music-filters" onClick={() => setShowFilters(!showFilters)}>
             <SlidersHorizontal size={15} />
             {activeFilters > 0 && <span className="mus-badge">{activeFilters}</span>}
@@ -213,6 +249,9 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
               <label className="check">
                 <input type="checkbox" checked={!!filter.instrumental} onChange={(e) => setFilter({ ...filter, instrumental: e.target.checked })} /> Solo instrumental (sin voz)
               </label>
+              <label className="check" title="El instrumento elegido o buscado lleva la melodía, no solo suena de fondo">
+                <input type="checkbox" checked={!!filter.lead} onChange={(e) => setFilter({ ...filter, lead: e.target.checked })} /> Instrumento protagonista
+              </label>
               {activeFilters > 0 && (
                 <button className="btn small" onClick={() => setFilter({ q: filter.q, moods: [], instruments: [] })}>
                   Quitar filtros
@@ -221,8 +260,15 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
             </div>
           </div>
         )}
+        {aiKey && ai?.key === aiKey && !ai.tracks && (
+          <p className="hint">
+            <Loader2 size={13} className="spin" />{' '}
+            {ai.progress !== undefined && ai.progress < 1 ? `Descargando el buscador con IA (solo la primera vez)… ${Math.round(ai.progress * 100)} %` : 'Buscando música que suene así…'}
+          </p>
+        )}
+        {aiKey && ai?.error && <p style={{ color: 'var(--danger)' }}>{ai.error}</p>}
         <div className="mus-head">
-          <b>{title}</b>
+          <b>{aiKey ? `${t('Suena como')} «${q}»` : title}</b>
           {all && <span className="hint">{list.length.toLocaleString()}</span>}
         </div>
         {section === 'mine' && !q && (
@@ -290,7 +336,7 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
         )}
         {all && (
           <p className="hint" style={{ fontSize: 10.5 }}>
-            {`${all.length.toLocaleString()} temas gratis para vídeos monetizados: Kevin MacLeod (incompetech.com), Jason Shaw (audionautix.com), Josh Woodward e Internet Archive. Solo licencias CC0 y CC BY: menciona al autor en la descripción (copia los créditos abajo).`}
+            {`${all.length.toLocaleString()} temas gratis para vídeos monetizados: Kevin MacLeod (incompetech.com), Jason Shaw (audionautix.com), Josh Woodward, Jamendo, OpenGameArt, Wikimedia Commons, Musopen y artistas libres de Internet Archive. Solo licencias CC0 y CC BY: menciona al autor en la descripción (copia los créditos abajo).`}
           </p>
         )}
       </div>

@@ -291,7 +291,8 @@ export async function upscalePhotoClip(clipId: string, factor: 2 | 4) {
     st.addMedia(item);
     if (find(clipId)) {
       st.checkpoint();
-      st.updateClip(clipId, { mediaId: item.id }, false);
+      const c = find(clipId);
+      st.updateClip(clipId, { mediaId: item.id, orig: c?.orig ?? c?.mediaId, cropFrom: undefined }, false);
       st.setStatus('Calidad mejorada');
     }
   } catch (e) {

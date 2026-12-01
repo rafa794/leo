@@ -1,7 +1,11 @@
 import TimeReadout from './TimeReadout';
 import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward } from 'lucide-react';
+import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward, SplitSquareHorizontal } from 'lucide-react';
+import { CropOverlay } from './photo/Crop';
+import { BrushOverlay } from './photo/Brush';
+import { photoMenu } from './photo/photoMenu';
+import { baseClip, fixedOnViewer, usePhotoUi } from '../lib/photoEdit';
 import ContextMenu, { type MenuState } from './ContextMenu';
 import { frameToPhoto, usePhotoMode } from '../lib/photoMode';
 import { useCompact, useLayout } from '../store/layout';
@@ -111,6 +115,14 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const focus = !layout.leftOpen && !layout.rightOpen;
   const touch = useCompact();
   const photo = usePhotoMode();
+  const photoTool = usePhotoUi((s) => (photo ? s.tool : null));
+  const comparing = usePhotoUi((s) => photo && s.compare);
+  const origUrl = useEditor((s) => {
+    if (s.settings.mode !== 'photo') return '';
+    const b = baseClip(s.clips);
+    const m = b && (s.media.find((x) => x.id === b.orig) ?? s.media.find((x) => x.id === b.mediaId));
+    return m?.url ?? '';
+  });
   const cinema = layout.cinema && !bare;
   const time = useEditor((s) => s.time);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -135,6 +147,16 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const openMenu = (e: React.MouseEvent) => {
     if (touch) return;
     e.preventDefault();
+    if (photo && photoTool !== 'crop' && photoTool !== 'brush') {
+      // photo editor: what's under the pointer gets picked, with every photo action in the menu
+      const canvas = canvasRef.current!;
+      const r = canvas.getBoundingClientRect();
+      const onCanvas = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      const hit = onCanvas ? boxAt(toCanvas(e)) : undefined;
+      if (hit) useEditor.getState().select([hit.clipId]);
+      setMenu({ x: e.clientX, y: e.clientY, items: photoMenu(hit?.clipId ?? null) });
+      return;
+    }
     setMenu({
       x: e.clientX,
       y: e.clientY,
@@ -212,20 +234,26 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const cornerAt = (p: Pt, finger = false) => {
     const sel = useEditor.getState().selectedIds;
     const r = HANDLE_CSS * hk * (finger ? 2.4 : 1);
+    const fx = fixedOnViewer();
     for (const h of [...player.hits].reverse()) {
-      if (!sel.includes(h.clipId)) continue;
+      if (!sel.includes(h.clipId) || fx.locked.has(h.clipId) || fx.still.has(h.clipId)) continue;
       const i = corners(h).findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) <= r);
       if (i >= 0) return { hit: h, corner: i };
     }
     return null;
   };
-  const boxAt = (p: Pt) => [...player.hits].reverse().find((h) => inside(h, p));
+  // locked photo layers can't be picked (the click goes to what's under them)
+  const boxAt = (p: Pt) => {
+    const fx = fixedOnViewer();
+    return [...player.hits].reverse().find((h) => !fx.locked.has(h.clipId) && inside(h, p));
+  };
   /** The rotation handle of a selected video/photo under the pointer. */
   const rotAt = (p: Pt, finger = false) => {
     const s = useEditor.getState();
     const r = HANDLE_CSS * hk * (finger ? 2.4 : 1);
+    const fx = fixedOnViewer();
     return [...player.hits].reverse().find((h) => {
-      if (!s.selectedIds.includes(h.clipId) || !s.clips.some((c) => c.id === h.clipId && isMediaClip(c))) return false;
+      if (!s.selectedIds.includes(h.clipId) || fx.locked.has(h.clipId) || fx.still.has(h.clipId) || !s.clips.some((c) => c.id === h.clipId && isMediaClip(c))) return false;
       const q = rotHandlePos(h, player.handlePx, canvasRef.current!.width, canvasRef.current!.height);
       return Math.hypot(q.x - p.x, q.y - p.y) <= r;
     });
@@ -239,7 +267,8 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     }
     const p = toCanvas(e);
     const c = cornerAt(p);
-    const next = c ? (c.corner % 2 === 0 ? 'nwse-resize' : 'nesw-resize') : rotAt(p) ? 'grab' : boxAt(p) ? 'move' : 'default';
+    const b = c ? null : boxAt(p);
+    const next = c ? (c.corner % 2 === 0 ? 'nwse-resize' : 'nesw-resize') : rotAt(p) ? 'grab' : b && !fixedOnViewer().still.has(b.clipId) ? 'move' : 'default';
     if (next !== cursor) setCursor(next);
   };
 
@@ -391,6 +420,8 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       return;
     }
     if (!corner) s.select([hit.clipId]);
+    // the photo editor's base picture stays put (crop it to frame it)
+    if (fixedOnViewer().still.has(hit.clipId)) return;
     const clip = s.clips.find((c) => c.id === hit.clipId)!;
     canvas.setPointerCapture(e.pointerId);
     let moved = false;
@@ -607,6 +638,24 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
           <MaskOverlay k={cw / cssW} />
           <TrackOverlay />
         </div>
+        {photoTool === 'crop' && <CropOverlay />}
+        {photoTool === 'brush' && <BrushOverlay />}
+        {comparing && origUrl && <img className="compare-img" src={origUrl} alt="" draggable={false} style={{ inset: STAGE_PAD }} />}
+        {photo && !bare && !photoTool && !empty && (
+          <button
+            className={`compare-btn ${comparing ? 'on' : ''}`}
+            title="Mantén pulsado para ver la foto original"
+            data-testid="compare"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              usePhotoUi.setState({ compare: true });
+            }}
+            onPointerUp={() => usePhotoUi.setState({ compare: false })}
+            onPointerCancel={() => usePhotoUi.setState({ compare: false })}
+          >
+            <SplitSquareHorizontal size={14} /> {comparing ? 'Original' : 'Comparar'}
+          </button>
+        )}
         {view.z > 1 && (
           <div className="view-zoom">
             <span>{`${Math.round(view.z * 100)} %`}</span>

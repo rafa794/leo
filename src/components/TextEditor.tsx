@@ -9,7 +9,7 @@ import { player } from '../lib/player';
 import { FONT_CATS, FONTS, loadFont } from '../lib/fonts';
 import { TEXT_TRANSFORM_KEYS, valueAt } from '../lib/keyframes';
 import {
-  ANIM_DEFAULT_DUR, ANIMS, BUBBLES, EFFECT_CATS, effectInfo, effectsIn, isLight, QUICK_STYLES, SWATCHES, TEMPLATE_CATS, templatesIn, textAnims, type AnimKind,
+  ANIM_DEFAULT_DUR, ANIMS, BUBBLES, EFFECT_CATS, effectInfo, effectLabel, effectsIn, isLight, QUICK_STYLES, SWATCHES, TEMPLATE_CATS, templatesIn, textAnims, type AnimKind,
   type TextTemplate,
 } from '../lib/textStyles';
 import { drawText, sampleClip, textBox } from '../lib/textDraw';
@@ -21,6 +21,8 @@ import Range from './Range';
 import TrackPanel from './TrackPanel';
 import TtsPanel from './TtsPanel';
 import { t as tr } from '../i18n';
+import { CAPS, isLineKind, SHAPES } from '../lib/shapes';
+import type { ShapeCap, ShapeStyle } from '../types';
 
 /**
  * The text editor, laid out like CapCut.
@@ -522,6 +524,127 @@ function Basic({ clip, phone = false }: { clip: TextClip; phone?: boolean }) {
   );
 }
 
+
+/* =================== Formas (vector shapes) =================== */
+
+const SHAPE_TRANSFORM = ['style.shape.w', 'style.shape.h', 'style.scale', 'style.x', 'style.y', 'style.rotation'];
+/** "Forma": a vector shape's own panel (size, fill, outline with dashes and line ends, corners, shadow); every number can take keyframes. */
+export function ShapePanel({ clip }: { clip: TextClip }) {
+  const set = useSetStyle(clip);
+  const store = useEditor.getState();
+  const s = clip.style;
+  const sh = s.shape!;
+  const line = isLineKind(sh.kind);
+  const setShape = (patch: Partial<ShapeStyle>) => set({ shape: { ...sh, ...patch } }, true);
+  const seg = <T extends string>(items: [T, string][], value: T, pick: (v: T) => void, id: string) => (
+    <div className="te-seg shape-seg" data-shape-seg={id}>
+      {items.map(([v, label]) => (
+        <button key={v} className={value === v ? 'active' : ''} onClick={() => pick(v)}>
+          {tr(label)}
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <div className="te-basic shape-panel">
+      <div className="shape-kinds">
+        {SHAPES.map((d) => (
+          <button
+            key={d.kind}
+            className={`chip ${sh.kind === d.kind ? 'active' : ''}`}
+            data-shape-kind={d.kind}
+            onClick={() => {
+              const lineTo = isLineKind(d.kind);
+              store.updateClip(clip.id, {
+                text: tr(d.name),
+                style: { ...s, shape: { ...d.shape, fill: lineTo ? false : sh.fill, stroke: lineTo ? true : sh.stroke, weight: sh.weight, dash: sh.dash, radius: sh.radius, strokeOpacity: sh.strokeOpacity, w: line === lineTo ? sh.w : d.shape.w, h: lineTo ? 0 : line ? d.shape.h : sh.h } },
+              }, true);
+            }}
+          >
+            {tr(d.name)}
+          </button>
+        ))}
+      </div>
+      <Group
+        id="shape-transform"
+        title={tr('Transformar')}
+        clip={clip}
+        paths={SHAPE_TRANSFORM}
+        onReset={() => store.updateClip(clip.id, { style: { ...s, scale: 1, rotation: 0, x: 0.5, y: 0.5, shape: { ...sh, w: SHAPES.find((d) => d.kind === sh.kind)!.shape.w, h: SHAPES.find((d) => d.kind === sh.kind)!.shape.h } }, keyframes: stripKeys(clip, SHAPE_TRANSFORM) })}
+      >
+        <div className="row">
+          <Prop clip={clip} path="style.shape.w" label={line ? tr('Largo') : tr('Ancho')} min={0.005} max={2} scale={100} unit="%" />
+          {!line && <Prop clip={clip} path="style.shape.h" label={tr('Alto')} min={0.005} max={2} scale={100} unit="%" />}
+        </div>
+        <Prop clip={clip} path="style.scale" label={tr('Escala')} min={0.05} max={5} scale={100} unit="%" log typeMax={20} />
+        <div className="row">
+          <Prop clip={clip} path="style.x" label="X" min={-0.5} max={1.5} scale={100} unit="%" />
+          <Prop clip={clip} path="style.y" label="Y" min={-0.5} max={1.5} scale={100} unit="%" />
+        </div>
+        <Prop clip={clip} path="style.rotation" label={tr('Girar')} min={-180} max={180} unit="°" />
+        <div className="te-seg te-place">
+          {(
+            [
+              ['l', AlignStartVertical, 'Pegar a la izquierda'],
+              ['cx', AlignCenterVertical, 'Centrar en horizontal'],
+              ['r', AlignEndVertical, 'Pegar a la derecha'],
+              ['t', AlignStartHorizontal, 'Pegar arriba'],
+              ['cy', AlignCenterHorizontal, 'Centrar en vertical'],
+              ['b', AlignEndHorizontal, 'Pegar abajo'],
+            ] as const
+          ).map(([w, Icon, title]) => (
+            <button key={w} title={title} data-place={w} onClick={() => placeText(clip, w)}>
+              <Icon size={15} />
+            </button>
+          ))}
+        </div>
+        <Prop clip={clip} path="style.opacity" label={tr('Opacidad')} min={0} max={1} scale={100} unit="%" />
+      </Group>
+      {!line && (
+        <Group id="shape-fill" title={tr('Relleno')} clip={clip} paths={['style.color']} toggle={{ on: sh.fill, set: (on) => setShape({ fill: on }) }}>
+          <ColorProp clip={clip} path="style.color" id="shape-fill" />
+        </Group>
+      )}
+      <Group
+        id="shape-stroke"
+        title={tr('Trazo')}
+        clip={clip}
+        paths={['style.strokeColor', 'style.shape.weight', 'style.shape.strokeOpacity']}
+        toggle={line ? undefined : { on: sh.stroke, set: (on) => setShape({ stroke: on }) }}
+      >
+        <Row label="Estilo">{seg([['solid', 'Sólido'], ['dash', 'Discontinuo'], ['dot', 'Punteado']], sh.dash ?? 'solid', (v) => setShape({ dash: v }), 'dash')}</Row>
+        {line && (
+          <>
+            <Row label="Inicio">{seg(CAPS.filter(([c]) => c !== 'square'), sh.capStart ?? 'none', (v: ShapeCap) => setShape({ capStart: v }), 'start')}</Row>
+            <Row label="Fin">{seg(CAPS.filter(([c]) => c !== 'square'), sh.capEnd ?? 'none', (v: ShapeCap) => setShape({ capEnd: v }), 'end')}</Row>
+          </>
+        )}
+        <ColorProp clip={clip} path="style.strokeColor" label={tr('Color')} id="shape-stroke" />
+        <Prop clip={clip} path="style.shape.weight" label={tr('Peso')} min={0.001} max={0.06} scale={1000} />
+        <Prop clip={clip} path="style.shape.strokeOpacity" label={tr('Opacidad')} min={0} max={1} scale={100} unit="%" />
+      </Group>
+      {!line && sh.kind !== 'ellipse' && sh.kind !== 'heart' && (
+        <Group id="shape-corners" title={tr('Esquinas')} clip={clip} paths={['style.shape.radius', 'style.shape.slant']}>
+          <Prop clip={clip} path="style.shape.radius" label={tr('Redondez')} min={0} max={1} scale={100} unit="%" />
+          {(sh.kind === 'parallelogram' || sh.kind === 'trapezoid') && <Prop clip={clip} path="style.shape.slant" label={tr('Inclinación')} min={0} max={0.9} scale={100} unit="%" />}
+        </Group>
+      )}
+      <Group
+        id="shape-shadow"
+        title={tr('Sombra')}
+        clip={clip}
+        paths={['style.shadowColor', 'style.shadowBlur', 'style.shadowDist', 'style.shadowAngle']}
+        toggle={{ on: !!s.shadow, set: (on) => set({ shadow: on, shadowColor: s.shadowColor ?? '#000000' }, true) }}
+      >
+        <ColorProp clip={clip} path="style.shadowColor" label={tr('Color')} id="shape-shadow" />
+        <Prop clip={clip} path="style.shadowDist" label={tr('Distancia')} min={0} max={0.5} scale={100} />
+        <Prop clip={clip} path="style.shadowAngle" label={tr('Ángulo')} min={0} max={359} unit="°" />
+        <Prop clip={clip} path="style.shadowBlur" label={tr('Desenfoque')} min={0} max={1} scale={100} />
+      </Group>
+    </div>
+  );
+}
+
 const stripKeys = (c: TextClip, paths: string[]) => {
   if (!c.keyframes) return undefined;
   const k = Object.fromEntries(Object.entries(c.keyframes).filter(([p]) => !paths.includes(p)));
@@ -603,7 +726,7 @@ export function EffectPanel({ clip }: { clip: TextClip }) {
           <Ban size={22} />
         </Tile>
         {effectsIn(cat).map((e) => (
-          <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={e.name} img={effectThumb(e.id, s.fontFamily)} active={s.effect === e.id} onClick={() => set({ ...e.patch, effect: e.id }, true)} />
+          <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={effectLabel(e, tr)} img={effectThumb(e.id, s.fontFamily)} active={s.effect === e.id} onClick={() => set({ ...e.patch, effect: e.id }, true)} />
         ))}
       </div>
       {effectInfo(s.effect)?.color && (
@@ -640,7 +763,7 @@ function TemplatePanel({ clip }: { clip: TextClip }) {
       </div>
       <div className="te-grid wide">
         {templatesIn(cat).map((t) => (
-          <Tile key={t.name} id={t.name} fav={`template:${t.name}`} img={templateThumb(t)} label={t.name} wide onClick={() => applyTemplate(clip, t)} />
+          <Tile key={t.name} id={t.name} fav={`template:${t.name}`} img={templateThumb(t)} label={t.label ?? t.name} wide onClick={() => applyTemplate(clip, t)} />
         ))}
       </div>
     </>
@@ -783,6 +906,7 @@ export default function TextInspector({ clip }: { clip: TextClip }) {
   const setMain = (m: Main) => setMain0((lastMain = m));
   const [sub, setSub0] = useState<Sub>(lastSub);
   const setSub = (v: Sub) => setSub0((lastSub = v));
+  if (clip.style.shape) return <ShapeInspector clip={clip} photo={photo} />;
   return (
     <div className="text-editor">
       {clip.caption && <p className="hint">Subtítulo automático: los cambios de estilo se aplican a todos los subtítulos.</p>}
@@ -829,6 +953,38 @@ export default function TextInspector({ clip }: { clip: TextClip }) {
   );
 }
 
+let lastShapeTab: 'shape' | 'anim' | 'track' = 'shape';
+/** A shape's inspector: Forma · Animación · Seguimiento (computers and phones). */
+function ShapeInspector({ clip, photo, phone = false, initialTab }: { clip: TextClip; photo: boolean; phone?: boolean; initialTab?: TextTab }) {
+  const [tab0, setTab0] = useState<typeof lastShapeTab>(initialTab === 'anim' || initialTab === 'track' ? initialTab : phone ? 'shape' : lastShapeTab);
+  const tab = photo ? 'shape' : tab0;
+  const setTab = (v: typeof tab0) => setTab0((lastShapeTab = v));
+  return (
+    <div className={`text-editor ${phone ? 'phone' : ''}`}>
+      <div className="main-tabs te-tabs">
+        {(
+          [
+            ['shape', 'Forma'],
+            ['anim', 'Animación'],
+            ['track', 'Seguimiento'],
+          ] as [typeof tab0, string][]
+        )
+          .filter(([id]) => !photo || id === 'shape')
+          .map(([id, label]) => (
+            <button key={id} className={tab === id ? 'active' : ''} data-shape-tab={id} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+      </div>
+      <div className={phone ? 'te-body' : ''}>
+        {tab === 'shape' && <ShapePanel clip={clip} />}
+        {tab === 'anim' && <Anims clip={clip} />}
+        {tab === 'track' && <TrackPanel clip={clip} />}
+      </div>
+    </div>
+  );
+}
+
 /** Phones: the text on top, then every option in tabs. */
 export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: TextTab }) {
   useFontTick();
@@ -848,6 +1004,7 @@ export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: T
     ].filter(([id]) => !photo || !['anim', 'track', 'tts'].includes(id)) as [TextTab, string][],
     [photo],
   );
+  if (clip.style.shape) return <ShapeInspector clip={clip} photo={photo} phone initialTab={initialTab} />;
   return (
     <div className="text-editor phone">
       {clip.caption && <p className="hint">Subtítulo automático: los cambios de estilo se aplican a todos los subtítulos.</p>}

@@ -1,0 +1,419 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { create } from 'zustand';
+import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
+import { useEditor, MAIN_TRACK } from '../../store/editor';
+import type { Geo, MediaClip } from '../../types';
+import { fitInside, maxRect, orientedCanvas, orientedSize, towards, warpCanvas, type Rect } from '../../lib/geometry';
+import { applyGeometry, closePhotoTool, cropStart, loadPicture } from '../../lib/photoEdit';
+import Range from '../Range';
+import { ToolFooter } from './PhotoRail';
+
+/**
+ * "Recortar y enderezar" (photos): the whole picture is shown on the viewer with a crop box (corners, sides, drag
+ * inside to move, rule-of-thirds grid); the panel has shapes, straighten, turn, mirror and perspective. ✓ bakes it
+ * (lib/photoEdit.ts applyGeometry): the photo's canvas takes the new shape.
+ */
+
+interface CropState {
+  clipId: string | null;
+  url: string;
+  sw: number;
+  sh: number;
+  geo: Geo;
+  /** chosen shape (w / h), null = free */
+  aspect: number | null;
+  ratio: string;
+  /** the box was moved by hand: straightening keeps it (else it follows the biggest box) */
+  manual: boolean;
+}
+
+export const useCrop = create<CropState>(() => ({
+  clipId: null,
+  url: '',
+  sw: 1,
+  sh: 1,
+  geo: { rot90: 0, flipX: false, flipY: false, angle: 0, pv: 0, ph: 0, rect: { cx: 0, cy: 0, w: 1, h: 1 } },
+  aspect: null,
+  ratio: 'free',
+  manual: false,
+}));
+
+const RATIOS: [string, string, number | null][] = [
+  ['free', 'Libre', null],
+  ['orig', 'Original', -1],
+  ['1:1', '1:1', 1],
+  ['4:5', '4:5', 4 / 5],
+  ['5:4', '5:4', 5 / 4],
+  ['3:4', '3:4', 3 / 4],
+  ['4:3', '4:3', 4 / 3],
+  ['2:3', '2:3', 2 / 3],
+  ['3:2', '3:2', 3 / 2],
+  ['9:16', '9:16', 9 / 16],
+  ['16:9', '16:9', 16 / 9],
+];
+
+const osize = (s: CropState) => orientedSize(s.sw, s.sh, s.geo.rot90);
+
+export function startCrop(clip: MediaClip) {
+  const start = cropStart(clip);
+  if (!start) return false;
+  useCrop.setState({ clipId: clip.id, url: start.media.url, sw: start.media.width, sh: start.media.height, geo: start.geo, aspect: null, ratio: 'free', manual: !!clip.cropFrom });
+  return true;
+}
+
+const setGeo = (patch: Partial<Geo>, keepRect = false) =>
+  useCrop.setState((s) => {
+    const geo = { ...s.geo, ...patch };
+    const o = orientedSize(s.sw, s.sh, geo.rot90);
+    if (!keepRect) geo.rect = s.manual ? fitInside(geo.rect, geo.angle, o.w, o.h) : maxRect(s.aspect ?? geo.rect.w / geo.rect.h, geo.angle, o.w, o.h);
+    return { geo };
+  });
+
+function chooseRatio(id: string, value: number | null) {
+  const s = useCrop.getState();
+  const o = osize(s);
+  const aspect = value === -1 ? o.w / o.h : value;
+  const rect = aspect ? maxRect(aspect, s.geo.angle, o.w, o.h) : maxRect(null, s.geo.angle, o.w, o.h);
+  useCrop.setState({ ratio: id, aspect, manual: false, geo: { ...s.geo, rect } });
+}
+
+function turn(dir: 1 | -1) {
+  const s = useCrop.getState();
+  const r = s.geo.rect;
+  const geo = { ...s.geo, rot90: (((s.geo.rot90 + dir) % 4) + 4) % 4, rect: dir === 1 ? { cx: -r.cy, cy: r.cx, w: r.h, h: r.w } : { cx: r.cy, cy: -r.cx, w: r.h, h: r.w } };
+  useCrop.setState({ geo, aspect: s.aspect ? 1 / s.aspect : null });
+}
+
+function flip(axis: 'x' | 'y') {
+  const s = useCrop.getState();
+  const g = { ...s.geo, rect: { ...s.geo.rect } };
+  const flipSrcX = (axis === 'x') !== (g.rot90 % 2 === 1);
+  if (flipSrcX) g.flipX = !g.flipX;
+  else g.flipY = !g.flipY;
+  if (axis === 'x') g.rect.cx = -g.rect.cx;
+  else g.rect.cy = -g.rect.cy;
+  g.angle = -g.angle;
+  g.pv = axis === 'y' ? -g.pv : g.pv;
+  g.ph = axis === 'x' ? -g.ph : g.ph;
+  useCrop.setState({ geo: g });
+}
+
+function reset() {
+  const s = useCrop.getState();
+  const o = orientedSize(s.sw, s.sh, 0);
+  useCrop.setState({ geo: { rot90: 0, flipX: false, flipY: false, angle: 0, pv: 0, ph: 0, rect: { cx: 0, cy: 0, w: o.w, h: o.h } }, aspect: null, ratio: 'free', manual: false });
+}
+
+/** The left panel of the crop tool. */
+export function CropPanel({ clip }: { clip: MediaClip }) {
+  const st = useCrop();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (useCrop.getState().clipId !== clip.id) startCrop(clip);
+    return () => useCrop.setState({ clipId: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip.id]);
+  const isBase = clip.trackId === MAIN_TRACK;
+  const g = st.geo;
+  const outW = Math.round(g.rect.w);
+  const outH = Math.round(g.rect.h);
+  const apply = async () => {
+    setBusy(true);
+    try {
+      await applyGeometry(clip.id, useCrop.getState().geo);
+      closePhotoTool();
+    } catch (e) {
+      useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo recortar');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="tool-body" data-testid="crop-panel">
+        <div className="tool-label">Forma</div>
+        <div className="ratio-grid">
+          {RATIOS.map(([id, label, v]) => (
+            <button key={id} className={`ratio ${st.ratio === id ? 'active' : ''}`} data-ratio={id} onClick={() => chooseRatio(id, v)}>
+              <i style={ratioIcon(v, osize(st))} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="tool-label">Girar y voltear</div>
+        <div className="btn-row">
+          <button className="icon-btn" title="Girar 90° a la izquierda" data-crop="left" onClick={() => turn(-1)}>
+            <RotateCcw size={17} />
+          </button>
+          <button className="icon-btn" title="Girar 90° a la derecha" data-crop="right" onClick={() => turn(1)}>
+            <RotateCw size={17} />
+          </button>
+          <button className="icon-btn" title="Voltear en horizontal (espejo)" data-crop="flip-x" onClick={() => flip('x')}>
+            <FlipHorizontal2 size={17} />
+          </button>
+          <button className="icon-btn" title="Voltear en vertical" data-crop="flip-y" onClick={() => flip('y')}>
+            <FlipVertical2 size={17} />
+          </button>
+          <span className="spacer" />
+          <button className="btn small" title="Volver a la foto entera, sin girar" onClick={reset}>
+            <Undo2 size={13} /> Restablecer
+          </button>
+        </div>
+        <Slider label="Enderezar" value={g.angle} min={-45} max={45} step={0.1} unit="°" decimals={1} onChange={(v) => setGeo({ angle: v })} />
+        <div className="tool-label">Perspectiva</div>
+        <Slider label="Vertical" value={g.pv * 100} min={-100} max={100} onChange={(v) => setGeo({ pv: v / 100 }, true)} />
+        <Slider label="Horizontal" value={g.ph * 100} min={-100} max={100} onChange={(v) => setGeo({ ph: v / 100 }, true)} />
+        <p className="hint">
+          {isBase
+            ? `Arrastra las esquinas o los lados del recuadro en la foto, o muévelo por dentro. La foto quedará de ${outW} × ${outH}.`
+            : `Arrastra las esquinas o los lados del recuadro en la foto, o muévelo por dentro. Quedará de ${outW} × ${outH}.`}
+        </p>
+      </div>
+      <ToolFooter busy={busy} onApply={() => void apply()} />
+    </>
+  );
+}
+
+function ratioIcon(v: number | null, o: { w: number; h: number }) {
+  const a = v === -1 ? o.w / o.h : v;
+  if (!a) return { width: 16, height: 16, borderStyle: 'dashed' } as const;
+  const w = a >= 1 ? 18 : Math.round(18 * a);
+  const h = a >= 1 ? Math.round(18 / a) : 18;
+  return { width: w, height: h };
+}
+
+/** A labelled slider with its number (double click = 0). */
+export function Slider({ label, value, min, max, step = 1, unit = '', decimals = 0, onChange, onStart, reset }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; decimals?: number; onChange: (v: number) => void; onStart?: () => void; reset?: number }) {
+  return (
+    <div className="prop">
+      <div className="prop-head">
+        <span>{label}</span>
+        <b>
+          {value.toFixed(decimals)}
+          {unit}
+        </b>
+      </div>
+      <Range min={min} max={max} step={step} value={value} onPointerDown={onStart} onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(reset ?? (min < 0 ? 0 : min))} />
+    </div>
+  );
+}
+
+/* ---------- the box on the viewer ---------- */
+
+type Drag = { kind: 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'; x0: number; y0: number; r0: Rect };
+
+/** Over the whole viewer while the crop tool is open. */
+export function CropOverlay() {
+  const st = useCrop();
+  const wrap = useRef<HTMLDivElement>(null);
+  const cv = useRef<HTMLCanvasElement>(null);
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const drag = useRef<Drag | null>(null);
+  const [cursor, setCursor] = useState('default');
+
+  useEffect(() => {
+    let alive = true;
+    if (st.url) loadPicture(st.url).then((i) => alive && setImg(i)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [st.url]);
+  useLayoutEffect(() => {
+    const el = wrap.current!;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // the oriented (and warped) picture at screen size: rebuilt when the turn / mirror / perspective change
+  const orientedRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
+  const g = st.geo;
+  const o = orientedSize(st.sw, st.sh, g.rot90);
+  // view: the turned picture fits in the viewer
+  const t = (Math.abs(g.angle) * Math.PI) / 180;
+  const bbw = o.w * Math.cos(t) + o.h * Math.sin(t);
+  const bbh = o.w * Math.sin(t) + o.h * Math.cos(t);
+  const pad = 28;
+  const scale = size.w && size.h ? Math.min((size.w - pad * 2) / bbw, (size.h - pad * 2) / bbh) : 1;
+
+  useEffect(() => {
+    const c = cv.current;
+    if (!c || !img || !size.w) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(size.w * dpr);
+    c.height = Math.round(size.h * dpr);
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size.w, size.h);
+    const key = `${st.url}|${g.rot90}|${g.flipX}|${g.flipY}|${g.pv.toFixed(3)}|${g.ph.toFixed(3)}|${Math.round(scale * 100)}`;
+    if (orientedRef.current?.key !== key) {
+      const k = Math.min(1, scale * dpr, 1400 / Math.max(st.sw, st.sh));
+      orientedRef.current = { key, canvas: warpCanvas(orientedCanvas(img, st.sw, st.sh, g, k), g.pv, g.ph) };
+    }
+    const oc = orientedRef.current.canvas;
+    const cx = size.w / 2;
+    const cy = size.h / 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((g.angle * Math.PI) / 180);
+    ctx.drawImage(oc, (-o.w * scale) / 2, (-o.h * scale) / 2, o.w * scale, o.h * scale);
+    ctx.restore();
+    // darken everything outside the box
+    const r = g.rect;
+    const x = cx + (r.cx - r.w / 2) * scale;
+    const y = cy + (r.cy - r.h / 2) * scale;
+    const w = r.w * scale;
+    const h = r.h * scale;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath();
+    ctx.rect(0, 0, size.w, size.h);
+    ctx.rect(x, y, w, h);
+    ctx.fill('evenodd');
+    // grid (thirds; finer while straightening)
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1;
+    const n = Math.abs(g.angle) > 0.05 ? 6 : 3;
+    ctx.beginPath();
+    for (let i = 1; i < n; i++) {
+      ctx.moveTo(x + (w * i) / n, y);
+      ctx.lineTo(x + (w * i) / n, y + h);
+      ctx.moveTo(x, y + (h * i) / n);
+      ctx.lineTo(x + w, y + (h * i) / n);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x, y, w, h);
+    // corner brackets and side bars
+    ctx.lineWidth = 4;
+    const L = Math.min(22, w / 3, h / 3);
+    ctx.beginPath();
+    for (const [px, py, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x + w, y + h, -1, -1], [x, y + h, 1, -1]]) {
+      ctx.moveTo(px, py + dy * L);
+      ctx.lineTo(px, py);
+      ctx.lineTo(px + dx * L, py);
+    }
+    const sb = Math.min(18, w / 4, h / 4);
+    ctx.moveTo(x + w / 2 - sb, y);
+    ctx.lineTo(x + w / 2 + sb, y);
+    ctx.moveTo(x + w / 2 - sb, y + h);
+    ctx.lineTo(x + w / 2 + sb, y + h);
+    ctx.moveTo(x, y + h / 2 - sb);
+    ctx.lineTo(x, y + h / 2 + sb);
+    ctx.moveTo(x + w, y + h / 2 - sb);
+    ctx.lineTo(x + w, y + h / 2 + sb);
+    ctx.stroke();
+  }, [img, size, st.url, g, scale, o.w, o.h, st.sw, st.sh]);
+
+  /** which part of the box is under the pointer (screen px) */
+  const partAt = (px: number, py: number): Drag['kind'] | null => {
+    const r = g.rect;
+    const x0 = size.w / 2 + (r.cx - r.w / 2) * scale;
+    const y0 = size.h / 2 + (r.cy - r.h / 2) * scale;
+    const x1 = x0 + r.w * scale;
+    const y1 = y0 + r.h * scale;
+    const T = 14;
+    const nearL = Math.abs(px - x0) < T;
+    const nearR = Math.abs(px - x1) < T;
+    const nearT = Math.abs(py - y0) < T;
+    const nearB = Math.abs(py - y1) < T;
+    const inX = px > x0 - T && px < x1 + T;
+    const inY = py > y0 - T && py < y1 + T;
+    if (nearT && nearL) return 'nw';
+    if (nearT && nearR) return 'ne';
+    if (nearB && nearL) return 'sw';
+    if (nearB && nearR) return 'se';
+    if (nearT && inX) return 'n';
+    if (nearB && inX) return 's';
+    if (nearL && inY) return 'w';
+    if (nearR && inY) return 'e';
+    if (px > x0 && px < x1 && py > y0 && py < y1) return 'move';
+    return null;
+  };
+  const CURSORS: Record<Drag['kind'], string> = { move: 'move', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize' };
+  const local = (e: React.PointerEvent) => {
+    const b = wrap.current!.getBoundingClientRect();
+    return { x: e.clientX - b.left, y: e.clientY - b.top };
+  };
+
+  const onDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const p = local(e);
+    const kind = partAt(p.x, p.y);
+    if (!kind) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { kind, x0: p.x, y0: p.y, r0: { ...g.rect } };
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const p = local(e);
+    const d = drag.current;
+    if (!d) {
+      const k = partAt(p.x, p.y);
+      setCursor(k ? CURSORS[k] : 'default');
+      return;
+    }
+    const s = useCrop.getState();
+    const ow = orientedSize(s.sw, s.sh, s.geo.rot90);
+    const dx = (p.x - d.x0) / scale;
+    const dy = (p.y - d.y0) / scale;
+    const r0 = d.r0;
+    let L = r0.cx - r0.w / 2;
+    let R = r0.cx + r0.w / 2;
+    let T = r0.cy - r0.h / 2;
+    let B = r0.cy + r0.h / 2;
+    const min = Math.max(16, Math.min(ow.w, ow.h) * 0.03);
+    let want: Rect;
+    if (d.kind === 'move') want = { ...r0, cx: r0.cx + dx, cy: r0.cy + dy };
+    else {
+      if (d.kind.includes('w')) L = Math.min(R - min, L + dx);
+      if (d.kind.includes('e')) R = Math.max(L + min, R + dx);
+      if (d.kind.includes('n')) T = Math.min(B - min, T + dy);
+      if (d.kind.includes('s')) B = Math.max(T + min, B + dy);
+      const a = s.aspect;
+      if (a) {
+        // keep the shape: the side being dragged leads, the opposite corner / side stays put
+        let w = R - L;
+        let h = B - T;
+        if (d.kind === 'n' || d.kind === 's') w = h * a;
+        else if (d.kind === 'e' || d.kind === 'w') h = w / a;
+        else if (w / h > a) h = w / a;
+        else w = h * a;
+        if (d.kind.includes('w')) L = R - w;
+        else if (d.kind.includes('e')) R = L + w;
+        else {
+          const c = (L + R) / 2;
+          L = c - w / 2;
+          R = c + w / 2;
+        }
+        if (d.kind.includes('n')) T = B - h;
+        else if (d.kind.includes('s')) B = T + h;
+        else {
+          const c = (T + B) / 2;
+          T = c - h / 2;
+          B = c + h / 2;
+        }
+      }
+      want = { cx: (L + R) / 2, cy: (T + B) / 2, w: R - L, h: B - T };
+    }
+    const rect = towards(s.geo.rect, want, s.geo.angle, ow.w, ow.h);
+    useCrop.setState({ geo: { ...s.geo, rect }, manual: true, ...(s.aspect ? {} : { ratio: 'free' }) });
+  };
+  const onUp = () => (drag.current = null);
+
+  // keyboard: arrows move the box a little (⇧ = more), Enter applies, Esc cancels
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest?.('input, textarea')) return;
+      if (e.key === 'Escape') closePhotoTool();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  return (
+    <div ref={wrap} className="photo-overlay crop-overlay" data-testid="crop-overlay" style={{ cursor }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+      <canvas ref={cv} style={{ width: size.w, height: size.h }} />
+    </div>
+  );
+}

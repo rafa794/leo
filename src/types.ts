@@ -40,6 +40,8 @@ export interface Track {
   hidden: boolean;
   /** magnetic: its clips stay together with no gaps (the main track always is) */
   magnet?: boolean;
+  /** photo editor "Capas": a locked layer can't be picked or moved on the viewer */
+  locked?: boolean;
 }
 
 export interface Transform {
@@ -89,6 +91,35 @@ export interface Adjustments {
   grain?: number;
   /** HSL by colour band (red, orange, yellow, green, aqua, blue, purple, magenta) + H / S / L, −100…100, e.g. greenS */
   hsl?: Partial<Record<string, number>>;
+  /* ---- added in 0.1.10 (photo editor "Editar"; optional) ---- */
+  /** "Niveles": input black / white point and output black / white (0…1), gamma (0.1…10, 1 = unchanged) */
+  levels?: Levels;
+  /** "Curvas": control points per channel (master, red, green, blue) as flat [x0, y0, x1, y1…] in 0…1, sorted by x */
+  curves?: Curves;
+  /** "Sustituir color": one colour range turned into another */
+  replace?: ReplaceColor;
+}
+
+export interface Levels {
+  inB: number;
+  inW: number;
+  gamma: number;
+  outB: number;
+  outW: number;
+}
+export interface Curves {
+  m?: number[];
+  r?: number[];
+  g?: number[];
+  b?: number[];
+}
+export interface ReplaceColor {
+  from: string; // #rrggbb
+  to: string;
+  /** how far from `from` a hue may be and still change, 0…100 */
+  range: number;
+  /** softness of the edge of that range, 0…100 */
+  soft: number;
 }
 
 export interface ChromaKey {
@@ -206,7 +237,11 @@ export interface MediaClip extends BaseClip {
   crop?: { l: number; t: number; r: number; b: number };
   /** clip turned into its reversed copy ("Revertir"): what it was, to undo it */
   reversedFrom?: { mediaId: string; trimStart: number };
-  smoothFrom?: { mediaId: string; trimStart: number; factor: number }; // "Cámara lenta fluida" (lib/smoothSlow.ts): original video, its second at the new file's 0, frame multiplier
+  smoothFrom?: { mediaId: string; trimStart: number; factor: number };
+  /** photo "Recortar y enderezar" (lib/geometry.ts): the picture before it and the settings used, to crop again from it */
+  cropFrom?: { mediaId: string; geo: Geo };
+  /** the first picture this clip had before any baked photo tool (retouch, erase, crop…): "Comparar" shows it */
+  orig?: string; // "Cámara lenta fluida" (lib/smoothSlow.ts): original video, its second at the new file's 0, frame multiplier
   /** animated properties (any numeric setting: position, scale, color, volume, mask…) */
   keyframes?: KeyTracks;
   /** "Seguimiento" (stickers / photos above the video): the object it follows */
@@ -262,6 +297,35 @@ export interface TextStyle {
   case?: 'upper' | 'lower' | 'title';
   /** stickers placed around the text (templates) */
   deco?: TextDeco[];
+  /** "Formas": this clip is an editable vector shape, not letters (lib/shapes.ts). Fill = `color`, outline =
+   *  `strokeColor`; everything else (position, scale, rotation, opacity, shadow, animations, keyframes, tracking)
+   *  works like a text's */
+  shape?: ShapeStyle;
+}
+
+export type ShapeKind = 'rect' | 'ellipse' | 'triangle' | 'parallelogram' | 'trapezoid' | 'line' | 'arrow' | 'star' | 'pentagon' | 'hexagon' | 'heart';
+export type ShapeCap = 'none' | 'arrow' | 'triangle' | 'dot' | 'round' | 'square';
+export interface ShapeStyle {
+  kind: ShapeKind;
+  /** size, fractions of the canvas height (a line's length is `w`) */
+  w: number;
+  h: number;
+  /** filled with `style.color` */
+  fill: boolean;
+  /** outline (`style.strokeColor`) */
+  stroke: boolean;
+  /** outline / line thickness, fraction of the canvas height */
+  weight: number;
+  dash?: 'solid' | 'dash' | 'dot';
+  /** line ends (lines and arrows) */
+  capStart?: ShapeCap;
+  capEnd?: ShapeCap;
+  /** rounded corners 0…1 (rectangles, polygons) */
+  radius?: number;
+  /** parallelogram slant / trapezoid narrowing, 0…0.9 */
+  slant?: number;
+  /** outline opacity 0…1 */
+  strokeOpacity?: number;
 }
 
 /** A sticker next to a text: anchored on its box (−1…1 of the half sizes) + offset and size in font sizes. */
@@ -318,6 +382,40 @@ export type Clip = MediaClip | TextClip;
 /** Clips that can have keyframes (all of them, except compound clips' own wrapper behaves like media). */
 export type KeyClip = MediaClip | TextClip;
 
+/** Crop / straighten / perspective of a photo (lib/geometry.ts). Sizes in the ORIENTED source's pixels. */
+export interface Geo {
+  /** quarter turns clockwise (0…3), applied after the flips */
+  rot90: number;
+  flipX: boolean;
+  flipY: boolean;
+  /** "Enderezar", degrees −45…45 */
+  angle: number;
+  /** perspective: vertical / horizontal keystone, −1…1 */
+  pv: number;
+  ph: number;
+  /** what is kept: a rectangle upright on screen, centre relative to the picture's centre */
+  rect: { cx: number; cy: number; w: number; h: number };
+}
+
+/** "Marcos" (lib/frames.ts): a frame drawn around the whole picture. */
+export interface FrameSettings {
+  id: string;
+  color: string;
+  /** thickness, 0…100 */
+  size: number;
+}
+
+/** "Texturas" (lib/textures.ts): light leaks, bokeh, dust, paper… drawn over the whole picture. */
+export interface TextureSettings {
+  id: string;
+  /** 0…100 */
+  amount: number;
+  /** a different random layout */
+  seed: number;
+  /** turn of light leaks / rays, degrees */
+  angle?: number;
+}
+
 export interface ProjectSettings {
   width: number;
   height: number;
@@ -331,6 +429,10 @@ export interface ProjectSettings {
   mode?: 'photo';
   /** a photo made from a video's frame: the video project it came from ("Volver al vídeo") */
   from?: string;
+  /** "Marcos" around the whole picture (photos) */
+  frame?: FrameSettings;
+  /** "Texturas" over the whole picture (photos) */
+  texture?: TextureSettings;
 }
 
 export const isMediaClip = (c: Clip): c is MediaClip => c.type !== 'text';

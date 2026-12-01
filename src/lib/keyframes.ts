@@ -59,6 +59,8 @@ const DEFAULTS: Record<string, number> = {
   'style.glowColor': 0xffffff,
   'style.bubbleColor': 0xffffff,
   'style.effectColor': 0xffffff,
+  'style.shape.strokeOpacity': 1,
+  'style.shape.slant': 0.3,
 };
 
 export function getPath(obj: unknown, path: string): number {

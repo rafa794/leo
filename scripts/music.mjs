@@ -5,14 +5,18 @@
 //   i = Incompetech / Kevin MacLeod (CC BY 4.0)   https://incompetech.com
 //   a = Audionautix / Jason Shaw (CC BY 4.0)      https://audionautix.com
 //   j = Josh Woodward (CC BY 4.0)                 https://www.joshwoodward.com
-// (Internet Archive's netlabels / Jamendo backup are searched live by the app: far too many to list here.)
+//   e = Jamendo, CC BY / CC0 only (through Openverse, no key)   https://www.jamendo.com
+//   w = Wikimedia Commons classical recordings (CC0 / PD / CC BY)   https://commons.wikimedia.org
+//   x = selected free artists + Musopen in the Internet Archive (CC0 / CC BY)   https://archive.org
+//   o = OpenGameArt music (CC0 / CC BY)   https://opengameart.org
+// (Internet Archive's netlabels / Jamendo backup are also searched live by the app: far too many to list here.)
 //
 // Every track gets CapCut-like categories (c), moods (m), instruments (n), BPM (b), duration (d) and whether it has
 // vocals (v), so the panel can browse and filter it.
 //
 //   node scripts/music.mjs          everything
 //   node scripts/music.mjs a j      only those sources (the others are kept from the current catalog)
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -206,6 +210,179 @@ if (want('j')) {
     });
   }
   console.log(`josh woodward ${n}`);
+}
+
+
+/* ---------- shared helpers for the newer sources ---------- */
+const safeDecode = (x) => {
+  try {
+    return decodeURIComponent(x);
+  } catch {
+    return x;
+  }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// uploads that are obviously not the uploader's to give away (covers of famous songs, rips, remixes of others)
+const NOT_THEIRS = /\bcover\b|\bcovers\b|karaoke|tribute|remix of|nightcore|\bost\b|soundtrack rip|full album|jingle bell rock|happy birthday to you|despacito|versi[oó]n de/i;
+const describe = (text) => ({ c: match(text, CATS), m: match(text, MOODS), n: match(text, INSTRUMENTS) });
+const OK_LICENSE = /publicdomain\/(zero|mark)|licenses\/by\/[\d.]+\/?$/;
+const licOf = (url) => ({ L: /publicdomain/.test(url) ? 'cc0' : 'by', lv: url.match(/by\/([\d.]+)/)?.[1] });
+
+/* ---------- Openverse (Jamendo CC BY + Wikimedia Commons) ---------- */
+// anonymous Openverse: 20 results per page, 12 pages per query, 100 requests/min, 1000/day → many short queries
+// every answer is kept in .cache/openverse/ (git-ignored): re-running the script doesn't spend the daily quota again
+const ovDir = join(root, '.cache', 'openverse');
+mkdirSync(ovDir, { recursive: true });
+async function openverse(params, pages) {
+  const outList = [];
+  for (let page = 1; page <= pages; page++) {
+    const q = new URLSearchParams({ ...params, page_size: '20', page: String(page) });
+    const file = join(ovDir, `${q.toString().replace(/[^a-z0-9]+/gi, '_')}.json`);
+    let j = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    if (!j) {
+      j = await get(`https://api.openverse.org/v1/audio/?${q}`).catch(() => null);
+      if (j?.results) writeFileSync(file, JSON.stringify(j));
+      await sleep(700);
+    }
+    if (!j?.results?.length) break;
+    outList.push(...j.results);
+    if (page >= (j.page_count ?? 0)) break;
+  }
+  return outList;
+}
+
+/* e = Jamendo (CC BY / CC0 only), through Openverse — no key, no account */
+if (want('e')) {
+  const QUERIES = ['love', 'happy', 'sad', 'summer', 'night', 'dream', 'dance', 'party', 'chill', 'relax', 'ambient', 'piano', 'guitar',
+    'acoustic', 'rock', 'pop', 'electronic', 'hip hop', 'rap', 'jazz', 'blues', 'funk', 'soul', 'reggae', 'latin', 'folk', 'country',
+    'classical', 'orchestral', 'epic', 'cinematic', 'trailer', 'corporate', 'motivational', 'inspiring', 'upbeat', 'energy', 'workout',
+    'lofi', 'christmas', 'kids', 'game', 'world', 'trumpet', 'saxophone', 'violin', 'drums', 'synth', 'female vocal', 'male vocal'];
+  const seen = new Set();
+  for (const q of QUERIES) {
+    const res = await openverse({ q, license: 'cc0,by', category: 'music', source: 'jamendo' }, 12);
+    for (const r of res) {
+      const trackid = r.url?.match(/trackid=(\d+)/)?.[1];
+      if (!trackid || seen.has(trackid) || r.mature) continue;
+      const d = Math.round((r.duration ?? 0) / 1000);
+      const tags = (r.tags ?? []).map((t) => lower(t.name)).filter((t) => !t.startsWith('speed_'));
+      const text = ` ${lower(r.title)} ${tags.join(' ')} ${lower(r.audio_set?.title)} ${(r.genres ?? []).join(' ')} `;
+      if (d < 30 || d > 600 || NOT_THEIRS.test(text)) continue;
+      seen.add(trackid);
+      out.push({
+        id: `e:${trackid}`, s: 'e', t: tidy(r.title ?? ''), a: tidy(r.creator ?? ''), d, b: 0, ...describe(text),
+        v: tags.includes('vocal') || tags.includes('male') || tags.includes('female') ? 1 : 0,
+        f: trackid, p: trackid, L: r.license === 'cc0' ? 'cc0' : 'by', lv: r.license_version, k: tags.join(' '),
+      });
+    }
+    console.log(`jamendo «${q}» → ${seen.size}`);
+  }
+}
+
+/* w = Wikimedia Commons: public-domain classical recordings (Musopen and others), CC0 / PD / CC BY */
+if (want('w')) {
+  const COMPOSERS = ['Mozart', 'Beethoven', 'Bach', 'Chopin', 'Vivaldi', 'Tchaikovsky', 'Debussy', 'Satie', 'Schubert', 'Brahms', 'Handel',
+    'Haydn', 'Liszt', 'Grieg', 'Dvorak', 'Mendelssohn', 'Schumann', 'Rachmaninoff', 'Joplin', 'Strauss', 'Rossini', 'Verdi', 'Mussorgsky', 'Bizet', 'Pachelbel'];
+  const seen = new Set();
+  for (const q of COMPOSERS) {
+    const res = await openverse({ q, license: 'cc0,pdm,by', source: 'wikimedia_audio' }, 4);
+    for (const r of res) {
+      const path = r.url?.match(/upload\.wikimedia\.org\/wikipedia\/commons\/(.+)$/)?.[1];
+      const d = Math.round((r.duration ?? 0) / 1000);
+      if (!path || seen.has(path) || d < 60 || d > 900 || !/\.(ogg|oga|mp3|opus)$/i.test(path)) continue;
+      if (/speech|spoken|reading|pronunciation|lecture/i.test(r.title ?? '')) continue;
+      seen.add(path);
+      const text = ` ${lower(r.title)} classical ${q.toLowerCase()} `;
+      const d2 = describe(text);
+      if (!d2.c.includes('clasica')) d2.c.push('clasica');
+      if (/piano|nocturne|sonata|prelude|etude|waltz|clavier|mazurka|rag/i.test(r.title ?? '') && !d2.n.includes('piano')) d2.n.push('piano');
+      if (/symphony|concerto|quartet|overture|suite/i.test(r.title ?? '') && !d2.n.includes('cuerdas')) d2.n.push('cuerdas');
+      out.push({
+        id: `w:${path}`, s: 'w', t: tidy(safeDecode(r.title ?? '').replace(/\.(ogg|oga|mp3|opus)$/i, '')), a: q, d, b: 0, ...d2, v: 0,
+        f: path, p: (r.foreign_landing_url ?? '').split('/wiki/')[1] ?? '', L: r.license === 'by' ? 'by' : 'cc0', lv: r.license_version,
+        k: `classical ${q.toLowerCase()} ${tidy(r.creator ?? '')}`.toLowerCase(),
+      });
+    }
+    console.log(`wikimedia «${q}» → ${seen.size}`);
+  }
+}
+
+/* x = selected free artists + Musopen in the Internet Archive (only items whose licence is CC0 / PD / CC BY) */
+if (want('x')) {
+  const ARTISTS = ['Komiku', 'Monplaisir', 'HoliznaCC0', 'Loyalty Freak Music', 'Lee Rosevere', 'Chris Zabriskie', 'Rolemusic', 'Broke For Free',
+    'Steve Combs', 'Brylie Christopher Oxley', 'Scott Holmes', 'Tours', 'Kai Engel', 'BoxCat Games', 'Visager'];
+  const queries = [...ARTISTS.map((a) => `creator:("${a}")`), 'collection:musopen'];
+  let n = 0;
+  for (const query of queries) {
+    const params = new URLSearchParams({ q: `${query} AND mediatype:audio`, rows: '200', output: 'json' });
+    for (const f of ['identifier', 'title', 'creator', 'subject', 'licenseurl']) params.append('fl[]', f);
+    const docs = (await get(`https://archive.org/advancedsearch.php?${params}`)).response?.docs ?? [];
+    for (const doc of docs) {
+      const lic = doc.licenseurl ?? '';
+      if (!OK_LICENSE.test(lic) || NOT_THEIRS.test(doc.title ?? '')) continue;
+      const meta = await get(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`).catch(() => null);
+      if (!meta?.files) continue;
+      const files = meta.files;
+      const originals = files.filter((f) => /^mp3$|vbr mp3/i.test(f.format ?? ''));
+      // prefer the uploader's own mp3s; otherwise the archive's mp3 copies of their flac / wav
+      const own = originals.filter((f) => f.source === 'original');
+      const pick = (own.length ? own : originals).slice(0, 20);
+      const creator = String([doc.creator].flat()[0] ?? meta.metadata?.creator ?? '');
+      const subject = [doc.subject].flat().join(' ');
+      const musopen = query === 'collection:musopen';
+      for (const f of pick) {
+        const d = Number(f.length) || secs(f.length);
+        if (d && (d < 30 || d > 900)) continue;
+        const title = (f.title ?? f.name.replace(/\.mp3$/i, '').replace(/^\d+[-_. ]+/, '')).trim();
+        const text = ` ${lower(title)} ${lower(subject)} ${lower(f.genre)} ${lower(doc.title)} ${musopen ? 'classical' : ''} `;
+        out.push({
+          id: `x:${doc.identifier}/${f.name}`, s: 'x', t: tidy(title), a: musopen ? creator || 'Musopen' : creator, d, b: 0, ...describe(text), v: 0,
+          f: `${doc.identifier}/${f.name}`, p: doc.identifier, ...licOf(lic), k: `${lower(subject)} ${lower(f.genre)}`.replace(/\s+/g, ' ').trim(),
+        });
+        n++;
+      }
+      await sleep(150);
+    }
+    console.log(`archive ${query} → ${n}`);
+  }
+}
+
+/* o = OpenGameArt music (CC0 / CC BY 3.0 / 4.0), the most favourited first */
+if (want('o')) {
+  const LIC = { 'CC0': 'cc0', 'CC-BY 3.0': 'by', 'CC-BY 4.0': 'by' };
+  const pages = new Set();
+  for (let page = 0; page < 14; page++) {
+    const html = await get(`https://opengameart.org/art-search-advanced?field_art_type_tid%5B%5D=12&field_art_licenses_tid%5B%5D=4&field_art_licenses_tid%5B%5D=2&field_art_licenses_tid%5B%5D=17981&sort_by=count&sort_order=DESC&items_per_page=48&page=${page}`, 'text').catch(() => '');
+    for (const m of html.matchAll(/href="\/content\/([^"?#]+)"/g)) pages.add(m[1]);
+    await sleep(400);
+  }
+  let n = 0;
+  for (const slug of pages) {
+    const html = await get(`https://opengameart.org/content/${slug}`, 'text').catch(() => '');
+    await sleep(300);
+    if (!html) continue;
+    const lics = [...html.matchAll(/license-name'>([^<]+)</g)].map((m) => m[1].trim());
+    const lic = lics.map((l) => LIC[l]).find(Boolean);
+    if (!lic) continue;
+    const ver = lics.find((l) => /^CC-BY [\d.]+$/.test(l))?.split(' ')[1];
+    const title = tidy(html.match(/<h2[^>]*>([^<]+)<\/h2>/)?.[1] ?? html.match(/<title>([^|<]+)/)?.[1] ?? slug);
+    const author = html.match(/\/users\/([^"/]+)"/)?.[1] ?? '';
+    const tags = [...html.matchAll(/field_art_tags_tid=[^"]*">([^<]+)</g)].map((m) => lower(m[1]));
+    const files = [...new Set([...html.matchAll(/href="https:\/\/opengameart\.org\/sites\/default\/files\/([^"]+\.(?:mp3|ogg))"/gi)].map((m) => m[1]))];
+    const mp3 = files.filter((f) => /\.mp3$/i.test(f));
+    const pick = (mp3.length ? mp3 : files).slice(0, 6);
+    for (const f of pick) {
+      const name = safeDecode(f).replace(/\.(mp3|ogg)$/i, '').replace(/[_-]+/g, ' ');
+      const text = ` ${lower(title)} ${lower(name)} ${tags.join(' ')} game `;
+      const d2 = describe(text);
+      if (!d2.c.includes('gaming')) d2.c.push('gaming');
+      out.push({
+        id: `o:${f}`, s: 'o', t: pick.length > 1 ? `${title} · ${name}` : title, a: author, d: 0, b: 0, ...d2, v: 0,
+        f: safeDecode(f), p: slug, L: lic, lv: lic === 'by' ? ver : undefined, k: tags.join(' '),
+      });
+      n++;
+    }
+  }
+  console.log(`opengameart ${pages.size} páginas → ${n} temas`);
 }
 
 const seenIds = new Set();

@@ -31,12 +31,14 @@ export default function Inspector() {
   const clip = single ?? primary;
   const mediaName = useEditor((s) => (clip && isMediaClip(clip) && clip.mediaId ? s.media.find((m) => m.id === clip.mediaId)?.name : undefined));
   // the tabs below already say "Vídeo / Audio…": the header shows which clip it is
-  const kind = primary ? '' : clip ? (isMediaClip(clip) ? (clip.type === 'audio' ? 'Audio' : clip.type === 'image' ? 'Imagen' : clip.type === 'compound' ? '' : 'Vídeo') : 'Texto') : '';
+  const kind = primary ? '' : clip ? (isMediaClip(clip) ? (clip.type === 'audio' ? 'Audio' : clip.type === 'image' ? 'Imagen' : clip.type === 'compound' ? '' : 'Vídeo') : clip.style.shape ? 'Forma' : 'Texto') : '';
   const title = primary
     ? `${mediaIds.length} clips a la vez`
     : clip
       ? clip.type === 'text'
-        ? 'Texto'
+        ? clip.style.shape
+          ? 'Forma'
+          : 'Texto'
         : clip.type === 'compound'
           ? 'Clip combinado'
           : (mediaName ?? 'Clip').replace(/\.[a-z0-9]{2,4}$/i, '')

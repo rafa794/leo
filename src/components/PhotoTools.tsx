@@ -33,14 +33,6 @@ async function upscale(clipId: string, factor: 2 | 4) {
  * own editor; each result is a new picture inside the project (undoable), so the original is never lost.
  */
 export default function PhotoTools({ clip }: { clip: MediaClip }) {
-  const media = useEditor((s) => s.media.find((m) => m.id === clip.mediaId));
-  const [, force] = useState(0);
-  useEffect(() => onUpscaleJobs(() => force((n) => n + 1)), []);
-  const job = upscaleJob(clip.id);
-  const w = media?.width ?? 0;
-  const h = media?.height ?? 0;
-  // the upscaler runs on the CPU: ~60 µs per source pixel on a fast laptop (one thread) — tell people before
-  const minutes = Math.max(1, Math.round((w * h * 60e-6 * 1.4 * 2.5) / 60));
   const face = (tab: RetouchTab) => () => openRetouch(clip.id, tab);
   const tiles: { id: string; label: string; icon: React.ReactNode; run: () => void; hint: string }[] = [
     { id: 'auto', label: 'Retrato IA', icon: <Sparkles size={20} />, run: face('auto'), hint: 'Retoque natural de un toque: piel, ojos y luz' },
@@ -54,7 +46,6 @@ export default function PhotoTools({ clip }: { clip: MediaClip }) {
     { id: 'blur', label: 'Desenfoque', icon: <Droplets size={20} />, run: () => openEraser(clip.id, 'blur'), hint: 'Desenfoca lo que pintes' },
     { id: 'draw', label: 'Pincel', icon: <Paintbrush size={20} />, run: () => openDraw(), hint: 'Dibuja encima: neón, rotulador, emojis, texto' },
   ];
-  const can2 = upscaleSize(w, h, 2).scale > 1.05;
   return (
     <div className="photo-tools" data-testid="photo-tools">
       <div className="photo-tool-grid">
@@ -65,6 +56,23 @@ export default function PhotoTools({ clip }: { clip: MediaClip }) {
           </button>
         ))}
       </div>
+      <UpscaleBox clip={clip} />
+    </div>
+  );
+}
+
+/** "Mejorar calidad con IA" ×2 / ×4 (Real-ESRGAN on the CPU, background job). */
+export function UpscaleBox({ clip }: { clip: MediaClip }) {
+  const media = useEditor((s) => s.media.find((m) => m.id === clip.mediaId));
+  const [, force] = useState(0);
+  useEffect(() => onUpscaleJobs(() => force((n) => n + 1)), []);
+  const job = upscaleJob(clip.id);
+  const w = media?.width ?? 0;
+  const h = media?.height ?? 0;
+  // the upscaler runs on the CPU: ~60 µs per source pixel on a fast laptop (one thread) — tell people before
+  const minutes = Math.max(1, Math.round((w * h * 60e-6 * 1.4 * 2.5) / 60));
+  const can2 = upscaleSize(w, h, 2).scale > 1.05;
+  return (
       <div className="group" data-group="upscale">
         <div className="group-head">
           <b>
@@ -100,6 +108,5 @@ export default function PhotoTools({ clip }: { clip: MediaClip }) {
         )}
         {!can2 && !!w && <p className="hint">Esta foto ya es muy grande para ampliarla más en este dispositivo.</p>}
       </div>
-    </div>
   );
 }

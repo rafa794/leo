@@ -1,6 +1,8 @@
 import type { Clip, TextClip, TextStyle } from '../types';
 import { fontsReady, fontWeight, notifyLoaded, requestFont } from './fonts';
 import { animState, effectAlgo, isLight, type AnimState } from './textStyles';
+import { recipeOf, type BgShape, type Col, type Layer } from './textRecipes';
+import { capBack, drawCap, isLineKind, shapePath } from './shapes';
 
 /**
  * Draws a text clip: font, colours, stroke, glow, shadow, background, curve, the "Efectos", the "Burbujas" and the
@@ -565,6 +567,56 @@ function patternTile(kind: string, a: string, b: string, size: number): CanvasIm
       g.closePath();
     }
     g.fill();
+  } else if (kind === 'stripes') {
+    g.fillStyle = b;
+    g.fillRect(0, 0, n, n / 2);
+  } else if (kind === 'diag') {
+    g.strokeStyle = b;
+    g.lineWidth = n * 0.35;
+    g.beginPath();
+    for (const o of [-n, 0, n]) {
+      g.moveTo(o, n);
+      g.lineTo(o + n, 0);
+    }
+    g.stroke();
+  } else if (kind === 'dots') {
+    g.fillStyle = b;
+    for (const [x, y] of [[0.25, 0.25], [0.75, 0.75]]) {
+      g.beginPath();
+      g.arc(x * n, y * n, n * 0.17, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (kind === 'checks') {
+    g.fillStyle = b;
+    g.fillRect(0, 0, n / 2, n / 2);
+    g.fillRect(n / 2, n / 2, n / 2, n / 2);
+  } else if (kind === 'zigzag') {
+    g.strokeStyle = b;
+    g.lineWidth = n * 0.18;
+    g.beginPath();
+    g.moveTo(0, n * 0.5);
+    g.lineTo(n * 0.25, n * 0.25);
+    g.lineTo(n * 0.75, n * 0.75);
+    g.lineTo(n, n * 0.5);
+    g.stroke();
+  } else if (kind === 'glitter') {
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = i % 3 === 0 ? b : i % 3 === 1 ? '#ffffff' : 'rgba(0,0,0,0.25)';
+      const r = (0.01 + 0.025 * noise(i + 5)) * n;
+      g.beginPath();
+      g.arc(noise(i) * n, noise(i + 50) * n, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (kind === 'wood') {
+    g.strokeStyle = b;
+    for (let i = 0; i < 9; i++) {
+      g.lineWidth = n * (0.01 + 0.03 * noise(i + 3));
+      g.beginPath();
+      const y0 = (i / 9) * n;
+      g.moveTo(0, y0);
+      for (let x = 0; x <= n; x += n / 12) g.lineTo(x, y0 + Math.sin(x / n * Math.PI * 2 + i) * n * 0.025);
+      g.stroke();
+    }
   } else if (kind === 'grunge') {
     g.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < 26; i++) {
@@ -667,6 +719,7 @@ const METALS: Record<string, [number, string][]> = {
 
 export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: number, an: AnimState = animState(clip, time)): TextHit {
   const s = clip.style;
+  if (s.shape) return drawShape(ctx, W, H, clip, an);
   const px = Math.max(4, s.fontSize * H);
   const text = applyCase(clip.text, s);
   const fx = effectAlgo(s.effect);
@@ -838,6 +891,17 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
     ctx.fillStyle = fxColor;
     ctx.fill(b);
   }
+  const recipe = fx === 'recipe' ? recipeOf(s.effect) : undefined;
+  // a recipe's colours: fixed, or the text's own ($c / $e / $s, ±k = lighter / darker)
+  const col = (c: Col): string => {
+    const m = /^\$([ces])([+-][\d.]+)?$/.exec(c);
+    if (!m) return c;
+    const base = m[1] === 'c' ? s.color : m[1] === 'e' ? fxColor : s.strokeColor;
+    const k = Number(m[2] ?? 0);
+    return k > 0 ? mixWhite(base, k) : k < 0 ? darker(base, -k) : base;
+  };
+  if (recipe)
+    for (const l of recipe.layers) if (l.k === 'bg') drawRecipeBg(ctx, l.shape, col(l.c), l.c2 ? col(l.c2) : '#111111', l.w ?? 0.06, boxW, boxH, px, lines.map((_, i) => [lineLeft(i), lineY(i), widths[i]] as [number, number, number]), lineH);
   drawDecos(ctx, s, boxW, boxH, px, false);
 
   /* ---- the letters: each layer goes through every line (or every letter, when they move on their own) ---- */
@@ -923,6 +987,156 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   const strokeW = s.strokeWidth * px;
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
+
+  if (recipe) {
+    drawRecipeLetters(recipe.layers);
+    if (s.underline && !R) {
+      ctx.fillStyle = s.color;
+      lines.forEach((l, i) => l.trim() && !perLetter && ctx.fillRect(lineLeft(i), lineY(i) + px * 0.5, widths[i], Math.max(1, px * 0.07)));
+    }
+    drawDecos(ctx, s, boxW, boxH, px, true);
+    ctx.restore();
+    return hit;
+  }
+  function drawRecipeLetters(layers: Layer[]) {
+    const a0 = ctx.globalAlpha;
+    let userShadow = s.shadow;
+    const shadowOn = () => {
+      if (!userShadow) return;
+      userShadow = false;
+      const d = (s.shadowDist ?? 0.05) * px;
+      const a = ((s.shadowAngle ?? 90) * Math.PI) / 180;
+      ctx.shadowColor = s.shadowColor ? withAlpha(s.shadowColor, 0.85) : 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = (s.shadowBlur ?? 0.15) * px * sk;
+      ctx.shadowOffsetX = Math.cos(a) * d * sk;
+      ctx.shadowOffsetY = Math.sin(a) * d * sk;
+    };
+    const shadowOff = () => {
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+    };
+    const at = (ox: number, oy: number, paint: (str: string, x: number, y: number) => void) => layer((str, x, y) => paint(str, x + ox, y + oy));
+    // the user's own outline ("Trazo") goes under the recipe's letters when it's set and the recipe has none
+    const hasStroke = layers.some((l) => l.k === 'stroke');
+    for (const l of layers) {
+      ctx.globalAlpha = a0;
+      switch (l.k) {
+        case 'bg':
+        case 'deco':
+          break;
+        case 'stroke': {
+          shadowOn();
+          if (l.glow) {
+            ctx.shadowColor = col(l.c);
+            ctx.shadowBlur = px * l.glow * sk;
+          }
+          if (l.dash) ctx.setLineDash([px * l.dash, px * l.dash * 0.6]);
+          ctx.strokeStyle = col(l.c);
+          ctx.lineWidth = Math.max(1, px * (l.c === '$s' ? Math.max(l.w, s.strokeWidth) : l.w));
+          layer(strokeText);
+          ctx.setLineDash([]);
+          shadowOff();
+          break;
+        }
+        case 'fill': {
+          if (l.alpha === 0) break;
+          if (!hasStroke && strokeW > 0) {
+            shadowOn();
+            ctx.strokeStyle = s.strokeColor;
+            ctx.lineWidth = strokeW;
+            layer(strokeText);
+            shadowOff();
+          }
+          shadowOn();
+          if (l.alpha !== undefined) ctx.globalAlpha = a0 * l.alpha;
+          if (l.pat) {
+            const tile = patternTile(l.pat, col(l.c ?? '$c'), col(l.c2 ?? '$e'), Math.max(4, px * (l.size ?? 0.3)));
+            const pat = ctx.createPattern(tile, 'repeat');
+            fillWith(() => pat ?? s.color);
+          } else if (l.grad) {
+            const stops = l.grad.map((c) => col(c));
+            fillWith((y) => {
+              const g =
+                l.dir === 'h'
+                  ? ctx.createLinearGradient(-blockW / 2, 0, blockW / 2, 0)
+                  : l.dir === 'd'
+                    ? ctx.createLinearGradient(-blockW / 2, y - px * 0.45, blockW / 2, y + px * 0.45)
+                    : ctx.createLinearGradient(0, y - px * 0.45, 0, y + px * 0.45);
+              stops.forEach((c, i) => g.addColorStop(stops.length === 1 ? 0 : i / (stops.length - 1), c));
+              return g;
+            });
+          } else fillWith(() => col(l.c ?? '$c'));
+          shadowOff();
+          break;
+        }
+        case 'copy': {
+          if (l.alpha !== undefined) ctx.globalAlpha = a0 * l.alpha;
+          ctx.fillStyle = ctx.strokeStyle = col(l.c);
+          ctx.lineWidth = px * (l.w ?? 0);
+          at(l.dx * px, l.dy * px, (str, x, y) => {
+            if (l.w) ctx.strokeText(str, x, y);
+            if (!l.hollow) ctx.fillText(str, x, y);
+          });
+          break;
+        }
+        case 'extrude': {
+          const n = Math.max(4, Math.round(Math.hypot(l.dx, l.dy) * px));
+          const c1 = col(l.c);
+          const c2 = l.c2 ? col(l.c2) : c1;
+          for (let k = n; k >= 1; k--) {
+            const c = c2 === c1 ? c1 : mixHex(c1, c2, k / n);
+            ctx.fillStyle = ctx.strokeStyle = c;
+            ctx.lineWidth = px * (l.w ?? 0);
+            at((l.dx * px * k) / n, (l.dy * px * k) / n, (str, x, y) => {
+              if (l.w) ctx.strokeText(str, x, y);
+              ctx.fillText(str, x, y);
+            });
+          }
+          break;
+        }
+        case 'long': {
+          const n = Math.max(8, Math.round(Math.hypot(l.dx, l.dy) * px * 0.7));
+          ctx.fillStyle = col(l.c);
+          for (let k = n; k >= 1; k--) {
+            if (l.fade) ctx.globalAlpha = a0 * (1 - k / (n + 1)) * 0.85;
+            at((l.dx * px * k) / n, (l.dy * px * k) / n, fillText);
+          }
+          break;
+        }
+        case 'echo': {
+          for (let k = l.n; k >= 1; k--) {
+            ctx.globalAlpha = a0 * (1 - k / (l.n + 1));
+            ctx.fillStyle = ctx.strokeStyle = col(l.c);
+            ctx.lineWidth = Math.max(1, px * 0.03);
+            at(l.dx * px * k, l.dy * px * k, l.hollow ? strokeText : fillText);
+          }
+          break;
+        }
+        case 'glow': {
+          ctx.shadowColor = col(l.c);
+          ctx.shadowBlur = px * l.blur * sk;
+          ctx.fillStyle = col(l.c);
+          for (let k = 0; k < (l.passes ?? 1); k++) layer(fillText);
+          shadowOff();
+          break;
+        }
+        case 'shadow': {
+          ctx.shadowColor = withAlpha(col(l.c), l.alpha ?? 1);
+          ctx.shadowBlur = px * l.blur * sk;
+          ctx.shadowOffsetX = l.dx * px * sk;
+          ctx.shadowOffsetY = l.dy * px * sk;
+          ctx.fillStyle = col(l.c);
+          layer(fillText);
+          shadowOff();
+          break;
+        }
+      }
+    }
+    ctx.globalAlpha = a0;
+    for (const l of layers) if (l.k === 'deco') drawRecipeDeco(ctx, l.kind, col(l.c), boxW, boxH, px, sk);
+  }
 
   // copies under the text
   const copies = (n: number, step: (k: number) => [number, number], color: (k: number) => string, withStroke = false) => {
@@ -1106,6 +1320,213 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   drawDecos(ctx, s, boxW, boxH, px, true);
   ctx.restore();
   return hit;
+}
+
+/** "Formas": a vector shape clip (lib/shapes.ts), placed / animated like a text. Sizes are fractions of H. */
+function drawShape(ctx: Ctx, W: number, H: number, clip: TextClip, an: AnimState): TextHit {
+  const s = clip.style;
+  const sh = s.shape!;
+  const line = isLineKind(sh.kind);
+  const w = Math.max(1, sh.w * H);
+  const h = line ? 0 : Math.max(1, sh.h * H);
+  const weight = Math.max(0.5, sh.weight * H);
+  const k = Math.max(0.01, s.scale ?? 1);
+  const sk = k * an.scale;
+  const cx = s.x * W;
+  const cy = s.y * H;
+  const rotation = s.rotation ?? 0;
+  const pad = weight * (line ? 4 : 1);
+  const hit: TextHit = { clipId: clip.id, cx, cy, w: (w + pad * 2) * k, h: Math.max(h + pad * 2, H * 0.04) * k, rotation };
+  const alpha = clamp(an.alpha * (s.opacity ?? 1), 0, 1);
+  if (alpha <= 0.002) return hit;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx + an.dx * H * 0.08, cy + an.dy * H * 0.08);
+  const rot = rotation + an.rot;
+  if (rot) ctx.rotate((rot * Math.PI) / 180);
+  ctx.scale(an.scale * an.sx * k, an.scale * an.sy * k);
+  const anyCtx = ctx as unknown as { filter?: string };
+  const filters: string[] = [];
+  if (an.blur > 0.002) filters.push(`blur(${(an.blur * H * 0.08).toFixed(1)}px)`);
+  if (an.hue) filters.push(`hue-rotate(${Math.round(an.hue)}deg)`);
+  if (filters.length && 'filter' in ctx) anyCtx.filter = filters.join(' ');
+  if (an.wipe < 1) {
+    // "Barrido" draws the shape from left to right — a line or arrow looks like it's being drawn
+    ctx.beginPath();
+    ctx.rect(-w / 2 - pad * 2, -h / 2 - pad * 4 - H, (w + pad * 4) * Math.max(0, an.wipe), h + pad * 8 + H * 2);
+    ctx.clip();
+  }
+  if (s.shadow) {
+    const d = (s.shadowDist ?? 0.05) * H * 0.2;
+    const a = ((s.shadowAngle ?? 90) * Math.PI) / 180;
+    ctx.shadowColor = s.shadowColor ? withAlpha(s.shadowColor, 0.85) : 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = (s.shadowBlur ?? 0.15) * H * 0.15 * sk;
+    ctx.shadowOffsetX = Math.cos(a) * d * sk;
+    ctx.shadowOffsetY = Math.sin(a) * d * sk;
+  }
+  const dash = sh.dash === 'dash' ? [weight * 3, weight * 2] : sh.dash === 'dot' ? [0.01, weight * 2] : [];
+  ctx.lineWidth = weight;
+  ctx.strokeStyle = s.strokeColor;
+  ctx.fillStyle = s.strokeColor;
+  if (line) {
+    const capOf = (c: string | undefined): CanvasLineCap => (c === 'round' || sh.dash === 'dot' ? 'round' : c === 'square' ? 'square' : 'butt');
+    const x0 = -w / 2 + capBack(sh.capStart, weight);
+    const x1 = w / 2 - capBack(sh.capEnd, weight);
+    ctx.globalAlpha = alpha * clamp(sh.strokeOpacity ?? 1, 0, 1);
+    ctx.lineCap = capOf(sh.capEnd);
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    ctx.lineTo(x1, 0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawCap(ctx, sh.capStart, -w / 2, 0, Math.PI, weight);
+    drawCap(ctx, sh.capEnd, w / 2, 0, 0, weight);
+  } else {
+    const path = shapePath(sh, w, h);
+    if (sh.fill) {
+      ctx.fillStyle = s.color;
+      ctx.fill(path);
+      if (sh.stroke) {
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+      }
+    }
+    if (sh.stroke) {
+      ctx.globalAlpha = alpha * clamp(sh.strokeOpacity ?? 1, 0, 1);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = sh.dash === 'dot' ? 'round' : 'butt';
+      ctx.setLineDash(dash);
+      ctx.strokeStyle = s.strokeColor;
+      ctx.stroke(path);
+      ctx.setLineDash([]);
+    }
+  }
+  ctx.restore();
+  return hit;
+}
+
+function mixHex(a: string, b: string, k: number) {
+  const pa = /^#?([0-9a-f]{6})/i.exec(a);
+  const pb = /^#?([0-9a-f]{6})/i.exec(b);
+  if (!pa || !pb) return a;
+  const x = parseInt(pa[1], 16);
+  const y = parseInt(pb[1], 16);
+  const ch = (sh: number) => Math.round(((x >> sh) & 255) * (1 - k) + ((y >> sh) & 255) * k);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`;
+}
+
+/** shapes behind a recipe's letters (box, pill, marker, slanted tag…), around the block or under each line */
+function drawRecipeBg(ctx: Ctx, shape: BgShape, c: string, c2: string, w: number, boxW: number, boxH: number, px: number, lines: [number, number, number][], lineH: number) {
+  ctx.save();
+  ctx.fillStyle = c;
+  ctx.strokeStyle = c;
+  ctx.beginPath();
+  if (shape === 'box') ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, px * 0.12);
+  else if (shape === 'pill') ctx.roundRect(-boxW / 2 - px * 0.2, -boxH / 2, boxW + px * 0.4, boxH, boxH / 2);
+  else if (shape === 'circle') ctx.ellipse(0, 0, boxW * 0.62, Math.max(boxH * 0.9, boxW * 0.3), 0, 0, Math.PI * 2);
+  else if (shape === 'mark') {
+    for (const [x, y, lw] of lines) {
+      if (lw <= 0) continue;
+      ctx.moveTo(x - px * 0.15, y - px * 0.1);
+      ctx.lineTo(x + lw + px * 0.18, y - px * 0.16);
+      ctx.lineTo(x + lw + px * 0.12, y + px * 0.42);
+      ctx.lineTo(x - px * 0.1, y + px * 0.46);
+      ctx.closePath();
+    }
+  } else if (shape === 'underline') {
+    for (const [x, y, lw] of lines) if (lw > 0) ctx.roundRect(x - px * 0.05, y + px * 0.28, lw + px * 0.1, px * 0.2, px * 0.1);
+  } else if (shape === 'skew') {
+    ctx.fillStyle = c2;
+    ctx.moveTo(-boxW / 2 + px * 0.06, -boxH / 2 + px * 0.12);
+    ctx.lineTo(boxW / 2 + px * 0.42, -boxH / 2 + px * 0.12);
+    ctx.lineTo(boxW / 2 + px * 0.18, boxH / 2 + px * 0.12);
+    ctx.lineTo(-boxW / 2 - px * 0.18, boxH / 2 + px * 0.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.fillStyle = c;
+    ctx.moveTo(-boxW / 2 - px * 0.06, -boxH / 2);
+    ctx.lineTo(boxW / 2 + px * 0.3, -boxH / 2);
+    ctx.lineTo(boxW / 2 + px * 0.06, boxH / 2);
+    ctx.lineTo(-boxW / 2 - px * 0.3, boxH / 2);
+    ctx.closePath();
+  } else if (shape === 'double') {
+    ctx.lineWidth = px * 0.05;
+    ctx.strokeStyle = c2;
+    ctx.strokeRect(-boxW / 2 + px * 0.1, -boxH / 2 + px * 0.1, boxW, boxH);
+    ctx.beginPath();
+    ctx.rect(-boxW / 2, -boxH / 2, boxW, boxH);
+  } else if (shape === 'ribbon') {
+    const h = boxH * 0.8;
+    ctx.fillStyle = c2;
+    for (const sg of [-1, 1]) {
+      ctx.beginPath();
+      const x0 = (sg * boxW) / 2;
+      ctx.moveTo(x0 - sg * px * 0.2, -h / 2 + px * 0.25);
+      ctx.lineTo(x0 + sg * px * 0.6, -h / 2 + px * 0.25);
+      ctx.lineTo(x0 + sg * px * 0.35, px * 0.25);
+      ctx.lineTo(x0 + sg * px * 0.6, h / 2 + px * 0.25);
+      ctx.lineTo(x0 - sg * px * 0.2, h / 2 + px * 0.25);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.fillStyle = c;
+    ctx.rect(-boxW / 2, -h / 2, boxW, h);
+  } else if (shape === 'frame') {
+    ctx.lineWidth = px * w;
+    ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    ctx.restore();
+    return;
+  }
+  void lineH;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** little things around a recipe's text */
+function drawRecipeDeco(ctx: Ctx, kind: string, c: string, boxW: number, boxH: number, px: number, sk: number) {
+  ctx.save();
+  ctx.fillStyle = c;
+  ctx.strokeStyle = c;
+  if (kind === 'line') {
+    ctx.lineWidth = Math.max(1, px * 0.03);
+    for (const sg of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-boxW * 0.35, (sg * boxH) / 2 + sg * px * 0.05);
+      ctx.lineTo(boxW * 0.35, (sg * boxH) / 2 + sg * px * 0.05);
+      ctx.stroke();
+    }
+  } else {
+    if (kind === 'sparkle' || kind === 'star') {
+      ctx.shadowColor = c;
+      ctx.shadowBlur = px * 0.3 * sk;
+    }
+    AROUND.forEach(([ax, ay, r], i) => {
+      const x = (ax * boxW) / 2;
+      const y = (ay * boxH) / 2;
+      if (kind === 'heart') heart(ctx, x, y, r * px);
+      else if (kind === 'dot') {
+        ctx.fillStyle = i % 2 ? c : mixWhite(c, 0.5);
+        ctx.beginPath();
+        ctx.arc(x, y, r * px * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'star') {
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2 - Math.PI / 2;
+          const rr = (k % 2 ? 0.4 : 1) * r * px * 0.7;
+          ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else star4(ctx, x, y, r * px);
+    });
+  }
+  ctx.restore();
 }
 
 /** A pretend text clip, for the thumbnails of the panels. */

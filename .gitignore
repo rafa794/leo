@@ -16,3 +16,4 @@ site-dist/
 
 # promotional screenshots (npm run promo:shots)
 promo/
+.cache/
