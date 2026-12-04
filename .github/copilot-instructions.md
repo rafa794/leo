@@ -2,7 +2,8 @@
 
 Everything an agent needs to work on Leo is in [`AGENTS.md`](../AGENTS.md) at the repository root:
 what the project is, its rules (free, local, no GPU required, no paid services, translations for every UI text),
-the architecture, commands, tests, release process and known traps. **Read it before making changes.**
+core concepts and known traps, plus a table pointing to `docs/agents/*.md` per area (video, photo, makeup, effects / AI,
+texts / stickers / music, commands, phone, tests / releases). **Read it, then only the area file the task is about.**
 
 Short version:
 - Talk to the maintainer in Spanish; code and docs in English; UI text in Spanish first + `src/i18n/{en,fr,pt}.json`.

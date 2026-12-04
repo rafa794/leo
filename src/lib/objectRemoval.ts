@@ -138,7 +138,7 @@ export function dilateMask(mask: Uint8Array, w: number, h: number, r: number): U
 
 /** How much to grow a painted area: a little, more for bigger objects (their edges / shadows / motion blur). */
 export const growBy = (box: { x0: number; y0: number; x1: number; y1: number }) =>
-  Math.round(Math.min(24, Math.max(4, Math.max(box.x1 - box.x0, box.y1 - box.y0) * 0.04)));
+  Math.round(Math.min(36, Math.max(4, Math.max(box.x1 - box.x0, box.y1 - box.y0) * 0.04))); // big objects: their edge / shadow too
 
 /** Fills the painted area of a canvas (in place). `mask` is the canvas size, 255 = erase. */
 export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, mask0: Uint8Array, quality: EraseQuality = 'fast', progress?: (p: number) => void) {
@@ -149,8 +149,8 @@ export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
   const mask = dilateMask(mask0, w, h, growBy(box0));
   const box = maskBox(mask, w, h)!;
   const model = modelOf(quality);
-  const c = cropAround(box, w, h, 512, model === 'lama' ? 3 : 2.5);
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  const c = cropAround(box, w, h, 512, model === 'lama' ? 3 : 2.5);
   const img = ctx.getImageData(c.x, c.y, c.w, c.h);
   const m = new Uint8Array(c.w * c.h);
   for (let y = 0; y < c.h; y++) m.set(mask.subarray((c.y + y) * w + c.x, (c.y + y) * w + c.x + c.w), y * c.w);
@@ -202,7 +202,44 @@ export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
     o[j + 1] = o[j + 1] + (f[j + 1] - o[j + 1]) * a;
     o[j + 2] = o[j + 2] + (f[j + 2] - o[j + 2]) * a;
   }
+  // the model worked on a shrunk copy: its fill is smoother than the photo, so give it back the photo's grain
+  if (model === 'lama' && c.w / 512 > 1.3) addGrain(o, m, soft, c.w, c.h);
   ctx.putImageData(img, c.x, c.y);
+}
+
+/**
+ * The photo's own fine grain (measured on a ring just outside the hole) sprinkled over the filled part, so a fill made
+ * on a smaller copy doesn't look smoother than the rest of the picture.
+ */
+export function addGrain(o: Uint8ClampedArray, m: Uint8Array, soft: Uint8Array, w: number, h: number) {
+  const ring = dilateMask(m, w, h, 10);
+  let sum = 0;
+  let sum2 = 0;
+  let n = 0;
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (!ring[i] || m[i]) continue;
+      const L = (k: number) => o[k * 4] * 0.299 + o[k * 4 + 1] * 0.587 + o[k * 4 + 2] * 0.114;
+      const hf = L(i) - (L(i - 1) + L(i + 1) + L(i - w) + L(i + w)) / 4;
+      sum += hf;
+      sum2 += hf * hf;
+      n++;
+    }
+  if (n < 50) return;
+  const sd = Math.min(14, Math.sqrt(Math.max(0, sum2 / n - (sum / n) ** 2)));
+  if (sd < 0.6) return;
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let i = 0; i < soft.length; i++) {
+    const a = soft[i] / 255;
+    if (!a) continue;
+    const g = (rnd() + rnd() + rnd() - 1.5) * sd * 0.9 * a;
+    const j = i * 4;
+    o[j] += g;
+    o[j + 1] += g;
+    o[j + 2] += g;
+  }
 }
 
 /** A blurred copy of a 0/255 mask (box blur, two passes), but never below the original inside the hole. */
@@ -309,7 +346,7 @@ export async function replacePicture(clipId: string, media: MediaItem, canvas: H
   const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
   // "Comparar" shows the very first picture of this clip
   // any other baked change ends an earlier crop's "start again from the uncropped picture" (it would lose this change)
-  s.updateClip(clipId, { mediaId: item.id, orig: clip?.orig ?? clip?.mediaId, cropFrom: undefined, ...patch }, false);
+  s.updateClip(clipId, { mediaId: item.id, orig: clip?.orig ?? clip?.mediaId, cropFrom: undefined, integrateFrom: undefined, ...patch }, false);
   s.setStatus(status);
   return item;
 }

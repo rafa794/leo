@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
-import { Coffee, Download, Globe, House, Redo2, Settings, Undo2 } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ReframePanel } from './VideoTools';
+import { Coffee, Download, Globe, House, Proportions, Redo2, Settings, Undo2 } from 'lucide-react';
 import { openHome } from './HomeScreen';
 import { saveNow } from '../lib/project';
 import { openSettings } from './SettingsDialog';
@@ -18,6 +19,7 @@ export const FORMATS = [
 ];
 
 export default function TopBar({ onExport }: { onExport: () => void }) {
+  const [reframeOpen, setReframeOpen] = useState(false);
   const lang = useLang();
   const compact = useCompact(); // phone: short format names so the bar fits
   const settings = useEditor((s) => s.settings);
@@ -98,6 +100,19 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
           </option>
         ))}
       </select>
+      {settings.mode !== 'photo' && hasClips && (
+        <div className="reframe-pop-wrap">
+          <button className="icon-btn" title="Reencuadre automático (9:16, 1:1, 4:5) siguiendo a las personas y al balón" data-testid="reframe-btn" onClick={() => setReframeOpen(!reframeOpen)}>
+            <Proportions size={16} />
+          </button>
+          {reframeOpen && (
+            <div className="reframe-pop" onPointerLeave={() => setReframeOpen(false)}>
+              <b>Reencuadre automático</b>
+              <ReframePanel />
+            </div>
+          )}
+        </div>
+      )}
       <button className="coffee-btn" title="Leo es gratis. Si te ayuda, invítame a un café" onClick={() => openAbout()}>
         <Coffee size={15} />
         <span>Invítame a un café</span>

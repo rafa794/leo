@@ -4,7 +4,8 @@ import { EFFECTS, EFFECT_GROUPS, effectDef } from '../../src/lib/effects';
 describe('effects catalog', () => {
   it('has unique ids and shader codes', () => {
     expect(new Set(EFFECTS.map((e) => e.id)).size).toBe(EFFECTS.length);
-    expect(new Set(EFFECTS.map((e) => e.code)).size).toBe(EFFECTS.length);
+    // families (codes ≥ 30) share a code and differ by their settings: code + settings must be unique
+    expect(new Set(EFFECTS.map((e) => `${e.code}|${(e.p ?? []).join(',')}|${e.overlay ?? ''}`)).size).toBe(EFFECTS.length);
     expect(EFFECTS.every((e) => e.code > 0 && e.intensity > 0 && e.intensity <= 100)).toBe(true);
   });
   it('every gallery group lists known effects, and every effect is in a group', () => {

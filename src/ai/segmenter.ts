@@ -3,7 +3,7 @@
  * free selfie_multiclass model. Runs 100% locally in the browser (GPU when available).
  */
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
-import { fetchModel } from '../lib/modelCache';
+import { AI_CACHE, fetchModel } from '../lib/modelCache';
 
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
@@ -15,6 +15,20 @@ let lastTs = 0;
 const listeners = new Set<() => void>();
 /** download progress of the model, 0…1 (shown under the toggle) */
 let progress = 0;
+
+/** whether the model is already on this device (then the gallery shows no download cloud) */
+export async function segmenterDownloaded(): Promise<boolean> {
+  if (segmenter) return true;
+  try {
+    const cache = await caches.open(AI_CACHE);
+    return !!(await cache.match(MODEL_URL));
+  } catch {
+    return false;
+  }
+}
+/** share of the last frame covered by people (0…1), -1 before the first one: "Efectos IA" says when nobody is found */
+let lastPerson = -1;
+export const lastPersonCoverage = () => lastPerson;
 
 export const segmenterState = () => (segmenter ? 'ready' : failed ? 'error' : loading ? 'loading' : 'idle');
 export const segmenterProgress = () => progress;
@@ -52,15 +66,18 @@ export function ensureSegmenter(): Promise<ImageSegmenter> {
       void e;
       return create('CPU');
     })
-    .then((s) => {
-      // warm-up: the first inference compiles GPU shaders and is slow, do it now
-      const warm = document.createElement('canvas');
-      warm.width = warm.height = 64;
-      warm.getContext('2d')!.fillRect(0, 0, 64, 64);
-      try {
-        s.segmentForVideo(warm, (lastTs = Math.round(performance.now()))).close();
-      } catch {
-        /* ignore */
+    .then(async (s) => {
+      // warm-up (the first inference compiles GPU shaders) AND a sanity check: some GPUs (emulators, odd Android
+      // WebViews) answer without an error but with empty masks. A plain black square is all background: if the
+      // answer says otherwise, the GPU result can't be trusted and the CPU is used instead.
+      if (!sane(s)) {
+        try {
+          s.close();
+        } catch {
+          /* ignore */
+        }
+        s = await create('CPU');
+        sane(s);
       }
       segmenter = s;
       listeners.forEach((l) => l());
@@ -74,6 +91,24 @@ export function ensureSegmenter(): Promise<ImageSegmenter> {
     });
   listeners.forEach((l) => l());
   return loading;
+}
+
+/** one test run on a black square: true when the background confidence comes back as expected */
+function sane(s: ImageSegmenter): boolean {
+  const warm = document.createElement('canvas');
+  warm.width = warm.height = 64;
+  warm.getContext('2d')!.fillRect(0, 0, 64, 64);
+  try {
+    const r = s.segmentForVideo(warm, (lastTs = Math.max(lastTs + 1, Math.round(performance.now()))));
+    const bg = r.confidenceMasks?.[0]?.getAsFloat32Array();
+    let sum = 0;
+    if (bg) for (let i = 0; i < bg.length; i++) sum += bg[i];
+    r.close();
+    const mean = bg && bg.length ? sum / bg.length : NaN;
+    return Number.isFinite(mean) && mean > 0.5;
+  } catch {
+    return false;
+  }
 }
 
 const maskCanvas = document.createElement('canvas');
@@ -119,14 +154,17 @@ export function cutout(source: TexImageSource, width: number, height: number): H
     maskData = maskCtx.createImageData(mw, mh);
   }
   const d = maskData.data;
+  let sum = 0;
   for (let i = 0; i < conf.length; i++) {
     const a = smooth(0.25, 0.75, 1 - conf[i]);
+    sum += a;
     d[i * 4] = 255;
     d[i * 4 + 1] = 255;
     d[i * 4 + 2] = 255;
     d[i * 4 + 3] = a * 255;
   }
   result.close();
+  lastPerson = sum / conf.length;
   maskCtx.putImageData(maskData, 0, 0);
 
   if (outCanvas.width !== width || outCanvas.height !== height) {
@@ -143,3 +181,46 @@ export function cutout(source: TexImageSource, width: number, height: number): H
   outCtx.globalCompositeOperation = 'source-over';
   return outCanvas;
 }
+
+/**
+ * The hair of the people in a picture ("Brillo del pelo"): the selfie model's hair class as a small confidence map
+ * (0…1, mask size, usually 256 × 256 stretched over the picture). Null while the model loads / without people.
+ */
+export async function hairMask(source: TexImageSource): Promise<{ data: Float32Array; w: number; h: number } | null> {
+  const s = await ensureSegmenter().catch(() => null);
+  if (!s) return null;
+  lastTs = Math.max(lastTs + 1, Math.round(performance.now()));
+  try {
+    const r = s.segmentForVideo(source, lastTs);
+    const m = r.confidenceMasks?.[1];
+    const out = m ? { data: new Float32Array(m.getAsFloat32Array()), w: m.width, h: m.height } : null;
+    r.close();
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Hair and person maps of one picture in a single pass (Luz: "Contraluz" lifts only the person, "Brillo del pelo"). */
+export async function portraitMasks(source: TexImageSource): Promise<{ hair: Mask; person: Mask } | null> {
+  const s = await ensureSegmenter().catch(() => null);
+  if (!s) return null;
+  lastTs = Math.max(lastTs + 1, Math.round(performance.now()));
+  try {
+    const r = s.segmentForVideo(source, lastTs);
+    const bg = r.confidenceMasks?.[0];
+    const hair = r.confidenceMasks?.[1];
+    let out: { hair: Mask; person: Mask } | null = null;
+    if (bg && hair) {
+      const b = bg.getAsFloat32Array();
+      const person = new Float32Array(b.length);
+      for (let i = 0; i < b.length; i++) person[i] = 1 - b[i];
+      out = { hair: { data: new Float32Array(hair.getAsFloat32Array()), w: hair.width, h: hair.height }, person: { data: person, w: bg.width, h: bg.height } };
+    }
+    r.close();
+    return out;
+  } catch {
+    return null;
+  }
+}
+type Mask = { data: Float32Array; w: number; h: number };

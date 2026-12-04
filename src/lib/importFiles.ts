@@ -37,9 +37,26 @@ export async function importFiles(files: File[], addTo?: { trackId?: string; sta
 /** Filmstrips and waveforms, one file at a time, without blocking anything. */
 async function fillIn(items: MediaItem[]) {
   const set = (id: string, patch: Partial<MediaItem>) => useEditor.getState().media.some((m) => m.id === id) && useEditor.getState().updateMedia(id, patch);
+  // Android: the phone gallery's own thumbnail at once (instant), so the clip never sits empty
+  const { hasGallery, galleryThumb } = await import('../mobile/GalleryPicker');
+  const { sourceUris } = await import('./media');
+  if (hasGallery)
+    await Promise.all(
+      items.map(async (item) => {
+        const uri = item.kind === 'video' ? sourceUris.get(item.file) : undefined;
+        const src = uri && (await galleryThumb(uri).catch(() => null));
+        if (src && !useEditor.getState().media.find((m) => m.id === item.id)?.thumbnails?.length) set(item.id, { thumbnails: [src] });
+      }),
+    );
   for (const item of items) {
     if (item.kind !== 'video') continue;
-    const thumbnails = await loadThumbnails(item);
+    // the filmstrip appears as it is decoded: the first frame fills the whole clip, the others replace it one by one
+    let shown = 0;
+    const thumbnails = await loadThumbnails(item, (sofar, total) => {
+      if (sofar.length !== 1 && sofar.length - shown < 3) return;
+      shown = sofar.length;
+      set(item.id, { thumbnails: Array.from({ length: total }, (_, j) => sofar[Math.min(j, sofar.length - 1)]) });
+    });
     if (thumbnails?.length) set(item.id, { thumbnails });
   }
   for (const item of items) {

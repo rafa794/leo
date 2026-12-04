@@ -1,3 +1,4 @@
+import { userBusy, whenFree } from './foreground';
 import { prefs } from '../store/prefs';
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input } from 'mediabunny';
 import type { MediaItem, MediaKind } from '../types';
@@ -64,7 +65,7 @@ function canvasToDataUrl(src: CanvasImageSource, w: number, h: number, type: 'im
   return c.toDataURL(type, 0.7);
 }
 
-async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT): Promise<string[]> {
+async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT, onFrame?: (sofar: string[]) => void): Promise<string[]> {
 
   try {
     const input = openInput(file);
@@ -76,10 +77,15 @@ async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT
     const it = sink.canvasesAtTimestamps(times)[Symbol.asyncIterator]();
     try {
       for (;;) {
+        // never in the way of the preview: wait while the playhead is dragged or the video plays
+        await whenFree();
         // a decoder that doesn't answer in time → use the <video> fallback below
         const r = await withTimeout(it.next(), 6000);
         if (r.done) break;
-        if (r.value) out.push(canvasToDataUrl(r.value.canvas, r.value.canvas.width, r.value.canvas.height));
+        if (r.value) {
+          out.push(canvasToDataUrl(r.value.canvas, r.value.canvas.width, r.value.canvas.height));
+          onFrame?.(out);
+        }
       }
     } finally {
       void it.return?.(undefined);
@@ -94,9 +100,13 @@ async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT
     await withTimeout(new Promise((r) => (v.onloadeddata = r)), 15000).catch(() => {});
     const out: string[] = [];
     for (let i = 0; i < count && v.readyState >= 2; i++) {
+      await whenFree();
       v.currentTime = (duration * (i + 0.5)) / count;
       const ok = await withTimeout(new Promise((r) => (v.onseeked = r)), 5000).then(() => true, () => false);
-      if (ok) out.push(canvasToDataUrl(v, v.videoWidth, v.videoHeight));
+      if (ok) {
+        out.push(canvasToDataUrl(v, v.videoWidth, v.videoHeight));
+        onFrame?.(out);
+      }
     }
     URL.revokeObjectURL(url);
     return out;
@@ -113,6 +123,7 @@ async function computeWaveform(file: File, duration: number): Promise<number[] |
     const sink = new AudioBufferSink(track);
     const it = sink.buffers()[Symbol.asyncIterator]();
     for (;;) {
+      if (userBusy()) await whenFree(); // the preview first
       const r = await withTimeout(it.next(), 8000);
       if (r.done) break;
       const { buffer, timestamp } = r.value;
@@ -192,10 +203,10 @@ export async function importFile(file: File): Promise<MediaItem> {
 }
 
 /** The first filmstrip of a video (a few frames), made after it's already on the timeline. */
-export async function loadThumbnails(item: MediaItem) {
+export async function loadThumbnails(item: MediaItem, onFrame?: (sofar: string[], total: number) => void) {
   if (item.kind !== 'video') return undefined;
   try {
-    return await videoThumbnails(item.file, item.duration);
+    return await videoThumbnails(item.file, item.duration, THUMB_COUNT, onFrame && ((f) => onFrame(f, THUMB_COUNT)));
   } catch {
     return undefined;
   }

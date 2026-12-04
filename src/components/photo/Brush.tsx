@@ -144,7 +144,7 @@ export function BrushPanel({ clip }: { clip: MediaClip }) {
         <Slider label="Sombras" value={st.adj.shadows} min={-100} max={100} onChange={(v) => setAdj({ shadows: v })} />
         <p className="hint">Pinta en la foto donde quieras el cambio. Los controles se pueden mover después de pintar.</p>
       </div>
-      <ToolFooter busy={busy} disabled={!st.painted} onApply={() => void apply()} />
+      <ToolFooter busy={busy} disabled={!st.painted} onApply={() => apply()} />
     </>
   );
 }

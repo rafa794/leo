@@ -180,6 +180,13 @@ export interface Lut {
 }
 
 /** A video effect ("Efectos", CapCut style): drawn by the same WebGL pass as the color. */
+/** "Efectos IA" (lib/aiEffects.ts): an effect around the person found by the on-device segmenter */
+export interface ClipAiFx {
+  id: string;
+  intensity: number; // 0..100
+  color?: string;
+}
+
 export interface ClipEffect {
   id: string; // see EFFECTS in lib/effects.ts
   intensity: number; // 0..100
@@ -193,7 +200,8 @@ interface BaseClip {
   duration: number; // timeline seconds
 }
 
-export type AudioFx = 'none' | 'isolate' | 'remove-voice';
+/** voice clean-up (AI) or a voice changer (lib/voiceChanger.ts) */
+export type AudioFx = 'none' | 'isolate' | 'remove-voice' | 'robot' | 'chipmunk' | 'deep' | 'monster' | 'echo' | 'cave' | 'radio' | 'phone';
 
 /** A nested timeline ("clip combinado"). Its clips use local times starting at 0. */
 export interface CompoundContent {
@@ -224,6 +232,7 @@ export interface MediaClip extends BaseClip {
   adjust: Adjustments;
   lut?: Lut;
   effect?: ClipEffect;
+  aiFx?: ClipAiFx;
   chroma?: ChromaKey;
   mask?: Mask;
   /** transition into the NEXT clip of the main track (centred on the cut, see lib/transitions.ts) */
@@ -240,6 +249,12 @@ export interface MediaClip extends BaseClip {
   smoothFrom?: { mediaId: string; trimStart: number; factor: number };
   /** photo "Recortar y enderezar" (lib/geometry.ts): the picture before it and the settings used, to crop again from it */
   cropFrom?: { mediaId: string; geo: Geo };
+  /** «Ritmo»: beats of this clip's sound, in SOURCE seconds (dots on the clip, and the magnet sticks to them) */
+  beats?: number[];
+  /** «Curva de velocidad»: this compound holds the curved pieces; `from` = the clip before (to change / remove it) */
+  speedCurve?: { id: string; from: MediaClip };
+  /** «Integrar» (photo layers): the picture before it was blended in, so the sliders always start from it */
+  integrateFrom?: string;
   /** the first picture this clip had before any baked photo tool (retouch, erase, crop…): "Comparar" shows it */
   orig?: string; // "Cámara lenta fluida" (lib/smoothSlow.ts): original video, its second at the new file's 0, frame multiplier
   /** animated properties (any numeric setting: position, scale, color, volume, mask…) */
@@ -422,7 +437,9 @@ export interface ProjectSettings {
   fps: number;
   background: string;
   /** "Fondo": what fills the canvas around the picture — the colour (default), a blurred copy of the main picture, or nothing (PNG with transparency) */
-  bgStyle?: 'color' | 'blur' | 'transparent';
+  bgStyle?: 'color' | 'blur' | 'transparent' | 'gradient';
+  /** bgStyle 'gradient': top and bottom colours */
+  bgGradient?: [string, string];
   /** blur strength for bgStyle 'blur', 0…100 (default 50) */
   bgBlur?: number;
   /** 'photo' = a photo project (lib/photoMode.ts): one picture + layers, no timeline; absent = video */
@@ -431,6 +448,8 @@ export interface ProjectSettings {
   from?: string;
   /** "Marcos" around the whole picture (photos) */
   frame?: FrameSettings;
+  /** "Marco" shape (photos, like phone editors): the picture and its layers are cut to it, the background shows around */
+  frameShape?: string;
   /** "Texturas" over the whole picture (photos) */
   texture?: TextureSettings;
 }

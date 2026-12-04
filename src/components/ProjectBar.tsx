@@ -1,3 +1,4 @@
+import { askConfirm } from './ConfirmDialog';
 import { useEffect, useRef, useState } from 'react';
 import { newPhotoProject, usePhotoMode } from '../lib/photoMode';
 import { Check, FileDown, FileUp, FolderOpen, FolderSearch, ImagePlus, Loader2, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
@@ -301,10 +302,10 @@ export default function ProjectBar() {
                     className="icon-btn"
                     title="Borrar proyecto"
                     onClick={() => {
-                      if (confirm(`¿Borrar «${p.name}»? No se puede deshacer. (Tus vídeos originales no se borran.)`)) run(async () => {
+                      void askConfirm({ title: `¿Borrar «${p.name}»?`, message: 'No se puede deshacer. Tus vídeos y fotos originales no se borran.', ok: 'Borrar', danger: true }).then((ok) => void (ok && run(async () => {
                         await deleteProject(p.id);
                         await refresh();
-                      });
+                      })));
                     }}
                   >
                     <Trash2 size={14} />

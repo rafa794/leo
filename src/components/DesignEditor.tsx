@@ -35,7 +35,7 @@ export default function DesignEditor({ clip }: { clip: MediaClip }) {
   return (
     <Group title="Sticker">
       {d.text !== undefined && (
-        <label className="field">
+        <label className="design-text">
           <span>Texto</span>
           <textarea
             rows={Math.min(3, Math.max(1, text.split('\n').length))}

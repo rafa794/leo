@@ -7,6 +7,8 @@ import { fetchModel } from '../lib/modelCache';
 import { MAGIC_TOUCH_URL } from '../lib/aiModels';
 
 let seg: Promise<InteractiveSegmenter> | null = null;
+let onGpu = false;
+let cpuOnly = false;
 
 export function loadMagicTouch(progress?: (p: number) => void) {
   seg ??= (async () => {
@@ -15,7 +17,8 @@ export function loadMagicTouch(progress?: (p: number) => void) {
     const make = (delegate: 'GPU' | 'CPU') =>
       InteractiveSegmenter.createFromOptions(fileset, { baseOptions: { modelAssetBuffer: bytes, delegate }, outputCategoryMask: false, outputConfidenceMasks: true });
     // some phones never answer when the GPU is asked for: fall back to the CPU
-    return Promise.race([make('GPU'), new Promise<never>((_, no) => setTimeout(() => no(new Error('gpu')), 8000))]).catch(() => make('CPU'));
+    if (cpuOnly) return make('CPU');
+    return Promise.race([make('GPU').then((x) => ((onGpu = true), x)), new Promise<never>((_, no) => setTimeout(() => no(new Error('gpu')), 8000))]).catch(() => ((onGpu = false), make('CPU')));
   })().catch((e) => {
     seg = null;
     throw e;
@@ -28,6 +31,32 @@ export function loadMagicTouch(progress?: (p: number) => void) {
  * The model works on a copy at most 1024 px wide (fast), the mask is scaled back.
  */
 export async function selectAt(picture: HTMLCanvasElement, x: number, y: number): Promise<Uint8Array> {
+  let out: Uint8Array | null = null;
+  let failed = false;
+  try {
+    out = await selectOnce(picture, x, y);
+  } catch (e) {
+    console.warn('Leo: MagicTouch', e);
+    failed = true;
+  }
+  if (out) return out;
+  // some phones' GPUs give an empty mask, or fail inside MediaPipe ("segmented_masks.size() == …" on Android
+  // WebViews): again on the CPU, and the CPU from then on
+  if (onGpu || failed) {
+    cpuOnly = true;
+    onGpu = false;
+    seg = null;
+    try {
+      out = await selectOnce(picture, x, y);
+    } catch (e) {
+      console.warn('Leo: MagicTouch (CPU)', e);
+    }
+    if (out) return out;
+  }
+  throw new Error('No se encontró nada ahí. Toca en el centro del objeto.');
+}
+
+async function selectOnce(picture: HTMLCanvasElement, x: number, y: number): Promise<Uint8Array | null> {
   const s = await loadMagicTouch();
   const W = picture.width;
   const H = picture.height;
@@ -40,16 +69,21 @@ export async function selectAt(picture: HTMLCanvasElement, x: number, y: number)
   const conf = res.confidenceMasks?.[0];
   if (!conf) {
     res.close();
-    throw new Error('No se encontró nada ahí');
+    return null;
   }
   const mw = conf.width;
   const mh = conf.height;
   const f = conf.getAsFloat32Array();
   const out = new Uint8Array(W * H);
+  let any = 0;
   for (let py = 0; py < H; py++) {
     const sy = Math.min(mh - 1, Math.floor((py * mh) / H)) * mw;
-    for (let px = 0; px < W; px++) if (f[sy + Math.min(mw - 1, Math.floor((px * mw) / W))] > 0.5) out[py * W + px] = 255;
+    for (let px = 0; px < W; px++)
+      if (f[sy + Math.min(mw - 1, Math.floor((px * mw) / W))] > 0.5) {
+        out[py * W + px] = 255;
+        any++;
+      }
   }
   res.close();
-  return out;
+  return any > (W * H) / 5000 ? out : null;
 }

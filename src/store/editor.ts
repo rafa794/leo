@@ -140,6 +140,8 @@ export interface EditorState extends Snapshot {
   /** transition between this main-track clip and the next one (null = none); all = every cut of the main track */
   setTransition: (clipId: string, t: { id: string; duration: number } | null, all?: boolean) => void;
   deleteSelected: () => void;
+  /** a whole edit of tracks + clips in one undo step (normalized: the main track stays magnetic) */
+  applyEdit: (fn: (s: { tracks: Track[]; clips: Clip[] }) => { tracks: Track[]; clips: Clip[] }, select?: string[]) => void;
   copySelected: () => void;
   copyMedia: (ids: string[]) => void;
   paste: () => void;
@@ -450,7 +452,13 @@ export const useEditor = create<EditorState>((set, get) => {
         tracks = r.tracks;
         clips = r.clips;
         added.push(r.clipId);
-        const placed = clips.find((c) => c.id === r.clipId)!;
+        let placed = clips.find((c) => c.id === r.clipId)!;
+        // photo editor: your own photo added on top lands at 60 % of the canvas, so its corners are easy to reach
+        // (drawings from «Pincel» cover the canvas exactly and stay at 100 %; stickers have their own size)
+        if (get().settings.mode === 'photo' && opts.overlay && m.kind === 'image' && !m.generated && !m.origin && !m.design && !m.animated && isMediaClip(placed)) {
+          placed = { ...placed, transform: { ...placed.transform, scale: placed.transform.scale * 0.6 } };
+          clips = clips.map((c) => (c.id === placed.id ? placed : c));
+        }
         // "+" on videos keeps appending to the main track by itself
         if (!(kind === 'video' && opts.start === undefined && !opts.trackId && !opts.overlay)) chain[kind] = { start: placed.start + placed.duration, trackId: placed.trackId };
       }
@@ -778,6 +786,14 @@ export const useEditor = create<EditorState>((set, get) => {
           return n;
         }),
       );
+    },
+
+    applyEdit: (fn, select) => {
+      const { tracks, clips } = get();
+      checkpoint();
+      const r = fn({ tracks, clips });
+      apply(r.tracks, r.clips);
+      if (select) set({ selectedIds: select });
     },
 
     deleteSelected: () => {

@@ -43,6 +43,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- a tiny vibration when a clip snaps into place -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- «Grabar voz»: the voice-over recorder (asked the first time it is used) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Leo's own gallery ("Nuevo proyecto", "+"): lists your videos and photos on the phone; nothing leaves it -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />

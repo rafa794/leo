@@ -167,9 +167,9 @@ function bleed(src: HTMLCanvasElement) {
 export async function upscaleCanvas(
   src: HTMLCanvasElement | ImageBitmap,
   factor: 2 | 4,
-  opts: { onProgress?: (p: number, label: string) => void; signal?: AbortSignal } = {},
+  opts: { onProgress?: (p: number, label: string) => void; signal?: AbortSignal; budgetMs?: number; tile?: number; pad?: number } = {},
 ): Promise<HTMLCanvasElement> {
-  const { onProgress, signal } = opts;
+  const { onProgress, signal, budgetMs } = opts;
   const w = src.width;
   const h = src.height;
   if (!w || !h) throw new Error('La imagen está vacía');
@@ -193,14 +193,23 @@ export async function upscaleCanvas(
   onProgress?.(0, 'Preparando el modelo de IA…');
   await call({ load: true }, signal, (loaded, total) => onProgress?.(total ? loaded / total : 0, `Descargando modelo… ${Math.round(loaded / 1048576)} / ${mb(total)}`));
 
-  const tiles = tileGrid(w, h);
+  // bigger tiles waste less on their overlapping borders (24 px of 256 = 41 % extra work; 12 of 400 = 12 %)
+  const tiles = tileGrid(w, h, opts.tile ?? TILE, opts.pad ?? TILE_PAD);
   const tmp = canvas(1, 1);
   const tctx = tmp.getContext('2d')!;
   onProgress?.(0, 'Mejorando calidad… 0 %');
+  const times: number[] = [];
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i];
     const img = sctx.getImageData(t.px, t.py, t.pw, t.ph);
+    const t0 = performance.now();
     const res = await call({ width: t.pw, height: t.ph, rgba: img.data }, signal, undefined, [img.data.buffer]);
+    times.push(performance.now() - t0);
+    // a time limit (phones' "Mejorar"): after two tiles we know this device's speed; too slow → a smaller picture
+    if (budgetMs && i === 1 && tiles.length > 2) {
+      const est = Math.min(times[0], times[1]) * tiles.length;
+      if (est > budgetMs) throw new TooSlow(Math.sqrt(budgetMs / est));
+    }
     if (!res) throw new Error('No se pudo mejorar la calidad');
     const W = t.pw * MODEL_SCALE;
     const H = t.ph * MODEL_SCALE;
@@ -230,10 +239,19 @@ export async function upscaleCanvas(
   return out;
 }
 
+/** Thrown by upscaleCanvas when the job would take longer than its budget: `k` = how much to shrink the picture. */
+export class TooSlow extends Error {
+  constructor(public k: number) {
+    super('too slow');
+  }
+}
+
 /* ---------------- jobs (bottom-right card) ---------------- */
 
 export interface UpscaleJob {
   clipId: string;
+  /** phone "Mejorar": shown over the picture (AiLoader), not in the background card */
+  quiet?: boolean;
   factor: 2 | 4;
   progress: number;
   label: string;
@@ -243,7 +261,7 @@ const jobs = new Map<string, UpscaleJob>();
 const listeners = new Set<() => void>();
 const emit = () => {
   listeners.forEach((f) => f());
-  syncTasks('upscale', 'Mejorando calidad', [...jobs.values()].map((j) => ({ id: j.clipId, progress: j.progress, cancel: () => cancelUpscale(j.clipId) })));
+  syncTasks('upscale', 'Mejorando calidad', [...jobs.values()].filter((j) => !j.quiet).map((j) => ({ id: j.clipId, progress: j.progress, cancel: () => cancelUpscale(j.clipId) })));
 };
 export const onUpscaleJobs = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
 export const upscaleJob = (clipId: string) => jobs.get(clipId);
@@ -255,7 +273,10 @@ const find = (id: string) => useEditor.getState().clips.find((c) => c.id === id)
  * Photo clip: enlarges its picture ×2 / ×4 in the background, stores the result in the project (`generated`) and
  * switches the clip to it (one undo step). Keeps transparency (PNG) when the photo has it, JPEG 0.95 otherwise.
  */
-export async function upscalePhotoClip(clipId: string, factor: 2 | 4) {
+/** Long side of the copy the quick "Mejorar" works on: the model makes it ×4, so big photos cost far fewer tiles. */
+export const QUICK_INPUT = 1280;
+
+export async function upscalePhotoClip(clipId: string, factor: 2 | 4, quick = false) {
   const st0 = useEditor.getState();
   const clip = find(clipId);
   const media = clip && st0.media.find((m) => m.id === clip.mediaId);
@@ -264,19 +285,45 @@ export async function upscalePhotoClip(clipId: string, factor: 2 | 4) {
     st0.setStatus('Solo se pueden mejorar fotos');
     return;
   }
-  const job: UpscaleJob = { clipId, factor, progress: 0, label: 'Preparando el modelo de IA…', ctrl: new AbortController() };
+  const job: UpscaleJob = { clipId, factor, quiet: quick, progress: 0, label: 'Preparando el modelo de IA…', ctrl: new AbortController() };
   jobs.set(clipId, job);
   emit();
   try {
-    const src = await sourceFrame(clip, media, st0.time);
-    const out = await upscaleCanvas(src, factor, {
-      signal: job.ctrl.signal,
-      onProgress: (p, label) => {
-        job.progress = p;
-        job.label = label;
-        emit();
-      },
-    });
+    const src0 = await sourceFrame(clip, media, st0.time);
+    const shrink = (c: HTMLCanvasElement, long: number) => {
+      if (Math.max(c.width, c.height) <= long) return c;
+      const k = long / Math.max(c.width, c.height);
+      const small = document.createElement('canvas');
+      small.width = Math.round(c.width * k);
+      small.height = Math.round(c.height * k);
+      const g = small.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(c, 0, 0, small.width, small.height);
+      return small;
+    };
+    // quick (phones, "Mejorar"): a copy ≤ QUICK_INPUT px enlarged ×4, and at most ~25 s of work on this device
+    let long = quick ? Math.min(QUICK_INPUT, Math.max(src0.width, src0.height)) : Infinity;
+    let src = quick ? shrink(src0, long) : src0;
+    let out: HTMLCanvasElement | null = null;
+    for (let tries = 0; !out; tries++) {
+      try {
+        out = await upscaleCanvas(src, factor, {
+          signal: job.ctrl.signal,
+          budgetMs: quick && tries < 3 ? 25000 : undefined,
+          ...(quick ? { tile: 400, pad: 12 } : {}),
+          onProgress: (p, label) => {
+            // one number for the whole job: the model's download first, then the tiles
+            job.progress = /^(Descargando|Preparando)/.test(label) ? p * 0.25 : 0.25 + p * 0.75;
+            job.label = label;
+            emit();
+          },
+        });
+      } catch (e) {
+        if (!(e instanceof TooSlow)) throw e;
+        long = Math.max(384, Math.round(long * Math.max(0.35, e.k * 0.95)));
+        src = shrink(src0, long);
+      }
+    }
     if (job.ctrl.signal.aborted) return;
     job.label = 'Guardando…';
     emit();
@@ -297,6 +344,103 @@ export async function upscalePhotoClip(clipId: string, factor: 2 | 4) {
     }
   } catch (e) {
     if (!job.ctrl.signal.aborted) useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo mejorar la calidad');
+  } finally {
+    jobs.delete(clipId);
+    emit();
+  }
+}
+
+/**
+ * Phones' «Mejorar» (≈ 1 s, no AI model): the AI upscaler costs ~2 TFLOP per megapixel, minutes on a phone CPU, so
+ * here the photo is sharpened and enlarged with AMD FSR (EASU + RCAS on WebGL2, the same as "Nitidez al ampliar"),
+ * ×2 when it is small, then given a little local contrast (clarity) and a gentle levels stretch. Same result handling
+ * as the AI version: a new picture inside the project, `orig` keeps the original (Original / Comparar), one undo step.
+ */
+export async function quickEnhanceClip(clipId: string) {
+  const st0 = useEditor.getState();
+  const clip = find(clipId);
+  const media = clip && st0.media.find((m) => m.id === clip.mediaId);
+  if (!clip || !media || jobs.has(clipId)) return;
+  if (media.kind !== 'image' || media.animated) return st0.setStatus('Solo se pueden mejorar fotos');
+  const job: UpscaleJob = { clipId, factor: 2, quiet: true, progress: 0.05, label: '', ctrl: new AbortController() };
+  jobs.set(clipId, job);
+  emit();
+  const step = async (p: number) => {
+    job.progress = p;
+    emit();
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  try {
+    const src = await sourceFrame(clip, media, st0.time);
+    const w = src.width;
+    const h = src.height;
+    const long = Math.max(w, h);
+    // small photos get twice the pixels (up to 3000 px), big ones keep their size and only gain detail
+    const k = long < 1500 ? Math.min(2, 3000 / long) : 1;
+    const ow = Math.round(w * k);
+    const oh = Math.round(h * k);
+    await step(0.2);
+    const { upscalePass } = await import('./upscale');
+    const out = canvas(ow, oh);
+    const octx = out.getContext('2d', { willReadFrequently: true })!;
+    const sharp = upscalePass.run(src, 0, 0, w, h, ow, oh);
+    if (sharp) octx.drawImage(sharp, 0, 0);
+    else {
+      octx.imageSmoothingQuality = 'high';
+      octx.drawImage(src, 0, 0, ow, oh);
+    }
+    await step(0.5);
+    // clarity: the picture minus a soft copy of itself, a little; then a gentle levels stretch
+    const soft = canvas(Math.max(8, Math.round(ow / 6)), Math.max(8, Math.round(oh / 6)));
+    const sctx = soft.getContext('2d', { willReadFrequently: true })!;
+    sctx.filter = 'blur(2px)';
+    sctx.drawImage(out, 0, 0, soft.width, soft.height);
+    const big = canvas(ow, oh);
+    const bctx = big.getContext('2d', { willReadFrequently: true })!;
+    bctx.imageSmoothingQuality = 'high';
+    bctx.drawImage(soft, 0, 0, ow, oh);
+    const img = octx.getImageData(0, 0, ow, oh);
+    const d = img.data;
+    const b = bctx.getImageData(0, 0, ow, oh).data;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < d.length; i += 16) hist[(d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++;
+    let n = 0;
+    const total = d.length / 16;
+    let lo = 0;
+    let hi = 255;
+    for (let v = 0; v < 256; v++) if ((n += hist[v]) > total * 0.004) { lo = v; break; }
+    n = 0;
+    for (let v = 255; v >= 0; v--) if ((n += hist[v]) > total * 0.004) { hi = v; break; }
+    // stretch at most half way (no harsh clipping on photos that are already fine)
+    lo = Math.min(lo, 40) * 0.5;
+    hi = 255 - (255 - Math.max(hi, 215)) * 0.5;
+    const span = 255 / Math.max(1, hi - lo);
+    await step(0.7);
+    for (let i = 0; i < d.length; i += 4) {
+      for (let c = 0; c < 3; c++) {
+        const v = d[i + c];
+        const clar = v + (v - b[i + c]) * 0.35;
+        d[i + c] = (clar - lo) * span;
+      }
+    }
+    octx.putImageData(img, 0, 0);
+    await step(0.85);
+    const png = hasAlpha(src);
+    const type = png ? 'image/png' : 'image/jpeg';
+    const blob = await new Promise<Blob | null>((r) => out.toBlob(r, type, 0.95));
+    if (!blob) throw new Error('La imagen es demasiado grande para este dispositivo');
+    const item = await importFile(new File([blob], `${media.name.replace(/\.[^.]+$/, '')} (mejorada).${png ? 'png' : 'jpg'}`, { type }));
+    item.generated = true;
+    const st = useEditor.getState();
+    st.addMedia(item);
+    if (find(clipId)) {
+      st.checkpoint();
+      const c = find(clipId);
+      st.updateClip(clipId, { mediaId: item.id, orig: c?.orig ?? c?.mediaId, cropFrom: undefined }, false);
+      st.setStatus('Calidad mejorada');
+    }
+  } catch (e) {
+    useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo mejorar la calidad');
   } finally {
     jobs.delete(clipId);
     emit();

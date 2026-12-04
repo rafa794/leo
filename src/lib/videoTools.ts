@@ -1,0 +1,345 @@
+import { MAIN_TRACK, defaultAdjust, useEditor } from '../store/editor';
+import type { Clip, KeyTracks, MediaClip, MediaItem } from '../types';
+import { decodeAudioRange } from './media';
+import { findSilences, invertRanges, keepPieces } from './cuts';
+import { detectBeatsFromSamples } from './beatsMath';
+import { srcTime } from './keyframes';
+import { uid } from './util';
+import { beginTask, endTask, updateTask } from './busy';
+
+/**
+ * The video editor's new tools (like CapCut / InShot, all on the device, no AI servers):
+ * Quitar silencios · Editar por transcripción · Ritmo · Curva de velocidad · Intercambiar · Reencuadre.
+ */
+
+const st = () => useEditor.getState();
+const findClip = (id: string) => st().clips.find((c) => c.id === id) as MediaClip | undefined;
+const mediaOf = (c: MediaClip) => st().media.find((m) => m.id === c.mediaId);
+
+/** The clip's sound (the part it uses), mono, at the file's sample rate. */
+async function clipMono(c: MediaClip, m: MediaItem) {
+  const from = c.trimStart;
+  const to = c.trimStart + c.duration * c.speed;
+  const buf = await decodeAudioRange(m.file, from, to);
+  if (!buf) throw new Error('Este clip no tiene sonido');
+  const n = buf.length;
+  const mono = new Float32Array(n);
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels;
+  }
+  return { mono, sr: buf.sampleRate };
+}
+
+/* ---------- Quitar silencios ---------- */
+
+export interface SilenceOptions {
+  sensitivity: number;
+  minPause: number;
+  pad: number;
+}
+export const SILENCE_DEFAULTS: SilenceOptions = { sensitivity: 0.5, minPause: 0.5, pad: 0.12 };
+
+/** The quiet stretches of a clip, in TIMELINE seconds. */
+export async function findClipSilences(clipId: string, o: SilenceOptions): Promise<[number, number][]> {
+  const c = findClip(clipId);
+  const m = c && mediaOf(c);
+  if (!c || !m || !(m.hasAudio || m.kind === 'audio')) throw new Error('Este clip no tiene sonido');
+  const { mono, sr } = await clipMono(c, m);
+  return findSilences(mono, sr, o).map(([a, b]) => [c.start + a / c.speed, c.start + b / c.speed] as [number, number]);
+}
+
+/** Cuts `remove` (timeline seconds) out of the clip; the rest stays back to back (one undo step). */
+export function removeRanges(clipId: string, remove: [number, number][]) {
+  const c = findClip(clipId);
+  if (!c || !remove.length) return;
+  const keep = invertRanges(remove, c.start, c.start + c.duration);
+  const pieces = keepPieces(c, keep);
+  const shift = c.duration - pieces.reduce((a, p) => a + p.duration, 0);
+  st().applyEdit(({ tracks, clips }) => ({
+    tracks,
+    // other tracks: a clip after it on the SAME (non-main) track moves up too, so nothing overlaps or leaves a hole
+    clips: clips.flatMap((x) => (x.id === c.id ? pieces : x.trackId === c.trackId && c.trackId !== MAIN_TRACK && x.start >= c.start + c.duration - 1e-6 ? [{ ...x, start: x.start - shift }] : [x])),
+  }), [pieces[0]?.id ?? c.id]);
+}
+
+/* ---------- Editar por transcripción ---------- */
+
+export interface Phrase {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** What is said in the clip, in short phrases with TIMELINE times (Whisper, on the device). */
+export async function transcribeClip(clipId: string, language: string, onProgress?: (p: number) => void): Promise<Phrase[]> {
+  const c = findClip(clipId);
+  const m = c && mediaOf(c);
+  if (!c || !m) throw new Error('Elige un clip con voz');
+  const { mono, sr } = await clipMono(c, m);
+  onProgress?.(0.1);
+  // Whisper wants 16 kHz mono
+  const n16 = Math.max(1, Math.round((mono.length * 16000) / sr));
+  const ctx = new OfflineAudioContext(1, n16, 16000);
+  const b = ctx.createBuffer(1, mono.length, sr);
+  b.copyToChannel(mono, 0);
+  const src = ctx.createBufferSource();
+  src.buffer = b;
+  src.connect(ctx.destination);
+  src.start();
+  const audio = (await ctx.startRendering()).getChannelData(0).slice();
+  const { transcribe, splitIntoCaptions, WHISPER_MODELS } = await import('../ai/captions');
+  const model = WHISPER_MODELS[0].id;
+  const chunks = await transcribe(audio, { model, language }, (p) => onProgress?.(0.1 + (p.stage === 'transcribe' ? 0.6 : 0.3) * (p.progress / 100)));
+  const len = c.duration * c.speed;
+  return splitIntoCaptions(chunks, 6, len).map((p) => ({ start: c.start + p.start / c.speed, end: c.start + p.end / c.speed, text: p.text.trim() }));
+}
+
+/* ---------- Ritmo ---------- */
+
+/** Finds the beats of the clip's sound and keeps them on the clip (source seconds). */
+export async function markBeats(clipId: string) {
+  const c = findClip(clipId);
+  const m = c && mediaOf(c);
+  if (!c || !m) return;
+  const { mono, sr } = await clipMono(c, m);
+  const { beats, bpm } = detectBeatsFromSamples(mono, sr);
+  if (!beats.length) throw new Error('No he encontrado un ritmo claro en este sonido');
+  st().updateClip(clipId, { beats: beats.map((t) => c.trimStart + t) });
+  return bpm;
+}
+
+/** Beat marks of every clip, in timeline seconds (for the magnet and the dots). */
+export function beatTimes(clips: Clip[]): number[] {
+  const out: number[] = [];
+  for (const c of clips) {
+    const b = (c as MediaClip).beats;
+    if (!b) continue;
+    for (const s of b) {
+      const t = c.start + (s - (c.trimStart ?? 0)) / ((c as MediaClip).speed ?? 1);
+      if (t >= c.start && t <= c.start + c.duration) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** A beat by hand at the playhead (or removes the one there). */
+export function toggleBeatAt(clipId: string, t: number) {
+  const c = findClip(clipId);
+  if (!c || t < c.start || t > c.start + c.duration) return;
+  const s = srcTime(c, t);
+  const list = c.beats ?? [];
+  const near = list.findIndex((b) => Math.abs(b - s) < 0.08 * c.speed);
+  const next = near >= 0 ? list.filter((_, i) => i !== near) : [...list, s].sort((a, b) => a - b);
+  st().updateClip(clipId, { beats: next.length ? next : undefined });
+}
+
+/* ---------- Curva de velocidad ---------- */
+
+/** Presets like phone editors: speed multipliers along the clip (0…1 of its footage). */
+export const SPEED_CURVES: { id: string; label: string; pts: [number, number][] }[] = [
+  { id: 'montage', label: 'Montaje', pts: [[0, 1], [0.3, 2.5], [0.5, 0.4], [0.7, 2.5], [1, 1]] },
+  { id: 'hero', label: 'Héroe', pts: [[0, 1.6], [0.35, 1.6], [0.45, 0.3], [0.6, 0.3], [0.7, 1.6], [1, 1.6]] },
+  { id: 'bullet', label: 'Bala', pts: [[0, 2], [0.4, 2], [0.5, 0.25], [0.6, 2], [1, 2]] },
+  { id: 'jumper', label: 'Salto', pts: [[0, 0.6], [0.4, 0.6], [0.5, 3], [0.6, 0.6], [1, 0.6]] },
+  { id: 'flashIn', label: 'Entrada rápida', pts: [[0, 3], [0.5, 1], [1, 1]] },
+  { id: 'flashOut', label: 'Salida rápida', pts: [[0, 1], [0.5, 1], [1, 3]] },
+  { id: 'slowEnd', label: 'Frenada', pts: [[0, 1.5], [0.6, 1], [1, 0.3]] },
+];
+const curveAt = (pts: [number, number][], u: number) => {
+  for (let i = 1; i < pts.length; i++)
+    if (u <= pts[i][0]) {
+      const [a, va] = pts[i - 1];
+      const [b, vb] = pts[i];
+      const k = (u - a) / (b - a || 1);
+      return va + (vb - va) * (k * k * (3 - 2 * k)); // smooth between points
+    }
+  return pts[pts.length - 1][1];
+};
+
+/**
+ * Applies a speed curve: the clip becomes a compound of 18 short pieces, each at its own speed (so preview, export,
+ * sound and keyframes all keep working as they are). The original clip is kept to change or remove it.
+ */
+export function setSpeedCurve(clipId: string, curveId: string | null) {
+  const cur = findClip(clipId);
+  if (!cur) return;
+  const orig: MediaClip = cur.speedCurve ? { ...cur.speedCurve.from, start: cur.start, trackId: cur.trackId } : cur;
+  if (!curveId) {
+    if (cur.speedCurve) st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (x.id === cur.id ? orig : x)) }), [orig.id]);
+    return;
+  }
+  const preset = SPEED_CURVES.find((p) => p.id === curveId);
+  if (!preset) return;
+  const N = 18;
+  const srcLen = orig.duration * orig.speed;
+  const ds = srcLen / N;
+  const pieces: MediaClip[] = [];
+  let at = 0;
+  for (let i = 0; i < N; i++) {
+    const speed = Math.min(10, Math.max(0.1, orig.speed * curveAt(preset.pts, (i + 0.5) / N)));
+    const d = ds / speed;
+    pieces.push({
+      ...orig,
+      id: uid(),
+      trackId: MAIN_TRACK,
+      start: at,
+      duration: d,
+      trimStart: orig.trimStart + i * ds,
+      speed,
+      transition: undefined,
+      fadeIn: i === 0 ? orig.fadeIn : 0,
+      fadeOut: i === N - 1 ? orig.fadeOut : 0,
+      speedCurve: undefined,
+    });
+    at += d;
+  }
+  const comp: MediaClip = {
+    id: cur.speedCurve ? cur.id : uid(),
+    type: 'compound',
+    mediaId: '',
+    trackId: orig.trackId,
+    start: orig.start,
+    duration: at,
+    trimStart: 0,
+    speed: 1,
+    volume: 1,
+    fadeIn: 0,
+    fadeOut: 0,
+    opacity: 1,
+    transform: { x: 0, y: 0, scale: 1, rotation: 0 },
+    adjust: defaultAdjust(), // the pieces keep the clip's own look
+    removeBg: false,
+    transition: orig.transition,
+    compound: { kind: 'video', tracks: [{ id: MAIN_TRACK, kind: 'video', muted: false, hidden: false }], clips: pieces, duration: at },
+    speedCurve: { id: curveId, from: orig },
+  };
+  st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (x.id === cur.id ? comp : x)) }), [comp.id]);
+}
+
+/* ---------- Intercambiar ---------- */
+
+/** The selected layer and the main clip under it swap places (each slot keeps its timing and position). */
+export function swapWithMain(clipId: string) {
+  const o = findClip(clipId);
+  if (!o || o.trackId === MAIN_TRACK || o.type === 'audio') return st().setStatus('Elige una superposición');
+  const m = st().clips.find((c) => c.trackId === MAIN_TRACK && o.start >= c.start - 1e-3 && o.start < c.start + c.duration) as MediaClip | undefined;
+  if (!m || m.type === 'audio') return st().setStatus('No hay un clip principal debajo');
+  const room = (c: MediaClip) => {
+    const md = mediaOf(c);
+    return md && md.kind === 'video' ? (md.duration - c.trimStart) / c.speed : Infinity;
+  };
+  const newMain: MediaClip = { ...o, id: m.id, trackId: m.trackId, start: m.start, duration: Math.min(m.duration, room(o)), transform: m.transform, transition: m.transition, opacity: m.opacity };
+  const newOver: MediaClip = { ...m, id: o.id, trackId: o.trackId, start: o.start, duration: Math.min(o.duration, room(m)), transform: o.transform, transition: undefined, opacity: o.opacity };
+  st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (x.id === m.id ? newMain : x.id === o.id ? newOver : x)) }), [o.id]);
+}
+
+/* ---------- Reencuadre automático ---------- */
+
+export const REFRAME_FORMATS: { id: string; label: string; w: number; h: number }[] = [
+  { id: '9:16', label: '9:16', w: 1080, h: 1920 },
+  { id: '1:1', label: '1:1', w: 1080, h: 1080 },
+  { id: '4:5', label: '4:5', w: 1080, h: 1350 },
+];
+let reframeAbort: AbortController | null = null;
+export const cancelReframe = () => reframeAbort?.abort();
+
+/**
+ * The video in a new shape (9:16 from 16:9…) following what matters: the people and the ball found by the on-device
+ * object detector (the same as «Seguimiento»), a few times a second; the path is smoothed so the "camera" glides,
+ * and becomes the clips' horizontal position keyframes. Every video / photo clip of the main track.
+ */
+export async function reframe(formatId: string, onProgress?: (p: number) => void) {
+  const f = REFRAME_FORMATS.find((x) => x.id === formatId);
+  if (!f) return;
+  const s0 = st();
+  const list = s0.clips.filter((c) => c.trackId === MAIN_TRACK && (c.type === 'video' || c.type === 'image')) as MediaClip[];
+  if (!list.length) throw new Error('Añade primero un vídeo');
+  const { renderFrames } = await import('./exporter');
+  const { ensureDetector, detect } = await import('../ai/detector');
+  const detector = await ensureDetector();
+  reframeAbort = new AbortController();
+  const signal = reframeAbort.signal;
+  beginTask('reframe', 'Reencuadrando', cancelReframe);
+  const W = f.w;
+  const H = f.h;
+  const updates = new Map<string, Partial<MediaClip>>();
+  try {
+    for (let n = 0; n < list.length; n++) {
+      const c = list[n];
+      const md = mediaOf(c);
+      if (!md) continue;
+      const mw = md.width || 16;
+      const mh = md.height || 9;
+      // how big the clip must be to fill the new shape (it is fitted inside the canvas at scale 1)
+      const fitW = Math.min(W, (H * mw) / mh);
+      const fitH = (fitW * mh) / mw;
+      const cover = Math.max(W / fitW, H / fitH);
+      const drawnW = fitW * cover;
+      const room = Math.max(0, (drawnW - W) / 2 / W); // how far x may go, as a fraction of the canvas width
+      const xs: number[] = [];
+      const ts: number[] = [];
+      if (room > 0.001) {
+        const aw = 320;
+        const ah = Math.max(16, Math.round((aw * mh) / mw / 2) * 2);
+        const job = {
+          clips: [{ ...c, start: 0, trackId: MAIN_TRACK, transform: { x: 0, y: 0, scale: 1, rotation: 0 }, keyframes: undefined } as Clip],
+          tracks: [{ id: MAIN_TRACK, kind: 'video' as const, muted: false, hidden: false }],
+          media: s0.media,
+          settings: { ...s0.settings, width: mw, height: mh, frame: undefined, frameShape: undefined, bgStyle: 'color' as const },
+        };
+        let last = 0.5;
+        await renderFrames(
+          job,
+          { width: aw, height: ah, fps: c.type === 'image' ? 1 : 4, from: 0, to: c.type === 'image' ? 0.5 : c.duration },
+          (canvas, t, i, total) => {
+            let sw = 0;
+            let sx = 0;
+            for (const d of detect(detector, canvas)) {
+              const wgt = d.cat === 'person' ? d.w * d.h * d.score : d.cat === 'sports ball' ? aw * ah * 0.02 * d.score : 0;
+              sw += wgt;
+              sx += wgt * (d.cx / aw);
+            }
+            if (sw > 0) last = sx / sw;
+            xs.push(last);
+            ts.push(t);
+            const p = (n + (i + 1) / total) / list.length;
+            onProgress?.(p);
+            updateTask('reframe', { progress: p });
+          },
+          signal,
+        );
+      }
+      // smooth both ways (a gliding camera, no shake), then each focus → x so it sits in the middle
+      const sm = xs.slice();
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 1; i < sm.length; i++) sm[i] = sm[i - 1] * 0.75 + sm[i] * 0.25;
+        for (let i = sm.length - 2; i >= 0; i--) sm[i] = sm[i + 1] * 0.75 + sm[i] * 0.25;
+      }
+      const toX = (u: number) => Math.max(-room, Math.min(room, (0.5 - u) * (drawnW / W)));
+      const keys: { t: number; v: number }[] = [];
+      let lastV = Infinity;
+      let lastT = -Infinity;
+      sm.forEach((u, i) => {
+        const v = toX(u);
+        if (Math.abs(v - lastV) > 0.012 || ts[i] - lastT > 1.5 || i === sm.length - 1) {
+          keys.push({ t: srcTime(c, c.start + ts[i] + 1e-4), v });
+          lastV = v;
+          lastT = ts[i];
+        }
+      });
+      const kfs: KeyTracks = { ...(c.keyframes ?? {}) };
+      delete kfs['transform.x'];
+      delete kfs['transform.scale'];
+      if (keys.length > 1) kfs['transform.x'] = keys;
+      updates.set(c.id, { transform: { ...c.transform, x: keys[0]?.v ?? 0, y: 0, scale: cover, rotation: c.transform.rotation }, keyframes: Object.keys(kfs).length ? kfs : undefined });
+    }
+    if (signal.aborted) return;
+    st().setSettings({ width: W, height: H });
+    st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (updates.has(x.id) ? ({ ...x, ...updates.get(x.id) } as Clip) : x)) }));
+    st().setStatus(`Reencuadrado a ${f.label}: la cámara sigue a las personas y al balón`);
+  } finally {
+    endTask('reframe');
+    reframeAbort = null;
+  }
+}

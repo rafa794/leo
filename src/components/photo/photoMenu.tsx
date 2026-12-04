@@ -1,6 +1,9 @@
+import { Combine, Eraser } from 'lucide-react';
+import { runIntegrate } from './Integrate';
 import {
   ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, ClipboardCopy, ClipboardPaste, Copy, CopyPlus, Crop, Download, Expand, EyeOff, FlipHorizontal2, FlipVertical2, Lock,
   Paintbrush, Palette, RotateCcw, RotateCw, Scissors, ScanFace, Sparkles, Trash2, Undo2, Wand2,
+  Ruler,
 } from 'lucide-react';
 import type { MenuItem } from '../ContextMenu';
 import { MAIN_TRACK, defaultAdjust, useEditor } from '../../store/editor';
@@ -11,6 +14,7 @@ import { exportImage } from '../../lib/exporter';
 import { pictureStats, quickAdjust } from '../../lib/autoAdjust';
 import { openEraser } from '../EraseDialog';
 import { openRetouch } from '../RetouchDialog';
+import { openCutout } from '../CutoutDialog';
 import { ATTR_GROUPS } from '../../lib/attributes';
 
 /** The composed photo as a PNG on the clipboard (to paste it in a chat or a document). */
@@ -26,7 +30,7 @@ async function copyImage() {
 }
 
 /** "Ajuste automático": measures the picture (small copy) and sets the sliders, one undo step. */
-async function autoFix(clipId: string) {
+export async function autoFix(clipId: string) {
   const s = useEditor.getState();
   const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
   const media = clip && s.media.find((m) => m.id === clip.mediaId);
@@ -88,7 +92,8 @@ export function photoMenu(clipId: string | null): MenuItem[] {
     items.push(
       { separator: true },
       { header: picBase ? 'Foto' : 'Esta imagen' },
-      { label: 'Recortar y enderezar', icon: <Crop size={14} />, onClick: tool('crop', 'edit') },
+      { label: 'Recortar', icon: <Crop size={14} />, onClick: tool('crop', 'edit') },
+      { label: 'Enderezar y perspectiva', icon: <Ruler size={14} />, onClick: tool('straighten', 'edit') },
       { label: 'Girar a la izquierda', icon: <RotateCcw size={14} />, onClick: () => void turnPhoto(pic.id, -1) },
       { label: 'Girar a la derecha', icon: <RotateCw size={14} />, onClick: () => void turnPhoto(pic.id, 1) },
       { label: 'Voltear en horizontal', icon: <FlipHorizontal2 size={14} />, onClick: () => void flipPhoto(pic.id, 'x') },
@@ -98,7 +103,9 @@ export function photoMenu(clipId: string | null): MenuItem[] {
         icon: <Sparkles size={14} />,
         onClick: () => void autoFix(pic.id),
       },
-      { label: 'Quitar fondo', icon: <Scissors size={14} />, badge: 'IA', onClick: tool('bg', 'erase') },
+      { label: 'Quitar fondo', icon: <Scissors size={14} />, badge: 'IA', onClick: () => openCutout(pic.id) },
+      { label: 'Borrador', icon: <Eraser size={14} />, onClick: () => openCutout(pic.id, 'eraser') },
+      ...(pic.trackId !== MAIN_TRACK ? [{ label: 'Integrar (encajar cara, color y bordes)', icon: <Combine size={14} />, onClick: () => void runIntegrate(pic.id) }] : []),
       { label: 'Borrar con IA', icon: <Wand2 size={14} />, badge: 'IA', onClick: () => openEraser(pic.id, 'erase') },
       { label: 'Retoque de retrato', icon: <ScanFace size={14} />, badge: 'IA', onClick: () => openRetouch(pic.id, 'auto') },
       { label: 'Pincel de ajustes', icon: <Paintbrush size={14} />, onClick: tool('brush', 'edit') },

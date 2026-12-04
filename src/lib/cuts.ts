@@ -1,0 +1,97 @@
+import type { Clip } from '../types';
+import { uid } from './util';
+
+/**
+ * Cutting parts out of a clip (shared by «Quitar silencios» and «Editar por transcripción»). Pure: unit-tested.
+ * `keep` = the pieces to keep, in TIMELINE seconds inside the clip. They are laid back to back from the clip's start
+ * (on the main track the magnet does that anyway); the source time follows (`trimStart` + elapsed × speed), so
+ * keyframes stay on the same moments of the footage. Fades stay on the first / last piece, a transition on the last.
+ */
+export function keepPieces<C extends Clip>(clip: C, keep: [number, number][]): C[] {
+  const s = clip.start;
+  const e = clip.start + clip.duration;
+  const parts = keep
+    .map(([a, b]) => [Math.max(s, a), Math.min(e, b)] as [number, number])
+    .filter(([a, b]) => b - a > 0.04)
+    .sort((x, y) => x[0] - y[0]);
+  if (!parts.length) return [];
+  const speed = 'speed' in clip ? ((clip as { speed?: number }).speed ?? 1) : 1;
+  let at = s;
+  return parts.map(([a, b], i) => {
+    const piece = {
+      ...clip,
+      id: i === 0 ? clip.id : uid(),
+      start: at,
+      duration: b - a,
+      trimStart: (clip.trimStart ?? 0) + (a - s) * speed,
+    } as C & { fadeIn?: number; fadeOut?: number; transition?: unknown };
+    if (i > 0 && 'fadeIn' in piece) piece.fadeIn = 0;
+    if (i < parts.length - 1) {
+      if ('fadeOut' in piece) piece.fadeOut = 0;
+      if ('transition' in piece) delete piece.transition;
+    }
+    at += b - a;
+    return piece as C;
+  });
+}
+
+/** The complement of `remove` inside [from, to]: what stays. */
+export function invertRanges(remove: [number, number][], from: number, to: number): [number, number][] {
+  const r = remove
+    .map(([a, b]) => [Math.max(from, a), Math.min(to, b)] as [number, number])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+  const out: [number, number][] = [];
+  let t = from;
+  for (const [a, b] of r) {
+    if (a > t) out.push([t, a]);
+    t = Math.max(t, b);
+  }
+  if (to > t) out.push([t, to]);
+  return out;
+}
+
+/**
+ * Quiet stretches of a sound (mono samples): loudness measured in 20 ms windows against the loud parts of the clip
+ * (so a soft speaker works too). `sensitivity` 0…1 (higher = more counts as silence), `minPause` seconds, `pad`
+ * seconds of air left around what stays. Returned in seconds from the start of the samples.
+ */
+export function findSilences(samples: Float32Array, sampleRate: number, o: { sensitivity: number; minPause: number; pad: number }): [number, number][] {
+  const win = Math.max(1, Math.round(sampleRate * 0.02));
+  const n = Math.floor(samples.length / win);
+  if (!n) return [];
+  const db = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (let j = i * win; j < (i + 1) * win; j++) sum += samples[j] * samples[j];
+    db[i] = 10 * Math.log10(sum / win + 1e-12);
+  }
+  // the loud reference: the 95th percentile of the windows
+  const sorted = Array.from(db).sort((a, b) => a - b);
+  const loud = sorted[Math.floor(sorted.length * 0.95)];
+  const threshold = loud - (14 + 26 * (1 - o.sensitivity)); // 14…40 dB under the loud parts
+  const out: [number, number][] = [];
+  let startI = -1;
+  const flush = (endI: number) => {
+    const a = (startI * win) / sampleRate + o.pad;
+    const b = (endI * win) / sampleRate - o.pad;
+    if (b - a >= Math.max(0.05, o.minPause - 2 * o.pad)) out.push([a, b]);
+  };
+  for (let i = 0; i < n; i++) {
+    const quiet = db[i] < threshold;
+    if (quiet && startI < 0) startI = i;
+    if (!quiet && startI >= 0) {
+      flush(i);
+      startI = -1;
+    }
+  }
+  if (startI >= 0) {
+    // a quiet end: no pad after the last window
+    const a = (startI * win) / sampleRate + o.pad;
+    const b = (n * win) / sampleRate;
+    if (b - a >= Math.max(0.05, o.minPause - o.pad)) out.push([a, b]);
+  }
+  // a quiet start
+  if (out.length && out[0][0] === o.pad && db[0] < threshold) out[0][0] = 0;
+  return out;
+}

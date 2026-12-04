@@ -22,8 +22,8 @@ import { designById, designReady, renderDesign, stickerOutline, type DesignParam
 
 export interface CatItem {
   id: string;
-  /** source: f / n / o (emojis) · p / h / l / k / g (illustrations) */
-  s: 'f' | 'n' | 'o' | 'p' | 'h' | 'l' | 'k' | 'g';
+  /** source: f / fc / fl / b / n / o (emojis) · p / h / l / k / g (illustrations) */
+  s: 'f' | 'fc' | 'fl' | 'b' | 'n' | 'o' | 'p' | 'h' | 'l' | 'k' | 'g';
   /** path / code at the source */
   p: string;
   /** category */
@@ -40,10 +40,19 @@ export interface CatItem {
 let catalogP: Promise<CatItem[]> | null = null;
 /** The catalog (a separate chunk: loaded when the Stickers panel opens). */
 export const loadCatalog = () =>
-  (catalogP ??= Promise.all([import('./stickerCatalog.json'), import('./illustrationCatalog.json')]).then(([a, b]) => [
-    ...(b.default as unknown as CatItem[]),
-    ...(a.default as unknown as CatItem[]),
-  ]));
+  (catalogP ??= Promise.all([import('./stickerCatalog.json'), import('./illustrationCatalog.json'), import('./blobCatalog.json')]).then(([a, b, c]) => {
+    const emojis = a.default as unknown as CatItem[];
+    const byId = new Map(emojis.map((i) => [i.id, i]));
+    // Fluent's "Color" and "Flat" styles: same emojis as the 3D ones, another file next to them (no catalog entries)
+    const styles = (s: 'fc' | 'fl', dir: string, suf: string) =>
+      emojis.filter((i) => i.s === 'f').map((i): CatItem => ({ ...i, id: `${s}:${i.id.slice(2)}`, s, p: i.p.replace('/3D/', `/${dir}/`).replace('_3d', suf).replace(/\.png$/, '.svg') }));
+    // Blobmoji: each entry points ("r") to the emoji it draws; names / words / category come from it
+    const blobs = (c.default as unknown as { id: string; s: 'b'; p: string; r: string }[]).flatMap((b) => {
+      const r = byId.get(b.r);
+      return r ? [{ ...r, id: b.id, s: 'b' as const, p: b.p, pop: undefined }] : [];
+    });
+    return [...(b.default as unknown as CatItem[]), ...emojis, ...styles('fc', 'Color', '_color'), ...styles('fl', 'Flat', '_flat'), ...blobs];
+  }));
 
 export const PACKS: { id: string; label: string; note: string; s: CatItem['s'][] }[] = [
   { id: 'chars', label: 'Personajes', note: 'Open Peeps, Humaaans y Open Doodles de Pablo Stanley y personajes de Kenney: dibujos libres (Humaaans: menciona «Humaaans de Pablo Stanley»)', s: ['p', 'h', 'l', 'k'] },
@@ -51,6 +60,9 @@ export const PACKS: { id: string; label: string; note: string; s: CatItem['s'][]
   { id: 'n', label: 'Emojis animados', note: 'Noto Animated Emoji de Google (CC BY 4.0: menciona «Noto Emoji de Google» en la descripción)', s: ['n'] },
   { id: 'f', label: 'Emojis 3D', note: 'Fluent Emoji de Microsoft (MIT): libres, sin mencionar a nadie', s: ['f'] },
   { id: 'o', label: 'Emojis planos', note: 'OpenMoji (CC BY-SA 4.0: menciona «OpenMoji» en la descripción)', s: ['o'] },
+  { id: 'fc', label: 'Emojis de color', note: 'Fluent Emoji de Microsoft, estilo color (MIT): libres, sin mencionar a nadie', s: ['fc'] },
+  { id: 'fl', label: 'Emojis lisos', note: 'Fluent Emoji de Microsoft, estilo plano (MIT): libres, sin mencionar a nadie', s: ['fl'] },
+  { id: 'b', label: 'Blobs', note: 'Blobmoji (Apache-2.0): libres, sin mencionar a nadie', s: ['b'] },
 ];
 
 export const CATS: [string, string][] = [
@@ -103,11 +115,18 @@ const KENNEY = 'https://cdn.jsdelivr.net/gh/shorepine/kenney@3694c6879e487c108f5
 const KENNEY_RAW = 'https://raw.githubusercontent.com/shorepine/kenney/3694c6879e487c108f55677be7dd2ca75b07cc3b/';
 const ICONS = 'https://cdn.jsdelivr.net/gh/game-icons/icons@82d948812bfe3f269ef8f731dcdb07b08160edc4/';
 const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/');
+const FLUENT = 'https://cdn.jsdelivr.net/gh/microsoft/fluentui-emoji@1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/';
+const BLOB = 'https://cdn.jsdelivr.net/gh/C1710/blobmoji@7dd14d2b0141693485fd26bc35817bd290352a79/svg/';
 
 export function thumbUrl(i: CatItem) {
   switch (i.s) {
     case 'f':
       return `https://cdn.jsdelivr.net/gh/microsoft/fluentui-emoji@main/assets/${enc(i.p)}`;
+    case 'fc':
+    case 'fl':
+      return `${FLUENT}${enc(i.p)}`;
+    case 'b':
+      return `${BLOB}${encodeURIComponent(i.p)}.svg`;
     case 'n':
       return `https://fonts.gstatic.com/s/e/notoemoji/latest/${i.p}/512.png`;
     case 'o':
@@ -206,7 +225,7 @@ export async function addCatalogSticker(i: CatItem, opts: AddMediaOptions = {}) 
     if (!id) {
       setBusy(i.id, true);
       let blob = await download(url);
-      if (i.s === 'o' || i.s === 'l') blob = await svgToPng(blob, i.s === 'l' ? 900 : 512);
+      if (i.s === 'o' || i.s === 'l' || i.s === 'fc' || i.s === 'fl' || i.s === 'b') blob = await svgToPng(blob, i.s === 'l' ? 900 : 512);
       else if (i.s === 'g') blob = await iconToPng(blob);
       const ext = i.s === 'n' ? 'webp' : 'png';
       const media = await importFile(new File([blob], `${nameOf(i)}.${ext}`, { type: i.s === 'n' ? 'image/webp' : 'image/png' }));

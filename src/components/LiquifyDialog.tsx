@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, Hand, Minimize2, Maximize2, RotateCcw, RotateCw, Undo2, Eraser, X } from 'lucide-react';
+import { useLeaveTool } from '../lib/leaveTool';
+import { useBack } from '../lib/backButton';
+import { Check, Eye, Hand, Minimize2, Maximize2, RotateCcw, RotateCw, Undo2, Redo2, Eraser, X } from 'lucide-react';
+import ZoomStage from './ZoomStage';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
@@ -13,12 +16,12 @@ export function openLiquify(clipId: string) {
 }
 
 const TOOLS: { id: LiquifyTool; label: string; icon: React.ReactNode }[] = [
-  { id: 'push', label: 'Deformar', icon: <Hand size={14} /> },
-  { id: 'twirlL', label: 'Girar a la izquierda', icon: <RotateCcw size={14} /> },
-  { id: 'twirlR', label: 'Girar a la derecha', icon: <RotateCw size={14} /> },
-  { id: 'pinch', label: 'Reducir', icon: <Minimize2 size={14} /> },
-  { id: 'bloat', label: 'Aumentar', icon: <Maximize2 size={14} /> },
-  { id: 'restore', label: 'Restaurar', icon: <Eraser size={14} /> },
+  { id: 'push', label: 'Deformar', icon: <Hand size={24} /> },
+  { id: 'twirlL', label: 'Girar ↺', icon: <RotateCcw size={24} /> },
+  { id: 'twirlR', label: 'Girar ↻', icon: <RotateCw size={24} /> },
+  { id: 'pinch', label: 'Reducir', icon: <Minimize2 size={24} /> },
+  { id: 'bloat', label: 'Aumentar', icon: <Maximize2 size={24} /> },
+  { id: 'restore', label: 'Restaurar', icon: <Eraser size={24} /> },
 ];
 
 export default function LiquifyDialog() {
@@ -37,6 +40,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const [tool, setTool] = useState<LiquifyTool>('push');
   const [size, setSize] = useState(30);
+  const [ring, setRing] = useState<{ x: number; y: number; d: number } | null>(null);
   const [strength, setStrength] = useState(50);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,8 +51,10 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   const viewRef = useRef<HTMLCanvasElement>(null);
   const liq = useRef<Liquify | null>(null);
   const undoStack = useRef<ReturnType<Liquify['snapshot']>[]>([]);
+  const redoStack = useRef<ReturnType<Liquify['snapshot']>[]>([]);
   const finger = useRef<{ x: number; y: number; px: number; py: number; down: boolean }>({ x: 0, y: 0, px: 0, py: 0, down: false });
   const raf = useRef(0);
+  const zoom = useRef(1); // zoomed in, the brush gets smaller on the picture (same size on screen): fine work on a nose
 
   useEffect(() => {
     if (!clip || !media) return;
@@ -90,7 +96,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
     const k = fullRef.current!.width / r.width;
     return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
   };
-  const radius = () => (size / 100) * 0.25 * Math.max(fullRef.current!.width, fullRef.current!.height);
+  const radius = () => ((size / 100) * 0.25 * Math.max(fullRef.current!.width, fullRef.current!.height)) / zoom.current;
 
   // twirl / pinch / bloat / restore keep acting while the finger rests: one dab per frame
   const loop = () => {
@@ -109,6 +115,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
     (e.target as Element).setPointerCapture(e.pointerId);
     undoStack.current.push(liq.current!.snapshot());
     if (undoStack.current.length > 20) undoStack.current.shift();
+    redoStack.current = [];
     const p = toImage(e);
     finger.current = { x: p.x, y: p.y, px: p.x, py: p.y, down: true };
     setChanged(true);
@@ -132,8 +139,19 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   };
   const undo = () => {
     const s = undoStack.current.pop();
-    if (s) liq.current!.restore(s);
+    if (s) {
+      redoStack.current.push(liq.current!.snapshot());
+      liq.current!.restore(s);
+    }
     setChanged(undoStack.current.length > 0);
+    draw();
+  };
+  const redo = () => {
+    const s = redoStack.current.pop();
+    if (!s) return;
+    undoStack.current.push(liq.current!.snapshot());
+    liq.current!.restore(s);
+    setChanged(true);
     draw();
   };
 
@@ -151,55 +169,84 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
     }
   };
 
+  // the phone's back button: the last dab, then out
+  const finish = () => (busy ? undefined : changed ? apply() : onClose());
+  useLeaveTool(() => void finish());
+  useBack(() => (undoStack.current.length ? undo() : void finish()), {
+    can: () => undoStack.current.length > 0,
+    run: () => undo(),
+    canRedo: () => redoStack.current.length > 0,
+    redo: () => redo(),
+  });
+  // a second finger landed: that touch was a pinch, not a dab
+  const cancelDab = () => {
+    if (!finger.current.down) return;
+    finger.current.down = false;
+    cancelAnimationFrame(raf.current);
+    const s = undoStack.current.pop();
+    if (s) liq.current!.restore(s);
+    setChanged(undoStack.current.length > 0);
+    draw();
+  };
+
   if (!clip || !media) return null;
+  const full = fullRef.current;
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal erase-modal" data-testid="liquify">
-        <div className="row" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>Remodelar</h3>
-          <div style={{ flex: 'none', display: 'flex', gap: 4 }}>
-            <button className={`icon-btn ${compare ? 'active' : ''}`} title="Mantén pulsado para ver la foto original" onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)} onPointerLeave={() => setCompare(false)}>
-              <Eye size={18} />
-            </button>
-            <button className="icon-btn" onClick={onClose} title="Cerrar" disabled={busy}>
-              <X size={18} />
-            </button>
-          </div>
+    <div className="doodle" data-testid="liquify">
+      <ZoomStage w={full?.width ?? 1} h={full?.height ?? 1} onPinchStart={cancelDab} onZoom={(z) => (zoom.current = z)}>
+        <canvas
+          ref={viewRef}
+          className="draw-ink"
+          style={{ cursor: 'none' }}
+          onPointerDown={down}
+          onPointerMove={(e) => {
+            // the brush's real size as a ring around the pointer
+            const r = e.currentTarget.getBoundingClientRect();
+            const d = full ? 2 * radius() * (r.width / full.width) : 0;
+            setRing(e.pointerType === 'touch' && !e.buttons ? null : { x: e.clientX, y: e.clientY, d });
+            move(e);
+          }}
+          onPointerLeave={() => setRing(null)}
+          onPointerUp={up}
+          onPointerCancel={up}
+        />
+        {!ready && <div className="erase-loading">Cargando imagen…</div>}
+      </ZoomStage>
+      {ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
+      <div className="doodle-panel">
+        <div className="doodle-head">
+          <button className="icon-btn" title="Cerrar (se guarda)" data-testid="liquify-apply" onClick={() => void finish()} disabled={busy}>
+            <X size={22} />
+          </button>
+          <button className="icon-btn" title="Deshacer (⌘Z)" onClick={undo} disabled={!changed}>
+            <Undo2 size={20} />
+          </button>
+          <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={redo} disabled={!redoStack.current.length}>
+            <Redo2 size={20} />
+          </button>
+          <span className="spacer" />
+          <button className={`icon-btn ${compare ? 'active' : ''}`} title="Mantén pulsado para ver la foto original" onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)} onPointerLeave={() => setCompare(false)}>
+            <Eye size={20} />
+          </button>
+
         </div>
-        <div className="chips erase-modes">
-          {TOOLS.map((t) => (
-            <button key={t.id} className={`chip ${tool === t.id ? 'active' : ''}`} data-liquify={t.id} onClick={() => setTool(t.id)}>
-              {t.icon} {t.label}
-            </button>
-          ))}
-        </div>
-        <p className="hint" style={{ marginTop: 4 }}>
-          {tool === 'push' ? 'Arrastra para empujar la imagen.' : tool === 'restore' ? 'Pasa el pincel para deshacer en esa zona.' : 'Mantén pulsado: cuanto más tiempo, más efecto.'}
-        </p>
-        <div className="erase-stage">
-          <canvas ref={viewRef} className="erase-view draw-ink" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-          {!ready && <div className="erase-loading">Cargando imagen…</div>}
-        </div>
-        <div className="erase-tools">
-          <label className="erase-size">
-            <span>Tamaño</span>
+        <div className="doodle-sliders">
+          <label title="Tamaño">
+            <span className="doodle-ico size" style={{ ['--d' as string]: `${4 + size / 8}px` }} />
             <Range min={5} max={100} value={size} onChange={(e) => setSize(Number(e.target.value))} />
           </label>
-          <label className="erase-size">
-            <span>Intensidad</span>
+          <label title="Intensidad">
+            <Hand size={18} />
             <Range min={5} max={100} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />
           </label>
-          <button className="icon-btn" title="Deshacer" onClick={undo} disabled={!changed}>
-            <Undo2 size={16} />
-          </button>
         </div>
-        <div className="row" style={{ marginTop: 10, gap: 8 }}>
-          <button className="btn block" onClick={onClose} disabled={busy}>
-            Cancelar
-          </button>
-          <button className="btn primary block" data-testid="liquify-apply" disabled={!changed || busy} onClick={() => void apply()}>
-            {busy ? 'Aplicando…' : 'Aplicar'}
-          </button>
+        <div className="tool-tiles">
+          {TOOLS.map((t) => (
+            <button key={t.id} className={tool === t.id ? 'active' : ''} data-liquify={t.id} title={t.label} onClick={() => setTool(t.id)}>
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
         </div>
       </div>
     </div>

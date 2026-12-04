@@ -29,7 +29,7 @@
 .m-app .missing-banner { top: calc(54px + env(safe-area-inset-top)); left: 8px; right: 8px; transform: none; max-width: none; max-height: 45vh; overflow-y: auto; } /* (centring moved it half off the screen) */
 
 /* preview */
-.m-preview { min-height: 0; display: flex; }
+.m-preview { min-height: 0; display: flex; position: relative; }
 .m-preview .preview { flex: 1; }
 .m-preview .stage { padding: 0; }
 
@@ -188,11 +188,102 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-new-row .m-new b { font-size: 16px; }
 .m-new-row .m-new { margin: 0; width: auto; }
 .m-new-row .m-new .hint { font-size: 11.5px; }
-/* photo editor: the "Capas" bar instead of the timeline */
-.m-app.photo { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 46px auto calc(68px + env(safe-area-inset-bottom)); }
-.m-app.photo .photo-layers { padding: 8px 10px; flex-wrap: wrap; }
-.m-app.photo .photo-layers-list { flex: 1; }
-.m-app.full.photo .photo-layers { visibility: hidden; }
-.m-app.photo .m-resize { display: none; }
+/* photo editor (like phone photo editors): big picture, undo / compare / full screen floating on it, one row of tools */
+.m-app.photo { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 0 auto calc(76px + env(safe-area-inset-bottom)); }
+.m-app.full.photo { grid-template-rows: 0 minmax(0, 1fr) 0 0 env(safe-area-inset-bottom); }
+.m-app.photo .m-preview { position: relative; }
+.m-photo-float { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: flex-end; pointer-events: none; z-index: 3; }
+.m-photo-float > * { pointer-events: auto; }
+.m-undo-pill { display: flex; gap: 2px; padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--panel) 72%, transparent); backdrop-filter: blur(6px); }
+.m-undo-pill .icon-btn { width: 40px; height: 40px; }
+.m-float-col { display: flex; flex-direction: column; gap: 10px; }
+.m-float-btn { width: 42px; height: 42px; border-radius: 50%; background: color-mix(in srgb, var(--panel) 72%, transparent); backdrop-filter: blur(6px); touch-action: none; user-select: none; -webkit-user-select: none; }
+.m-float-btn.on { background: var(--accent); color: var(--on-accent); }
+.m-app.photo .m-tool { min-width: 66px; }
+.m-app.photo .m-tool span { color: var(--muted); }
+.m-rotate { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 16px 12px; }
+.m-rotate button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 4px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-size: 11.5px; text-align: center; cursor: pointer; }
+.m-rotate button:active { color: var(--accent); }
 .m-canvas-bg { padding: 12px 4px 4px; display: grid; gap: 8px; }
 .m-mini-row { display: flex; gap: 8px; padding: 0 16px; margin-top: 10px; } .m-mini-row .home-mini-card { flex: 1; justify-content: center; }
+
+/* "Recortar" in the photo editor: the grid is on the viewer, this bar replaces the tools */
+.m-crop-bar { grid-row: 4 / 6; justify-content: flex-end; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--panel); }
+.m-crop-bar .m-crop-ratios { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.m-crop-bar .m-crop-ratios .chip { flex: none; }
+.m-crop-row { display: flex; align-items: center; gap: 6px; }
+.m-crop-ok { color: var(--accent); }
+
+/* photo editor: tool panels docked under the picture (it shrinks but stays visible), title in the middle + ✓ */
+.m-app .m-sheet.dock { position: static; grid-row: 4 / 6; height: auto; max-height: 46vh; border-radius: 0; box-shadow: none; animation: none; border-top: 1px solid var(--border); }
+.m-sheet.dock .m-sheet-head { border-bottom: none; padding: 8px 6px 2px 50px; }
+.m-sheet.dock .m-sheet-head b { flex: 1; text-align: center; }
+.m-sheet.dock .m-sheet-head .spacer { display: none; }
+.m-sheet.dock .m-sheet-head .icon-btn { color: var(--text); }
+.m-sheet.dock .panel-body { padding: 6px 12px 10px; display: flex; flex-direction: column; }
+.m-sheet.dock .insp-body > .hint { display: none; }
+/* filters / effects / AI effects: one row of tiles under the strength slider */
+.m-sheet.dock .look-grid { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 4px; padding-bottom: 2px; }
+.m-sheet.dock .look-grid::-webkit-scrollbar { display: none; }
+.m-sheet.dock .look { flex: 0 0 72px; }
+.m-sheet.dock .look-img { aspect-ratio: 1; }
+.m-sheet.dock[data-sheet=aifx] .look-img { aspect-ratio: 4 / 5; }
+.m-sheet.dock .look-cats { order: -2; margin-bottom: 8px; }
+.m-sheet.dock .insp-body > .group { order: -1; margin: 0 0 8px; padding: 0; border: none; background: none; }
+.m-sheet.dock .insp-body > .group .group-head { display: none; }
+.m-sheet.dock[data-sheet=filters] .btn-row, .m-sheet.dock[data-sheet=effects] .btn-row { display: none; }
+
+/* Lienzo */
+.m-canvas { padding: 4px 4px 6px; display: flex; flex-direction: column; gap: 12px; }
+.m-canvas-row { display: flex; align-items: center; gap: 4px; }
+.m-canvas-row .range { flex: 1; margin: 0 8px; }
+.m-canvas-shapes { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
+.m-canvas-shapes::-webkit-scrollbar { display: none; }
+.m-shape { flex: none; display: flex; flex-direction: column; align-items: center; gap: 5px; border: none; background: none; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; padding: 0; }
+.m-shape-box { display: grid; place-items: center; border-radius: 7px; background: var(--panel-2); color: var(--text); border: 2px solid transparent; }
+.m-shape.active .m-shape-box { background: var(--text); color: var(--bg); }
+.m-shape.active { color: var(--text); }
+.m-sheet.dock .ai-colors { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 0 8px; padding: 3px; }
+.m-sheet.dock .ai-colors::-webkit-scrollbar { display: none; }
+.m-sheet.dock .ai-color { flex: none; }
+.m-sheet.dock .spectrum-sv { height: 120px; }
+.m-crop-tiles { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.m-crop-tiles::-webkit-scrollbar { display: none; }
+.m-crop-tiles button { flex: none; width: 64px; height: 64px; border-radius: 10px; border: none; background: var(--panel-2); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 12px; cursor: pointer; }
+.m-crop-tiles button.active { background: var(--text); color: var(--bg); font-weight: 600; }
+.m-rotate-wrap { display: flex; flex-direction: column; }
+.m-rotate-slider { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 40px 0; }
+.m-rotate-slider b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.m-rotate-slider .range { width: 100%; }
+.m-rotate button { border: none; background: transparent; color: var(--muted); }
+.m-rotate button.active { color: var(--accent); }
+/* Máscara (phones): one row of shapes, then feather / invert */
+.m-mask { display: flex; flex-direction: column; gap: 10px; padding: 4px 4px 8px; }
+.m-mask-shapes { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: space-between; }
+.m-mask-shapes::-webkit-scrollbar { display: none; }
+.m-mask-shapes button { flex: 1 1 0; min-width: 40px; width: auto; height: 48px; border: none; border-radius: 12px; background: transparent; color: var(--text); font-size: 24px; display: grid; place-items: center; cursor: pointer; }
+.m-mask-shapes button.active { color: var(--accent); background: var(--panel-2); }
+.m-mask-opts { display: flex; align-items: center; gap: 8px; }
+.m-mask-opts .icon-btn.active { color: var(--accent); }
+.m-mask-sliders { flex: 1; min-width: 0; }
+.gp-sort { display: flex; flex-direction: column; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.gp-sort button { display: flex; align-items: center; justify-content: space-between; border: none; background: none; color: var(--text); font: inherit; font-size: 14px; padding: 10px 8px; text-align: left; cursor: pointer; border-radius: 8px; }
+.gp-sort button.active { color: var(--accent); font-weight: 600; }
+.gp-top .icon-btn.active { color: var(--accent); }
+/* a docked panel never widens the page (its scrolling rows must not push the grid) */
+.m-app .m-sheet.dock { min-width: 0; width: 100%; max-width: 100vw; overflow: hidden; }
+.m-sheet.dock .m-sheet-body { min-width: 0; }
+.vt, .vt-tiles { min-width: 0; }
+/* the docked panel covers the timeline + tools rows (same column, on top), it never makes a new column */
+.m-app .m-sheet.dock { grid-column: 1; position: relative; z-index: 31; }
+/* every piece in the one column: a docked panel overlaps the timeline instead of the grid inventing a second column */
+.m-app:not(.home) > * { grid-column: 1; }
+
+/* a video clip waiting for its pictures: neutral dark (not the bright video colour) */
+.mt-clip.video { background: color-mix(in srgb, var(--video) 22%, var(--panel-2)); }
+/* photo tool row: a thin line where a new group starts (shape · light · looks · face · erase · frame · add) */
+.m-tool.sep { position: relative; margin-left: 9px; }
+.m-tool.sep::before { content: ''; position: absolute; left: -6px; top: 22%; bottom: 22%; width: 1px; background: var(--line); }
+.m-more-quality { display: grid; gap: 6px; padding: 8px 4px 0; }
+.m-more-quality-btn { margin: 8px auto 0; display: block; }
+.m-sheet[data-sheet=ptool] .m-sheet-body, .m-sheet[data-sheet=textures] .m-sheet-body { padding-left: 12px; padding-right: 12px; }

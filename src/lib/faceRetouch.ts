@@ -18,6 +18,7 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { fetchModel, hasModel, type Progress } from './modelCache';
 import { Liquify, sourceSize, warpPixels } from './liquify';
+import { applyMakeup, hasMakeup, type MakeupParams } from './makeup';
 import {
   FACE_OVAL,
   LEFT_BROW,
@@ -42,6 +43,7 @@ import {
   faceFromNormalized,
   falloff,
   fillPolygon,
+  foreheadOval,
   lerp,
   newRaster,
   polyOf,
@@ -199,7 +201,7 @@ export async function detectFaces(img: Img, onProgress?: Progress): Promise<Face
 
 // ───────────────────────────── parameters ─────────────────────────────
 
-export interface RetouchParams {
+export interface RetouchParams extends MakeupParams {
   // Piel (0…1, brighten −1…1)
   /** Skin smoothing that keeps pores and edges. */
   smooth?: number;
@@ -226,14 +228,39 @@ export interface RetouchParams {
   mouth?: number;
   /** + mouth corners up (smile), − down. */
   smile?: number;
-  // Maquillaje (0…1)
-  lips?: number;
-  /** '#rrggbb' */
-  lipsColor?: string;
+  // Maquillaje (0…1; lips, liner, lashes… are in MakeupParams, drawn by makeup.ts)
   blush?: number;
   blushColor?: string;
   /** Darkens / defines the eyebrows. */
   brows?: number;
+  // 0.1.11, like phone portrait editors (all optional; −1…1 geometry, 0…1 colour / light)
+  /** Removes small dark / red spots on the skin (0…1). */
+  acne?: number;
+  /** + lifts and tightens the area under the chin. */
+  doubleChin?: number;
+  head?: number;
+  faceSize?: number;
+  faceWidth?: number;
+  cheekbones?: number;
+  temples?: number;
+  jaw?: number;
+  browHeight?: number;
+  browTilt?: number;
+  browDistance?: number;
+  eyeDistance?: number;
+  eyeHeight?: number;
+  eyeTilt?: number;
+  noseSize?: number;
+  noseLength?: number;
+  noseBridge?: number;
+  noseTip?: number;
+  lipThick?: number;
+  lipWidth?: number;
+  lipHeight?: number;
+  // "Luz IA" (0…1), applied after the retouch by applyLight()
+  flash?: number;
+  backlight?: number;
+  hairGlow?: number;
 }
 
 /** "Retrato IA": a natural one-tap beautify. */
@@ -256,8 +283,8 @@ export const RETOUCH_PRESET_AUTO: RetouchParams = {
 export const DEFAULT_LIPS_COLOR = '#c25563';
 export const DEFAULT_BLUSH_COLOR = '#e8767c';
 
-const GEOMETRY = ['slimFace', 'chin', 'forehead', 'eyes', 'nose', 'mouth', 'smile'] as const;
-const COLOUR = ['smooth', 'wrinkles', 'darkCircles', 'whiten', 'brighten', 'lips', 'blush', 'brows'] as const;
+const GEOMETRY = ['slimFace', 'chin', 'forehead', 'eyes', 'nose', 'mouth', 'smile', 'doubleChin', 'head', 'faceSize', 'faceWidth', 'cheekbones', 'temples', 'jaw', 'browHeight', 'browTilt', 'browDistance', 'eyeDistance', 'eyeHeight', 'eyeTilt', 'noseSize', 'noseLength', 'noseBridge', 'noseTip', 'lipThick', 'lipWidth', 'lipHeight'] as const;
+const COLOUR = ['smooth', 'wrinkles', 'darkCircles', 'whiten', 'brighten', 'blush', 'brows', 'acne'] as const;
 const v = (p: RetouchParams, k: keyof RetouchParams, lo = 0) => Math.max(lo, Math.min(1, Number(p[k]) || 0));
 export const hasGeometry = (p: RetouchParams) => GEOMETRY.some((k) => v(p, k, -1) !== 0);
 export const hasColour = (p: RetouchParams) => COLOUR.some((k) => v(p, k, -1) !== 0);
@@ -343,6 +370,7 @@ export function buildMasks(faces: readonly Face[]): FaceMasks | null {
   faces.forEach((f, i) => {
     const fr = frames[i];
     fillPolygon(skin, scalePoly(polyOf(f, FACE_OVAL), 0.95), 255);
+    fillPolygon(skin, scalePoly(foreheadOval(f, 0.35), 0.95), 200); // more of a high forehead (the bilateral keeps the hairline)
     fillPolygon(size, scalePoly(polyOf(f, FACE_OVAL), 1.45), Math.round(Math.sqrt(fr.w / picW) * 255));
     fillPolygon(lips, polyOf(f, LIPS_OUTER), 255);
     fillPolygon(teeth, scalePoly(polyOf(f, LIPS_INNER), 1.02), 255);
@@ -419,6 +447,8 @@ interface WarpOp {
   k?: number;
   /** scale only along the face's right axis (nose) */
   lateral?: boolean;
+  /** scale only along the face's down axis (lip thickness) */
+  vertical?: boolean;
   /** moves in the same group are blended (partition of unity) so overlapping anchors never add up */
   group?: number;
 }
@@ -440,7 +470,8 @@ export function faceWarp(f: Face, p: RetouchParams) {
   const chin = v(p, 'chin', -1);
   if (chin) ops.push({ kind: 'move', c: add(pt(f, LM.chin), D, 0.05 * W), rx: 0.45 * W, ry: 0.3 * W, t: { x: D.x * 0.08 * H * chin, y: D.y * 0.08 * H * chin } });
   const fh = v(p, 'forehead', -1);
-  if (fh) ops.push({ kind: 'move', c: add(pt(f, LM.foreheadTop), D, 0.05 * W), rx: 0.55 * W, ry: 0.35 * W, t: { x: -D.x * 0.07 * H * fh, y: -D.y * 0.07 * H * fh } });
+  // the hairline only: the area sits ABOVE the top of the mesh and is short, so the eyebrows (≈ 0.35 W lower) stay put
+  if (fh) ops.push({ kind: 'move', c: add(pt(f, LM.foreheadTop), D, -0.06 * W), rx: 0.6 * W, ry: 0.22 * W, t: { x: -D.x * 0.08 * H * fh, y: -D.y * 0.08 * H * fh } });
   const eyes = v(p, 'eyes', -1);
   if (eyes) {
     const hasIris = f.points.length >= 478 * 2;
@@ -468,6 +499,76 @@ export function faceWarp(f: Face, p: RetouchParams) {
       const out = n === 0 ? -1 : 1;
       ops.push({ kind: 'move', c, rx: 0.4 * mw, ry: 0.4 * mw, t: { x: (-D.x * 0.1 + Rt.x * out * 0.03) * mw * smile, y: (-D.y * 0.1 + Rt.y * out * 0.03) * mw * smile } });
     });
+  // ---- 0.1.11 ----
+  const mv = (c: Vec, rx: number, ry: number, tx: number, ty: number) => ops.push({ kind: 'move', c, rx, ry, t: { x: Rt.x * tx + D.x * ty, y: Rt.y * tx + D.y * ty } });
+  const sc = (c: Vec, rx: number, ry: number, k: number, axis?: 'lateral' | 'vertical') => ops.push({ kind: 'scale', c, rx, ry, k, lateral: axis === 'lateral', vertical: axis === 'vertical' });
+  const mid = lerp(pt(f, LM.betweenEyes), pt(f, LM.noseTip), 0.4);
+  const head = v(p, 'head', -1);
+  if (head) sc(lerp(mid, pt(f, LM.foreheadTop), 0.25), 0.95 * W, 1.15 * H, 0.14 * head);
+  const fs = v(p, 'faceSize', -1);
+  if (fs) sc(mid, 0.72 * W, 0.85 * H, 0.12 * fs);
+  const fw = v(p, 'faceWidth', -1);
+  if (fw) sc(mid, 0.75 * W, 0.7 * H, 0.14 * fw, 'lateral');
+  // paired points: the subject's right side moves along +right to go inwards (like slimFace)
+  const pair = (r: number, l: number, amt: number, rad: number, dy = 0) => {
+    if (!amt) return;
+    mv(pt(f, r), rad * W, rad * W, 0.05 * W * amt, dy * amt);
+    mv(pt(f, l), rad * W, rad * W, -0.05 * W * amt, dy * amt);
+  };
+  // cheekbones: the outline at its widest (points 234 / 454, the zygomatic arch), a tall soft area kept away from the
+  // eyes — 116 / 345 sat right under the eyes and closed the eye area instead
+  const cbk = v(p, 'cheekbones', -1);
+  if (cbk)
+    for (const [i, side] of [[LM.rightCheekSide, 1], [LM.leftCheekSide, -1]] as const) {
+      const c = add(pt(f, i), Rt, side * 0.025 * W);
+      mv(add(c, D, 0.02 * H), 0.15 * W, 0.2 * H, side * 0.055 * W * cbk, 0);
+    }
+  pair(21, 251, v(p, 'temples', -1), 0.2);
+  pair(172, 397, v(p, 'jaw', -1), 0.24);
+  const dc = v(p, 'doubleChin', -1);
+  if (dc) mv(add(pt(f, LM.chin), D, 0.14 * W), 0.42 * W, 0.2 * W, 0, -0.06 * H * dc);
+  const BROW_R = [70, 63, 105, 66, 107], BROW_L = [300, 293, 334, 296, 336];
+  const bw = dist(pt(f, 70), pt(f, 107)) || 0.25 * W;
+  const bh = v(p, 'browHeight', -1);
+  const bt = v(p, 'browTilt', -1);
+  const bd = v(p, 'browDistance', -1);
+  for (const [ids, side] of [[BROW_R, 1], [BROW_L, -1]] as const) {
+    const c = centroid(f, ids);
+    if (bh) mv(c, 0.8 * bw, 0.55 * bw, 0, -0.12 * bw * bh);
+    if (bd) mv(c, 0.8 * bw, 0.6 * bw, -side * 0.1 * bw * bd, 0);
+    if (bt) mv(pt(f, ids[0]), 0.45 * bw, 0.4 * bw, 0, -0.1 * bw * bt);
+  }
+  const ed = v(p, 'eyeDistance', -1);
+  const eh = v(p, 'eyeHeight', -1);
+  const et = v(p, 'eyeTilt', -1);
+  for (const [eye, outer, inner, side] of [[RIGHT_EYE, LM.rightEyeOuter, LM.rightEyeInner, 1], [LEFT_EYE, LM.leftEyeOuter, LM.leftEyeInner, -1]] as const) {
+    const ew = dist(pt(f, outer), pt(f, inner));
+    const c = centroid(f, eye);
+    if (ed) mv(c, 1.1 * ew, 0.9 * ew, -side * 0.1 * ew * ed, 0);
+    if (eh) mv(c, 1.1 * ew, 0.9 * ew, 0, -0.1 * ew * eh);
+    if (et) mv(pt(f, outer), 0.6 * ew, 0.5 * ew, 0, -0.08 * ew * et);
+  }
+  {
+    const a = pt(f, LM.rightWing), b = pt(f, LM.leftWing), nw = dist(a, b);
+    const nc = lerp(lerp(a, b, 0.5), pt(f, LM.noseTip), 0.3);
+    const ns = v(p, 'noseSize', -1);
+    if (ns) sc(nc, 0.9 * nw, 1.4 * nw, 0.18 * ns);
+    const nl = v(p, 'noseLength', -1);
+    if (nl) mv(pt(f, LM.noseTip), 0.7 * nw, 0.6 * nw, 0, 0.12 * nw * nl);
+    const nb = v(p, 'noseBridge', -1);
+    if (nb) sc(pt(f, 6), 0.45 * nw, 1.1 * nw, 0.3 * nb, 'lateral');
+    const nt = v(p, 'noseTip', -1);
+    if (nt) sc(pt(f, LM.noseTip), 0.45 * nw, 0.45 * nw, 0.25 * nt);
+  }
+  {
+    const mc = centroid(f, LIPS_OUTER);
+    const lt = v(p, 'lipThick', -1);
+    if (lt) sc(mc, 0.75 * mw, 0.55 * mw, 0.25 * lt, 'vertical');
+    const lw = v(p, 'lipWidth', -1);
+    if (lw) sc(mc, 0.8 * mw, 0.5 * mw, 0.18 * lw, 'lateral');
+    const lh = v(p, 'lipHeight', -1);
+    if (lh) mv(mc, 0.8 * mw, 0.55 * mw, 0, -0.1 * mw * lh);
+  }
   // the box every op can reach
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, reach = 0;
   for (const o of ops) {
@@ -502,6 +603,10 @@ export function faceWarp(f: Face, p: RetouchParams) {
         const along = dx * Rt.x + dy * Rt.y;
         e.x -= Rt.x * along * o.k! * w;
         e.y -= Rt.y * along * o.k! * w;
+      } else if (o.vertical) {
+        const along = dx * D.x + dy * D.y;
+        e.x -= D.x * along * o.k! * w;
+        e.y -= D.y * along * o.k! * w;
       } else {
         e.x -= dx * o.k! * w;
         e.y -= dy * o.k! * w;
@@ -563,11 +668,10 @@ interface Shade {
   dark: number;
   whiten: number;
   bright: number;
-  lips: number;
   blush: number;
   brows: number;
-  lipC: number[];
   blushC: number[];
+  acne: number;
 }
 const shadeParams = (p: RetouchParams): Shade => ({
   smooth: v(p, 'smooth'),
@@ -575,11 +679,10 @@ const shadeParams = (p: RetouchParams): Shade => ({
   dark: v(p, 'darkCircles'),
   whiten: v(p, 'whiten'),
   bright: v(p, 'brighten', -1),
-  lips: v(p, 'lips'),
   blush: v(p, 'blush'),
   brows: v(p, 'brows'),
-  lipC: hexToRgb(p.lipsColor, DEFAULT_LIPS_COLOR),
   blushC: hexToRgb(p.blushColor, DEFAULT_BLUSH_COLOR),
+  acne: v(p, 'acne'),
 });
 
 /**
@@ -587,6 +690,14 @@ const shadeParams = (p: RetouchParams): Shade => ({
  * low frequencies, low: the plain low frequencies at the same scale (col − low = pores and fine detail).
  */
 export function shadePixel(col: number[], a: number[], b: number[], base: number[], low: number[], P: Shade) {
+  // granos: a spot darker / redder than the skin around it takes the smoothed skin's colour
+  const ac = P.acne * a[0];
+  if (ac > 0) {
+    const d = lum(low[0], low[1], low[2]) - lum(col[0], col[1], col[2]);
+    const red = col[0] - (col[1] + col[2]) / 2 - (low[0] - (low[1] + low[2]) / 2);
+    const w = ac * smoothstep(0.01, 0.06, d + red * 0.6);
+    for (let c = 0; c < 3; c++) col[c] += (base[c] - col[c]) * w;
+  }
   const sm = clamp01(P.smooth * a[0] * 0.9 + P.wrinkles * b[0] + 0.4 * P.dark * a[3]);
   if (sm > 0) {
     const keep = 0.5 - 0.3 * clamp01(P.wrinkles * b[0] * 1.5);
@@ -617,12 +728,6 @@ export function shadePixel(col: number[], a: number[], b: number[], base: number
     }
   }
   const t = [0, 0, 0];
-  const lp = P.lips * a[1];
-  if (lp > 0) {
-    const l = lum(col[0], col[1], col[2]);
-    setLum(P.lipC, l + (lum(P.lipC[0], P.lipC[1], P.lipC[2]) - l) * 0.3, t);
-    for (let c = 0; c < 3; c++) col[c] += (t[c] - col[c]) * 0.85 * lp;
-  }
   const bl = P.blush * b[1] * Math.min(1, a[0] * 2);
   if (bl > 0) {
     const l = lum(col[0], col[1], col[2]);
@@ -727,7 +832,7 @@ export function retouchPixels(src: Uint8ClampedArray, w: number, h: number, mask
   const sw = Math.max(1, Math.ceil(w * ss)), sh = Math.max(1, Math.ceil(h * ss));
   const base = new Float32Array(sw * sh * 3);
   const ma = [0, 0, 0, 0], mb = [0, 0, 0, 0], c0 = [0, 0, 0], g0 = [0, 0, 0], c = [0, 0, 0];
-  const needBase = P.smooth > 0 || P.wrinkles > 0 || P.dark > 0;
+  const needBase = P.smooth > 0 || P.wrinkles > 0 || P.dark > 0 || P.acne > 0;
   if (needBase) {
     const sx0 = Math.floor(rx0 * ss), sy0 = Math.floor(ry0 * ss), sx1 = Math.min(sw, Math.ceil(rx1 * ss)), sy1 = Math.min(sh, Math.ceil(ry1 * ss));
     for (let j = sy0; j < sy1; j++)
@@ -815,7 +920,7 @@ uniform vec2 mSize;
 uniform vec2 outS;       // size of what this pass draws
 uniform float L;         // mip level of the smoothing copy
 uniform vec4 p1;         // smooth, wrinkles, darkCircles, whiten
-uniform vec4 p2;         // brighten, lips, blush, brows
+uniform vec4 p2;         // brighten, (unused), blush, brows
 out vec4 o;
 vec3 unpm(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
 void masks(vec2 uv, out vec4 a, out vec4 b) {
@@ -855,7 +960,7 @@ void main() {
 
 const FINAL = `${COMMON}
 uniform sampler2D base;
-uniform vec3 lipC;
+uniform vec4 p3;
 uniform vec3 blushC;
 float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 vec3 setLum(vec3 c, float l) {
@@ -872,6 +977,14 @@ void main() {
   if (a.r + a.g + a.b + a.a + b.r + b.g + b.b < 0.002) { o = c; return; }
   vec3 col = unpm(c);
   float sm = clamp(p1.x * a.r * 0.9 + p1.y * b.r + 0.4 * p1.z * a.a, 0.0, 1.0);
+  float ac = p3.x * a.r;
+  if (ac > 0.0) {
+    vec3 bs = texture(base, vec2(uv.x, 1.0 - uv.y)).rgb;
+    vec3 low = unpm(textureLod(src, uv, L + 1.0));
+    float d = lum(low) - lum(col);
+    float red = col.r - (col.g + col.b) * 0.5 - (low.r - (low.g + low.b) * 0.5);
+    col = mix(col, bs, ac * smoothstep(0.01, 0.06, d + red * 0.6));
+  }
   if (sm > 0.0) {
     vec3 bs = texture(base, vec2(uv.x, 1.0 - uv.y)).rgb; // drawn bottom-up by the first pass
     vec3 low = unpm(textureLod(src, uv, L + 1.0));
@@ -894,11 +1007,6 @@ void main() {
     float w = th * smoothstep(0.22, 0.42, l) * (1.0 - smoothstep(0.3, 0.55, sat));
     col += (vec3(l) - col) * 0.75 * w;
     col += (1.0 - col) * 0.3 * w;
-  }
-  float lp = p2.y * a.g;
-  if (lp > 0.0) {
-    float l = lum(col);
-    col += (setLum(lipC, l + (lum(lipC) - l) * 0.3) - col) * 0.85 * lp;
   }
   float bl = p2.z * b.g * min(1.0, a.r * 2.0);
   if (bl > 0.0) {
@@ -1024,8 +1132,8 @@ function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): H
     gl.uniform2f(u('outS'), ow, oh);
     gl.uniform1f(u('L'), L);
     gl.uniform4f(u('p1'), P.smooth, P.wrinkles, P.dark, P.whiten);
-    gl.uniform4f(u('p2'), P.bright, P.lips, P.blush, P.brows);
-    gl.uniform3f(u('lipC'), P.lipC[0], P.lipC[1], P.lipC[2]);
+    gl.uniform4f(u('p2'), P.bright, 0, P.blush, P.brows);
+    gl.uniform4f(u('p3'), P.acne, 0, 0, 0);
     gl.uniform3f(u('blushC'), P.blushC[0], P.blushC[1], P.blushC[2]);
   };
   // 1) joint-bilateral smoothing on the small copy
@@ -1081,6 +1189,8 @@ export function renderRetouch(src: HTMLCanvasElement, faces: Face[], p: RetouchP
   let pic: HTMLCanvasElement = src;
   const masks = faces.length && hasColour(p) ? buildMasks(faces) : null;
   if (masks) pic = (!retouchDebug.forceCPU && colourGL(src, masks, p)) || colourCPU(src, masks, p);
+  // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
+  if (faces.length && hasMakeup(p)) pic = applyMakeup(pic === src || !(pic.getContext('2d')) ? copyCanvas(pic) : pic, faces, p);
   const field = faces.length ? geometryField(faces, p, w, h) : null;
   if (field && !field.isIdentity()) {
     if (retouchDebug.forceCPU) {

@@ -12,9 +12,10 @@ import type { TextStyle } from '../types';
 const cache = new Map<string, string>();
 let canvas: HTMLCanvasElement | null = null;
 
-export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 84): string {
+/** `maxFs`: the text's largest size as a share of the tile's height (0.36 leaves room for a sentence; «Aa» can go bigger). */
+export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 84, maxFs = 0.36): string {
   const st: TextStyle = { ...DEFAULT_TEXT_STYLE, ...style, x: 0.5, y: 0.5 };
-  const key = JSON.stringify([text, st, w, h]);
+  const key = JSON.stringify([text, st, w, h, maxFs]);
   const hit = cache.get(key);
   if (hit) return hit;
   const ready = document.fonts?.check(`${fontWeight(st.fontFamily, st.bold)} 20px "${st.fontFamily}"`, text) ?? true;
@@ -29,7 +30,7 @@ export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 
   const H = canvas.height;
   const big = ['thought', 'shout', 'star', 'heart', 'circle', 'oval'];
   const room = st.deco?.length ? 0.5 : st.bubble ? (big.includes(st.bubble) ? 0.32 : 0.5) : st.effect === 'longshadow' || st.effect === 'extrude' ? 0.78 : 0.86;
-  let fs = 0.36;
+  let fs = maxFs;
   const clip = sampleClip(text, { ...st, fontSize: fs, rotation: st.rotation ?? 0 });
   ctx.font = fontString(clip, fs * H);
   const spaced = ctx as unknown as { letterSpacing?: string };

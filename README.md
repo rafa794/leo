@@ -102,6 +102,7 @@ npm start              # development: web editor (big screen) + "Leo Dev" on the
 | `npm run dev:desktop` | Dev server + the development desktop app (Electron) |
 | `npm run dev:stop` | Stops the dev server and the development desktop app |
 | `npm run dev` | Just the dev server, at http://localhost:5173 |
+| `npm run dev:lan` | The dev server visible on your Wi-Fi: open the "Network" address it prints on the phone's browser |
 
 "Leo Dev" loads the editor from your computer through the USB cable: keep the phone plugged in and the server running while testing.
 
@@ -113,6 +114,7 @@ npm start              # development: web editor (big screen) + "Leo Dev" on the
 | `npm run site:build` | Website + web app (`site-dist/`, for Cloudflare Pages) |
 | `npm run android:release` | Signed Android APK (Capacitor, needs Java 21 + Android SDK) |
 | `npm run android:live` | Live reload on a phone plugged in by USB (installs a separate "Leo Dev" app) |
+| `npm run android:install` | Builds the signed APK with your latest changes and installs it on the connected phone (over the normal Leo, keeping its projects) |
 
 ### Developing on an Android phone
 

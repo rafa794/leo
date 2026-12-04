@@ -1,4 +1,6 @@
 import Joints from '../components/Joints';
+import { beatTimes } from '../lib/videoTools';
+import { BeatDots } from '../components/Timeline';
 import { compoundThumbAt } from '../lib/timeline';
 import TimeReadout from '../components/TimeReadout';
 import { prefs, usePrefs } from '../store/prefs';
@@ -221,7 +223,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     // magnets: the playhead always wins; then the start / end of what's on OTHER rows (texts, stickers,
     // audio, overlays…) and 0 s. Never the neighbour on the same row: its edge is where this clip already is.
     const playhead = st.time;
-    const others = [0, ...st.clips.filter((c) => c.id !== o.id && c.trackId !== o.trackId).flatMap((c) => [c.start, c.start + c.duration])];
+    const others = [0, ...st.clips.filter((c) => c.id !== o.id && c.trackId !== o.trackId).flatMap((c) => [c.start, c.start + c.duration]), ...beatTimes(st.clips.filter((c) => c.trackId !== o.trackId))];
     let stuck: number | null = null;
     const magnet = (t: number) => {
       let to: number | null = null;
@@ -423,7 +425,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       st.checkpoint();
       const o = { ...clip };
       const playhead = st.time;
-      const edges = [0, playhead, ...st.clips.filter((c) => c.id !== o.id).flatMap((c) => [c.start, c.start + c.duration])];
+      const edges = [0, playhead, ...st.clips.filter((c) => c.id !== o.id).flatMap((c) => [c.start, c.start + c.duration]), ...beatTimes(st.clips.filter((c) => c.id !== o.id))];
       let stuck: number | null = null;
       setDrag({ kind: 'move', id: clip.id });
       onMove = (nx) => {
@@ -525,6 +527,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         onContextMenu={(e) => e.preventDefault()}
       >
         {body}
+        {isMediaClip(clip) && clip.beats?.length ? <BeatDots clip={clip} px={zoom} /> : null}
         {clip.type !== 'text' && h >= ROW_H.main && <span className="mt-dur">{clip.duration.toFixed(1)}s</span>}
         {(isMediaClip(clip) || clip.type === 'text') && clip.keyframes ? <div className={`mt-kfs ${sel ? 'on' : ''}`}>{keyMarks(clip as KeyClip, sel)}</div> : null}
         {sel && (

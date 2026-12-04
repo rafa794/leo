@@ -1,7 +1,7 @@
 import TimeReadout from './TimeReadout';
 import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward, SplitSquareHorizontal } from 'lucide-react';
+import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward, SplitSquareHorizontal, X } from 'lucide-react';
 import { CropOverlay } from './photo/Crop';
 import { BrushOverlay } from './photo/Brush';
 import { photoMenu } from './photo/photoMenu';
@@ -9,12 +9,14 @@ import { baseClip, fixedOnViewer, usePhotoUi } from '../lib/photoEdit';
 import ContextMenu, { type MenuState } from './ContextMenu';
 import { frameToPhoto, usePhotoMode } from '../lib/photoMode';
 import { useCompact, useLayout } from '../store/layout';
-import { projectDuration, useEditor } from '../store/editor';
+import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { player, rotHandlePos } from '../lib/player';
 import { clamp, formatTime } from '../lib/util';
 import { isMediaClip, type Clip, type Transform } from '../types';
 import type { HitBox } from '../lib/render';
-import MaskOverlay from './MaskOverlay';
+import MaskOverlay, { useMaskEdit } from './MaskOverlay';
+import { IntegrateCover } from './photo/Integrate';
+import { UpscaleCover } from './PhotoTools';
 import TrackOverlay from './TrackOverlay';
 import { useDeviceTier } from '../lib/deviceTier';
 import { animated, newRecording, recordValues, valueAt, type Recording } from '../lib/keyframes';
@@ -147,7 +149,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const openMenu = (e: React.MouseEvent) => {
     if (touch) return;
     e.preventDefault();
-    if (photo && photoTool !== 'crop' && photoTool !== 'brush') {
+    if (photo && photoTool !== 'crop' && photoTool !== 'straighten' && photoTool !== 'brush') {
       // photo editor: what's under the pointer gets picked, with every photo action in the menu
       const canvas = canvasRef.current!;
       const r = canvas.getBoundingClientRect();
@@ -637,9 +639,12 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
           />
           <MaskOverlay k={cw / cssW} />
           <TrackOverlay />
+          {(photo || compactPreview()) && <DeleteHandle k={cssW / cw} />}
         </div>
-        {photoTool === 'crop' && <CropOverlay />}
+        {(photoTool === 'crop' || photoTool === 'straighten') && <CropOverlay />}
         {photoTool === 'brush' && <BrushOverlay />}
+        {photo && !bare && <IntegrateCover />}
+        {photo && !bare && <QuickCover />}
         {comparing && origUrl && <img className="compare-img" src={origUrl} alt="" draggable={false} style={{ inset: STAGE_PAD }} />}
         {photo && !bare && !photoTool && !empty && (
           <button
@@ -736,4 +741,61 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       </div>
     </section>
   );
+}
+
+/**
+ * The ✕ on the corner of a selected layer (photo above the picture, sticker, text…), like phone editors: one tap
+ * deletes it. Follows the layer's box from the last drawn frame (player.hits).
+ */
+function DeleteHandle({ k }: { k: number }) {
+  const sel = useEditor((s) => (s.selectedIds.length === 1 ? s.clips.find((c) => c.id === s.selectedIds[0]) : undefined));
+  const playing = useEditor((s) => s.playing);
+  const masking = useMaskEdit((s) => !!s.clipId);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const id = sel && sel.trackId !== MAIN_TRACK && sel.type !== 'audio' ? sel.id : null;
+  useEffect(() => {
+    if (!id) return setPos(null);
+    let raf = 0;
+    let last = '';
+    const tick = () => {
+      const h = player.hits.find((x) => x.clipId === id);
+      let next: { x: number; y: number } | null = null;
+      if (h) {
+        const a = (h.rotation * Math.PI) / 180;
+        const dx = -h.w / 2;
+        const dy = -h.h / 2;
+        next = { x: (h.cx + dx * Math.cos(a) - dy * Math.sin(a)) * k, y: (h.cy + dx * Math.sin(a) + dy * Math.cos(a)) * k };
+      }
+      const key = next ? `${Math.round(next.x)},${Math.round(next.y)}` : '';
+      if (key !== last) {
+        last = key;
+        setPos(next);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [id, k]);
+  if (!id || !pos || playing || masking) return null;
+  return (
+    <button
+      className="layer-del"
+      title="Eliminar"
+      data-testid="layer-delete"
+      style={{ left: pos.x, top: pos.y }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        useEditor.getState().deleteSelected();
+      }}
+    >
+      <X size={14} />
+    </button>
+  );
+}
+
+/** Computers: the magic loading cover while a quick «Mejorar» runs on the selected picture (or the photo). */
+function QuickCover() {
+  const id = useEditor((s) => s.selectedIds[0] ?? s.clips.find((c) => c.trackId === MAIN_TRACK)?.id);
+  return <UpscaleCover clipId={id} />;
 }

@@ -1,26 +1,243 @@
-import { useEffect, useRef, useState } from 'react';
-import { Eraser, Highlighter, PenLine, RotateCcw, Sparkle, Stamp, Trash2, Type, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLeaveTool } from '../lib/leaveTool';
+import { useBack } from '../lib/backButton';
+import { Check, Eraser, Redo2, RotateCcw, Type, Undo2, X } from 'lucide-react';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import { importFile } from '../lib/media';
 
 let openFn: (() => void) | null = null;
-/** "Pincel": draw on the picture; the drawing becomes its own layer (a transparent picture the size of the canvas). */
+/** "Pincel" (Doodle): draw on the picture; the drawing becomes its own layer (a transparent picture the canvas' size). */
 export function openDraw() {
   openFn?.();
 }
 
-type Brush = 'pen' | 'neon' | 'marker' | 'stamp' | 'text' | 'eraser';
-const BRUSHES: { id: Brush; label: string; icon: React.ReactNode }[] = [
-  { id: 'pen', label: 'Simple', icon: <PenLine size={14} /> },
-  { id: 'neon', label: 'Neón', icon: <Sparkle size={14} /> },
-  { id: 'marker', label: 'Rotulador', icon: <Highlighter size={14} /> },
-  { id: 'stamp', label: 'Patrón', icon: <Stamp size={14} /> },
-  { id: 'text', label: 'Texto', icon: <Type size={14} /> },
-  { id: 'eraser', label: 'Goma', icon: <Eraser size={14} /> },
+/**
+ * Layout like phone photo editors: the picture on top, then undo / redo · reset · ✓, size and opacity sliders, a
+ * colour bar (white → rainbow → black) and a row of brushes whose tiles are drawn by the same code as the strokes.
+ * Strokes are kept as point lists and replayed, so undo AND redo work, and each stroke has its own opacity.
+ */
+export type Brush = 'pen' | 'taper' | 'dash' | 'arrow' | 'neon' | 'crayon' | 'highlight' | 'stamp' | 'text' | 'eraser';
+const BRUSHES: { id: Brush; label: string; color: string }[] = [
+  { id: 'pen', label: 'Lápiz', color: '#ffffff' },
+  { id: 'taper', label: 'Caligrafía', color: '#ffffff' },
+  { id: 'dash', label: 'Discontinuo', color: '#ffffff' },
+  { id: 'arrow', label: 'Flecha', color: '#ffd60a' },
+  { id: 'neon', label: 'Neón', color: '#ff3bd4' },
+  { id: 'crayon', label: 'Cera', color: '#e8ff3a' },
+  { id: 'highlight', label: 'Subrayador', color: '#2ec4b6' },
+  { id: 'stamp', label: 'Emojis', color: '#ffffff' },
+  { id: 'text', label: 'Texto', color: '#ffffff' },
 ];
-const COLORS = ['#ffffff', '#000000', '#ff4d6d', '#ff2d2d', '#ff9f1c', '#ffd60a', '#2ec4b6', '#3a86ff', '#8338ec', '#ff70a6', '#70e000'];
 const STAMPS = ['❤️', '⭐', '✨', '🌸', '🦋', '🔥', '⚽', '🎉', '💎', '🌈', '👑', '😂'];
+
+interface Pt {
+  x: number;
+  y: number;
+}
+export interface Stroke {
+  brush: Brush | 'clear';
+  color: string;
+  /** line width in picture pixels */
+  w: number;
+  /** 0…1 */
+  alpha: number;
+  pts: Pt[];
+  stamp?: string;
+  text?: string;
+}
+
+/** The colour bar: white, the rainbow, black. `t` 0…1 → #rrggbb. */
+const BAR = ['#ffffff', '#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#000000'];
+export function barColor(t: number) {
+  const x = Math.min(1, Math.max(0, t)) * (BAR.length - 1);
+  const i = Math.min(BAR.length - 2, Math.floor(x));
+  const f = x - i;
+  const a = parseInt(BAR[i].slice(1), 16);
+  const b = parseInt(BAR[i + 1].slice(1), 16);
+  const ch = [16, 8, 0].map((s) => Math.round(((a >> s) & 255) * (1 - f) + ((b >> s) & 255) * f));
+  return '#' + ch.map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+
+/** Repeatable "random" numbers (crayon grain). */
+const rnd = (k: number) => {
+  const x = Math.sin(k * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+type Ctx = CanvasRenderingContext2D;
+
+function path(ctx: Ctx, pts: Pt[]) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  if (pts.length === 1) ctx.lineTo(pts[0].x + 0.01, pts[0].y);
+  // smooth through the midpoints
+  for (let i = 1; i < pts.length - 1; i++) ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+  if (pts.length > 1) ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+}
+
+/** Things placed along the stroke every `gap` pixels (emojis, letters). */
+function along(pts: Pt[], gap: number, f: (p: Pt, ang: number, i: number) => void) {
+  let i = 0;
+  let need = 0;
+  f(pts[0], pts.length > 1 ? Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) : 0, i++);
+  need = gap;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1];
+    const b = pts[k];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    let t = need;
+    for (; t <= len; t += gap) f({ x: a.x + Math.cos(ang) * t, y: a.y + Math.sin(ang) * t }, ang, i++);
+    need = t - len;
+  }
+}
+
+/** Draws one stroke (its own layer, so overlapping parts of the same stroke don't get darker). */
+export function drawStroke(ctx: Ctx, s: Stroke) {
+  const { pts, w, color } = s;
+  if (s.brush === 'clear') return ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  if (!pts.length) return;
+  if (s.brush === 'eraser') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.lineWidth = w * 1.6;
+    path(ctx, pts);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  const layer = document.createElement('canvas');
+  layer.width = ctx.canvas.width;
+  layer.height = ctx.canvas.height;
+  const g = layer.getContext('2d')!;
+  g.lineCap = g.lineJoin = 'round';
+  g.strokeStyle = g.fillStyle = color;
+  g.lineWidth = w;
+  switch (s.brush) {
+    case 'pen':
+      path(g, pts);
+      g.stroke();
+      break;
+    case 'taper': {
+      // thinner where the hand moved fast, like a brush pen
+      let lw = w;
+      for (let i = 1; i < pts.length; i++) {
+        const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        lw = lw * 0.7 + Math.max(w * 0.25, w * 1.3 - d * 0.06 * (w / 10)) * 0.3;
+        g.lineWidth = lw;
+        g.beginPath();
+        g.moveTo(pts[i - 1].x, pts[i - 1].y);
+        g.lineTo(pts[i].x, pts[i].y);
+        g.stroke();
+      }
+      if (pts.length === 1) (path(g, pts), g.stroke());
+      break;
+    }
+    case 'dash':
+      g.setLineDash([w * 1.1, w * 1.9]);
+      path(g, pts);
+      g.stroke();
+      break;
+    case 'arrow': {
+      path(g, pts);
+      g.stroke();
+      const b = pts[pts.length - 1];
+      // direction from a point a little way back
+      let a = pts[0];
+      for (let i = pts.length - 2; i >= 0; i--)
+        if (Math.hypot(b.x - pts[i].x, b.y - pts[i].y) > w * 2.5) {
+          a = pts[i];
+          break;
+        }
+      if (a !== b && Math.hypot(b.x - a.x, b.y - a.y) > 1) {
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        const L = w * 2.6;
+        g.lineWidth = w;
+        g.beginPath();
+        g.moveTo(b.x + Math.cos(ang + 2.5) * L, b.y + Math.sin(ang + 2.5) * L);
+        g.lineTo(b.x, b.y);
+        g.lineTo(b.x + Math.cos(ang - 2.5) * L, b.y + Math.sin(ang - 2.5) * L);
+        g.stroke();
+      }
+      break;
+    }
+    case 'neon':
+      g.shadowColor = color;
+      g.shadowBlur = w * 1.6;
+      path(g, pts);
+      g.stroke();
+      g.stroke();
+      g.shadowBlur = 0;
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = w * 0.38;
+      g.stroke();
+      break;
+    case 'crayon': {
+      // grainy wax: a thin base line and many small dabs around it
+      g.globalAlpha = 0.45;
+      g.lineWidth = w * 0.8;
+      path(g, pts);
+      g.stroke();
+      let k = 1;
+      const d = Math.max(1, w * 0.13);
+      along(pts, Math.max(1, w * 0.08), (p) => {
+        for (let j = 0; j < 7; j++) {
+          const r = w * 0.55 * Math.sqrt(rnd(k++));
+          const a = rnd(k++) * Math.PI * 2;
+          g.globalAlpha = 0.5 + rnd(k++) * 0.5;
+          g.fillRect(p.x + Math.cos(a) * r - d / 2, p.y + Math.sin(a) * r - d / 2, d, d);
+        }
+      });
+      g.globalAlpha = 1;
+      break;
+    }
+    case 'highlight':
+      g.lineCap = 'butt';
+      g.lineWidth = w * 1.8;
+      path(g, pts);
+      g.stroke();
+      g.beginPath();
+      g.arc(pts[0].x, pts[0].y, w * 0.9, 0, Math.PI * 2);
+      g.fill();
+      break;
+    case 'stamp':
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = `${Math.round(w * 2)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      along(pts, w * 2.2, (p) => g.fillText(s.stamp || '❤️', p.x, p.y));
+      break;
+    case 'text': {
+      const chars = [...(s.text || 'Leo'), ' '];
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = `bold ${Math.round(w * 1.4)}px Montserrat, sans-serif`;
+      along(pts, w * 1.15, (p, ang, i) => {
+        g.save();
+        g.translate(p.x, p.y);
+        g.rotate(ang);
+        g.fillText(chars[i % chars.length], 0, 0);
+        g.restore();
+      });
+      break;
+    }
+  }
+  ctx.save();
+  ctx.globalAlpha = s.brush === 'highlight' ? s.alpha * 0.55 : s.alpha;
+  ctx.drawImage(layer, 0, 0);
+  ctx.restore();
+}
+
+/** The squiggle drawn in each brush tile. */
+const SQUIGGLE = (w: number, h: number): Pt[] => {
+  const out: Pt[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40;
+    out.push({ x: w * (0.15 + 0.7 * t), y: h * (0.5 - 0.28 * Math.sin(t * Math.PI * 1.6) + 0.1 * t) });
+  }
+  return out;
+};
 
 export default function DrawDialog() {
   const [open, setOpen] = useState(false);
@@ -38,22 +255,33 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
   const W = settings.width;
   const H = settings.height;
   const [brush, setBrush] = useState<Brush>('pen');
-  const [color, setColor] = useState('#ff4d6d');
+  const [hue, setHue] = useState(0);
+  // each brush draws in its tile's colour until the colour bar is touched
+  const [pickedColor, setPickedColor] = useState<string | null>('#ffffff');
+  const touched = useRef(false);
   const [size, setSize] = useState(16);
+  const [ring, setRing] = useState<{ x: number; y: number } | null>(null);
+  const [alpha, setAlpha] = useState(100);
   const [stamp, setStamp] = useState(STAMPS[0]);
   const [text, setText] = useState('Leo');
-  const [drawn, setDrawn] = useState(false);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [redo, setRedo] = useState<Stroke[]>([]);
   const [busy, setBusy] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
   const bgRef = useRef<HTMLCanvasElement>(null);
   const inkRef = useRef<HTMLCanvasElement>(null);
-  const history = useRef<ImageData[]>([]);
-  const drag = useRef<{ x: number; y: number; dist: number; ti: number } | null>(null);
+  const liveRef = useRef<HTMLCanvasElement>(null);
+  const cur = useRef<Stroke | null>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const color = pickedColor ?? barColor(hue);
 
   // the picture as it is now (the viewer's frame), under the drawing
   useEffect(() => {
     const bg = bgRef.current!;
-    bg.width = inkRef.current!.width = W;
-    bg.height = inkRef.current!.height = H;
+    for (const c of [bg, inkRef.current!, liveRef.current!]) {
+      c.width = W;
+      c.height = H;
+    }
     const view = document.querySelector<HTMLCanvasElement>('.canvas-wrap canvas');
     const ctx = bg.getContext('2d')!;
     if (view?.width) ctx.drawImage(view, 0, 0, W, H);
@@ -63,114 +291,98 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const k = () => W / inkRef.current!.getBoundingClientRect().width;
-  const point = (e: React.PointerEvent) => {
-    const r = inkRef.current!.getBoundingClientRect();
-    return { x: (e.clientX - r.left) * k(), y: (e.clientY - r.top) * k() };
-  };
-  const ictx = () => inkRef.current!.getContext('2d', { willReadFrequently: true })!;
+  // the biggest box of the picture's shape that fits the stage
+  useLayoutEffect(() => {
+    const el = stageRef.current!;
+    const fit = () => {
+      // inside the stage's padding
+      const k = Math.min((el.clientWidth - 24) / W, (el.clientHeight - 24) / H);
+      setBox({ w: Math.floor(W * k), h: Math.floor(H * k) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [W, H]);
+
+  // replay every stroke
+  useEffect(() => {
+    const ctx = inkRef.current!.getContext('2d')!;
+    ctx.clearRect(0, 0, W, H);
+    for (const s of strokes) drawStroke(ctx, s);
+  }, [strokes, W, H]);
+
   const px = () => (size / 400) * Math.max(W, H); // size slider → pixels of the picture
-
-  const segment = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-    const ctx = ictx();
-    const d = drag.current!;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const w = px();
-    if (brush === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.lineWidth = w * 1.6;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x + 0.01, b.y);
-      ctx.stroke();
-    } else if (brush === 'pen' || brush === 'marker') {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = brush === 'marker' ? w * 2.2 : w;
-      if (brush === 'marker') ctx.lineCap = 'square';
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x + 0.01, b.y);
-      ctx.stroke();
-    } else if (brush === 'neon') {
-      ctx.strokeStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = w * 1.6;
-      ctx.lineWidth = w;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x + 0.01, b.y);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = w * 0.35;
-      ctx.stroke();
-    } else {
-      // stamps / letters spaced along the stroke
-      const gap = brush === 'stamp' ? w * 2.2 : w * 1.15;
-      const len = Math.hypot(b.x - a.x, b.y - a.y);
-      const ang = Math.atan2(b.y - a.y, b.x - a.x);
-      let t = d.dist === 0 && len === 0 ? 0 : gap - (d.dist % gap);
-      if (d.dist === 0) t = 0;
-      for (; t <= len; t += gap) {
-        const x = a.x + Math.cos(ang) * t;
-        const y = a.y + Math.sin(ang) * t;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        if (brush === 'stamp') {
-          ctx.font = `${Math.round(w * 2)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-          ctx.fillText(stamp, 0, 0);
-        } else {
-          const chars = [...(text || 'Leo'), ' '];
-          ctx.rotate(ang);
-          ctx.font = `bold ${Math.round(w * 1.4)}px Montserrat, sans-serif`;
-          ctx.fillStyle = color;
-          ctx.fillText(chars[d.ti % chars.length], 0, 0);
-          d.ti++;
-        }
-        ctx.restore();
-      }
-      d.dist += len;
-    }
-    ctx.restore();
+  const point = (e: React.PointerEvent): Pt => {
+    const r = liveRef.current!.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
   };
-
+  const drawLive = () => {
+    const ctx = liveRef.current!.getContext('2d')!;
+    ctx.clearRect(0, 0, W, H);
+    const s = cur.current;
+    if (!s) return;
+    if (s.brush === 'eraser') {
+      // show the ink without the erased part: replay + erase on the ink itself
+      const ink = inkRef.current!.getContext('2d')!;
+      ink.clearRect(0, 0, W, H);
+      for (const x of strokes) drawStroke(ink, x);
+      drawStroke(ink, s);
+    } else drawStroke(ctx, s);
+  };
   const down = (e: React.PointerEvent) => {
     if (busy) return;
-    (e.target as Element).setPointerCapture(e.pointerId);
-    history.current.push(ictx().getImageData(0, 0, W, H));
-    if (history.current.length > 15) history.current.shift();
-    const p = point(e);
-    drag.current = { ...p, dist: 0, ti: 0 };
-    segment(p, p);
-    setDrawn(true);
+    try {
+      (e.target as Element).setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic pointer */
+    }
+    cur.current = { brush, color, w: px(), alpha: alpha / 100, pts: [point(e)], stamp, text };
+    drawLive();
   };
   const move = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
+    const s = cur.current;
+    if (!s) return;
     const p = point(e);
-    segment(d, p);
-    d.x = p.x;
-    d.y = p.y;
+    const last = s.pts[s.pts.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) < Math.max(1, W / 800)) return;
+    s.pts.push(p);
+    drawLive();
   };
   const up = () => {
-    drag.current = null;
+    const s = cur.current;
+    cur.current = null;
+    liveRef.current?.getContext('2d')!.clearRect(0, 0, W, H);
+    if (!s) return;
+    setStrokes((x) => [...x, s]);
+    setRedo([]);
   };
   const undo = () => {
-    const prev = history.current.pop();
-    if (prev) ictx().putImageData(prev, 0, 0);
-    setDrawn(history.current.length > 0);
+    const last = strokes[strokes.length - 1];
+    if (!last) return;
+    setStrokes(strokes.slice(0, -1));
+    setRedo([...redo, last]);
+  };
+  const redoOne = () => {
+    const s = redo[redo.length - 1];
+    if (!s) return;
+    setRedo(redo.slice(0, -1));
+    setStrokes([...strokes, s]);
   };
   const clear = () => {
-    history.current.push(ictx().getImageData(0, 0, W, H));
-    ictx().clearRect(0, 0, W, H);
-    setDrawn(false);
+    if (!strokes.length) return;
+    setStrokes([...strokes, { brush: 'clear', color: '', w: 0, alpha: 1, pts: [] }]);
+    setRedo([]);
   };
+  // something visible left? (a "clear" at the end means no)
+  const drawn = strokes.length > 0 && strokes[strokes.length - 1].brush !== 'clear';
+  // the phone's back button: the last stroke, then out
+  const finish = () => (busy ? undefined : apply()); // apply() closes without saving when nothing is drawn
+  useLeaveTool(() => void finish());
+  useBack(() => (strokes.length ? undo() : void finish()), { can: () => strokes.length > 0, run: () => undo(), canRedo: () => redo.length > 0, redo: () => redoOne() });
 
   const apply = async () => {
+    if (!drawn) return onClose();
     setBusy(true);
     try {
       const blob = await new Promise<Blob>((r) => inkRef.current!.toBlob((b) => r(b!), 'image/png'));
@@ -189,67 +401,128 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     }
   };
 
+  // brush tiles, drawn once by the stroke code itself
+  const tiles = useMemo(() => {
+    const out = new Map<Brush, string>();
+    for (const b of BRUSHES) {
+      if (b.id === 'text') continue;
+      const c = document.createElement('canvas');
+      c.width = 96;
+      c.height = 72;
+      drawStroke(c.getContext('2d')!, { brush: b.id, color: b.color, w: b.id === 'stamp' ? 9 : b.id === 'highlight' ? 7 : 9, alpha: 1, pts: SQUIGGLE(96, 72), stamp: '❤️' });
+      out.set(b.id, c.toDataURL());
+    }
+    return out;
+  }, []);
+
+  const pickBar = (el: HTMLElement, e: React.PointerEvent) => {
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic pointer */
+    }
+    const at = (ev: { clientX: number }) => {
+      const r = el.getBoundingClientRect();
+      setHue(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)));
+      setPickedColor(null);
+      touched.current = true;
+      if (brush === 'eraser' || brush === 'stamp') setBrush('pen');
+    };
+    at(e);
+    // only while THIS press lasts: a mouse merely passing over the bar later must never pick a colour
+    // (a listener left behind made hovering switch the eraser back to the pen)
+    const id = e.pointerId;
+    const mv = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      if (ev.pointerType === 'mouse' && !(ev.buttons & 1)) return end();
+      at(ev);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', mv);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+  const chooseBrush = (b: Brush) => {
+    setBrush(b);
+    const def = BRUSHES.find((x) => x.id === b);
+    if (def && !touched.current) setPickedColor(def.color);
+  };
+
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal erase-modal draw-modal" data-testid="draw-dialog">
-        <div className="row" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>Pincel</h3>
-          <div style={{ flex: 'none' }}>
-            <button className="icon-btn" onClick={onClose} title="Cerrar">
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-        <div className="chips erase-modes">
-          {BRUSHES.map((b) => (
-            <button key={b.id} className={`chip ${brush === b.id ? 'active' : ''}`} data-brush={b.id} onClick={() => setBrush(b.id)}>
-              {b.icon} {b.label}
-            </button>
-          ))}
-        </div>
-        <div className="erase-stage">
-          <canvas ref={bgRef} className="erase-view" />
-          <canvas ref={inkRef} className="draw-ink" data-testid="draw-ink" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-        </div>
-        <div className="erase-tools">
-          {brush !== 'eraser' && brush !== 'stamp' && (
-            <div className="canvas-bg-swatches">
-              {COLORS.map((c) => (
-                <button key={c} className={`te-swatch sm ${color === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => setColor(c)} />
-              ))}
-              <label className="te-swatch sm canvas-bg-pick" title="Otro color">
-                <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-              </label>
-            </div>
+    <div className="doodle" data-testid="draw-dialog">
+      <div className="doodle-stage" ref={stageRef}>
+        <div
+          className="doodle-box"
+          style={{ width: box.w, height: box.h, position: 'relative', cursor: brush === 'text' ? 'crosshair' : 'none' }}
+          onPointerMove={(e) => {
+            // the brush's real size as a ring around the pointer (the eraser above all)
+            const r = e.currentTarget.getBoundingClientRect();
+            setRing(e.pointerType === 'touch' && !e.buttons ? null : { x: e.clientX - r.left, y: e.clientY - r.top });
+          }}
+          onPointerLeave={() => setRing(null)}
+        >
+          {ring && brush !== 'text' && (
+            <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: Math.max(4, px() * (brush === 'eraser' ? 1.6 : 1) * (box.w / (W || 1))), height: Math.max(4, px() * (brush === 'eraser' ? 1.6 : 1) * (box.w / (W || 1))) }} />
           )}
-          {brush === 'stamp' && (
-            <div className="draw-stamps">
-              {STAMPS.map((s) => (
-                <button key={s} className={stamp === s ? 'on' : ''} onClick={() => setStamp(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-          {brush === 'text' && <input className="draw-text" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} placeholder="Escribe el texto del trazo" translate="no" />}
-          <label className="erase-size">
-            <span>Tamaño</span>
+          <canvas ref={bgRef} />
+          <canvas ref={inkRef} />
+          <canvas ref={liveRef} className="draw-ink" data-testid="draw-ink" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+        </div>
+      </div>
+      <div className="doodle-panel">
+        <div className="doodle-head">
+          <button className="icon-btn" title="Cerrar (se guarda)" data-testid="draw-apply" onClick={() => void finish()} disabled={busy}>
+            <X size={22} />
+          </button>
+          <button className="icon-btn" title="Deshacer (⌘Z)" onClick={undo} disabled={!strokes.length}>
+            <Undo2 size={20} />
+          </button>
+          <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={redoOne} disabled={!redo.length}>
+            <Redo2 size={20} />
+          </button>
+          <span className="spacer" />
+          <button className="icon-btn" title="Borrar todo lo dibujado" onClick={clear} disabled={!drawn}>
+            <RotateCcw size={20} />
+          </button>
+
+        </div>
+        <div className="doodle-sliders">
+          <label title="Tamaño">
+            <span className="doodle-ico size" style={{ ['--d' as string]: `${6 + size / 4}px` }} />
             <Range min={2} max={60} value={size} onChange={(e) => setSize(Number(e.target.value))} />
           </label>
-          <button className="icon-btn" title="Deshacer trazo" onClick={undo}>
-            <RotateCcw size={16} />
-          </button>
-          <button className="icon-btn" title="Borrar todo lo dibujado" onClick={clear}>
-            <Trash2 size={16} />
-          </button>
+          <label title="Opacidad">
+            <span className="doodle-ico checker" />
+            <Range min={10} max={100} value={alpha} disabled={brush === 'eraser'} onChange={(e) => setAlpha(Number(e.target.value))} />
+          </label>
         </div>
-        <div className="row" style={{ marginTop: 10, gap: 8 }}>
-          <button className="btn block" onClick={onClose}>
-            Cancelar
+        {brush === 'stamp' ? (
+          <div className="draw-stamps">
+            {STAMPS.map((s) => (
+              <button key={s} className={stamp === s ? 'on' : ''} onClick={() => setStamp(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="doodle-bar" data-testid="draw-color" onPointerDown={(e) => pickBar(e.currentTarget, e)}>
+            <span className="doodle-knob" style={{ left: `${hue * 100}%`, background: color }} />
+          </div>
+        )}
+        {brush === 'text' && <input className="draw-text" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} placeholder="Escribe el texto del trazo" translate="no" />}
+        <div className="doodle-brushes">
+          <button className={`eraser ${brush === 'eraser' ? 'active' : ''}`} data-brush="eraser" title="Goma" onClick={() => setBrush('eraser')}>
+            <Eraser size={26} />
           </button>
-          <button className="btn primary block" data-testid="draw-apply" disabled={!drawn || busy} onClick={() => void apply()}>
-            {busy ? 'Guardando…' : 'Añadir dibujo'}
-          </button>
+          {BRUSHES.map((b) => (
+            <button key={b.id} className={brush === b.id ? 'active' : ''} data-brush={b.id} title={b.label} onClick={() => chooseBrush(b.id)}>
+              {b.id === 'text' ? <Type size={26} /> : <img src={tiles.get(b.id)} alt="" draggable={false} />}
+            </button>
+          ))}
         </div>
       </div>
     </div>

@@ -276,4 +276,19 @@ export function sampleRaster(r: Raster, x: number, y: number): number {
   );
 }
 
+/**
+ * The face outline with the forehead raised towards the hairline: MediaPipe's oval stops around mid-forehead, so every
+ * outline point above the eyes moves up by `k` × its height above the eye line (k = 0 → the plain oval).
+ */
+export function foreheadOval(f: Face, k: number): number[] {
+  const fr = faceFrame(f);
+  const e = lerp(pt(f, LM.rightEyeOuter), pt(f, LM.leftEyeOuter), 0.5);
+  return FACE_OVAL.flatMap((i) => {
+    const p = pt(f, i);
+    const t = (p.x - e.x) * fr.down.x + (p.y - e.y) * fr.down.y; // < 0 above the eyes
+    const m = t < 0 ? -t * k : 0;
+    return [p.x - fr.down.x * m, p.y - fr.down.y * m];
+  });
+}
+
 export const polyOf = (f: Face, idx: readonly number[]) => idx.flatMap((i) => [f.points[i * 2], f.points[i * 2 + 1]]);

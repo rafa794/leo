@@ -1,0 +1,1943 @@
+/**
+ * "Maquillaje" for the photo editor: a whole makeup kit drawn on the faces found by the landmarker (`faceRetouch.ts`).
+ *
+ * Every product is placed from the 478 landmarks and painted so it looks like pigment ON the skin, not a sticker:
+ * - The product's colour is lit like the photo: tinted by the white balance read from the skin and dimmed by the
+ *   face's exposure (a pure red in a warm, dim room is a warm, dim red).
+ * - The skin lends its relief: a pixel's lightness against a blurred copy (creases, pores, volume) scales the product's
+ *   lightness, and colour fades in deep shadows and highlights, as real light does.
+ * - Lips are found by colour as well as by the landmarks (a band around the outline keeps only the pixels redder than
+ *   the skin around them), so the colour follows the real lip border.
+ * - Eye products live in an "eye space" (`eyePoint`): u = 0 inner corner … 1 outer corner, y = eye widths above the
+ *   upper lid (or below the lower one). Liner styles, lashes, eyeshadow and the user's own drawn liner are shapes in that
+ *   space, so they fit every eye, both sides, open or half closed.
+ * - Liner, lashes and the drawn liner are vector strokes (canvas 2D) at the output resolution; the colour products are a
+ *   per-pixel pass on each face's box. Hand-painted strokes (Pincel) are tinted the same way; the eraser restores the
+ *   picture as it was before the makeup.
+ * Everything is relative to each face's size, so the preview copy and the full photo look the same. CPU only.
+ */
+import {
+  FACE_OVAL,
+  LEFT_BROW,
+  LEFT_EYE,
+  LIPS_INNER,
+  LIPS_OUTER,
+  LM,
+  NOSE_BASE,
+  RIGHT_BROW,
+  RIGHT_EYE,
+  blurRaster,
+  centroid,
+  drawBlob,
+  drawCapsule,
+  faceFrame,
+  fillPolygon,
+  foreheadOval,
+  lerp,
+  newRaster,
+  polyOf,
+  pt,
+  sampleRaster,
+  scaleFace,
+  scalePoly,
+  type Face,
+  type FaceFrame,
+  type Raster,
+  type Vec,
+} from './faceMesh';
+
+// ───────────────────────────── settings ─────────────────────────────
+
+export type ShadowStyle = 'lid' | 'gradient' | 'smoky' | 'outer' | 'wash';
+export type LinerStyle = 'thin' | 'classic' | 'thick' | 'cat' | 'wing' | 'graphic' | 'smudge' | 'both' | 'lower' | 'puppy' | 'double';
+export type LashStyle = 'natural' | 'volume' | 'long' | 'false' | 'doll' | 'lower';
+export type LipFinish = 'matte' | 'satin' | 'gloss';
+export type LipLinerStyle = 'defined' | 'overline' | 'ombre' | 'korean' | 'soft';
+
+/** A stroke painted by hand on the photo: points 0…1 of the picture, radius as a fraction of its width. */
+export interface PaintStroke {
+  c: string;
+  r: number;
+  o: number;
+  pts: number[];
+  /** eraser: brings back the picture without makeup */
+  e?: boolean;
+}
+export type EyeArtKind = 'liquid' | 'pencil' | 'smoky' | 'gel' | 'glitter' | 'smudge' | 'erase';
+/** «Dibujar labios» products (drawn by the same engine as the liner): lipstick, liquid matte, gloss, lip pencil,
+ *  tint (soft stain), glitter, smudge, eraser */
+export type LipArtKind = 'lipstick' | 'matte' | 'gloss' | 'liner' | 'tint' | 'glitter' | 'smudge' | 'erase';
+export type ArtKind = EyeArtKind | LipArtKind;
+/** A stroke of the user's own liner, drawn on the template eye: points in eye space (u, y), width in eye widths. */
+export interface EyeStroke {
+  c: string;
+  w: number;
+  pts: number[];
+  /** liquid liner (crisp, tapered), pencil (grainy), smoky (blurred), gel (thick, glossy), glitter, smudge (blends what is
+   *  under it, like a cotton bud) or erase (rubs part of the drawing away) */
+  k?: ArtKind;
+  /** width factor per point (pressure / speed while drawing; missing = 1) */
+  ws?: number[];
+  /** only this eye (missing = both, mirrored) */
+  side?: 'right' | 'left';
+}
+/** A stroke drawn on the lips, in mouth space: (along the mouth, across it) in mouth widths from its middle. */
+export interface LipStroke {
+  c: string;
+  w: number;
+  pts: number[];
+  /** old projects: fill = lipstick brush, line = lip pencil (mouth space, tinted-paint pass). Studio products
+   *  (`LipArtKind`) are in MOUTH-GEO space instead: (u, y) of `mouthGeo` (u = along + 0.5, y = −across), drawn by
+   *  `drawEyeArt` like the liner. */
+  k?: 'fill' | 'line' | LipArtKind;
+  ws?: number[];
+}
+export const isLipArt = (s: LipStroke) => !!s.k && s.k !== 'fill' && s.k !== 'line';
+
+/** The makeup part of the retouch settings (all optional: 0 / missing = not applied). */
+export interface MakeupParams {
+  foundation?: number;
+  /** '' = the skin's own tone (evens it out) */
+  foundationColor?: string;
+  concealer?: number;
+  contour?: number;
+  contourColor?: string;
+  highlight?: number;
+  highlightColor?: string;
+  shadow?: number;
+  shadowColor?: string;
+  shadowStyle?: ShadowStyle;
+  liner?: number;
+  linerColor?: string;
+  linerStyle?: LinerStyle;
+  lashes?: number;
+  lashColor?: string;
+  lashStyle?: LashStyle;
+  lips?: number;
+  lipsColor?: string;
+  lipFinish?: LipFinish;
+  /** −1 … 1: the colour stays a little inside the lip line (−) or goes a little over it (+, a fuller, overlined lip) */
+  lipSpread?: number;
+  lipLiner?: number;
+  /** '' / missing = a deeper shade of the lipstick */
+  lipLinerColor?: string;
+  lipLinerStyle?: LipLinerStyle;
+  /** 0 … 1, how wide the outline / gradient is (0.5 = medium) */
+  lipLinerWidth?: number;
+  lenses?: number;
+  lensColor?: string;
+  shimmer?: number;
+  shimmerColor?: string;
+  /** opacity of the hand-painted strokes */
+  paint?: number;
+  paintStrokes?: PaintStroke[];
+  /** opacity of the drawn liner */
+  eyeArt?: number;
+  eyeArtStrokes?: EyeStroke[];
+  /** opacity of the drawn lips */
+  lipArt?: number;
+  lipArtStrokes?: LipStroke[];
+  // drawn by the colour shader in faceRetouch.ts, listed here so looks can set them
+  blush?: number;
+  blushColor?: string;
+  brows?: number;
+}
+
+export const MAKEUP_DEFAULTS = {
+  contourColor: '#7d5a4b',
+  highlightColor: '#fff0d9',
+  shadowColor: '#8b5e83',
+  linerColor: '#141414',
+  lashColor: '#1a1310', // a brown-black: pure black looks drawn on
+  lipsColor: '#c25563',
+  lensColor: '#4f86c6',
+  shimmerColor: '#fff4d6',
+} as const;
+
+const num = (x: unknown) => Math.max(0, Math.min(1, Number(x) || 0));
+const paintOn = (p: MakeupParams) => num(p.paint ?? 1) > 0 && !!p.paintStrokes?.length;
+const artOn = (p: MakeupParams) => num(p.eyeArt ?? 1) > 0 && !!p.eyeArtStrokes?.length;
+const lipArtOn = (p: MakeupParams) => num(p.lipArt ?? 1) > 0 && !!p.lipArtStrokes?.length;
+const PIXEL_KEYS = ['foundation', 'concealer', 'contour', 'highlight', 'shadow', 'lips', 'lipLiner', 'lenses', 'shimmer', 'lashes'] as const;
+const pixelOn = (p: MakeupParams) => PIXEL_KEYS.some((k) => num(p[k]) > 0);
+export const hasMakeup = (p: MakeupParams) => pixelOn(p) || num(p.liner) > 0 || num(p.lashes) > 0 || paintOn(p) || artOn(p) || lipArtOn(p);
+
+export function rgbOf(hex: string | undefined, fallback: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '') ?? /^#?([0-9a-f]{6})$/i.exec(fallback)!;
+  const n = parseInt(m[1], 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+// ───────────────────────────── colour maths (pure, unit-tested) ─────────────────────────────
+
+export const lum = (c: ArrayLike<number>) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+/** The colour c with lightness l (hue / saturation kept as far as the gamut allows), into o. */
+export function setLum(c: ArrayLike<number>, l: number, o: number[]) {
+  const d = l - lum(c);
+  let r = c[0] + d, g = c[1] + d, b = c[2] + d;
+  const L = lum([r, g, b]), n = Math.min(r, g, b), x = Math.max(r, g, b);
+  if (n < 0) {
+    const k = L / Math.max(1e-6, L - n);
+    r = L + (r - L) * k;
+    g = L + (g - L) * k;
+    b = L + (b - L) * k;
+  }
+  if (x > 1) {
+    const k = (1 - L) / Math.max(1e-6, x - L);
+    r = L + (r - L) * k;
+    g = L + (g - L) * k;
+    b = L + (b - L) * k;
+  }
+  o[0] = r;
+  o[1] = g;
+  o[2] = b;
+  return o;
+}
+
+/** Neutral, well lit skin: the reference for the white balance read from a face. */
+const REF_SKIN = [0.82, 0.62, 0.52];
+
+/**
+ * The light on a face: per-channel white balance (skin chroma against a neutral skin, ±15 %) times its exposure
+ * (bright parts of the face against a well exposed photo). A product's colour times this = how it looks in this photo.
+ */
+export function lightOf(skinMean: ArrayLike<number>, brightLum: number): [number, number, number] {
+  const ls = Math.max(1e-3, lum(skinMean)), lr = lum(REF_SKIN);
+  const exp = Math.pow(Math.max(0.5, Math.min(1, brightLum / 0.82)), 0.8);
+  const o: number[] = [];
+  for (let c = 0; c < 3; c++) o.push(Math.max(0.85, Math.min(1.15, skinMean[c] / ls / (REF_SKIN[c] / lr))) * exp);
+  const m = lum(o) / exp; // keep the brightness the exposure says
+  return [o[0] / m, o[1] / m, o[2] / m];
+}
+
+const tmp = [0, 0, 0], gray = [0, 0, 0];
+/**
+ * Pigment on skin: col becomes the (already lit) colour C with the skin's relief — `shade` = the pixel's lightness
+ * over its blurred surroundings — scaled by `relief`; colour fades in deep shadow / highlights. `amt` = opacity.
+ */
+export function pigment(col: number[], shade: number, C: ArrayLike<number>, amt: number, relief = 0.8) {
+  if (amt <= 0) return;
+  const s = Math.max(0.35, Math.min(1.9, shade));
+  const tl = clamp01(lum(C) * (1 + (s - 1) * relief));
+  setLum(C, tl, tmp);
+  const fade = 0.35 * (1 - smoothstep(0.5, 0.9, s)) + 0.4 * smoothstep(1.2, 1.7, s);
+  gray[0] = gray[1] = gray[2] = tl;
+  for (let c = 0; c < 3; c++) {
+    const t = tmp[c] + (gray[c] - tmp[c]) * fade;
+    col[c] += (t - col[c]) * amt;
+  }
+}
+
+/** Lipstick: pigment with a finish. Matte = soft, no shine; satin = some of the lips' own shine; gloss = wet highlights. */
+export function lipstick(col: number[], shade: number, C: ArrayLike<number>, amt: number, finish: LipFinish = 'satin') {
+  if (amt <= 0) return;
+  const orig = [col[0], col[1], col[2]];
+  // very dark shades (black, deep wine) show the lips' relief much less: their light comes from a soft sheen instead
+  const dark = 1 - smoothstep(0.04, 0.2, lum(C));
+  const s = Math.max(0.35, Math.min(1.9, 1 + (shade - 1) * (1 - 0.7 * dark)));
+  pigment(col, s, C, amt * (0.94 + 0.05 * dark), finish === 'matte' ? 0.55 : finish === 'gloss' ? 0.95 : 0.8);
+  if (finish === 'satin') {
+    const k = 0.4 * smoothstep(1.12, 1.6, s) * amt;
+    for (let c = 0; c < 3; c++) col[c] += (orig[c] - col[c]) * k;
+  } else if (finish === 'gloss') {
+    const k = 0.75 * smoothstep(1.04, 1.4, s) * amt;
+    for (let c = 0; c < 3; c++) col[c] += (1 - col[c]) * k;
+  } else {
+    // matte: the highlights are powdered away
+    const l = lum(col), k = 0.5 * smoothstep(1.1, 1.5, s) * amt;
+    for (let c = 0; c < 3; c++) col[c] += (l * 0.97 - col[c]) * k * 0.3;
+  }
+}
+
+/** Foundation: the low frequencies take the product's tone (lightness follows the face's own shading), pores kept. */
+export function foundation(col: number[], low: ArrayLike<number>, F: ArrayLike<number>, skinL: number, amt: number) {
+  if (amt <= 0) return;
+  const k = 1 + (lum(F) / Math.max(0.05, skinL) - 1) * 0.75;
+  // coverage evens lighter / darker patches (lids, redness, shine) towards the skin's mean, keeping half the shading
+  const tl = clamp01((skinL + (lum(low) - skinL) * 0.4) * k);
+  setLum(F, tl, tmp);
+  // texture (pores) scaled with the product's lightness, and shine kept small: foundation mattifies
+  const ratio = Math.min(1.2, tl / Math.max(0.05, lum(low)));
+  for (let c = 0; c < 3; c++) {
+    const det = Math.max(-0.07, Math.min(0.05, (col[c] - low[c]) * 0.8 * ratio));
+    col[c] += (tmp[c] + det - col[c]) * amt * 0.9;
+  }
+}
+
+/** 0…1: how much a (blurred) colour looks like this face's skin — same tint, similar lightness. */
+export function skinLike(c: ArrayLike<number>, skin: ArrayLike<number>) {
+  const lc = Math.max(0.02, lum(c)), ls = Math.max(0.02, lum(skin));
+  let d = 0;
+  for (let k = 0; k < 3; k++) d += Math.abs(c[k] / lc - skin[k] / ls);
+  const r = lc / ls;
+  // shine on skin is whiter and brighter than the skin: the brighter the pixel, the more tint difference is allowed
+  const t = smoothstep(1.15, 1.9, r);
+  return (1 - smoothstep(0.15 + 0.3 * t, 0.36 + 0.48 * t, d)) * smoothstep(0.45, 0.65, r) * (1 - smoothstep(2.6, 3.4, r));
+}
+
+// ───────────────────────────── eye space ─────────────────────────────
+
+const R_UP = [133, 173, 157, 158, 159, 160, 161, 246, 33]; // inner → outer
+const R_LO = [133, 155, 154, 153, 145, 144, 163, 7, 33];
+const L_UP = [362, 398, 384, 385, 386, 387, 388, 466, 263];
+const L_LO = [362, 382, 381, 380, 374, 373, 390, 249, 263];
+const R_BROW_LO = [55, 65, 52, 53, 46]; // inner → outer
+const L_BROW_LO = [285, 295, 282, 283, 276];
+
+/** One eye: its lids and brow sampled inner → outer, its axes and width. */
+export interface EyeGeo {
+  up: Vec[];
+  lo: Vec[];
+  brow: Vec[];
+  I: Vec;
+  O: Vec;
+  /** unit vector inner → outer corner, and face-up */
+  ax: Vec;
+  upDir: Vec;
+  /** eye width (corner to corner), px */
+  ew: number;
+  side?: 'right' | 'left';
+}
+
+function resample(pts: Vec[], n: number): Vec[] {
+  const acc = [0];
+  for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const L = acc[acc.length - 1] || 1;
+  const out: Vec[] = [];
+  for (let k = 0; k < n; k++) {
+    const d = (k / (n - 1)) * L;
+    let i = 1;
+    while (i < acc.length - 1 && acc[i] < d) i++;
+    const t = (d - acc[i - 1]) / Math.max(1e-9, acc[i] - acc[i - 1]);
+    out.push(lerp(pts[i - 1], pts[i], Math.max(0, Math.min(1, t))));
+  }
+  return out;
+}
+
+export function eyeGeo(f: Face, side: 'right' | 'left', fr = faceFrame(f)): EyeGeo {
+  const P = (idx: number[]) => idx.map((i) => pt(f, i));
+  const up = resample(P(side === 'right' ? R_UP : L_UP), 25);
+  const lo = resample(P(side === 'right' ? R_LO : L_LO), 25);
+  const brow = resample(P(side === 'right' ? R_BROW_LO : L_BROW_LO), 25);
+  const I = up[0], O = up[up.length - 1];
+  const ew = Math.max(1e-3, Math.hypot(O.x - I.x, O.y - I.y));
+  return { up, lo, brow, I, O, ax: { x: (O.x - I.x) / ew, y: (O.y - I.y) / ew }, upDir: { x: -fr.down.x, y: -fr.down.y }, ew, side };
+}
+
+/** Template lids (eye widths): the shape the template eye is drawn with, and what eye space is measured from. */
+export const tUp = (u: number) => 0.17 * Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u))), 0.8);
+export const tLo = (u: number) => -0.1 * Math.sin(Math.PI * Math.max(0, Math.min(1, u)));
+
+function along(curve: Vec[], g: EyeGeo, u: number): Vec {
+  if (u <= 0) return { x: g.I.x + g.ax.x * u * g.ew, y: g.I.y + g.ax.y * u * g.ew };
+  if (u >= 1) return { x: g.O.x + g.ax.x * (u - 1) * g.ew, y: g.O.y + g.ax.y * (u - 1) * g.ew };
+  const f = u * (curve.length - 1), i = Math.min(curve.length - 2, Math.floor(f));
+  return lerp(curve[i], curve[i + 1], f - i);
+}
+
+/**
+ * A point of eye space on the real eye: above the template's upper lid it hangs from the real upper lid (y − tUp eye
+ * widths up), below the lower lid from the real lower lid, in between it is spread across the open eye.
+ */
+export function eyePoint(g: EyeGeo, u: number, y: number): Vec {
+  const U = along(g.up, g, u), Lw = along(g.lo, g, u);
+  const tu = tUp(u), tl = tLo(u);
+  if (y >= tu) return { x: U.x + g.upDir.x * (y - tu) * g.ew, y: U.y + g.upDir.y * (y - tu) * g.ew };
+  if (y <= tl) return { x: Lw.x + g.upDir.x * (y - tl) * g.ew, y: Lw.y + g.upDir.y * (y - tl) * g.ew };
+  return lerp(Lw, U, (y - tl) / Math.max(1e-6, tu - tl));
+}
+
+/** The inverse of `eyePoint`: where a picture point is in eye space (u along the eye, y from the lids). */
+export function eyeSpace(g: EyeGeo, P: Vec): [number, number] {
+  const u = ((P.x - g.I.x) * g.ax.x + (P.y - g.I.y) * g.ax.y) / g.ew;
+  const U = along(g.up, g, u), Lw = along(g.lo, g, u);
+  const hu = ((P.x - U.x) * g.upDir.x + (P.y - U.y) * g.upDir.y) / g.ew; // above the upper lid
+  const hl = ((P.x - Lw.x) * g.upDir.x + (P.y - Lw.y) * g.upDir.y) / g.ew; // above the lower lid
+  const tu = tUp(u), tl = tLo(u);
+  if (hu >= 0) return [u, tu + hu];
+  if (hl <= 0) return [u, tl + hl];
+  const open = Math.max(1e-6, hl - hu);
+  return [u, tl + (tu - tl) * (hl / open)];
+}
+
+/** The mouth's frame: its middle, the corner-to-corner axis and the mouth width (for the drawn lips). */
+export function mouthFrame(f: Face) {
+  const a = pt(f, LM.mouthRight), b = pt(f, LM.mouthLeft);
+  const mw = Math.max(1e-3, Math.hypot(b.x - a.x, b.y - a.y));
+  const ax = { x: (b.x - a.x) / mw, y: (b.y - a.y) / mw };
+  const c = centroid(f, LIPS_OUTER);
+  return {
+    c,
+    ax,
+    mw,
+    to: (P: Vec): [number, number] => [((P.x - c.x) * ax.x + (P.y - c.y) * ax.y) / mw, (-(P.x - c.x) * ax.y + (P.y - c.y) * ax.x) / mw],
+    from: (a2: number, b2: number): Vec => ({ x: c.x + (ax.x * a2 - ax.y * b2) * mw, y: c.y + (ax.y * a2 + ax.x * b2) * mw }),
+  };
+}
+
+/** Eye widths between the upper lid and the brow at u (the room for eyeshadow). */
+function browGap(g: EyeGeo, u: number) {
+  const U = along(g.up, g, Math.max(0, Math.min(1, u)));
+  const B = along(g.brow, g, Math.max(0, Math.min(1, u)));
+  return Math.max(0.15, ((B.x - U.x) * g.upDir.x + (B.y - U.y) * g.upDir.y) / g.ew);
+}
+
+/** A band in eye space between two curves (u0 … u1), as [u, y] points around its outline. */
+function band(u0: number, u1: number, top: (u: number) => number, bottom: (u: number) => number, n = 24): number[][] {
+  const T: number[][] = [], B: number[][] = [];
+  for (let k = 0; k <= n; k++) {
+    const u = u0 + ((u1 - u0) * k) / n;
+    T.push([u, top(u)]);
+    B.push([u, bottom(u)]);
+  }
+  return [...T, ...B.reverse()];
+}
+
+/** Liner styles as shapes in eye space: each { shape, soft } (soft = blurred, for the smoky one). */
+export function linerShapes(style: LinerStyle): { shape: number[][]; soft?: boolean }[] {
+  const lash = (u: number) => tUp(u) - 0.012; // the lash line, a hair into the eye
+  const upper = (w0: number, w1: number, u1 = 1) => band(0.02, u1, (u) => tUp(u) + w0 + (w1 - w0) * u, lash);
+  const wing = (w: number, tipU: number, tipY: number) => {
+    // from the lid's last part to a tip out and up from the outer corner
+    const out: number[][] = [];
+    for (let k = 0; k <= 16; k++) {
+      const u = 0.7 + (0.3 * k) / 16;
+      out.push([u, tUp(u) + w * (0.6 + 0.4 * (k / 16))]);
+    }
+    out.push([tipU, tipY]);
+    out.push([1, -0.012]);
+    for (let k = 16; k >= 0; k--) {
+      const u = 0.7 + (0.3 * k) / 16;
+      out.push([u, lash(u)]);
+    }
+    return out;
+  };
+  const lower = (w: number, u0 = 0.25) => band(u0, 1.02, (u) => tLo(u) + 0.008, (u) => tLo(u) - w * smoothstep(u0, 0.75, u));
+  switch (style) {
+    case 'thin':
+      return [{ shape: upper(0.006, 0.02) }];
+    case 'classic':
+      return [{ shape: upper(0.012, 0.04) }];
+    case 'thick':
+      return [{ shape: upper(0.03, 0.075) }];
+    case 'cat':
+      return [{ shape: upper(0.015, 0.055) }, { shape: wing(0.055, 1.36, 0.24) }];
+    case 'wing':
+      return [{ shape: upper(0.01, 0.035) }, { shape: wing(0.035, 1.18, 0.1) }];
+    case 'graphic':
+      return [
+        { shape: upper(0.01, 0.04) },
+        { shape: wing(0.04, 1.3, 0.2) },
+        // a floating line along the crease that meets the wing
+        { shape: band(0.35, 1.28, (u) => tUp(u) * 0.6 + 0.2 + (u - 0.35) * 0.02 + 0.014, (u) => tUp(u) * 0.6 + 0.2 + (u - 0.35) * 0.02) },
+      ];
+    case 'smudge':
+      return [{ shape: upper(0.04, 0.09), soft: true }, { shape: lower(0.05, 0.1), soft: true }];
+    case 'both':
+      return [{ shape: upper(0.012, 0.04) }, { shape: lower(0.022) }];
+    case 'lower':
+      return [{ shape: lower(0.03, 0.05) }];
+    case 'puppy':
+      // the wing follows the lower lid down and out
+      return [
+        { shape: upper(0.012, 0.045) },
+        {
+          shape: [
+            [0.9, tUp(0.9) + 0.045], [1, 0.04], [1.22, -0.14], [0.97, -0.03], [0.82, tLo(0.82) - 0.014], [0.8, tLo(0.8) - 0.004], [0.96, -0.012], [0.98, tUp(0.98) - 0.01],
+          ],
+        },
+      ];
+    case 'double':
+      return [{ shape: upper(0.01, 0.035) }, { shape: band(0.15, 1.12, (u) => tUp(u) + 0.075 + 0.012, (u) => tUp(u) + 0.075) }];
+  }
+}
+
+/** Lashes as curves in eye space: [base, control, tip] (u, y) and a base width (eye widths). */
+export function lashCurves(style: LashStyle): { p: number[][]; w: number; a?: number }[] {
+  // Real lashes, seen from the front: fine hairs (≈ 0.005 eye widths) leaving the lash line, foreshortened because
+  // they point at the camera, curling up at the tip; short at the inner corner, longest past the middle (towards the
+  // outer corner for long / false ones, in the middle for doll); never a comb: length / angle / spacing vary and a few
+  // tips meet in soft clumps. Lower lashes: few, short, much finer and fainter, pointing down and a little outwards.
+  const out: { p: number[][]; w: number; a?: number }[] = [];
+  const S = {
+    natural: { n: 46, len: 0.11, w: 0.0048, peak: 0.66, lower: 0 },
+    volume: { n: 72, len: 0.125, w: 0.0062, peak: 0.66, lower: 0 },
+    long: { n: 56, len: 0.165, w: 0.005, peak: 0.74, lower: 0 },
+    false: { n: 84, len: 0.18, w: 0.0058, peak: 0.8, lower: 0.35 },
+    doll: { n: 66, len: 0.155, w: 0.0055, peak: 0.5, lower: 0.8 },
+    lower: { n: 46, len: 0.11, w: 0.0048, peak: 0.66, lower: 1 },
+  }[style];
+  let seed = 12345; // the same lashes on every redraw
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const norm = (lid: (u: number) => number, u: number, sign: number) => {
+    const sl = (lid(Math.min(0.99, u + 0.01)) - lid(Math.max(0.01, u - 0.01))) / 0.02;
+    const l = Math.hypot(sl, 1);
+    return [(-sl / l) * sign, (1 / l) * sign]; // out of the lid (up for the upper one, down for the lower)
+  };
+  for (let k = 0; k < S.n; k++) {
+    const u = 0.05 + (0.93 * (k + 0.2 + rnd() * 0.6)) / S.n;
+    const prof = 0.3 + 0.7 * Math.exp(-((u - S.peak) ** 2) / (style === 'doll' ? 0.09 : 0.11));
+    const len = S.len * prof * (0.86 + rnd() * 0.28);
+    const [nx, ny] = norm(tUp, u, 1);
+    // the inner corner's hairs lean a little to the nose, the rest more and more to the outer corner
+    const lean = (u < 0.15 ? -0.25 + u : (u - 0.15) * 0.75) + (rnd() - 0.5) * 0.12;
+    const dx = nx * Math.cos(lean) + ny * Math.sin(lean), dy = ny * Math.cos(lean) - nx * Math.sin(lean);
+    const b = [u, tUp(u) - 0.006]; // rooted just inside the lash line
+    const ctl = [b[0] + dx * len * 0.45, b[1] + dy * len * 0.4];
+    // the curl: the tip turns up (and a little further out)
+    const tip = [b[0] + dx * len * 0.85 + len * 0.08 * Math.sign(lean || 1), b[1] + dy * len * 0.55 + len * 0.42];
+    out.push({ p: [b, ctl, tip], w: S.w * (0.75 + rnd() * 0.5), a: 0.85 + rnd() * 0.15 });
+  }
+  // soft clumps (mascara): 2–3 neighbours' tips drift a little together
+  for (let k = 0; k < out.length; ) {
+    const size = 2 + Math.floor(rnd() * 2);
+    const grp = out.slice(k, k + size);
+    const mx = grp.reduce((t, l) => t + l.p[2][0], 0) / grp.length, my = grp.reduce((t, l) => t + l.p[2][1], 0) / grp.length;
+    for (const l of grp) l.p[2] = [l.p[2][0] + (mx - l.p[2][0]) * 0.25, l.p[2][1] + (my - l.p[2][1]) * 0.25];
+    k += size;
+  }
+  const nl = Math.round(S.n * 0.4 * S.lower);
+  for (let k = 0; k < nl; k++) {
+    const u = 0.28 + (0.66 * (k + 0.2 + rnd() * 0.6)) / Math.max(1, nl);
+    const len = 0.045 * (0.6 + 0.7 * u) * (0.8 + rnd() * 0.4) * (style === 'doll' ? 1.35 : 1);
+    const [nx, ny] = norm(tLo, u, -1);
+    const lean = (u - 0.3) * 0.6 + (rnd() - 0.5) * 0.15;
+    const dx = nx * Math.cos(lean) - ny * Math.sin(lean), dy = ny * Math.cos(lean) + nx * Math.sin(lean);
+    const b = [u, tLo(u) + 0.004];
+    out.push({ p: [b, [b[0] + dx * len * 0.5, b[1] + dy * len * 0.5], [b[0] + dx * len, b[1] + dy * len - len * 0.12]], w: S.w * 0.55, a: 0.55 });
+  }
+  return out;
+}
+
+/** Eyeshadow levels for a style: nested bands (u0, u1, height function, strength), darker first. */
+export function shadowBands(style: ShadowStyle, g: EyeGeo): { pts: number[][]; v: number }[] {
+  const cap = (u: number, h: number) => Math.min(h, 0.82 * browGap(g, u));
+  const bump = (u: number) => Math.pow(Math.max(0, Math.sin(Math.PI * Math.max(0, Math.min(1, (u + 0.08) / 1.22)))), 0.6);
+  const levels = (u0: number, u1: number, H: (u: number) => number, n: number, v0: number, v1: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const k = (i + 1) / n;
+      return {
+        pts: band(u0, u1, (u) => tUp(u) + cap(u, H(u) * k), (u) => tUp(u) - 0.02),
+        v: v0 + (v1 - v0) * (i / Math.max(1, n - 1)),
+      };
+    }).reverse();
+  switch (style) {
+    case 'lid':
+      return levels(-0.05, 1.12, (u) => 0.3 * bump(u), 3, 1, 0.55);
+    case 'gradient':
+      return levels(-0.05, 1.15, (u) => 0.5 * bump(u), 6, 1, 0.25);
+    case 'smoky':
+      return [
+        ...levels(-0.05, 1.25, (u) => 0.46 * bump(u) + 0.06 * Math.max(0, u - 0.6), 5, 1, 0.35),
+        { pts: band(0.15, 1.15, (u) => tLo(u) + 0.01, (u) => tLo(u) - 0.09 * smoothstep(0.15, 0.7, u)), v: 0.8 },
+      ];
+    case 'outer':
+      return levels(0.45, 1.25, (u) => 0.42 * smoothstep(0.4, 0.95, u) * bump(u * 0.9 + 0.1), 4, 1, 0.4);
+    case 'wash':
+      return levels(-0.08, 1.15, (u) => 0.55 * bump(u), 4, 0.6, 0.2);
+  }
+}
+
+// ───────────────────────────── masks ─────────────────────────────
+
+interface FaceMakeup {
+  rect: { x: number; y: number; w: number; h: number };
+  fr: FaceFrame;
+  eyes: EyeGeo[];
+  skin: Raster | null;
+  /** the face's inner part (no hair there but maybe bangs): blown-out shine in it is skin too */
+  core: Raster | null;
+  under: Raster | null;
+  contour: Raster | null;
+  high: Raster | null;
+  shadow: Raster | null;
+  lips: Raster | null;
+  lipLine: Raster | null;
+  lens: Raster | null;
+  /** where the real lashes are (just above the upper lid, and under the lower one for some styles): mascara */
+  lashBand: Raster | null;
+}
+
+const toXY = (g: EyeGeo, pts: number[][]) => pts.flatMap(([u, y]) => {
+  const p = eyePoint(g, u, y);
+  return [p.x, p.y];
+});
+
+function maskRaster(rect: FaceMakeup['rect'], fw: number) {
+  const s = Math.min(1, 420 / Math.max(1, fw));
+  return newRaster(Math.max(1, Math.ceil(rect.w * s)), Math.max(1, Math.ceil(rect.h * s)), rect.x, rect.y, s);
+}
+
+/** Lips by landmarks + colour: the band around the outline keeps the pixels redder than the skin around the mouth. */
+/** A polygon scaled around its centroid along an axis (k1) and across it (k2). */
+function scaleAxes(xy: number[], ax: Vec, k1: number, k2: number): number[] {
+  let cx = 0, cy = 0;
+  const n = xy.length / 2;
+  for (let i = 0; i < xy.length; i += 2) (cx += xy[i], cy += xy[i + 1]);
+  cx /= n;
+  cy /= n;
+  const out: number[] = [];
+  for (let i = 0; i < xy.length; i += 2) {
+    const dx = xy[i] - cx, dy = xy[i + 1] - cy;
+    const a = dx * ax.x + dy * ax.y, b = -dx * ax.y + dy * ax.x;
+    out.push(cx + ax.x * a * k1 - ax.y * b * k2, cy + ax.y * a * k1 + ax.x * b * k2);
+  }
+  return out;
+}
+
+function lipsMask(f: Face, r: Raster, fw: number, img: Img, spread = 0) {
+  // along the mouth (corner to corner) and across it
+  const c0 = pt(f, LM.mouthRight), c1 = pt(f, LM.mouthLeft);
+  const cl = Math.max(1e-3, Math.hypot(c1.x - c0.x, c1.y - c0.y));
+  const ax = { x: (c1.x - c0.x) / cl, y: (c1.y - c0.y) / cl };
+  // «Borde»: the whole outline a little smaller / bigger (more in height than in width)
+  const outer = scaleAxes(polyOf(f, LIPS_OUTER), ax, 1 + 0.05 * spread, 1 + 0.24 * spread);
+  // the open mouth's hole: narrower than the inner line so it never eats the corners (they stayed unpainted)
+  const inner = scaleAxes(polyOf(f, LIPS_INNER), ax, 0.86, 1);
+  const core = newRaster(r.w, r.h, r.x0, r.y0, r.s);
+  // the whole lip inside its line is lip (shine included: it isn't red, and was left unpainted); colour only decides
+  // the outermost rim
+  fillPolygon(core, scaleAxes(outer, ax, 0.97, 0.9), 255);
+  fillPolygon(core, scalePoly(inner, 1.12), 0, 'min');
+  const bandR = newRaster(r.w, r.h, r.x0, r.y0, r.s);
+  fillPolygon(bandR, scalePoly(outer, 1.07), 255); // a narrow band: the colour may only widen the outline a little
+  fillPolygon(bandR, scalePoly(inner, 1.04), 0, 'min');
+  const ring = newRaster(r.w, r.h, r.x0, r.y0, r.s);
+  fillPolygon(ring, scalePoly(outer, 1.45), 255);
+  fillPolygon(ring, scalePoly(outer, 1.2), 0, 'min');
+  const red = (i: number) => {
+    const x = Math.round(r.x0 + ((i % r.w) + 0.5) / r.s - img.x), y = Math.round(r.y0 + (Math.floor(i / r.w) + 0.5) / r.s - img.y);
+    if (x < 0 || y < 0 || x >= img.w || y >= img.h) return 0;
+    const q = (y * img.w + x) * 4, R = img.d[q], G = img.d[q + 1];
+    return (R - G) / Math.max(12, R);
+  };
+  let sl = 0, nl = 0, ss = 0, ns = 0;
+  for (let i = 0; i < r.data.length; i++) {
+    if (core.data[i] > 200) (sl += red(i), nl++);
+    else if (ring.data[i] > 200) (ss += red(i), ns++);
+  }
+  const qL = nl ? sl / nl : 0, qS = ns ? ss / ns : 0, d = qL - qS;
+  if (d < 0.06) {
+    // lips about the skin's colour (or dim light): the outline alone, a hair inside it in height so it never spills
+    // over (the corners keep their full length)
+    fillPolygon(r, scaleAxes(outer, ax, 1, 0.95), 255);
+  } else {
+    for (let i = 0; i < r.data.length; i++) {
+      let v = core.data[i];
+      if (bandR.data[i] && v < 255) v = Math.max(v, Math.round(255 * smoothstep(qS + 0.45 * d, qS + 0.8 * d, red(i))));
+      r.data[i] = v;
+    }
+  }
+  fillPolygon(r, scalePoly(inner, 1.04), 0, 'min');
+  blurRaster(r, Math.max(1, 0.004 * fw * r.s));
+  // the soft edge falls inwards: anything past the outline fades out fast
+  const lim = newRaster(r.w, r.h, r.x0, r.y0, r.s);
+  fillPolygon(lim, scaleAxes(outer, ax, 1.04, 1.03), 255);
+  blurRaster(lim, Math.max(1, 0.003 * fw * r.s));
+  for (let i = 0; i < r.data.length; i++) r.data[i] = Math.round((r.data[i] * lim.data[i]) / 255);
+}
+
+/**
+ * The lip liner's area for a style: «Perfilado» = a defined line on the lip's edge, «Por fuera» = the line drawn a
+ * little over the natural edge (fuller lips), «Degradado» (ombré) = dark at the edge fading towards the middle,
+ * «Coreano» = the colour in the middle fading out towards the edge, «Difuminado» = a soft, smudged outline.
+ */
+function lipLinerMask(f: Face, r: Raster, fw: number, style: LipLinerStyle, width: number, spread: number) {
+  const c0 = pt(f, LM.mouthRight), c1 = pt(f, LM.mouthLeft);
+  const cl = Math.max(1e-3, Math.hypot(c1.x - c0.x, c1.y - c0.y));
+  const ax = { x: (c1.x - c0.x) / cl, y: (c1.y - c0.y) / cl };
+  const outer = scaleAxes(polyOf(f, LIPS_OUTER), ax, 1 + 0.05 * spread, 1 + 0.24 * spread);
+  const hole = scaleAxes(polyOf(f, LIPS_INNER), ax, 0.86, 1.05);
+  const w = 0.04 + 0.12 * width; // fraction of the lips' size
+  const ring = (k0: number, k1: number, v: number) => {
+    const t = newRaster(r.w, r.h, r.x0, r.y0, r.s);
+    fillPolygon(t, scaleAxes(outer, ax, 1 + (k0 - 1) * 0.3, k0), 255);
+    fillPolygon(t, scaleAxes(outer, ax, 1 + (k1 - 1) * 0.3, k1), 0, 'min');
+    for (let i = 0; i < r.data.length; i++) r.data[i] = Math.max(r.data[i], Math.round((t.data[i] * v) / 255));
+  };
+  let blur = 0.004;
+  switch (style) {
+    case 'defined':
+      ring(1.02, 1 - w, 255);
+      break;
+    case 'overline':
+      ring(1.06 + w * 0.4, 1 - w * 0.6, 255);
+      break;
+    case 'soft':
+      ring(1.04, 1 - w * 1.4, 220);
+      blur = 0.014;
+      break;
+    case 'ombre':
+      // nested rings, strong at the edge, fading to nothing towards the middle
+      for (let k = 0; k < 6; k++) ring(1.02, 1 - (w * 2.4 * (k + 1)) / 6, Math.round(255 * (1 - k / 6)));
+      blur = 0.01;
+      break;
+    case 'korean': {
+      // the inner part of the lips: strongest at the mouth line, nothing at the outer edge
+      for (let k = 0; k < 6; k++) {
+        const t = newRaster(r.w, r.h, r.x0, r.y0, r.s);
+        fillPolygon(t, scaleAxes(outer, ax, 1 - k * 0.03, 1 - (0.25 + w) * (k / 6)), 255);
+        for (let i = 0; i < r.data.length; i++) r.data[i] = Math.max(r.data[i], Math.round((t.data[i] * (40 + k * 36)) / 255));
+      }
+      blur = 0.012;
+      break;
+    }
+  }
+  fillPolygon(r, hole, 0, 'min');
+  blurRaster(r, Math.max(1, blur * fw * r.s));
+  return r;
+}
+
+interface Img {
+  d: Uint8ClampedArray;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number): FaceMakeup {
+  const fr = faceFrame(f);
+  const fw = fr.w;
+  const m = 0.3 * fw;
+  const x = Math.max(0, Math.floor(f.box.x - m)), y = Math.max(0, Math.floor(f.box.y - m));
+  const rect = { x, y, w: Math.min(W, Math.ceil(f.box.x + f.box.w + m)) - x, h: Math.min(H, Math.ceil(f.box.y + f.box.h + m)) - y };
+  const eyes = [eyeGeo(f, 'right', fr), eyeGeo(f, 'left', fr)];
+  const R = () => maskRaster(rect, fw);
+  const up = (k: number) => ({ x: -fr.down.x * k * fr.h, y: -fr.down.y * k * fr.h });
+  const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y });
+  const out: FaceMakeup = { rect, fr, eyes, skin: null, core: null, under: null, contour: null, high: null, shadow: null, lips: null, lipLine: null, lens: null, lashBand: null };
+  const holes = (r: Raster) => {
+    for (const e of [RIGHT_EYE, LEFT_EYE]) fillPolygon(r, scalePoly(polyOf(f, e), 1.08), 0, 'min');
+  };
+  if (num(p.foundation) > 0) {
+    const r = R();
+    // a generous outline (the whole forehead up to ~hairline, a bit past the jaw): the skin's COLOUR decides the real
+    // edge in the pixel pass, so it stops at the hair and the background instead of at a drawn line
+    fillPolygon(r, scalePoly(foreheadOval(f, 1.7), 1.05), 255);
+    // foundation goes up to the lash line (the eye itself stays out); brows and lips drop out by colour
+    for (const e of [RIGHT_EYE, LEFT_EYE]) fillPolygon(r, scalePoly(polyOf(f, e), 1.06), 0, 'min');
+    fillPolygon(r, scalePoly(polyOf(f, LIPS_OUTER), 1.08), 0, 'min');
+    fillPolygon(r, scalePoly(polyOf(f, NOSE_BASE), 1.05), 120, 'mul');
+    blurRaster(r, 0.035 * fw * r.s); // soft at the jaw (the neck is skin too); hairline / ears come from the colour
+    out.skin = r;
+    const core = R();
+    fillPolygon(core, scalePoly(foreheadOval(f, 0.6), 0.92), 255);
+    out.core = core;
+  }
+  if (num(p.concealer) > 0) {
+    const r = R();
+    for (const g of eyes) fillPolygon(r, toXY(g, band(-0.02, 1.02, (u) => tLo(u) - 0.035, (u) => tLo(u) - 0.42 * Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u * 0.9 + 0.05))), 0.7) - 0.04)), 255);
+    holes(r);
+    blurRaster(r, 0.03 * fw * r.s);
+    out.under = r;
+  }
+  if (num(p.contour) > 0) {
+    const r = R();
+    for (const side of [-1, 1] as const) {
+      const cheek = pt(f, side < 0 ? LM.rightCheekSide : LM.leftCheekSide);
+      const mouth = pt(f, side < 0 ? LM.mouthRight : LM.mouthLeft);
+      const inward = { x: fr.right.x * -side * 0.03 * fw, y: fr.right.y * -side * 0.03 * fw };
+      const a = add(add(cheek, inward), { x: fr.down.x * 0.1 * fr.h, y: fr.down.y * 0.1 * fr.h });
+      const b = add(lerp(a, mouth, 0.42), up(0.035));
+      drawCapsule(r, a, b, 0.04 * fw, 210);
+      // temples / forehead sides
+      const temple = pt(f, side < 0 ? 54 : 284);
+      drawBlob(r, add(temple, { x: fr.right.x * side * 0.02 * fw, y: fr.right.y * side * 0.02 * fw }), fr.down, 0.13 * fw, 0.09 * fw, 170);
+      // nose sides
+      const inner = pt(f, side < 0 ? LM.rightEyeInner : LM.leftEyeInner), wing = pt(f, side < 0 ? LM.rightWing : LM.leftWing);
+      drawCapsule(r, lerp(pt(f, LM.betweenEyes), inner, 0.4), add(lerp(pt(f, LM.betweenEyes), wing, 0.85), up(0.02)), 0.014 * fw, 140);
+    }
+    // under the jaw line
+    const jaw = [58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288].map((i) => pt(f, i));
+    for (let i = 1; i < jaw.length; i++) drawCapsule(r, jaw[i - 1], jaw[i], 0.035 * fw, 150);
+    const oval = R();
+    fillPolygon(oval, scalePoly(polyOf(f, FACE_OVAL), 1.04), 255);
+    for (let i = 0; i < r.data.length; i++) r.data[i] = Math.min(r.data[i], oval.data[i]);
+    holes(r);
+    blurRaster(r, 0.032 * fw * r.s);
+    out.contour = r;
+  }
+  if (num(p.highlight) > 0 || (num(p.shimmer) > 0 && !num(p.shadow))) {
+    const r = R();
+    for (const side of [-1, 1] as const) {
+      const eb = pt(f, side < 0 ? LM.rightEyeBottom : LM.leftEyeBottom), cs = pt(f, side < 0 ? LM.rightCheekSide : LM.leftCheekSide);
+      const c = add(lerp(eb, cs, 0.38), { x: fr.down.x * 0.055 * fr.h, y: fr.down.y * 0.055 * fr.h });
+      drawBlob(r, c, { x: (cs.x - eb.x) / Math.hypot(cs.x - eb.x, cs.y - eb.y), y: (cs.y - eb.y) / Math.hypot(cs.x - eb.x, cs.y - eb.y) }, 0.14 * fw, 0.05 * fw, 230);
+      const g = eyes[side < 0 ? 0 : 1];
+      drawBlob(r, eyePoint(g, -0.06, 0.02), g.ax, 0.035 * fw, 0.025 * fw, 200); // inner corner
+    }
+    drawCapsule(r, pt(f, LM.betweenEyes), pt(f, LM.noseTop), 0.012 * fw, 200); // bridge
+    drawBlob(r, add(pt(f, 0), up(0.018)), fr.right, 0.035 * fw, 0.012 * fw, 190); // cupid's bow
+    drawBlob(r, add(pt(f, LM.chin), up(0.05)), fr.right, 0.05 * fw, 0.03 * fw, 150);
+    holes(r);
+    blurRaster(r, 0.02 * fw * r.s);
+    out.high = r;
+  }
+  if (num(p.shadow) > 0 || num(p.shimmer) > 0) {
+    const r = R();
+    for (const g of eyes) for (const b of shadowBands(num(p.shadow) > 0 ? (p.shadowStyle ?? 'lid') : 'lid', g)) fillPolygon(r, toXY(g, b.pts), Math.round(255 * b.v));
+    for (const e of [RIGHT_EYE, LEFT_EYE]) fillPolygon(r, scalePoly(polyOf(f, e), 1.02), 0, 'min');
+    for (const b of [RIGHT_BROW, LEFT_BROW]) fillPolygon(r, scalePoly(polyOf(f, b), 1.1), 0, 'min');
+    blurRaster(r, 0.014 * fw * r.s);
+    out.shadow = r;
+  }
+  if (num(p.lips) > 0 || num(p.lipLiner) > 0) {
+    const r = R();
+    lipsMask(f, r, fw, img, Math.max(-1, Math.min(1, Number(p.lipSpread) || 0)));
+    out.lips = r;
+    if (num(p.lipLiner) > 0) out.lipLine = lipLinerMask(f, R(), fw, p.lipLinerStyle ?? 'defined', num(p.lipLinerWidth ?? 0.5), Math.max(-1, Math.min(1, Number(p.lipSpread) || 0)));
+  }
+  if (num(p.lashes) > 0) {
+    const r = R();
+    const lower = p.lashStyle === 'doll' || p.lashStyle === 'lower' || p.lashStyle === 'false';
+    for (const g of eyes) {
+      fillPolygon(r, toXY(g, band(0.02, 1.05, (u) => tUp(u) + 0.03 + 0.12 * Math.sin(Math.PI * Math.min(1, u * 0.85 + 0.1)), (u) => tUp(u) - 0.018)), 255);
+      if (lower) fillPolygon(r, toXY(g, band(0.2, 1.02, (u) => tLo(u) + 0.012, (u) => tLo(u) - 0.05)), 180);
+    }
+    blurRaster(r, Math.max(1, 0.004 * fw * r.s));
+    out.lashBand = r;
+  }
+  if (num(p.lenses) > 0 && f.points.length >= 478 * 2) {
+    const r = R();
+    for (const [c0, ring, eye] of [[468, [469, 470, 471, 472], RIGHT_EYE], [473, [474, 475, 476, 477], LEFT_EYE]] as const) {
+      const c = pt(f, c0);
+      const rad = ring.reduce((s, i) => s + Math.hypot(pt(f, i).x - c.x, pt(f, i).y - c.y), 0) / 4;
+      if (rad < 1) continue;
+      const e = newRaster(r.w, r.h, r.x0, r.y0, r.s);
+      fillPolygon(e, polyOf(f, eye), 255);
+      const i0 = Math.max(0, Math.floor((c.x - rad - r.x0) * r.s)), i1 = Math.min(r.w - 1, Math.ceil((c.x + rad - r.x0) * r.s));
+      const j0 = Math.max(0, Math.floor((c.y - rad - r.y0) * r.s)), j1 = Math.min(r.h - 1, Math.ceil((c.y + rad - r.y0) * r.s));
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const d = Math.hypot(r.x0 + (i + 0.5) / r.s - c.x, r.y0 + (j + 0.5) / r.s - c.y) / rad;
+          const v = (1 - smoothstep(0.85, 1.02, d)) * smoothstep(0.3, 0.42, d);
+          const o = j * r.w + i;
+          r.data[o] = Math.max(r.data[o], Math.round(v * e.data[o]));
+        }
+    }
+    blurRaster(r, Math.max(1, 0.002 * fw * r.s));
+    out.lens = r;
+  }
+  return out;
+}
+
+// ───────────────────────────── low frequencies ─────────────────────────────
+
+/** Separable box blur (2 iterations) of one float channel, in place. */
+function boxBlur(a: Float32Array, w: number, h: number, rad: number) {
+  if (rad < 1) return;
+  const line = new Float32Array(Math.max(w, h)), buf = new Float32Array(Math.max(w, h));
+  const run = (len: number, get: (k: number) => number, set: (k: number, v: number) => void) => {
+    for (let k = 0; k < len; k++) line[k] = get(k);
+    for (let it = 0; it < 2; it++) {
+      let s = line[0] * (rad + 1);
+      for (let k = 1; k <= rad; k++) s += line[Math.min(len - 1, k)];
+      const inv = 1 / (2 * rad + 1);
+      for (let k = 0; k < len; k++) {
+        buf[k] = s * inv;
+        s += line[Math.min(len - 1, k + rad + 1)] - line[Math.max(0, k - rad)];
+      }
+      line.set(buf.subarray(0, len));
+    }
+    for (let k = 0; k < len; k++) set(k, line[k]);
+  };
+  for (let j = 0; j < h; j++) run(w, (k) => a[j * w + k], (k, v) => (a[j * w + k] = v));
+  for (let i = 0; i < w; i++) run(h, (k) => a[k * w + i], (k, v) => (a[k * w + i] = v));
+}
+
+const hash = (x: number, y: number) => {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+// ───────────────────────────── the pixel pass ─────────────────────────────
+
+/** Colour products on one face, in place on `img` (RGBA of the face's box). Pure: unit-tested. */
+export function makeupFacePixels(img: Img, face: Face, p: MakeupParams, light?: [number, number, number]) {
+  const fm = buildFace(face, p, img, img.x + img.w, img.y + img.h);
+  const { w, h, d } = img;
+  const n = w * h;
+  const fw = fm.fr.w;
+  // low frequencies (rgb), blurred at ~2.5 % of the face width
+  const lr = new Float32Array(n), lg = new Float32Array(n), lb = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    lr[i] = d[i * 4] / 255;
+    lg[i] = d[i * 4 + 1] / 255;
+    lb[i] = d[i * 4 + 2] / 255;
+  }
+  const rad = Math.max(1, Math.round(0.025 * fw));
+  boxBlur(lr, w, h, rad);
+  boxBlur(lg, w, h, rad);
+  boxBlur(lb, w, h, rad);
+  // the light on this face: skin colour on the cheeks, exposure from its bright parts
+  let L = light;
+  let skinMean = [0.75, 0.58, 0.5];
+  {
+    const r = newRaster(64, 64, img.x, img.y, 64 / Math.max(w, h));
+    for (const side of ['right', 'left'] as const) {
+      const g = fm.eyes[side === 'right' ? 0 : 1];
+      fillPolygon(r, toXY(g, band(0.1, 0.9, (u) => tLo(u) - 0.35, (u) => tLo(u) - 0.8)), 255);
+    }
+    let sr = 0, sg = 0, sb = 0, k = 0;
+    const lums: number[] = [];
+    for (let j = 0; j < r.h; j++)
+      for (let i = 0; i < r.w; i++) {
+        if (r.data[j * r.w + i] < 128) continue;
+        const x = Math.floor((i + 0.5) / r.s), y = Math.floor((j + 0.5) / r.s);
+        if (x >= w || y >= h) continue;
+        const q = y * w + x;
+        sr += lr[q];
+        sg += lg[q];
+        sb += lb[q];
+        k++;
+        lums.push(0.3 * d[q * 4] / 255 + 0.59 * d[q * 4 + 1] / 255 + 0.11 * d[q * 4 + 2] / 255);
+      }
+    if (k > 4) {
+      skinMean = [sr / k, sg / k, sb / k];
+      lums.sort((a, b) => a - b);
+      L ??= lightOf(skinMean, lums[Math.floor(lums.length * 0.95)] * 1.12);
+    }
+  }
+  L ??= [1, 1, 1];
+  // foundation: where this face's skin really is — each pixel (lightly blurred) against the cheeks' colour, the
+  // answer smoothed so the edge is soft; hair, brows, background and lips fall out by themselves
+  let skinMap: Float32Array | null = null;
+  if (num(p.foundation) > 0 && fm.skin) {
+    const sr = new Float32Array(n), sg = new Float32Array(n), sb = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      sr[i] = d[i * 4] / 255;
+      sg[i] = d[i * 4 + 1] / 255;
+      sb[i] = d[i * 4 + 2] / 255;
+    }
+    const r1 = Math.max(1, Math.round(0.005 * fw));
+    boxBlur(sr, w, h, r1);
+    boxBlur(sg, w, h, r1);
+    boxBlur(sb, w, h, r1);
+    skinMap = new Float32Array(n);
+    const c3 = [0, 0, 0];
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const q = j * w + i;
+        if (sampleRaster(fm.skin, img.x + i + 0.5, img.y + j + 0.5) <= 0) continue;
+        c3[0] = sr[q];
+        c3[1] = sg[q];
+        c3[2] = sb[q];
+        let like = skinLike(c3, skinMean);
+        // blown-out shine (bright, almost colourless) inside the face is skin, whatever its tint
+        if (like < 1 && fm.core) {
+          const l3 = lum(c3), mx = Math.max(c3[0], c3[1], c3[2]), mn = Math.min(c3[0], c3[1], c3[2]);
+          if (l3 > lum(skinMean) * 1.2 && (mx - mn) / Math.max(0.01, mx) < 0.32) like = Math.max(like, sampleRaster(fm.core, img.x + i + 0.5, img.y + j + 0.5));
+        }
+        skinMap[q] = like;
+      }
+    boxBlur(skinMap, w, h, Math.max(1, Math.round(0.012 * fw)));
+  }
+  const lit = (hex: string | undefined, fb: string) => rgbOf(hex, fb).map((v, c) => clamp01(v * L![c]));
+  const P = {
+    fd: num(p.foundation), cc: num(p.concealer), ct: num(p.contour), hl: num(p.highlight), sh: num(p.shadow), lp: num(p.lips),
+    ll: num(p.lipLiner), ln: num(p.lenses), sm: num(p.shimmer),
+  };
+  const F = p.foundationColor ? lit(p.foundationColor, '#d9b49a') : skinMean;
+  const CT = rgbOf(p.contourColor, MAKEUP_DEFAULTS.contourColor);
+  const ctRatio = CT.map((v, c) => Math.min(1.1, v / REF_SKIN[c]));
+  const HL = rgbOf(p.highlightColor, MAKEUP_DEFAULTS.highlightColor);
+  const SH = lit(p.shadowColor, MAKEUP_DEFAULTS.shadowColor);
+  const darkSh = p.shadowStyle === 'smoky' ? SH.map((v) => v * 0.55) : SH;
+  const LP = lit(p.lipsColor, MAKEUP_DEFAULTS.lipsColor);
+  // the liner: its own colour, else a deeper shade of the lipstick (the lipstick itself for the Korean gradient)
+  const LL = p.lipLinerColor ? lit(p.lipLinerColor, '#7a3b4a') : p.lipLinerStyle === 'korean' ? LP : LP.map((v) => v * 0.6);
+  const LN = lit(p.lensColor, MAKEUP_DEFAULTS.lensColor);
+  const LA = lit(p.lashColor, MAKEUP_DEFAULTS.lashColor);
+  const la = num(p.lashes);
+  // mascara: the darkest value in a tiny neighbourhood (thicker lashes), only where the real lashes can be
+  let minL: Float32Array | null = null;
+  if (la > 0 && fm.lashBand) {
+    const ew = Math.max(...fm.eyes.map((g) => g.ew));
+    const r = Math.max(1, Math.round(ew * 0.012));
+    const L0 = new Float32Array(n);
+    for (let i = 0; i < n; i++) L0[i] = (0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]) / 255;
+    const tmpL = new Float32Array(n);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        let m = 1;
+        for (let k = -r; k <= r; k++) m = Math.min(m, L0[j * w + Math.min(w - 1, Math.max(0, i + k))]);
+        tmpL[j * w + i] = m;
+      }
+    minL = new Float32Array(n);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        let m = 1;
+        for (let k = -r; k <= r; k++) m = Math.min(m, tmpL[Math.min(h - 1, Math.max(0, j + k)) * w + i]);
+        minL[j * w + i] = m;
+      }
+  }
+  const SM = rgbOf(p.shimmerColor, MAKEUP_DEFAULTS.shimmerColor);
+  const skinL = lum(skinMean);
+  const cell = Math.max(3, 0.007 * fw);
+  const col = [0, 0, 0], low = [0, 0, 0];
+  const sample = (r: Raster | null, x: number, y: number) => (r ? sampleRaster(r, x, y) : 0);
+  const rx0 = Math.max(0, fm.rect.x - img.x), ry0 = Math.max(0, fm.rect.y - img.y);
+  const rx1 = Math.min(w, fm.rect.x + fm.rect.w - img.x), ry1 = Math.min(h, fm.rect.y + fm.rect.h - img.y);
+  for (let j = ry0; j < ry1; j++)
+    for (let i = rx0; i < rx1; i++) {
+      const X = img.x + i + 0.5, Y = img.y + j + 0.5;
+      let mSkin = P.fd ? sample(fm.skin, X, Y) : 0;
+      const mUnder = P.cc ? sample(fm.under, X, Y) : 0;
+      const mCt = P.ct ? sample(fm.contour, X, Y) : 0, mHl = sample(fm.high, X, Y);
+      const mSh = sample(fm.shadow, X, Y), mLp = sample(fm.lips, X, Y), mLl = P.ll ? sample(fm.lipLine, X, Y) : 0, mLn = P.ln ? sample(fm.lens, X, Y) : 0;
+      const mLa = minL ? sample(fm.lashBand, X, Y) : 0;
+      if (mSkin + mUnder + mCt + mHl + mSh + mLp + mLl + mLn + mLa < 0.003) continue;
+      const q = j * w + i;
+      col[0] = d[q * 4] / 255;
+      col[1] = d[q * 4 + 1] / 255;
+      col[2] = d[q * 4 + 2] / 255;
+      low[0] = lr[q];
+      low[1] = lg[q];
+      low[2] = lb[q];
+      const shade = lum(col) / Math.max(0.03, lum(low));
+      if (mSkin > 0 && skinMap) mSkin *= Math.min(1, skinMap[q] * 1.15);
+      if (mSkin > 0) foundation(col, low, F, skinL, P.fd * mSkin);
+      if (mUnder > 0) {
+        // corrector: lifts the under-eye to the skin's lightness, towards its tone
+        const a = P.cc * mUnder;
+        const target = Math.max(lum(low), skinL * 1.04);
+        setLum(skinMean, clamp01(target * Math.max(0.8, Math.min(1.25, shade))), tmp);
+        for (let c = 0; c < 3; c++) col[c] += (tmp[c] - col[c]) * a * 0.7;
+      }
+      if (mCt > 0) {
+        const a = P.ct * mCt * 0.55;
+        for (let c = 0; c < 3; c++) col[c] *= 1 + (ctRatio[c] - 1) * a;
+      }
+      if (mHl > 0 && P.hl > 0) {
+        const a = P.hl * mHl * 0.38 * smoothstep(0.6, 1.1, shade);
+        for (let c = 0; c < 3; c++) col[c] += (HL[c] * L[c] - col[c]) * a * Math.max(0, 1 - col[c] * 0.6);
+      }
+      if (mSh > 0 && P.sh > 0) pigment(col, shade, darkSh, P.sh * mSh * 0.82, 0.65);
+      if (mLp > 0 && P.lp > 0) lipstick(col, shade, LP, P.lp * mLp, p.lipFinish ?? 'satin');
+      if (mLl > 0) pigment(col, shade, LL, P.ll * mLl * 0.85, 0.6);
+      if (mLa > 0 && minL) {
+        // mascara on the lashes that are really there: pixels near something clearly darker than the skin around
+        // take the lash colour at that darker value — lashes get darker and fuller, the skin between stays
+        const ll = Math.max(0.05, lum(low)), mn = minL[q];
+        const dark = smoothstep(0.08, 0.3, (ll - mn) / ll);
+        if (dark > 0) {
+          setLum(LA, Math.min(lum(col), mn * 0.55 + lum(LA) * 0.3), tmp);
+          const a = la * mLa * dark * 0.85;
+          for (let c = 0; c < 3; c++) col[c] += (tmp[c] - col[c]) * a;
+        }
+      }
+      if (mLn > 0) {
+        // coloured lenses: the iris's own pattern and the catch light stay
+        const a = P.ln * mLn * (1 - smoothstep(0.65, 0.85, lum(col)));
+        setLum(LN, clamp01(lum(col) * 1.25 + 0.04), tmp);
+        for (let c = 0; c < 3; c++) col[c] += (tmp[c] - col[c]) * a * 0.85;
+      }
+      if (P.sm > 0) {
+        // glitter on the lids / highlight / gloss: sparkles on a grid the size of the face
+        const m = Math.max(mSh, mHl * 0.8, p.lipFinish === 'gloss' ? mLp * 0.5 : 0);
+        if (m > 0) {
+          const cx = Math.floor(X / cell), cy = Math.floor(Y / cell);
+          const hv = hash(cx, cy);
+          if (hv < 0.07) {
+            const ox = (hash(cx + 7, cy) - 0.5) * 0.5 + 0.5, oy = (hash(cx, cy + 7) - 0.5) * 0.5 + 0.5;
+            const dd = Math.hypot(X / cell - cx - ox, Y / cell - cy - oy);
+            const k = Math.max(0, 1 - dd * 2.2) * P.sm * m * (0.6 + hv * 3);
+            for (let c = 0; c < 3; c++) col[c] += (SM[c] - col[c]) * Math.min(1, k);
+          }
+          for (let c = 0; c < 3; c++) col[c] += (SM[c] - col[c]) * 0.035 * P.sm * m * smoothstep(0.8, 1.2, shade);
+        }
+      }
+      d[q * 4] = clamp01(col[0]) * 255;
+      d[q * 4 + 1] = clamp01(col[1]) * 255;
+      d[q * 4 + 2] = clamp01(col[2]) * 255;
+    }
+  return { fm, light: L };
+}
+
+// ───────────────────────────── vector parts (liner, lashes, drawn liner) ─────────────────────────────
+
+type Ctx = CanvasRenderingContext2D;
+
+export function fillShape(ctx: Ctx, g: EyeGeo, shape: number[][]) {
+  ctx.beginPath();
+  shape.forEach(([u, y], i) => {
+    const p = eyePoint(g, u, y);
+    if (i) ctx.lineTo(p.x, p.y);
+    else ctx.moveTo(p.x, p.y);
+  });
+  ctx.closePath();
+  ctx.fill();
+}
+
+const css = (c: ArrayLike<number>) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
+
+export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number, number, number] = [1, 1, 1]) {
+  const lit = (hex: string | undefined, fb: string) => rgbOf(hex, fb).map((v, c) => clamp01(v * L[c]));
+  const liner = num(p.liner);
+  if (liner > 0) {
+    ctx.fillStyle = css(lit(p.linerColor, MAKEUP_DEFAULTS.linerColor));
+    // never inside the eye: clip to everything but the open eye
+    const eyeClip = () => {
+      ctx.beginPath();
+      ctx.rect(-1e5, -1e5, 2e5, 2e5);
+      [...g.up, ...[...g.lo].reverse()].forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      ctx.closePath();
+      ctx.clip('evenodd');
+    };
+    for (const s of linerShapes(p.linerStyle ?? 'classic')) {
+      ctx.save();
+      eyeClip();
+      ctx.globalAlpha = liner * (s.soft ? 0.55 : 0.92);
+      ctx.filter = `blur(${Math.max(0.5, g.ew * (s.soft ? 0.035 : 0.004))}px)`;
+      fillShape(ctx, g, s.shape);
+      ctx.restore();
+    }
+  }
+  const lashes = num(p.lashes);
+  if (lashes > 0) {
+    ctx.save();
+    ctx.strokeStyle = css(lit(p.lashColor, MAKEUP_DEFAULTS.lashColor));
+    ctx.lineCap = 'round';
+    // multiplied onto the photo (they darken, the catch lights stay), softened like the photo, natural ones lighter
+    // (mascara on the real lashes does most of that look)
+    ctx.globalCompositeOperation = 'multiply';
+    const base = (p.lashStyle ?? 'natural') === 'natural' ? 0.6 : 0.88;
+    ctx.filter = `blur(${Math.max(0.35, g.ew * 0.004)}px)`;
+    for (const l of lashCurves(p.lashStyle ?? 'natural')) {
+      const [a, c, t] = l.p.map(([u, y]) => eyePoint(g, u, y));
+      // tapered: three segments of the curve, thinner towards the tip
+      const at = (k: number) => ({
+        x: (1 - k) * (1 - k) * a.x + 2 * (1 - k) * k * c.x + k * k * t.x,
+        y: (1 - k) * (1 - k) * a.y + 2 * (1 - k) * k * c.y + k * k * t.y,
+      });
+      for (let s = 0; s < 3; s++) {
+        const p0 = at(s / 3), p1 = at((s + 0.5) / 3), p2 = at((s + 1) / 3);
+        ctx.globalAlpha = lashes * base * (l.a ?? 1) * [1, 0.72, 0.4][s]; // thinner and fainter towards the tip
+        ctx.lineWidth = Math.max(0.9 - s * 0.2, l.w * g.ew * (1 - s * 0.32));
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.quadraticCurveTo(2 * p1.x - (p0.x + p2.x) / 2, 2 * p1.y - (p0.y + p2.y) / 2, p2.x, p2.y);
+        ctx.stroke();
+      }
+    }
+    // mascara also darkens the lash line a little
+    ctx.globalAlpha = (g.ew < 90 ? 0.6 : 0.4) * lashes;
+    ctx.fillStyle = ctx.strokeStyle;
+    fillShape(ctx, g, band(0.04, 1, (u) => tUp(u) + 0.008, (u) => tUp(u) - 0.008));
+    ctx.restore();
+  }
+  const art = num(p.eyeArt ?? 1);
+  if (art > 0 && p.eyeArtStrokes?.length) drawEyeArt(ctx, g, p.eyeArtStrokes, art, (c) => css(lit(c, MAKEUP_DEFAULTS.linerColor)));
+}
+
+// ───────────────────────────── «Dibujar delineado»: the user's own strokes ─────────────────────────────
+
+let grain: HTMLCanvasElement | null = null;
+export { grainTile, shade };
+/** A small tile of random holes: what makes a pencil line grainy. */
+function grainTile() {
+  if (grain) return grain;
+  grain = document.createElement('canvas');
+  grain.width = grain.height = 64;
+  const x = grain.getContext('2d')!, d = x.createImageData(64, 64);
+  let r = 12345;
+  for (let i = 0; i < d.data.length; i += 4) {
+    r = (r * 16807) % 2147483647;
+    d.data[i + 3] = (r % 1000) / 1000 < 0.35 ? 150 + (r % 100) : 0;
+  }
+  x.putImageData(d, 0, 0);
+  return grain;
+}
+
+/** Width factor of point i: what the hand gave (ws; lifting the pen fast already thins the end) × a taper at the start. */
+export function strokeWidths(pts: Vec[], ws: number[] | undefined, taper: number): number[] {
+  const n = pts.length, len = [0];
+  for (let i = 1; i < n; i++) len.push(len[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const t = taper; // not tied to the whole length: the live preview doesn't know it
+  return pts.map((_, i) => {
+    const e = t > 0 ? Math.min(1, len[i] / t) : 1; // the start only: the end is unknown while drawing (live = photo)
+    return (ws?.[i] ?? 1) * (0.25 + 0.75 * Math.sqrt(Math.max(0, e)));
+  });
+}
+
+/** A stroke of varying width as one filled shape (discs at the points + the quads between them). */
+function fillVarStroke(ctx: Ctx, pts: Vec[], r: number[]) {
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    ctx.moveTo(pts[i].x + r[i], pts[i].y);
+    ctx.arc(pts[i].x, pts[i].y, r[i], 0, Math.PI * 2);
+  }
+  ctx.fill();
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;
+    ctx.beginPath();
+    ctx.moveTo(a.x + nx * r[i - 1], a.y + ny * r[i - 1]);
+    ctx.lineTo(b.x + nx * r[i], b.y + ny * r[i]);
+    ctx.lineTo(b.x - nx * r[i], b.y - ny * r[i]);
+    ctx.lineTo(a.x - nx * r[i - 1], a.y - ny * r[i - 1]);
+    ctx.fill();
+  }
+}
+
+/** Lighter / darker version of a css rgb() colour. */
+const shade = (rgb: string, k: number) =>
+  rgb.replace(/\d+/g, (v) => String(Math.round(k > 0 ? +v + (255 - +v) * k : +v * (1 + k))));
+
+/** The light the makeup is lit with on this face of this picture (what applyMakeup computes): live strokes use it. */
+export function faceLightOn(canvas: HTMLCanvasElement, face: Face): [number, number, number] {
+  const W = canvas.width, H = canvas.height;
+  const f = scaleFace(face, W, H);
+  const m = 0.3 * faceFrame(f).w;
+  const x = Math.max(0, Math.floor(f.box.x - m)), y = Math.max(0, Math.floor(f.box.y - m));
+  const w = Math.min(W, Math.ceil(f.box.x + f.box.w + m)) - x, h = Math.min(H, Math.ceil(f.box.y + f.box.h + m)) - y;
+  if (w < 4 || h < 4) return [1, 1, 1];
+  const id = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(x, y, w, h);
+  return makeupFacePixels({ d: id.data, x, y, w, h }, f, { lips: 0 }, undefined).light;
+}
+/** A liner colour lit by `L`, as css (what drawEyeVectors paints). */
+export const litCss = (hex: string, L: [number, number, number]) => css(rgbOf(hex, MAKEUP_DEFAULTS.linerColor).map((v, c) => clamp01(v * L[c])));
+
+/** Top-left of the layer the drawn liner is painted on (the pencil grain starts there). */
+export function artLayerOrigin(g: EyeGeo): [number, number] {
+  const corners = [eyePoint(g, -0.9, -1.4), eyePoint(g, 1.9, -1.4), eyePoint(g, -0.9, 1.6), eyePoint(g, 1.9, 1.6)];
+  return [Math.floor(Math.min(...corners.map((c) => c.x))), Math.floor(Math.min(...corners.map((c) => c.y)))];
+}
+/** The glitter's random seed: from where the stroke starts (the same sparkles live and on the photo). */
+export const glitterSeed = (s: EyeStroke) => 9301 + (Math.abs(Math.round(s.pts[0] * 7919 + s.pts[1] * 104729)) % 100000) * 49297;
+/** Constants shared by the engine and the live preview of a stroke. */
+export const ART_ALPHA: Record<ArtKind, number> = { liquid: 0.95, gel: 1, pencil: 0.75, glitter: 0.45, smoky: 0.5, smudge: 1, erase: 1, lipstick: 0.72, matte: 0.9, gloss: 0.5, liner: 0.85, tint: 0.38 };
+export const ART_BLUR: Record<ArtKind, number> = { liquid: 0.0025, gel: 0.0025, pencil: 0.006, glitter: 0.004, smoky: 0.03, smudge: 0, erase: 0, lipstick: 0.006, matte: 0.004, gloss: 0.008, liner: 0.004, tint: 0.03 };
+export const ART_WIDTH: Record<ArtKind, number> = { liquid: 1, gel: 1.15, pencil: 1, glitter: 1, smoky: 1.6, smudge: 2.2, erase: 1.4, lipstick: 1, matte: 1, gloss: 1.05, liner: 1, tint: 1.4 };
+/** start taper (eye / mouth widths), grainy (pencil), and the wet shine's strength (0 = none) */
+export const ART_TAPER: Record<ArtKind, number> = { liquid: 0.12, gel: 0.12, pencil: 0.04, liner: 0.04, glitter: 0, smoky: 0, smudge: 0, erase: 0, lipstick: 0, matte: 0, gloss: 0, tint: 0 };
+export const artGrain = (k: ArtKind) => k === 'pencil' || k === 'liner';
+export const ART_SHINE: Partial<Record<ArtKind, number>> = { gel: 0.35, gloss: 0.7 };
+/** Shine colour: the line's colour lightened (gloss: nearly white). */
+export const artShineColour = (k: ArtKind, c: string) => shade(c, k === 'gloss' ? 0.8 : 0.55);
+
+/** The mouth as an «eye» for the drawing engine: a straight frame (eyePoint is plain affine on it), u 0…1 corner to
+ *  corner, y up in mouth widths. */
+export function mouthGeo(f: Face): EyeGeo {
+  const mf = mouthFrame(f);
+  const ax = mf.ax, upDir = { x: ax.y, y: -ax.x }, ew = mf.mw;
+  const I = { x: mf.c.x - ax.x * 0.5 * ew, y: mf.c.y - ax.y * 0.5 * ew };
+  const curve = (t: (u: number) => number) =>
+    Array.from({ length: 25 }, (_, k) => {
+      const u = k / 24;
+      return { x: I.x + (ax.x * u + upDir.x * t(u)) * ew, y: I.y + (ax.y * u + upDir.y * t(u)) * ew };
+    });
+  const up = curve(tUp), lo = curve(tLo);
+  return { up, lo, brow: up, I, O: up[24], ax, upDir, ew };
+}
+
+/** Draws the user's liner strokes on a layer round the eye (smudge / erase work on what was drawn before them), then
+ *  puts the layer on the picture, never inside the open eye. */
+export function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colour: (hex: string) => string) {
+  const list = strokes.filter((s) => !(s.side && g.side && s.side !== g.side) && s.pts.length >= 2);
+  if (!list.length) return;
+  // the layer: a box round the eye in picture pixels (cheap even on a 4K photo)
+  const corners = [eyePoint(g, -0.9, -1.4), eyePoint(g, 1.9, -1.4), eyePoint(g, -0.9, 1.6), eyePoint(g, 1.9, 1.6)];
+  const [x0, y0] = artLayerOrigin(g);
+  const W = Math.max(2, Math.ceil(Math.max(...corners.map((c) => c.x)) - x0)), H = Math.max(2, Math.ceil(Math.max(...corners.map((c) => c.y)) - y0));
+  const layer = document.createElement('canvas');
+  layer.width = W;
+  layer.height = H;
+  const lx = layer.getContext('2d')!;
+  const one = document.createElement('canvas');
+  one.width = W;
+  one.height = H;
+  const ox = one.getContext('2d')!;
+  list.forEach((s) => {
+    const kind = s.k ?? 'liquid';
+    const pts: Vec[] = [];
+    for (let i = 0; i < s.pts.length; i += 2) {
+      const q = eyePoint(g, s.pts[i], s.pts[i + 1]);
+      pts.push({ x: q.x - x0, y: q.y - y0 });
+    }
+    const base = Math.max(0.35, (s.w * g.ew) / 2) * ART_WIDTH[kind];
+    const taper = g.ew * ART_TAPER[kind];
+    const r = strokeWidths(pts, s.ws, taper).map((f) => Math.max(0.3, base * f));
+    // a shape filled sharp on the scratch canvas, then put on with ONE blur (a blur filter on every one of a long
+    // stroke's thousands of little fills froze the page for seconds when the stroke was lifted)
+    const soft = (to: CanvasRenderingContext2D, colour: string, q: Vec[], rr: number[], blur: number, op: GlobalCompositeOperation, alpha = 1) => {
+      ox.clearRect(0, 0, W, H);
+      ox.fillStyle = colour;
+      fillVarStroke(ox, q, rr);
+      to.save();
+      to.globalCompositeOperation = op;
+      to.globalAlpha = alpha;
+      to.filter = `blur(${blur}px)`;
+      to.drawImage(one, 0, 0);
+      to.restore();
+    };
+    if (kind === 'erase') {
+      soft(lx, '#000', pts, r, Math.max(0.4, base * 0.25), 'destination-out');
+      return;
+    }
+    if (kind === 'smudge') {
+      // what is under the bud, blurred, replaces what was there (soft edges both ways)
+      const blurred = document.createElement('canvas');
+      blurred.width = W;
+      blurred.height = H;
+      const bx = blurred.getContext('2d')!;
+      bx.filter = `blur(${Math.max(1, base * 0.7)}px)`;
+      bx.drawImage(layer, 0, 0);
+      bx.filter = 'none';
+      // the bud's soft mask: sharp shape → blurred once (into `mask`)
+      const mask = document.createElement('canvas');
+      mask.width = W;
+      mask.height = H;
+      soft(mask.getContext('2d')!, '#000', pts, r, Math.max(0.6, base * 0.4), 'source-over');
+      ox.clearRect(0, 0, W, H);
+      ox.drawImage(mask, 0, 0);
+      bx.globalCompositeOperation = 'destination-in';
+      bx.drawImage(one, 0, 0);
+      lx.save();
+      lx.globalCompositeOperation = 'destination-out';
+      lx.drawImage(one, 0, 0);
+      lx.globalCompositeOperation = 'source-over';
+      lx.drawImage(blurred, 0, 0);
+      lx.restore();
+      return;
+    }
+    const c = colour(s.c);
+    // the stroke alone at full strength (so the joints of a varying-width line never show), then onto the layer
+    ox.clearRect(0, 0, W, H);
+    ox.globalCompositeOperation = 'source-over';
+    ox.fillStyle = c;
+    fillVarStroke(ox, pts, kind === 'glitter' ? r.map((v) => v * 0.9) : r);
+    if (artGrain(kind)) {
+      ox.globalCompositeOperation = 'destination-out';
+      ox.fillStyle = ox.createPattern(grainTile(), 'repeat')!;
+      ox.fillRect(0, 0, W, H);
+      ox.globalCompositeOperation = 'source-over';
+    }
+    lx.save();
+    lx.globalAlpha = ART_ALPHA[kind];
+    lx.filter = `blur(${Math.max(0.3, g.ew * ART_BLUR[kind])}px)`;
+    lx.drawImage(one, 0, 0);
+    lx.restore();
+    if (ART_SHINE[kind]) {
+      // a wet line catches the light: a thin, lighter streak along its upper side
+      soft(lx, artShineColour(kind, c), pts.map((q) => ({ x: q.x + g.upDir.x * base * 0.35, y: q.y + g.upDir.y * base * 0.35 })), r.map((v) => v * 0.28), Math.max(0.4, base * 0.25), 'source-over', ART_SHINE[kind]);
+    }
+    if (kind === 'glitter') {
+      // sparkles along the line: the same ones every time (seeded by the stroke)
+      let seed = glitterSeed(s);
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      lx.save();
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i], d = Math.hypot(b.x - a.x, b.y - a.y);
+        const n = Math.ceil((d * r[i]) / Math.max(1, base * base * 0.35));
+        for (let k = 0; k < n; k++) {
+          const t = rnd(), ang = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * r[i];
+          const x = a.x + (b.x - a.x) * t + Math.cos(ang) * rr, y = a.y + (b.y - a.y) * t + Math.sin(ang) * rr;
+          const big = rnd();
+          lx.globalAlpha = 0.5 + 0.5 * rnd();
+          lx.fillStyle = big > 0.85 ? '#ffffff' : shade(c, 0.3 + rnd() * 0.5);
+          const sz = Math.max(0.5, base * (big > 0.85 ? 0.32 : 0.16));
+          lx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+        }
+      }
+      lx.restore();
+    }
+  });
+  ctx.save();
+  // drawn wherever the hand goes (the maintainer's call: no clip — the eye outline cut real lid areas)
+  ctx.globalAlpha = art;
+  ctx.filter = 'none';
+  ctx.drawImage(layer, x0, y0);
+  ctx.restore();
+}
+
+/** Draws the hand-painted strokes into a canvas the size of the picture (colour, or white for the eraser). */
+function paintLayer(W: number, H: number, strokes: PaintStroke[], erase: boolean) {
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    if (!!s.e !== erase) continue;
+    const r = Math.max(0.5, s.r * W);
+    ctx.save();
+    ctx.globalAlpha = erase ? 1 : s.o;
+    ctx.strokeStyle = ctx.fillStyle = erase ? '#fff' : s.c;
+    ctx.lineWidth = r * 2;
+    ctx.filter = `blur(${r * 0.45}px)`;
+    ctx.beginPath();
+    if (s.pts.length <= 2) {
+      ctx.arc(s.pts[0] * W, s.pts[1] * H, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      for (let i = 0; i < s.pts.length; i += 2) (i ? ctx.lineTo(s.pts[i] * W, s.pts[i + 1] * H) : ctx.moveTo(s.pts[i] * W, s.pts[i + 1] * H));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  return c;
+}
+
+function strokesBox(strokes: PaintStroke[], W: number, H: number) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of strokes) {
+    const r = s.r * W * 1.6;
+    for (let i = 0; i < s.pts.length; i += 2) {
+      x0 = Math.min(x0, s.pts[i] * W - r);
+      y0 = Math.min(y0, s.pts[i + 1] * H - r);
+      x1 = Math.max(x1, s.pts[i] * W + r);
+      y1 = Math.max(y1, s.pts[i + 1] * H + r);
+    }
+  }
+  x0 = Math.max(0, Math.floor(x0));
+  y0 = Math.max(0, Math.floor(y0));
+  return { x: x0, y: y0, w: Math.max(0, Math.min(W, Math.ceil(x1)) - x0), h: Math.max(0, Math.min(H, Math.ceil(y1)) - y0) };
+}
+
+/**
+ * Applies the makeup to a 2D canvas in place (faces may come from any size of the same picture). Returns the canvas.
+ */
+export function applyMakeup(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams): HTMLCanvasElement {
+  if (!hasMakeup(p)) return canvas;
+  const W = canvas.width, H = canvas.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const faces = facesIn.map((f) => scaleFace(f, W, H));
+  const erasers = p.paintStrokes?.filter((s) => s.e) ?? [];
+  const before = erasers.length ? ctx.getImageData(0, 0, W, H) : null;
+  const lights: [number, number, number][] = [];
+  for (const f of faces) {
+    const fr = faceFrame(f);
+    const m = 0.3 * fr.w;
+    const x = Math.max(0, Math.floor(f.box.x - m)), y = Math.max(0, Math.floor(f.box.y - m));
+    const w = Math.min(W, Math.ceil(f.box.x + f.box.w + m)) - x, h = Math.min(H, Math.ceil(f.box.y + f.box.h + m)) - y;
+    if (w < 4 || h < 4) continue;
+    const id = ctx.getImageData(x, y, w, h);
+    const img = { d: id.data, x, y, w, h };
+    const { light } = makeupFacePixels(img, f, pixelOn(p) ? p : { lips: 0 }, undefined);
+    lights.push(light);
+    if (pixelOn(p)) ctx.putImageData(id, x, y);
+    for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light);
+    // «Dibujar labios» products: the liner engine on the mouth
+    const lipNew = lipArtOn(p) ? p.lipArtStrokes!.filter(isLipArt) : [];
+    if (lipNew.length) drawEyeArt(ctx, mouthGeo(f), lipNew as EyeStroke[], num(p.lipArt ?? 1), (c) => litCss(c, light));
+  }
+  // hand-painted makeup: tinted like the rest (lit by the first face's light), anywhere on the picture
+  const strokes = paintOn(p) ? (p.paintStrokes?.filter((s) => !s.e) ?? []).map((s) => ({ ...s, o: s.o * num(p.paint ?? 1) })) : [];
+  // the drawn lips: from mouth space onto each face, painted like the brush (a pencil line is narrower and denser)
+  if (lipArtOn(p))
+    for (const f of faces) {
+      const mf = mouthFrame(f);
+      for (const ls of p.lipArtStrokes!) {
+        if (isLipArt(ls)) continue;
+        const pts: number[] = [];
+        for (let i = 0; i < ls.pts.length; i += 2) {
+          const q = mf.from(ls.pts[i], ls.pts[i + 1]);
+          pts.push(q.x / W, q.y / H);
+        }
+        strokes.push({ c: ls.c, r: (ls.w * mf.mw) / 2 / W, o: num(p.lipArt ?? 1) * (ls.k === 'line' ? 0.9 : 0.75), pts });
+      }
+    }
+  if (strokes.length) {
+    const box = strokesBox(strokes, W, H);
+    if (box.w > 0 && box.h > 0) {
+      const layer = paintLayer(W, H, strokes, false).getContext('2d')!.getImageData(box.x, box.y, box.w, box.h).data;
+      const id = ctx.getImageData(box.x, box.y, box.w, box.h);
+      const d = id.data, n = box.w * box.h;
+      const lr = new Float32Array(n);
+      for (let i = 0; i < n; i++) lr[i] = lum([d[i * 4] / 255, d[i * 4 + 1] / 255, d[i * 4 + 2] / 255]);
+      boxBlur(lr, box.w, box.h, Math.max(1, Math.round(0.006 * W)));
+      const L = lights[0] ?? [1, 1, 1];
+      const k = 1; // each stroke carries its own opacity
+      const col = [0, 0, 0], C = [0, 0, 0];
+      for (let i = 0; i < n; i++) {
+        const a = layer[i * 4 + 3] / 255;
+        if (a < 0.004) continue;
+        for (let c = 0; c < 3; c++) {
+          col[c] = d[i * 4 + c] / 255;
+          C[c] = clamp01((layer[i * 4 + c] / 255) * L[c]);
+        }
+        pigment(col, lum(col) / Math.max(0.03, lr[i]), C, a * k, 0.7);
+        for (let c = 0; c < 3; c++) d[i * 4 + c] = clamp01(col[c]) * 255;
+      }
+      ctx.putImageData(id, box.x, box.y);
+    }
+  }
+  // eraser: the picture as it was before the makeup where it was rubbed
+  if (before && erasers.length) {
+    const box = strokesBox(erasers, W, H);
+    if (box.w > 0 && box.h > 0) {
+      const mask = paintLayer(W, H, erasers, true).getContext('2d')!.getImageData(box.x, box.y, box.w, box.h).data;
+      const id = ctx.getImageData(box.x, box.y, box.w, box.h);
+      const d = id.data;
+      for (let j = 0; j < box.h; j++)
+        for (let i = 0; i < box.w; i++) {
+          const q = (j * box.w + i) * 4, a = mask[q + 3] / 255;
+          if (a < 0.004) continue;
+          const o = ((box.y + j) * W + box.x + i) * 4;
+          for (let c = 0; c < 3; c++) d[q + c] += (before.data[o + c] - d[q + c]) * a;
+        }
+      ctx.putImageData(id, box.x, box.y);
+    }
+  }
+  return canvas;
+}
+
+// ───────────────────────────── the template eye (style tiles, «Dibujar delineado») ─────────────────────────────
+
+/** Eye space drawn flat on a W × H canvas: u −0.25 … 1.45 across, the lid line a little under the middle. */
+export function templateEye(W: number, H: number): EyeGeo & { toEye: (x: number, y: number) => [number, number] } {
+  const k = W / 1.7, cy = H * 0.66;
+  const X = (u: number) => (u + 0.25) * k, Y = (y: number) => cy - y * k;
+  const n = 25, us = Array.from({ length: n }, (_, i) => i / (n - 1));
+  return {
+    up: us.map((u) => ({ x: X(u), y: Y(tUp(u)) })),
+    lo: us.map((u) => ({ x: X(u), y: Y(tLo(u)) })),
+    brow: us.map((u) => ({ x: X(u), y: Y(0.42 + 0.06 * Math.sin(Math.PI * u)) })),
+    I: { x: X(0), y: Y(0) },
+    O: { x: X(1), y: Y(0) },
+    ax: { x: 1, y: 0 },
+    upDir: { x: 0, y: -1 },
+    ew: k,
+    toEye: (x, y) => [x / k - 0.25, (cy - y) / k],
+  };
+}
+
+/**
+ * Paints the template eye (style tiles, «Dibujar delineado», lens swatches): skin with volume, a soft crease, an eyeball
+ * with its shadow, an iris with fibres and a catch light, a brow drawn hair by hair and fine natural lashes.
+ */
+export function drawTemplateEye(ctx: Ctx, g: EyeGeo, W: number, H: number, opts: { iris?: string; lashes?: boolean; eyeOnly?: boolean } = {}) {
+  const k = g.ew;
+  const path = (pts: Vec[]) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  };
+  // eyeOnly: only the eye itself again (over an eyeshadow preview)
+  if (!opts.eyeOnly) {
+    // skin: warm, lighter in the middle (the brow bone / lid catch the light)
+    const sk = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.5, W * 0.7);
+    sk.addColorStop(0, '#f4d8c6');
+    sk.addColorStop(0.6, '#e9c0a8');
+    sk.addColorStop(1, '#d7a68c');
+    ctx.fillStyle = sk;
+    ctx.fillRect(0, 0, W, H);
+    // crease: a soft shadow following the lid, a bit above it
+    ctx.save();
+  ctx.filter = `blur(${Math.max(1, k * 0.03)}px)`;
+  ctx.strokeStyle = 'rgba(150,90,70,0.35)';
+  ctx.lineWidth = k * 0.05;
+  path(g.up.map((p, i) => ({ x: p.x, y: p.y - k * (0.1 + 0.05 * Math.sin((i / (g.up.length - 1)) * Math.PI)) })));
+  ctx.stroke();
+  // shadow under the lower lid
+  ctx.strokeStyle = 'rgba(150,95,80,0.22)';
+  ctx.lineWidth = k * 0.04;
+  path(g.lo.map((p) => ({ x: p.x, y: p.y + k * 0.05 })));
+  ctx.stroke();
+  ctx.restore();
+  }
+  // eyeball
+  ctx.save();
+  path([...g.up, ...[...g.lo].reverse()]);
+  ctx.closePath();
+  const wb = ctx.createRadialGradient(W * 0.5, H * 0.62, 0, W * 0.5, H * 0.62, k * 0.6);
+  wb.addColorStop(0, '#fbf8f6');
+  wb.addColorStop(0.7, '#ece4e0');
+  wb.addColorStop(1, '#cdbdb6');
+  ctx.fillStyle = wb;
+  ctx.fill();
+  ctx.clip();
+  // iris: dark limbal ring, coloured middle, lighter near the pupil, fibres, pupil, catch lights
+  const c = eyePoint(g, 0.52, 0.03), R = 0.15 * k;
+  const iris = opts.iris ?? '#6b4a35';
+  const ig = ctx.createRadialGradient(c.x, c.y, R * 0.2, c.x, c.y, R);
+  ig.addColorStop(0, iris);
+  ig.addColorStop(0.35, iris);
+  ig.addColorStop(0.85, iris);
+  ig.addColorStop(1, '#1d140f');
+  ctx.fillStyle = ig;
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, R * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = Math.max(0.5, k * 0.004);
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    ctx.strokeStyle = i % 2 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.14)';
+    ctx.beginPath();
+    ctx.moveTo(c.x + Math.cos(a) * R * 0.35, c.y + Math.sin(a) * R * 0.35);
+    ctx.lineTo(c.x + Math.cos(a) * R * 0.92, c.y + Math.sin(a) * R * 0.92);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#0d0907';
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, R * 0.36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.ellipse(c.x - R * 0.35, c.y - R * 0.38, R * 0.16, R * 0.11, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.beginPath();
+  ctx.arc(c.x + R * 0.3, c.y + R * 0.3, R * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+  // the upper lid's shadow on the eyeball
+  const top = ctx.createLinearGradient(0, c.y - R * 1.3, 0, c.y);
+  top.addColorStop(0, 'rgba(60,30,20,0.45)');
+  top.addColorStop(1, 'rgba(60,30,20,0)');
+  ctx.fillStyle = top;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+  // lid line and waterline
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(70,35,28,0.75)';
+  ctx.lineWidth = Math.max(1, k * 0.012);
+  path(g.up);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(190,120,110,0.6)';
+  ctx.lineWidth = Math.max(1, k * 0.008);
+  path(g.lo);
+  ctx.stroke();
+  ctx.restore();
+  if (opts.eyeOnly) return;
+  // brow, hair by hair
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 90; i++) {
+    const u = 0.02 + rnd() * 0.96;
+    const p = along(g.brow, g, u);
+    const thick = Math.sin(Math.PI * Math.min(1, u * 1.1)) * 0.035 + 0.01;
+    const y = p.y + (rnd() - 0.5) * thick * k * 2;
+    const len = k * (0.05 + rnd() * 0.04);
+    const a = -Math.PI / 2 + (u < 0.25 ? 0.15 : 0.95 + u * 0.4); // inner hairs stand up, the rest lie towards the tail
+    ctx.strokeStyle = `rgba(${90 + Math.floor(rnd() * 30)},${60 + Math.floor(rnd() * 20)},${45},${0.45 + rnd() * 0.4})`;
+    ctx.lineWidth = Math.max(0.6, k * 0.006);
+    ctx.beginPath();
+    ctx.moveTo(p.x, y);
+    ctx.lineTo(p.x + Math.cos(a) * len, y + Math.sin(a) * len * 0.6);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // fine natural lashes (left out when a lash style is being shown)
+  if (opts.lashes !== false) drawEyeVectors(ctx, g, { lashes: 0.8, lashStyle: 'natural', lashColor: '#1f1410' });
+}
+
+// ───────────────────────────── looks ─────────────────────────────
+
+export type LookCategory = 'day' | 'glam' | 'trend' | 'night' | 'bold';
+export const LOOK_CATEGORIES: [LookCategory, string][] = [['day', 'Diario'], ['glam', 'Glam'], ['trend', 'Tendencias'], ['night', 'Noche'], ['bold', 'Atrevidos']];
+
+export interface MakeupLook {
+  id: string;
+  label: string;
+  cat: LookCategory;
+  /** a colour for the tile until its picture is ready */
+  dot: string;
+  p: MakeupParams;
+}
+
+const BROWN = '#3b2416';
+/** Real, well-known makeup styles, each with all its products tuned (amounts are at 100 % of the look's slider). */
+export const MAKEUP_LOOKS: MakeupLook[] = [
+  // ── Diario
+  { id: 'natural', label: 'Natural', cat: 'day', dot: '#d7a08e', p: { foundation: 0.35, concealer: 0.35, blush: 0.2, blushColor: '#e3958a', lips: 0.35, lipsColor: '#c97c78', lipFinish: 'satin', lashes: 0.5, lashStyle: 'natural', shadow: 0.25, shadowColor: '#b08470', shadowStyle: 'wash', highlight: 0.2 } },
+  { id: 'bare', label: 'Sin maquillaje', cat: 'day', dot: '#e2b5a5', p: { foundation: 0.3, concealer: 0.4, brows: 0.2, blush: 0.15, blushColor: '#e8a39a', lips: 0.25, lipsColor: '#c98a82', lipFinish: 'satin', lashes: 0.35, lashStyle: 'natural' } },
+  { id: 'clean', label: 'Clean girl', cat: 'day', dot: '#e7a597', p: { foundation: 0.35, concealer: 0.35, highlight: 0.45, highlightColor: '#fff3e3', blush: 0.3, blushColor: '#e89a8f', brows: 0.35, lips: 0.4, lipsColor: '#c98478', lipFinish: 'gloss', lashes: 0.45, lashStyle: 'natural' } },
+  { id: 'fresh', label: 'Fresco', cat: 'day', dot: '#f4a6a0', p: { foundation: 0.25, concealer: 0.3, highlight: 0.35, blush: 0.3, blushColor: '#f19a9a', lips: 0.45, lipsColor: '#e8949a', lipFinish: 'gloss', lashes: 0.5, lashStyle: 'natural', shadow: 0.2, shadowColor: '#e7a9a0', shadowStyle: 'wash' } },
+  { id: 'office', label: 'Oficina', cat: 'day', dot: '#b8746a', p: { foundation: 0.45, concealer: 0.45, contour: 0.25, shadow: 0.35, shadowColor: '#a57a64', shadowStyle: 'lid', liner: 0.5, linerStyle: 'thin', linerColor: BROWN, lashes: 0.55, lashStyle: 'natural', lips: 0.5, lipsColor: '#b8746a', lipFinish: 'satin', blush: 0.2, blushColor: '#d98c80' } },
+  { id: 'nude', label: 'Nude', cat: 'day', dot: '#d6a38c', p: { foundation: 0.4, concealer: 0.4, contour: 0.3, highlight: 0.25, shadow: 0.35, shadowColor: '#a57a64', shadowStyle: 'lid', liner: 0.5, linerStyle: 'thin', linerColor: BROWN, lashes: 0.6, lashStyle: 'natural', lips: 0.6, lipsColor: '#c08a77', lipFinish: 'matte', blush: 0.15, blushColor: '#d6a38c' } },
+  { id: 'peach', label: 'Melocotón', cat: 'day', dot: '#f0a07a', p: { foundation: 0.35, concealer: 0.3, shadow: 0.4, shadowColor: '#e3a07a', shadowStyle: 'wash', blush: 0.4, blushColor: '#f0a07a', lips: 0.5, lipsColor: '#e08a6a', lipFinish: 'satin', highlight: 0.3, highlightColor: '#ffe3b3', lashes: 0.5, lashStyle: 'natural' } },
+  // ── Glam
+  { id: 'softglam', label: 'Glam suave', cat: 'glam', dot: '#b5736b', p: { foundation: 0.5, concealer: 0.45, contour: 0.35, highlight: 0.4, shadow: 0.5, shadowColor: '#9a6a55', shadowStyle: 'gradient', liner: 0.6, linerStyle: 'wing', linerColor: BROWN, lashes: 0.7, lashStyle: 'volume', lips: 0.55, lipsColor: '#b5736b', lipFinish: 'satin', blush: 0.3, blushColor: '#d98880' } },
+  { id: 'glam', label: 'Glam', cat: 'glam', dot: '#9f1239', p: { foundation: 0.5, concealer: 0.45, contour: 0.45, highlight: 0.5, blush: 0.25, blushColor: '#d9737a', shadow: 0.6, shadowColor: '#7a4a3a', shadowStyle: 'gradient', liner: 0.9, linerStyle: 'cat', lashes: 0.85, lashStyle: 'false', lips: 0.8, lipsColor: '#9f1239', lipFinish: 'satin', lipLiner: 0.4, shimmer: 0.25 } },
+  { id: 'hollywood', label: 'Hollywood clásico', cat: 'glam', dot: '#b0122f', p: { foundation: 0.55, concealer: 0.45, highlight: 0.35, blush: 0.25, blushColor: '#d9737a', shadow: 0.25, shadowColor: '#c9a48f', shadowStyle: 'wash', liner: 0.95, linerStyle: 'cat', lashes: 0.8, lashStyle: 'long', lips: 0.9, lipsColor: '#b0122f', lipFinish: 'satin', lipLiner: 0.4 } },
+  { id: 'redcarpet', label: 'Alfombra roja', cat: 'glam', dot: '#7a1030', p: { foundation: 0.55, concealer: 0.45, contour: 0.45, highlight: 0.55, highlightColor: '#ffe9c2', blush: 0.25, blushColor: '#d98080', shadow: 0.55, shadowColor: '#7a4a3a', shadowStyle: 'outer', liner: 0.85, linerStyle: 'wing', lashes: 0.9, lashStyle: 'false', lips: 0.75, lipsColor: '#9f1239', lipFinish: 'satin', lipLiner: 0.4, shimmer: 0.2, shimmerColor: '#ffd27a' } },
+  { id: 'bridal', label: 'Novia', cat: 'glam', dot: '#eaa0a0', p: { foundation: 0.45, concealer: 0.45, highlight: 0.45, highlightColor: '#fff1e0', shadow: 0.35, shadowColor: '#c9a090', shadowStyle: 'gradient', shimmer: 0.2, liner: 0.45, linerStyle: 'thin', linerColor: BROWN, lashes: 0.7, lashStyle: 'volume', lips: 0.5, lipsColor: '#d08a86', lipFinish: 'satin', blush: 0.3, blushColor: '#eaa0a0' } },
+  { id: 'bronze', label: 'Bronceado', cat: 'glam', dot: '#b45309', p: { foundation: 0.45, foundationColor: '#c8956f', contour: 0.55, highlight: 0.45, highlightColor: '#ffd59a', blush: 0.3, blushColor: '#d98060', shadow: 0.55, shadowColor: '#9a5a2a', shadowStyle: 'gradient', liner: 0.6, linerStyle: 'classic', linerColor: BROWN, lashes: 0.7, lashStyle: 'volume', lips: 0.55, lipsColor: '#a8553a', lipFinish: 'satin', shimmer: 0.3, shimmerColor: '#ffd27a' } },
+  // ── Tendencias
+  { id: 'latte', label: 'Latte', cat: 'trend', dot: '#9a5a45', p: { foundation: 0.4, contour: 0.5, contourColor: '#6e4b3a', highlight: 0.3, highlightColor: '#ffd59a', blush: 0.25, blushColor: '#c07a60', shadow: 0.55, shadowColor: '#8a5a3a', shadowStyle: 'gradient', liner: 0.6, linerStyle: 'smudge', linerColor: BROWN, lashes: 0.6, lashStyle: 'volume', lips: 0.6, lipsColor: '#9a5a45', lipFinish: 'matte', lipLiner: 0.45 } },
+  { id: 'douyin', label: 'Douyin', cat: 'trend', dot: '#e0356a', p: { foundation: 0.45, concealer: 0.4, highlight: 0.45, shadow: 0.4, shadowColor: '#e89aa0', shadowStyle: 'lid', shimmer: 0.35, shimmerColor: '#ffd1e8', liner: 0.55, linerStyle: 'puppy', linerColor: '#4a2a22', lashes: 0.75, lashStyle: 'doll', blush: 0.5, blushColor: '#f48aa0', lips: 0.6, lipsColor: '#e0356a', lipFinish: 'gloss' } },
+  { id: 'korean', label: 'Coreano', cat: 'trend', dot: '#f9a8d4', p: { foundation: 0.4, concealer: 0.35, highlight: 0.4, blush: 0.35, blushColor: '#f9a8b8', shadow: 0.35, shadowColor: '#e8a0a0', shadowStyle: 'lid', liner: 0.5, linerStyle: 'puppy', linerColor: '#5a3a2a', lashes: 0.6, lashStyle: 'doll', lips: 0.6, lipsColor: '#e11d48', lipFinish: 'gloss', shimmer: 0.2 } },
+  { id: 'glass', label: 'Glass skin', cat: 'trend', dot: '#f4c6c0', p: { foundation: 0.3, concealer: 0.3, highlight: 0.6, highlightColor: '#fff8f0', blush: 0.3, blushColor: '#f4a6a8', lips: 0.45, lipsColor: '#e8949a', lipFinish: 'gloss', lashes: 0.4, lashStyle: 'natural', brows: 0.2 } },
+  { id: 'y2k', label: 'Y2K', cat: 'trend', dot: '#bfdbfe', p: { foundation: 0.35, shadow: 0.45, shadowColor: '#a8c8f0', shadowStyle: 'wash', shimmer: 0.5, shimmerColor: '#e5e7eb', liner: 0.4, linerStyle: 'thin', lashes: 0.6, lashStyle: 'volume', lips: 0.55, lipsColor: '#f4a6c0', lipFinish: 'gloss', highlight: 0.45, highlightColor: '#f5e1ff', blush: 0.25, blushColor: '#f9a8d4' } },
+  { id: 'nineties', label: 'Años 90', cat: 'trend', dot: '#8e5a4a', p: { foundation: 0.45, contour: 0.45, brows: 0.35, shadow: 0.45, shadowColor: '#8a6a55', shadowStyle: 'lid', liner: 0.5, linerStyle: 'smudge', linerColor: BROWN, lashes: 0.55, lashStyle: 'natural', lips: 0.7, lipsColor: '#8e5a4a', lipFinish: 'matte', lipLiner: 0.7 } },
+  { id: 'sixties', label: 'Años 60', cat: 'trend', dot: '#e8a3a0', p: { foundation: 0.45, concealer: 0.4, shadow: 0.3, shadowColor: '#c9a48f', shadowStyle: 'wash', liner: 0.95, linerStyle: 'graphic', lashes: 0.95, lashStyle: 'doll', lips: 0.55, lipsColor: '#e8a3a0', lipFinish: 'satin', blush: 0.2, blushColor: '#e8a3a0' } },
+  { id: 'egirl', label: 'E-girl', cat: 'trend', dot: '#f472b6', p: { foundation: 0.4, liner: 0.9, linerStyle: 'wing', lashes: 0.7, lashStyle: 'long', blush: 0.55, blushColor: '#f472b6', lips: 0.6, lipsColor: '#c0466b', lipFinish: 'matte', shadow: 0.35, shadowColor: '#e48aa8', shadowStyle: 'outer' } },
+  { id: 'sunkissed', label: 'Besada por el sol', cat: 'trend', dot: '#f08a6a', p: { foundation: 0.35, contour: 0.3, highlight: 0.5, highlightColor: '#ffd59a', blush: 0.45, blushColor: '#f08a6a', shadow: 0.35, shadowColor: '#d9946a', shadowStyle: 'wash', shimmer: 0.2, shimmerColor: '#ffd27a', lips: 0.45, lipsColor: '#d07a5a', lipFinish: 'gloss', lashes: 0.5, lashStyle: 'natural' } },
+  { id: 'rose', label: 'Rosado', cat: 'trend', dot: '#db2777', p: { foundation: 0.3, highlight: 0.3, blush: 0.35, blushColor: '#f472b6', shadow: 0.45, shadowColor: '#c45b8a', shadowStyle: 'gradient', liner: 0.6, linerStyle: 'thin', lashes: 0.6, lashStyle: 'volume', lips: 0.6, lipsColor: '#db2777', lipFinish: 'satin', shimmer: 0.3, shimmerColor: '#ffd1e8' } },
+  { id: 'doll', label: 'Muñeca', cat: 'trend', dot: '#fb7185', p: { foundation: 0.35, concealer: 0.35, highlight: 0.35, blush: 0.45, blushColor: '#fda4af', shadow: 0.35, shadowColor: '#f0a3a8', shadowStyle: 'lid', liner: 0.5, linerStyle: 'both', linerColor: '#4a2a22', lashes: 0.9, lashStyle: 'doll', lips: 0.55, lipsColor: '#fb7185', lipFinish: 'gloss', lenses: 0.35, lensColor: '#8a6a4a' } },
+  // ── Noche
+  { id: 'smoky', label: 'Ahumado', cat: 'night', dot: '#3f3f46', p: { foundation: 0.4, concealer: 0.4, contour: 0.3, blush: 0.15, shadow: 0.75, shadowColor: '#3f3f46', shadowStyle: 'smoky', liner: 0.8, linerStyle: 'smudge', lashes: 0.8, lashStyle: 'volume', lips: 0.45, lipsColor: '#b98b82', lipFinish: 'matte' } },
+  { id: 'brownsmoky', label: 'Ahumado marrón', cat: 'night', dot: '#5a3a2a', p: { foundation: 0.45, concealer: 0.4, contour: 0.35, shadow: 0.7, shadowColor: '#5a3a2a', shadowStyle: 'smoky', liner: 0.75, linerStyle: 'smudge', linerColor: '#2a1a12', lashes: 0.8, lashStyle: 'volume', lips: 0.5, lipsColor: '#a8705f', lipFinish: 'satin', blush: 0.2, blushColor: '#c98070' } },
+  { id: 'night', label: 'Noche', cat: 'night', dot: '#5b1a2a', p: { foundation: 0.45, contour: 0.4, highlight: 0.4, blush: 0.2, blushColor: '#c0607a', shadow: 0.65, shadowColor: '#5b2a4a', shadowStyle: 'outer', liner: 0.9, linerStyle: 'wing', lashes: 0.85, lashStyle: 'long', lips: 0.85, lipsColor: '#5b1a2a', lipFinish: 'matte', lipLiner: 0.5 } },
+  { id: 'berry', label: 'Berry', cat: 'night', dot: '#6b1a3a', p: { foundation: 0.5, contour: 0.35, blush: 0.25, blushColor: '#c0607a', shadow: 0.45, shadowColor: '#6b2a4a', shadowStyle: 'outer', liner: 0.7, linerStyle: 'classic', lashes: 0.8, lashStyle: 'volume', lips: 0.85, lipsColor: '#6b1a3a', lipFinish: 'satin', lipLiner: 0.5 } },
+  { id: 'party', label: 'Fiesta', cat: 'night', dot: '#7c3aed', p: { foundation: 0.4, highlight: 0.5, blush: 0.25, blushColor: '#e879a8', shadow: 0.7, shadowColor: '#6d28d9', shadowStyle: 'outer', liner: 0.8, linerStyle: 'graphic', linerColor: '#1e1b4b', lashes: 0.8, lashStyle: 'long', lips: 0.7, lipsColor: '#b4325a', lipFinish: 'gloss', shimmer: 0.6, shimmerColor: '#e9d5ff', lenses: 0.3, lensColor: '#7c6bc4' } },
+  { id: 'retro', label: 'Pin-up', cat: 'night', dot: '#be123c', p: { foundation: 0.55, concealer: 0.4, blush: 0.25, blushColor: '#e8767c', liner: 1, linerStyle: 'cat', lashes: 0.8, lashStyle: 'false', lips: 0.9, lipsColor: '#be123c', lipFinish: 'matte', lipLiner: 0.5, shadow: 0.2, shadowColor: '#c9a48f', shadowStyle: 'wash' } },
+  // ── Atrevidos
+  { id: 'goth', label: 'Gótico', cat: 'bold', dot: '#1a0d12', p: { foundation: 0.6, foundationColor: '#ecc8b0', concealer: 0.4, contour: 0.45, shadow: 0.8, shadowColor: '#111111', shadowStyle: 'smoky', liner: 1, linerStyle: 'thick', lashes: 0.8, lashStyle: 'long', lips: 0.9, lipsColor: '#1a0d12', lipFinish: 'matte', lipLiner: 0.4 } },
+  { id: 'blueliner', label: 'Delineado azul', cat: 'bold', dot: '#2563eb', p: { foundation: 0.4, concealer: 0.4, blush: 0.2, liner: 0.95, linerStyle: 'graphic', linerColor: '#2563eb', lashes: 0.7, lashStyle: 'long', lips: 0.5, lipsColor: '#c98a82', lipFinish: 'satin' } },
+  { id: 'sunset', label: 'Atardecer', cat: 'bold', dot: '#ea580c', p: { foundation: 0.4, highlight: 0.4, highlightColor: '#ffd59a', blush: 0.35, blushColor: '#f08a6a', shadow: 0.7, shadowColor: '#ea580c', shadowStyle: 'gradient', shimmer: 0.35, shimmerColor: '#ffd27a', liner: 0.6, linerStyle: 'wing', lashes: 0.75, lashStyle: 'volume', lips: 0.55, lipsColor: '#c2410c', lipFinish: 'satin' } },
+  { id: 'festival', label: 'Festival', cat: 'bold', dot: '#db2777', p: { foundation: 0.35, highlight: 0.5, highlightColor: '#f5e1ff', shadow: 0.55, shadowColor: '#7c3aed', shadowStyle: 'outer', shimmer: 0.8, shimmerColor: '#e9d5ff', liner: 0.7, linerStyle: 'graphic', linerColor: '#db2777', lashes: 0.7, lashStyle: 'long', lips: 0.6, lipsColor: '#db2777', lipFinish: 'gloss' } },
+  { id: 'emerald', label: 'Esmeralda', cat: 'bold', dot: '#0f766e', p: { foundation: 0.4, concealer: 0.35, shadow: 0.6, shadowColor: '#0f766e', shadowStyle: 'gradient', shimmer: 0.3, shimmerColor: '#d4af37', liner: 0.7, linerStyle: 'wing', lashes: 0.75, lashStyle: 'volume', lips: 0.55, lipsColor: '#b4325a', lipFinish: 'satin', blush: 0.2, blushColor: '#d98880' } },
+];
+
+/** Ready-made lip styles (colour + texture + liner + edge), shown on her own lips in Labios › Estilos. */
+export const LIP_STYLES: { id: string; label: string; p: MakeupParams }[] = [
+  { id: 'classic-red', label: 'Rojo clásico', p: { lips: 0.9, lipsColor: '#be123c', lipFinish: 'satin', lipLiner: 0.4, lipLinerStyle: 'defined' } },
+  { id: 'matte-red', label: 'Rojo mate', p: { lips: 0.9, lipsColor: '#9f1239', lipFinish: 'matte', lipLiner: 0.5, lipLinerStyle: 'defined' } },
+  { id: 'everyday-nude', label: 'Nude diario', p: { lips: 0.6, lipsColor: '#c08a77', lipFinish: 'satin' } },
+  { id: 'nude-90s', label: 'Nude años 90', p: { lips: 0.7, lipsColor: '#a8705f', lipFinish: 'matte', lipLiner: 0.75, lipLinerStyle: 'defined', lipLinerColor: '#6b2f2a', lipLinerWidth: 0.5 } },
+  { id: 'pink-gloss', label: 'Rosa gloss', p: { lips: 0.6, lipsColor: '#f472b6', lipFinish: 'gloss' } },
+  { id: 'baby-pink', label: 'Rosa bebé', p: { lips: 0.55, lipsColor: '#f9a8d4', lipFinish: 'satin' } },
+  { id: 'korean', label: 'Coreano', p: { lips: 0.35, lipsColor: '#e0356a', lipFinish: 'satin', lipLiner: 0.9, lipLinerStyle: 'korean', lipLinerWidth: 0.6 } },
+  { id: 'berry-ombre', label: 'Degradado frambuesa', p: { lips: 0.7, lipsColor: '#b4325a', lipFinish: 'satin', lipLiner: 0.8, lipLinerStyle: 'ombre', lipLinerColor: '#4a1030', lipLinerWidth: 0.55 } },
+  { id: 'wine', label: 'Vino mate', p: { lips: 0.9, lipsColor: '#5b1a2a', lipFinish: 'matte', lipLiner: 0.5, lipLinerStyle: 'defined' } },
+  { id: 'summer-coral', label: 'Coral verano', p: { lips: 0.6, lipsColor: '#fb7d6b', lipFinish: 'gloss' } },
+  { id: 'terracotta', label: 'Terracota', p: { lips: 0.7, lipsColor: '#c2410c', lipFinish: 'matte' } },
+  { id: 'chocolate', label: 'Chocolate', p: { lips: 0.8, lipsColor: '#6e3b2a', lipFinish: 'matte', lipLiner: 0.6, lipLinerStyle: 'defined', lipLinerColor: '#3b1a14' } },
+  { id: 'fuller', label: 'Labios llenos', p: { lips: 0.6, lipsColor: '#c98478', lipFinish: 'gloss', lipSpread: 0.6, lipLiner: 0.6, lipLinerStyle: 'overline', lipLinerColor: '#8b4a3c' } },
+  { id: 'stain', label: 'Tinte de fresa', p: { lips: 0.3, lipsColor: '#e11d48', lipFinish: 'satin', lipLiner: 0.75, lipLinerStyle: 'korean', lipLinerWidth: 0.4 } },
+  { id: 'clear-gloss', label: 'Brillo transparente', p: { lips: 0.25, lipsColor: '#e8949a', lipFinish: 'gloss' } },
+  // wearable everyday / evening looks
+  { id: 'mlbb', label: 'Tus labios, mejor', p: { lips: 0.45, lipsColor: '#c98478', lipFinish: 'satin', lipLiner: 0.35, lipLinerStyle: 'soft', lipLinerColor: '#a8705f' } },
+  { id: 'rosy-nude', label: 'Nude rosado', p: { lips: 0.6, lipsColor: '#d6a38c', lipFinish: 'satin', lipLiner: 0.4, lipLinerStyle: 'defined', lipLinerColor: '#b8746a' } },
+  { id: 'peach-nude', label: 'Nude melocotón', p: { lips: 0.6, lipsColor: '#e3b5a4', lipFinish: 'gloss' } },
+  { id: 'glazed', label: 'Glaseado', p: { lips: 0.45, lipsColor: '#d4a08a', lipFinish: 'gloss', lipLiner: 0.45, lipLinerStyle: 'soft', lipLinerColor: '#9a5a45' } },
+  { id: 'latte-liner', label: 'Latte perfilado', p: { lips: 0.55, lipsColor: '#c08a77', lipFinish: 'gloss', lipLiner: 0.7, lipLinerStyle: 'ombre', lipLinerColor: '#6e3b2a', lipLinerWidth: 0.45 } },
+  { id: 'cinnamon', label: 'Canela', p: { lips: 0.7, lipsColor: '#b8746a', lipFinish: 'matte', lipLiner: 0.45, lipLinerStyle: 'defined', lipLinerColor: '#8b4a3c' } },
+  { id: 'dusty-rose', label: 'Rosa empolvado', p: { lips: 0.65, lipsColor: '#d9737a', lipFinish: 'matte', lipLiner: 0.35, lipLinerStyle: 'soft' } },
+  { id: 'mauve', label: 'Malva', p: { lips: 0.65, lipsColor: '#8e4b6b', lipFinish: 'satin', lipLiner: 0.35, lipLinerStyle: 'defined' } },
+  { id: 'everyday-pink', label: 'Rosa de diario', p: { lips: 0.55, lipsColor: '#e8949a', lipFinish: 'satin' } },
+  { id: 'soft-coral', label: 'Coral suave', p: { lips: 0.5, lipsColor: '#f0705a', lipFinish: 'satin' } },
+  { id: 'cherry-gloss', label: 'Cereza gloss', p: { lips: 0.75, lipsColor: '#be123c', lipFinish: 'gloss' } },
+  { id: 'brick', label: 'Rojo ladrillo', p: { lips: 0.8, lipsColor: '#a3162b', lipFinish: 'matte', lipLiner: 0.4, lipLinerStyle: 'defined', lipLinerColor: '#5c1a1b' } },
+  { id: 'orange-red', label: 'Rojo anaranjado', p: { lips: 0.85, lipsColor: '#dc2626', lipFinish: 'satin', lipLiner: 0.35, lipLinerStyle: 'defined' } },
+  { id: 'raspberry', label: 'Frambuesa', p: { lips: 0.75, lipsColor: '#e0356a', lipFinish: 'satin', lipLiner: 0.35, lipLinerStyle: 'defined' } },
+  { id: 'berry-stain', label: 'Tinte frambuesa', p: { lips: 0.3, lipsColor: '#9d2a52', lipFinish: 'satin', lipLiner: 0.7, lipLinerStyle: 'korean', lipLinerWidth: 0.45 } },
+  { id: 'caramel-gloss', label: 'Caramelo gloss', p: { lips: 0.6, lipsColor: '#a8705f', lipFinish: 'gloss' } },
+  { id: 'brownie', label: 'Brownie mate', p: { lips: 0.8, lipsColor: '#5a2e22', lipFinish: 'matte', lipLiner: 0.5, lipLinerStyle: 'defined', lipLinerColor: '#3b1a14' } },
+  { id: 'evening-berry', label: 'Frambuesa de noche', p: { lips: 0.85, lipsColor: '#7a2048', lipFinish: 'satin', lipLiner: 0.55, lipLinerStyle: 'defined', lipLinerColor: '#4a1030' } },
+  { id: 'red-black-ombre', label: 'Rojo y negro', p: { lips: 0.8, lipsColor: '#be123c', lipFinish: 'satin', lipLiner: 0.8, lipLinerStyle: 'ombre', lipLinerColor: '#111111', lipLinerWidth: 0.6 } },
+  { id: 'plum', label: 'Ciruela', p: { lips: 0.8, lipsColor: '#6b21a8', lipFinish: 'satin', lipLiner: 0.4, lipLinerStyle: 'soft' } },
+  { id: 'goth', label: 'Gótico', p: { lips: 0.9, lipsColor: '#111111', lipFinish: 'matte', lipLiner: 0.5, lipLinerStyle: 'defined' } },
+];
+/** What a lip style sets (cleared first, so styles don't mix). */
+export const LIP_KEYS = ['lips', 'lipsColor', 'lipFinish', 'lipLiner', 'lipLinerStyle', 'lipLinerColor', 'lipLinerWidth', 'lipSpread'] as const;
+
+export interface ProductStyle {
+  id: string;
+  label: string;
+  p: MakeupParams;
+}
+export interface ProductStyles {
+  /** the product's amount key (the «Intensidad» slider) */
+  amount: keyof MakeupParams;
+  /** what a style sets (cleared first, so styles don't mix) */
+  keys: readonly (keyof MakeupParams)[];
+  styles: ProductStyle[];
+}
+const ps = (id: string, label: string, p: MakeupParams): ProductStyle => ({ id, label, p });
+
+/** Ready-made styles per product («Estilos | Personalizar»), shown on her own face / eye / lips. */
+export const PRODUCT_STYLES: Partial<Record<string, ProductStyles>> = {
+  lips: { amount: 'lips', keys: LIP_KEYS, styles: LIP_STYLES },
+  foundation: {
+    amount: 'foundation',
+    keys: ['foundation', 'foundationColor'],
+    styles: [
+      ps('skin-tint', 'Tinte de piel', { foundation: 0.3, foundationColor: '' }),
+      ps('natural', 'Natural', { foundation: 0.5, foundationColor: '' }),
+      ps('satin', 'Satinada', { foundation: 0.65, foundationColor: '' }),
+      ps('full', 'Cobertura total', { foundation: 0.9, foundationColor: '' }),
+      ps('porcelain', 'Porcelana', { foundation: 0.6, foundationColor: '#f3d9c8' }),
+      ps('light', 'Clara', { foundation: 0.55, foundationColor: '#ecc8b0' }),
+      ps('beige', 'Beige', { foundation: 0.55, foundationColor: '#e0b393' }),
+      ps('golden', 'Dorada', { foundation: 0.55, foundationColor: '#d4a17e' }),
+      ps('tan', 'Bronceada', { foundation: 0.55, foundationColor: '#c48a65' }),
+      ps('caramel', 'Caramelo', { foundation: 0.55, foundationColor: '#a8704e' }),
+      ps('cocoa', 'Cacao', { foundation: 0.55, foundationColor: '#8a5639' }),
+      ps('espresso', 'Café', { foundation: 0.55, foundationColor: '#6b3f28' }),
+    ],
+  },
+  concealer: {
+    amount: 'concealer',
+    keys: ['concealer'],
+    styles: [
+      ps('light', 'Ligero', { concealer: 0.3 }),
+      ps('natural', 'Natural', { concealer: 0.5 }),
+      ps('bright', 'Ojos descansados', { concealer: 0.75 }),
+      ps('full', 'Cobertura total', { concealer: 1 }),
+    ],
+  },
+  contour: {
+    amount: 'contour',
+    keys: ['contour', 'contourColor'],
+    styles: [
+      ps('soft', 'Suave', { contour: 0.3, contourColor: '#a88b7a' }),
+      ps('natural', 'Natural', { contour: 0.45, contourColor: '#8f7468' }),
+      ps('sculpted', 'Esculpido', { contour: 0.7, contourColor: '#7d5a4b' }),
+      ps('cool', 'Frío', { contour: 0.5, contourColor: '#7a6158' }),
+      ps('bronzer', 'Bronceado', { contour: 0.5, contourColor: '#b08a70' }),
+      ps('warm', 'Cálido', { contour: 0.5, contourColor: '#8b6a58' }),
+      ps('deep', 'Intenso', { contour: 0.6, contourColor: '#5c3d30' }),
+      ps('dramatic', 'Dramático', { contour: 0.85, contourColor: '#4a3128' }),
+    ],
+  },
+  highlight: {
+    amount: 'highlight',
+    keys: ['highlight', 'highlightColor'],
+    styles: [
+      ps('dewy', 'Piel jugosa', { highlight: 0.35, highlightColor: '#fff8f0' }),
+      ps('champagne', 'Champán', { highlight: 0.55, highlightColor: '#f7e7ce' }),
+      ps('pearl', 'Perla', { highlight: 0.55, highlightColor: '#fff8f0' }),
+      ps('gold', 'Dorado', { highlight: 0.6, highlightColor: '#ffd98a' }),
+      ps('rose-gold', 'Oro rosa', { highlight: 0.55, highlightColor: '#f4c2b0' }),
+      ps('pink', 'Rosado', { highlight: 0.5, highlightColor: '#ffd1dc' }),
+      ps('icy', 'Helado', { highlight: 0.55, highlightColor: '#eaf4ff' }),
+      ps('bronze', 'Bronce', { highlight: 0.55, highlightColor: '#e0a96d' }),
+      ps('glass', 'Piel de cristal', { highlight: 0.8, highlightColor: '#f0e6ff' }),
+      ps('blinding', 'Brillo total', { highlight: 1, highlightColor: '#f7e7ce' }),
+    ],
+  },
+  blush: {
+    amount: 'blush',
+    keys: ['blush', 'blushColor'],
+    styles: [
+      ps('flush', 'Rubor natural', { blush: 0.3, blushColor: '#e8767c' }),
+      ps('soft-pink', 'Rosa suave', { blush: 0.35, blushColor: '#f19a9a' }),
+      ps('peach', 'Melocotón', { blush: 0.4, blushColor: '#fdba74' }),
+      ps('coral', 'Coral', { blush: 0.4, blushColor: '#fb923c' }),
+      ps('baby', 'Rosa bebé', { blush: 0.4, blushColor: '#f9a8d4' }),
+      ps('doll', 'Muñeca', { blush: 0.6, blushColor: '#ff8fab' }),
+      ps('berry', 'Frambuesa', { blush: 0.45, blushColor: '#e11d48' }),
+      ps('terracotta', 'Terracota', { blush: 0.45, blushColor: '#d97757' }),
+      ps('sunkissed', 'Besada por el sol', { blush: 0.4, blushColor: '#b9785f' }),
+      ps('lilac', 'Lila', { blush: 0.35, blushColor: '#c084fc' }),
+    ],
+  },
+  shadow: {
+    amount: 'shadow',
+    keys: ['shadow', 'shadowColor', 'shadowStyle'],
+    styles: [
+      ps('nude-wash', 'Nude', { shadow: 0.4, shadowColor: '#c9a48f', shadowStyle: 'wash' }),
+      ps('soft-brown', 'Marrón suave', { shadow: 0.5, shadowColor: '#a57a64', shadowStyle: 'gradient' }),
+      ps('rose', 'Rosado', { shadow: 0.5, shadowColor: '#e7a9a0', shadowStyle: 'lid' }),
+      ps('bronze', 'Bronce', { shadow: 0.6, shadowColor: '#9a5a2a', shadowStyle: 'gradient' }),
+      ps('gold', 'Dorado', { shadow: 0.55, shadowColor: '#d4af37', shadowStyle: 'lid' }),
+      ps('mauve', 'Malva', { shadow: 0.55, shadowColor: '#8b5e83', shadowStyle: 'outer' }),
+      ps('smoky-brown', 'Ahumado marrón', { shadow: 0.7, shadowColor: '#7a4a3a', shadowStyle: 'smoky' }),
+      ps('smoky-black', 'Ahumado negro', { shadow: 0.8, shadowColor: '#111111', shadowStyle: 'smoky' }),
+      ps('plum', 'Ciruela', { shadow: 0.65, shadowColor: '#5b2a4a', shadowStyle: 'outer' }),
+      ps('purple', 'Violeta', { shadow: 0.6, shadowColor: '#6d28d9', shadowStyle: 'gradient' }),
+      ps('navy', 'Azul noche', { shadow: 0.6, shadowColor: '#1e3a8a', shadowStyle: 'smoky' }),
+      ps('emerald', 'Esmeralda', { shadow: 0.6, shadowColor: '#0f766e', shadowStyle: 'gradient' }),
+      ps('olive', 'Oliva', { shadow: 0.55, shadowColor: '#4d7c0f', shadowStyle: 'outer' }),
+      ps('pink-pop', 'Rosa intenso', { shadow: 0.6, shadowColor: '#c45b8a', shadowStyle: 'lid' }),
+    ],
+  },
+  liner: {
+    amount: 'liner',
+    keys: ['liner', 'linerColor', 'linerStyle'],
+    styles: [
+      ps('tightline', 'Discreto', { liner: 0.6, linerColor: '#3b2416', linerStyle: 'thin' }),
+      ps('classic', 'Clásico', { liner: 0.85, linerColor: '#141414', linerStyle: 'classic' }),
+      ps('soft-brown', 'Marrón suave', { liner: 0.7, linerColor: '#5a3a2a', linerStyle: 'smudge' }),
+      ps('kitten', 'Rabillo corto', { liner: 0.85, linerColor: '#141414', linerStyle: 'wing' }),
+      ps('cat', 'Ojo de gato', { liner: 1, linerColor: '#141414', linerStyle: 'cat' }),
+      ps('bold', 'Grueso', { liner: 1, linerColor: '#141414', linerStyle: 'thick' }),
+      ps('puppy', 'Ojos de cachorro', { liner: 0.85, linerColor: '#3b2416', linerStyle: 'puppy' }),
+      ps('smoky', 'Ahumado', { liner: 0.9, linerColor: '#141414', linerStyle: 'smudge' }),
+      ps('full', 'Ojo completo', { liner: 0.85, linerColor: '#141414', linerStyle: 'both' }),
+      ps('double', 'Doble', { liner: 0.9, linerColor: '#141414', linerStyle: 'double' }),
+      ps('graphic', 'Gráfico', { liner: 1, linerColor: '#141414', linerStyle: 'graphic' }),
+      ps('blue', 'Azul', { liner: 0.9, linerColor: '#2563eb', linerStyle: 'wing' }),
+      ps('teal', 'Verde azulado', { liner: 0.9, linerColor: '#0f766e', linerStyle: 'classic' }),
+      ps('purple', 'Violeta', { liner: 0.9, linerColor: '#7c3aed', linerStyle: 'cat' }),
+      ps('gold', 'Dorado', { liner: 0.85, linerColor: '#d4af37', linerStyle: 'lower' }),
+      ps('white', 'Blanco', { liner: 0.8, linerColor: '#ffffff', linerStyle: 'graphic' }),
+    ],
+  },
+  lashes: {
+    amount: 'lashes',
+    keys: ['lashes', 'lashColor', 'lashStyle'],
+    styles: [
+      ps('mascara', 'Solo máscara', { lashes: 0.5, lashColor: '#1a1310', lashStyle: 'natural' }),
+      ps('natural', 'Naturales', { lashes: 0.75, lashColor: '#121212', lashStyle: 'natural' }),
+      ps('volume', 'Volumen', { lashes: 0.85, lashColor: '#121212', lashStyle: 'volume' }),
+      ps('long', 'Largas', { lashes: 0.85, lashColor: '#121212', lashStyle: 'long' }),
+      ps('false', 'Postizas', { lashes: 1, lashColor: '#121212', lashStyle: 'false' }),
+      ps('doll', 'Muñeca', { lashes: 0.9, lashColor: '#121212', lashStyle: 'doll' }),
+      ps('lower', 'Abajo también', { lashes: 0.8, lashColor: '#121212', lashStyle: 'lower' }),
+      ps('brown', 'Marrones', { lashes: 0.75, lashColor: '#3b2416', lashStyle: 'natural' }),
+      ps('blue', 'Azules', { lashes: 0.8, lashColor: '#1e3a8a', lashStyle: 'long' }),
+      ps('plum', 'Ciruela', { lashes: 0.8, lashColor: '#4c1d95', lashStyle: 'volume' }),
+    ],
+  },
+  lenses: {
+    amount: 'lenses',
+    keys: ['lenses', 'lensColor'],
+    styles: [
+      ps('hazel', 'Avellana', { lenses: 0.45, lensColor: '#8e6b3e' }),
+      ps('honey', 'Miel', { lenses: 0.5, lensColor: '#b8860b' }),
+      ps('green', 'Verde', { lenses: 0.5, lensColor: '#4d8c57' }),
+      ps('blue', 'Azul', { lenses: 0.5, lensColor: '#4f86c6' }),
+      ps('grey', 'Gris', { lenses: 0.5, lensColor: '#8a9aa8' }),
+      ps('violet', 'Violeta', { lenses: 0.55, lensColor: '#7c6bc4' }),
+      ps('aqua', 'Turquesa', { lenses: 0.55, lensColor: '#2aa6a6' }),
+      ps('dark', 'Marrón oscuro', { lenses: 0.5, lensColor: '#3b2416' }),
+    ],
+  },
+  shimmer: {
+    amount: 'shimmer',
+    keys: ['shimmer', 'shimmerColor'],
+    styles: [
+      ps('subtle', 'Sutil', { shimmer: 0.3, shimmerColor: '#fff4d6' }),
+      ps('gold', 'Dorada', { shimmer: 0.6, shimmerColor: '#ffd27a' }),
+      ps('silver', 'Plateada', { shimmer: 0.6, shimmerColor: '#e5e7eb' }),
+      ps('rose', 'Rosa', { shimmer: 0.6, shimmerColor: '#fbcfe8' }),
+      ps('lilac', 'Lila', { shimmer: 0.6, shimmerColor: '#e9d5ff' }),
+      ps('party', 'De fiesta', { shimmer: 0.9, shimmerColor: '#ffd27a' }),
+    ],
+  },
+};
+
+/** Whether `st` is the style the product is in now (the amount may differ, unless two styles only differ by it). */
+export function productStyleOn(item: string, st: ProductStyle, p: MakeupParams): boolean {
+  const ps = PRODUCT_STYLES[item];
+  if (!ps || !(Number(p[ps.amount]) > 0)) return false;
+  const v = (x: unknown) => (x === '' || x == null ? undefined : x); // '' = no colour picked
+  const same = (o: MakeupParams, k: keyof MakeupParams) => v(o[k]) === v(st.p[k]);
+  const rest = ps.keys.filter((k) => k !== ps.amount);
+  if (!rest.every((k) => same(p, k))) return false;
+  const twins = ps.styles.filter((s) => rest.every((k) => v(s.p[k]) === v(st.p[k])));
+  return twins.length === 1 || p[ps.amount] === st.p[ps.amount];
+}
+
+/** Everything a look can set (cleared when another look is picked). */
+export const LOOK_KEYS = [
+  'foundation', 'foundationColor', 'concealer', 'contour', 'contourColor', 'highlight', 'highlightColor', 'shadow', 'shadowColor', 'shadowStyle',
+  'liner', 'linerColor', 'linerStyle', 'lashes', 'lashColor', 'lashStyle', 'lips', 'lipsColor', 'lipFinish', 'lipLiner', 'lenses', 'lensColor',
+  'shimmer', 'shimmerColor', 'blush', 'blushColor', 'brows',
+] as const;
+
+/** A look at `amt` (0…1): its amounts scaled, its colours / styles as they are; the rest of the kit cleared. */
+export function lookParams(look: MakeupLook, amt: number): MakeupParams {
+  const o: Record<string, unknown> = {};
+  for (const k of LOOK_KEYS) o[k] = undefined;
+  for (const [k, v] of Object.entries(look.p)) o[k] = typeof v === 'number' ? v * amt : v;
+  return o as MakeupParams;
+}

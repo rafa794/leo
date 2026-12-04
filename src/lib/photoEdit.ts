@@ -10,8 +10,8 @@ import { replacePicture } from './objectRemoval';
  * "modes" with ✓ Aplicar / ✗ Cancelar; looks (adjust, filters…) apply live.
  */
 
-export type PhotoGroup = 'edit' | 'retouch' | 'erase' | 'looks' | 'art' | 'frames' | 'stickers' | 'text' | 'textures' | 'media';
-export type PhotoTool = 'crop' | 'resize' | 'adjust' | 'levels' | 'curves' | 'replace' | 'brush' | 'upscale' | 'bg' | 'mask' | 'canvas' | null;
+export type PhotoGroup = 'edit' | 'adjust' | 'retouch' | 'erase' | 'cutout' | 'looks' | 'frames' | 'stickers' | 'text' | 'textures' | 'draw' | 'media' | 'search';
+export type PhotoTool = 'crop' | 'straighten' | 'resize' | 'adjust' | 'levels' | 'curves' | 'replace' | 'brush' | 'upscale' | 'bg' | 'mask' | 'canvas' | 'lienzo' | 'integrate' | 'rotate' | null;
 
 interface PhotoUi {
   group: PhotoGroup;
@@ -22,7 +22,24 @@ interface PhotoUi {
 export const usePhotoUi = create<PhotoUi>(() => ({ group: 'edit', tool: null, compare: false }));
 
 export const openPhotoTool = (tool: PhotoTool, group?: PhotoGroup) => usePhotoUi.setState((s) => ({ tool, group: group ?? s.group }));
-export const closePhotoTool = () => usePhotoUi.setState({ tool: null });
+/**
+ * A "mode" tool (Recortar, Enderezar, Pincel de ajustes) registers how to keep its work: there is no «Aplicar», leaving
+ * the tool (back, ✕, another tool) keeps it — ⌘Z in the project takes it back.
+ */
+let modeFinish: (() => Promise<void> | void) | null = null;
+export const setModeFinish = (fn: (() => Promise<void> | void) | null) => {
+  modeFinish = fn;
+};
+/** Leaves the open photo tool, keeping a mode's work first. */
+export const closePhotoTool = (): Promise<void> => {
+  const f = modeFinish;
+  modeFinish = null;
+  if (!f) {
+    usePhotoUi.setState({ tool: null });
+    return Promise.resolve();
+  }
+  return Promise.resolve(f()).finally(() => usePhotoUi.setState({ tool: null }));
+};
 
 /** The base picture of the photo project (main track). */
 export const baseClip = (clips: Clip[] = useEditor.getState().clips) => clips.find((c) => c.trackId === MAIN_TRACK && isMediaClip(c)) as MediaClip | undefined;

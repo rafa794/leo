@@ -8,13 +8,18 @@ import {
   Loader2,
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   ChevronLeft, ChevronRight, Diamond, Download, Combine, FolderInput, Waves, Snowflake, Rewind, FlipHorizontal2, FlipVertical2, Pipette, RotateCcw, RotateCw, Undo2, Ungroup, Upload,
+  Crop,
+  CloudDownload, Ban, Contrast,
 } from 'lucide-react';
+import { openPhotoTool } from '../lib/photoEdit';
+import { useCompact } from '../store/layout';
+import { BeatsPanel, CurvePanel, SilencePanel, TranscriptPanel, VoicePanel } from './VideoTools';
 import { useEditor, MIN_CLIP, MAIN_TRACK, defaultAdjust } from '../store/editor';
 import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
 import { openEraser } from './EraseDialog';
 import { STAB_DEFAULT, analyzeClip, cancelAnalysis, onStabJobs, stabCovers, stabJob, stabPath } from '../lib/stabilize';
-import { onSegmenterChange, segmenterState, segmenterProgress, ensureSegmenter } from '../ai/segmenter';
+import { onSegmenterChange, segmenterState, segmenterProgress, ensureSegmenter, segmenterDownloaded, lastPersonCoverage } from '../ai/segmenter';
 import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
 import type { AudioFx } from '../types';
@@ -23,6 +28,7 @@ import { BUILTIN_LUTS, FILTER_GROUPS, HSL_BANDS, importCube, importedLuts, onLut
 import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
 import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { loadBase, lookThumb } from '../lib/lookPreview';
+import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb } from '../lib/aiEffects';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
 import { buzz, isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
@@ -366,7 +372,22 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
         </p>
       </Group>
 
-      <CropGroup clip={clip} />
+      {photoMode ? (
+        <Group title="Recortar" id="photo-crop">
+          <button
+            className="btn small block"
+            data-testid="open-crop"
+            onClick={() => {
+              useEditor.getState().select([clip.id]);
+              openPhotoTool('crop', 'edit');
+            }}
+          >
+            <Crop size={13} /> Recortar en el visor
+          </button>
+        </Group>
+      ) : (
+        <CropGroup clip={clip} />
+      )}
       {clip.trackId === MAIN_TRACK && !multi && (
         <Group title="Fondo del lienzo" id="canvas-bg">
           <CanvasBackground />
@@ -724,6 +745,7 @@ const MASK_PATHS = ['mask.x', 'mask.y', 'mask.w', 'mask.h', 'mask.rotation', 'ma
 
 export function VideoMask({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
+  const compact = useCompact();
   const m = clip.mask;
   // while this panel is open, the viewer edits the mask (drag, resize, turn) instead of the clip
   useEffect(() => {
@@ -742,6 +764,30 @@ export function VideoMask({ clip }: { clip: MediaClip }) {
     const next: Mask = { shape, x: m?.x ?? 0, y: m?.y ?? 0, w, h, rotation: m?.rotation ?? 0, feather: m?.feather ?? 5, round: m?.round ?? 20, invert: m?.invert ?? false };
     store.updateClip(clip.id, { mask: next });
   };
+  if (compact)
+    // phones (minimal, like phone editors): one row of shapes; move / size / turn it on the picture; feather + invert here
+    return (
+      <div className="m-mask">
+        <div className="m-mask-shapes">
+          {MASKS.map(([id, label, glyph]) => (
+            <button key={id} className={(m?.shape ?? 'none') === id ? 'active' : ''} title={label} data-mask={id} onClick={() => choose(id)}>
+              {id === 'none' ? <Ban size={24} /> : <span>{glyph}</span>}
+            </button>
+          ))}
+        </div>
+        {m && (
+          <div className="m-mask-opts">
+            <button className={`icon-btn ${m.invert ? 'active' : ''}`} title="Invertir" onClick={() => store.updateClip(clip.id, { mask: { ...m, invert: !m.invert } })}>
+              <Contrast size={20} />
+            </button>
+            <div className="m-mask-sliders">
+              <Prop clip={clip} path="mask.feather" label="Difuminar borde" min={0} max={100} keys={false} />
+              {m.shape === 'rect' && <Prop clip={clip} path="mask.round" label="Esquinas redondeadas" min={0} max={100} keys={false} />}
+            </div>
+          </div>
+        )}
+      </div>
+    );
   return (
     <>
       <div className="shape-grid">
@@ -818,6 +864,7 @@ function VoiceFxStatus({ status, hasAudio, hint }: { status: ReturnType<typeof u
 
 function AudioTab({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
+  const compact = useCompact(); // phones open these tools from their own buttons
   const fx = clip.audioFx ?? 'none';
   const hasAudio = useEditor((s) => !!s.media.find((m) => m.id === clip.mediaId)?.hasAudio);
   const vfx = useFxStatus(clip.mediaId, fx);
@@ -833,15 +880,22 @@ function AudioTab({ clip }: { clip: MediaClip }) {
         </p>
       </Group>
       <Group title="Voz">
-        <div className="chips">
-          {FX_OPTIONS.map(([id, label, hint]) => (
-            <button key={id} title={hint} className={`chip ${fx === id ? 'active' : ''}`} onClick={() => store.setAudioFx([clip.id], id)}>
-              {label} {id !== 'none' && <span className="badge">IA</span>}
-            </button>
-          ))}
-        </div>
-        {fx !== 'none' && <VoiceFxStatus status={vfx} hasAudio={hasAudio || clip.type === 'compound'} hint={FX_OPTIONS.find((f) => f[0] === fx)?.[2] ?? ''} />}
+        <VoicePanel clip={clip} />
+        {(fx === 'isolate' || fx === 'remove-voice') && <VoiceFxStatus status={vfx} hasAudio={hasAudio || clip.type === 'compound'} hint={FX_OPTIONS.find((f) => f[0] === fx)?.[2] ?? ''} />}
       </Group>
+      {(hasAudio || clip.type === 'audio') && !compact && (
+        <>
+          <Group title="Quitar silencios">
+            <SilencePanel key={clip.id} clip={clip} />
+          </Group>
+          <Group title="Editar por transcripción">
+            <TranscriptPanel key={clip.id} clip={clip} />
+          </Group>
+          <Group title="Ritmo">
+            <BeatsPanel clip={clip} />
+          </Group>
+        </>
+      )}
     </>
   );
 }
@@ -852,6 +906,7 @@ const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10];
 
 function SpeedTab({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
+  const compact = useCompact();
   const media = useEditor((s) => s.media.find((m) => m.id === clip.mediaId));
   const setSpeed = (speed: number, commit = true) => {
     speed = clamp(Math.round(speed * 100) / 100, 0.1, 10);
@@ -903,6 +958,11 @@ function SpeedTab({ clip }: { clip: MediaClip }) {
         )}
         {clip.type === 'video' && <SmoothSlow clip={clip} />}
       </Group>
+      {(clip.type === 'video' || clip.speedCurve) && !compact && (
+        <Group title="Curva de velocidad">
+          <CurvePanel clip={clip} />
+        </Group>
+      )}
     </>
   );
 }
@@ -1155,10 +1215,13 @@ function useLookBase(clip: MediaClip) {
   return base;
 }
 
-function LookTile({ id, name, thumb, active, onClick }: { id: string; name: string; thumb?: string; active: boolean; onClick: () => void }) {
+function LookTile({ id, name, thumb, active, onClick, badge }: { id: string; name: string; thumb?: string; active: boolean; onClick: () => void; badge?: ReactNode }) {
   return (
     <button className={`look ${active ? 'active' : ''}`} data-look={id || 'none'} onClick={onClick} title={name}>
-      <span className="look-img">{thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="look-none">∅</span>}</span>
+      <span className="look-img">
+        {thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="look-none">∅</span>}
+        {badge}
+      </span>
       <span className="look-name">{name}</span>
     </button>
   );
@@ -1254,10 +1317,17 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
   const base = useLookBase(clip);
   const fx = clip.effect;
   const def = effectDef(fx?.id);
+  // a photo doesn't move: effects that only make sense in motion (shakes, beats, flashes) are not offered
+  const photoMode = useEditor((s) => s.settings.mode === 'photo');
+  const fits = (id: string) => !photoMode || !effectDef(id)?.motion;
   // the photo editor shows "Artístico" on its own (only) and the rest without it (skip)
-  const groups: [string, string[]][] = only
-    ? EFFECT_GROUPS.filter(([g]) => g === only)
-    : [...EFFECT_GROUPS.filter(([g]) => g !== skip), ['Todos', EFFECTS.map((e) => e.id).filter((id) => !skip || !EFFECT_GROUPS.find(([g]) => g === skip)?.[1].includes(id))]];
+  const groups: [string, string[]][] = (
+    only
+      ? EFFECT_GROUPS.filter(([g]) => g === only)
+      : [...EFFECT_GROUPS.filter(([g]) => g !== skip), ['Todos', EFFECTS.map((e) => e.id).filter((id) => !skip || !EFFECT_GROUPS.find(([g]) => g === skip)?.[1].includes(id))] as [string, string[]]]
+  )
+    .map(([g, ids]) => [g, ids.filter(fits)] as [string, string[]])
+    .filter(([, ids]) => ids.length);
   const c = Math.min(cat, groups.length - 1);
   const thumb = (id: string) => (base ? lookThumb(base.canvas, base.key, { effect: { id, intensity: effectDef(id)!.intensity, speed: 1 } }) : undefined);
   // play a bit of the clip so the effect is seen moving
@@ -1274,7 +1344,7 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
     const d = effectDef(id)!;
     const e: ClipEffect = { id, intensity: fx?.id === id ? fx.intensity : d.intensity, speed: fx?.speed ?? 1 };
     store.updateClip(clip.id, { effect: e });
-    if (d.animated) preview();
+    if (d.animated && !photoMode) preview();
   };
   return (
     <>
@@ -1294,7 +1364,7 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
       {fx && def && (
         <Group title={`Efecto: ${def.name}`} clip={clip} paths={['effect.intensity']} onReset={() => choose('')}>
           <Prop clip={clip} path="effect.intensity" label="Intensidad" min={0} max={100} />
-          {def.animated && <Prop clip={clip} path="effect.speed" label="Velocidad" min={0.25} max={3} step={0.05} decimals={2} unit="x" keys={false} />}
+          {def.animated && !photoMode && <Prop clip={clip} path="effect.speed" label="Velocidad" min={0.25} max={3} step={0.05} decimals={2} unit="x" keys={false} />}
         </Group>
       )}
       {fx && (
@@ -1309,9 +1379,117 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
   );
 }
 
+let lastAiCat = 0;
+/** "Efectos IA": outline, clones, sparkles or a new background around the person (lib/aiEffects.ts). */
+export function AiEffectsTab({ clip }: { clip: MediaClip }) {
+  const store = useEditor.getState();
+  const [cat, setCat] = useState(lastAiCat);
+  lastAiCat = cat;
+  const [segState, setSegState] = useState(segmenterState());
+  const [segPct, setSegPct] = useState(segmenterProgress());
+  useEffect(
+    () =>
+      onSegmenterChange(() => {
+        setSegState(segmenterState());
+        setSegPct(segmenterProgress());
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (clip.aiFx && segmenterState() === 'idle') ensureSegmenter().catch(() => {});
+  }, [clip.aiFx]);
+  // the model downloads once: until then every tile shows the usual cloud; the tapped one fills a ring
+  const [onDevice, setOnDevice] = useState(segmenterState() === 'ready');
+  useEffect(() => {
+    let alive = true;
+    void segmenterDownloaded().then((y) => alive && y && setOnDevice(true));
+    return () => {
+      alive = false;
+    };
+  }, [segState]);
+  // nobody in the picture: say so (the effects need a person)
+  const [person, setPerson] = useState(lastPersonCoverage());
+  useEffect(() => {
+    if (!clip.aiFx) return;
+    const id = setInterval(() => setPerson(lastPersonCoverage()), 600);
+    return () => clearInterval(id);
+  }, [clip.aiFx]);
+  const fx = clip.aiFx;
+  const def = aiFxDef(fx?.id);
+  const group = AI_FX_GROUPS[Math.min(cat, AI_FX_GROUPS.length - 1)][0];
+  const choose = (id: string) => {
+    if (!id) return store.updateClip(clip.id, { aiFx: undefined, keyframes: stripKeys(clip, ['aiFx.intensity']) });
+    const d = aiFxDef(id)!;
+    ensureSegmenter().catch(() => {});
+    store.updateClip(clip.id, { aiFx: { id, intensity: fx?.id === id ? fx.intensity : d.intensity, color: d.color } });
+  };
+  return (
+    <>
+      <div className="chips look-cats">
+        {AI_FX_GROUPS.map(([id, label], i) => (
+          <button key={id} className={`chip ${id === group ? 'active' : ''}`} onClick={() => setCat(i)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="look-grid ai-grid">
+        <LookTile id="" name="Ninguno" active={!fx} onClick={() => choose('')} />
+        {AI_FX.filter((d) => d.group === group).map((d) => (
+          <LookTile
+            key={d.id}
+            id={d.id}
+            name={d.name}
+            thumb={aiFxThumb(d.id)}
+            active={fx?.id === d.id}
+            onClick={() => choose(d.id)}
+            badge={
+              onDevice ? undefined : fx?.id === d.id && segState === 'loading' ? (
+                <span className="look-dl ring" style={{ ['--p' as string]: `${Math.round(segPct * 100)}%` }} title="Descargando…" />
+              ) : (
+                <span className="look-dl" title="Se descarga una vez (gratis)">
+                  <CloudDownload size={14} />
+                </span>
+              )
+            }
+          />
+        ))}
+      </div>
+      {fx && segState === 'ready' && person >= 0 && person < 0.004 && (
+        <p className="ai-noperson" data-testid="aifx-noperson">
+          No hay ninguna persona en la imagen: los efectos IA se dibujan alrededor de las personas.
+        </p>
+      )}
+      {fx && segState === 'error' && (
+        <p className="hint" style={{ color: 'var(--danger)' }}>
+          No se pudo cargar el modelo (¿sin conexión?).{' '}
+          <button className="link" onClick={() => ensureSegmenter().catch(() => {})}>
+            Reintentar
+          </button>
+        </p>
+      )}
+      {fx && def && (
+        <Group title={`Efecto IA: ${def.name}`} clip={clip} paths={['aiFx.intensity']} onReset={() => choose('')}>
+          <Prop clip={clip} path="aiFx.intensity" label="Intensidad" min={0} max={100} />
+          {def.color && (
+            <div className="ai-colors">
+              {AI_FX_COLORS.map((c) => (
+                <button key={c} className={`ai-color ${(fx.color ?? def.color) === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => store.updateClip(clip.id, { aiFx: { ...fx, color: c } })} />
+              ))}
+              <label className="ai-color custom" title="Otro color">
+                <input type="color" value={fx.color ?? def.color} onChange={(e) => store.updateClip(clip.id, { aiFx: { ...fx, color: e.target.value } })} />
+              </label>
+            </div>
+          )}
+        </Group>
+      )}
+      <p className="hint">La IA encuentra a la persona en tu equipo (gratis y sin internet tras la primera descarga). En los vídeos lo hace en cada fotograma, en el visor y al exportar.</p>
+    </>
+  );
+}
+
 /* =================== shell =================== */
 
-export type MainTab = 'video' | 'audio' | 'speed' | 'anim' | 'adjust' | 'filters' | 'effects' | 'track' | 'retouch';
+export type MainTab = 'video' | 'audio' | 'speed' | 'anim' | 'adjust' | 'filters' | 'effects' | 'aifx' | 'track' | 'retouch';
 export type VideoTab = 'basic' | 'bg' | 'mask';
 let lastMain: MainTab = 'video';
 let lastVideo: VideoTab = 'basic';
@@ -1330,7 +1508,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
   if (clip.type !== 'image') tabs.push(['speed', 'Velocidad']);
   // a photo has no time: no animation or tracking
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
-  if (visual) tabs.push(['filters', 'Filtros'], ['effects', 'Efectos'], ...(photoMode ? [] : ([['anim', 'Animación']] as [MainTab, string][])), ['adjust', 'Ajustar']);
+  if (visual) tabs.push(['filters', 'Filtros'], ['effects', 'Efectos'], ['aifx', 'Efectos IA'], ...(photoMode ? [] : ([['anim', 'Animación']] as [MainTab, string][])), ['adjust', 'Ajustar']);
   if (clip.type === 'image' && !multi) tabs.push(['retouch', 'Retoque']); // face, brushes, AI erase, upscale (pictures)
   if (canTrack(clip) && !photoMode) tabs.push(['track', 'Seguimiento']); // stickers / photos above the video can follow an object
   const [main, setMain] = useState<MainTab>(tabs.some((t) => t[0] === lastMain) ? lastMain : tabs[0][0]);
@@ -1404,6 +1582,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
         {active === 'adjust' && <AdjustTab clip={clip} />}
         {active === 'filters' && <FiltersTab clip={clip} />}
         {active === 'effects' && <EffectsTab clip={clip} />}
+        {active === 'aifx' && <AiEffectsTab clip={clip} />}
         {active === 'track' && <TrackPanel clip={clip} />}
         {active === 'retouch' && <PhotoTools clip={clip} />}
 

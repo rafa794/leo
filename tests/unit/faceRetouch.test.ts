@@ -15,8 +15,10 @@ import {
   newRaster,
   sampleRaster,
   scaleFace,
+  foreheadOval,
   type Face,
 } from '../../src/lib/faceMesh';
+import { skinLike, eyeGeo, eyePoint, foundation, lashCurves, lightOf, linerShapes, lipstick, lookParams, MAKEUP_LOOKS, makeupFacePixels, tUp } from '../../src/lib/makeup';
 import { buildMasks, faceWarp, geometryField, maskChannel, retouchPixels, sameFace, shadePixel, tiles } from '../../src/lib/faceRetouch';
 
 /** A synthetic 478-point face in a 400 × 500 picture: oval, eyes, brows, lips and nose where a real face has them. */
@@ -200,14 +202,15 @@ describe('face retouch colour (CPU path)', () => {
   });
   it('lip colour tints the lips only', () => {
     const src = picture();
-    const out = retouchPixels(src, W, H, buildMasks([f])!, { lips: 1, lipsColor: '#ff0000' });
+    const out = new Uint8ClampedArray(src);
+    makeupFacePixels({ d: out, x: 0, y: 0, w: W, h: H }, f, { lips: 1, lipsColor: '#ff0000' });
     const q = (309 * W + 200) * 4, c = (275 * W + 135) * 4;
     expect(out[q] - out[q + 1]).toBeGreaterThan(src[q] - src[q + 1] + 20);
     expect(out[c]).toBe(src[c]);
   });
   it('whitening lifts bright greyish teeth but not saturated gums', () => {
     const P = {
-      smooth: 0, wrinkles: 0, dark: 0, whiten: 1, bright: 0, lips: 0, blush: 0, brows: 0, lipC: [1, 0, 0], blushC: [1, 0, 0],
+      smooth: 0, wrinkles: 0, dark: 0, whiten: 1, bright: 0, blush: 0, brows: 0, blushC: [1, 0, 0],
     };
     const teeth = [0.75, 0.7, 0.55], gum = [0.7, 0.25, 0.3];
     const a = [0, 0, 1, 0], b = [0, 0, 0, 0], z = [0, 0, 0];
@@ -239,5 +242,101 @@ describe('small-face detection tiles', () => {
   it('merges two detections of the same face, not two neighbours', () => {
     expect(sameFace({ x: 100, y: 100, w: 50, h: 60 }, { x: 105, y: 98, w: 48, h: 62 })).toBe(true);
     expect(sameFace({ x: 100, y: 100, w: 50, h: 60 }, { x: 170, y: 100, w: 50, h: 60 })).toBe(false);
+  });
+});
+
+describe('portrait tools 0.1.11', () => {
+  it('every new face setting moves part of the face', () => {
+    const f = fakeFace();
+    const keys = ['head', 'faceSize', 'faceWidth', 'cheekbones', 'temples', 'jaw', 'doubleChin', 'browHeight', 'browTilt', 'browDistance', 'eyeDistance', 'eyeHeight', 'eyeTilt', 'noseSize', 'noseLength', 'noseBridge', 'noseTip', 'lipThick', 'lipWidth', 'lipHeight'] as const;
+    for (const k of keys) {
+      const w = faceWarp(f, { [k]: 1 });
+      expect(w.ops, k).toBeGreaterThan(0);
+      expect(w.reach, k).toBeGreaterThan(0);
+    }
+  });
+  it('acne takes the smoothed skin colour on a dark spot only', () => {
+    const P = { smooth: 0, wrinkles: 0, dark: 0, whiten: 0, bright: 0, blush: 0, brows: 0, blushC: [0, 0, 0], acne: 1 };
+    const spot = [0.45, 0.3, 0.28];
+    shadePixel(spot, [1, 0, 0, 0], [0, 0, 0, 0], [0.7, 0.55, 0.5], [0.7, 0.55, 0.5], P);
+    expect(spot[0]).toBeGreaterThan(0.6);
+    const clean = [0.7, 0.55, 0.5];
+    shadePixel(clean, [1, 0, 0, 0], [0, 0, 0, 0], [0.7, 0.55, 0.5], [0.7, 0.55, 0.5], P);
+    expect(clean[0]).toBeCloseTo(0.7, 3);
+  });
+});
+
+describe('makeup kit', () => {
+  const lum = (c: number[]) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  it('a dark lipstick stays dark on pale lips (carmine, not pink), creases kept', () => {
+    const C = [0.6, 0.05, 0.1];
+    const out = [0.85, 0.6, 0.6];
+    lipstick(out, 1, C, 1, 'satin');
+    expect(Math.abs(lum(out) - lum(C))).toBeLessThan(0.06);
+    expect(out[0]).toBeGreaterThan(out[1] * 3);
+    const crease = [0.6, 0.42, 0.42];
+    lipstick(crease, 0.7, C, 1, 'satin');
+    expect(lum(crease)).toBeLessThan(lum(out));
+  });
+  it('gloss shines where the lips catch the light, matte does not', () => {
+    const C = [0.7, 0.1, 0.2];
+    const g = [0.9, 0.7, 0.7], m = [0.9, 0.7, 0.7];
+    lipstick(g, 1.5, C, 1, 'gloss');
+    lipstick(m, 1.5, C, 1, 'matte');
+    expect(lum(g)).toBeGreaterThan(lum(m) + 0.1);
+  });
+  it('the light read from the skin tints and dims the products', () => {
+    const neutral = lightOf([0.82, 0.62, 0.52], 0.85);
+    neutral.forEach((v) => expect(v).toBeCloseTo(1, 1));
+    const warmDim = lightOf([0.7, 0.45, 0.3], 0.5);
+    expect(warmDim[0]).toBeGreaterThan(warmDim[2]); // warm light
+    expect(lum(warmDim)).toBeLessThan(0.8); // dim photo
+  });
+  it('foundation evens the tone and keeps the pores', () => {
+    const low = [0.8, 0.5, 0.45]; // a red blotch's low frequencies
+    const pore = [0.75, 0.45, 0.4];
+    foundation(pore, low, [0.8, 0.62, 0.52], 0.65, 1);
+    expect(pore[1] / pore[0]).toBeGreaterThan(0.45 / 0.75 + 0.05); // less red
+    const flat = [0.8, 0.5, 0.45];
+    foundation(flat, low, [0.8, 0.62, 0.52], 0.65, 1);
+    expect(lum(pore)).toBeLessThan(lum(flat)); // the darker pore stays darker
+  });
+  it('eye space sits on the real lids: y = 0 on the lid line, up = towards the brow', () => {
+    const f = fakeFace();
+    const g = eyeGeo(f, 'right');
+    const inner = eyePoint(g, 0, 0), outer = eyePoint(g, 1, 0);
+    expect(Math.hypot(inner.x - outer.x, inner.y - outer.y)).toBeCloseTo(g.ew, 3);
+    const lid = eyePoint(g, 0.5, tUp(0.5)), above = eyePoint(g, 0.5, tUp(0.5) + 0.3);
+    expect(above.y).toBeLessThan(lid.y - 0.25 * g.ew); // picture y grows downwards
+    const gl = eyeGeo(f, 'left');
+    expect(eyePoint(gl, 1, 0).x).toBeGreaterThan(eyePoint(gl, 0, 0).x); // left eye: outer corner on the right
+  });
+  it('every liner and lash style has a shape; the cat eye reaches past the outer corner', () => {
+    for (const st of ['thin', 'classic', 'thick', 'cat', 'wing', 'graphic', 'smudge', 'both', 'lower', 'puppy', 'double'] as const) {
+      const sh = linerShapes(st);
+      expect(sh.length).toBeGreaterThan(0);
+      for (const s of sh) for (const [u, y] of s.shape) expect(Number.isFinite(u) && Number.isFinite(y)).toBe(true);
+    }
+    const maxU = Math.max(...linerShapes('cat').flatMap((s) => s.shape.map((q) => q[0])));
+    expect(maxU).toBeGreaterThan(1.3);
+    for (const st of ['natural', 'volume', 'long', 'false', 'doll', 'lower'] as const) expect(lashCurves(st).length).toBeGreaterThan(10);
+  });
+  it('a look at half strength halves its amounts and clears what it does not use', () => {
+    const glam = MAKEUP_LOOKS.find((l) => l.id === 'glam')!;
+    const p = lookParams(glam, 0.5);
+    expect(p.lips).toBeCloseTo((glam.p.lips ?? 0) / 2);
+    expect(p.lipsColor).toBe(glam.p.lipsColor);
+    expect(lookParams(MAKEUP_LOOKS[0], 1).lenses).toBeUndefined();
+  });
+  it('the forehead reaches higher than MediaPipe\'s oval, and only skin colours take foundation there', () => {
+    const f = fakeFace();
+    const plain = foreheadOval(f, 0), high = foreheadOval(f, 0.9);
+    const top = (xy: number[]) => Math.min(...xy.filter((_, i) => i % 2 === 1));
+    expect(top(high)).toBeLessThan(top(plain) - 50); // raised towards the hairline
+    expect(Math.max(...high.filter((_, i) => i % 2 === 1))).toBeCloseTo(Math.max(...plain.filter((_, i) => i % 2 === 1)), 5); // chin unchanged
+    const skin = [0.8, 0.6, 0.5];
+    expect(skinLike([0.78, 0.58, 0.49], skin)).toBeGreaterThan(0.9);
+    expect(skinLike([0.25, 0.18, 0.12], skin)).toBeLessThan(0.1); // dark hair
+    expect(skinLike([0.85, 0.75, 0.45], skin)).toBeLessThan(0.5); // blonde hair: yellower
   });
 });

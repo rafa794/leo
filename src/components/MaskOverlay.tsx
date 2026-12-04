@@ -62,10 +62,13 @@ function starPath(hw: number, hh: number) {
   return `M${pts.join('L')}Z`;
 }
 
+/** The heart of the shader (gl.ts sdHeart: two circles over a V) stretched to its box, so outline and mask match. */
 function heartPath(hw: number, hh: number) {
-  const x = (u: number) => (u * hw).toFixed(1);
-  const y = (u: number) => (u * hh).toFixed(1);
-  return `M0,${y(0.95)} C${x(-0.15)},${y(0.75)} ${x(-1)},${y(0.25)} ${x(-1)},${y(-0.3)} C${x(-1)},${y(-0.85)} ${x(-0.35)},${y(-1.05)} 0,${y(-0.55)} C${x(0.35)},${y(-1.05)} ${x(1)},${y(-0.85)} ${x(1)},${y(-0.3)} C${x(1)},${y(0.25)} ${x(0.15)},${y(0.75)} 0,${y(0.95)}Z`;
+  const X = (u: number) => ((u / 0.604) * hw).toFixed(1);
+  const Y = (v: number) => ((1 - v / 0.552) * hh).toFixed(1);
+  const rx = ((0.3536 / 0.604) * hw).toFixed(1);
+  const ry = ((0.3536 / 0.552) * hh).toFixed(1);
+  return `M0,${Y(0)} L${X(0.5)},${Y(0.5)} A${rx} ${ry} 0 1 0 ${X(0)},${Y(1)} A${rx} ${ry} 0 1 0 ${X(-0.5)},${Y(0.5)} Z`;
 }
 
 /** Drawn over the preview canvas (same size, CSS pixels). k = canvas pixels per CSS pixel. */
@@ -77,6 +80,8 @@ export default function MaskOverlay({ k }: { k: number }) {
   const [hit, setHit] = useState<HitBox | null>(null);
   const drag = useRef<Drag | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const pending = useRef<Record<string, number> | null>(null);
+  const frame = useRef(0);
 
   // follow the clip's box as the player redraws (zoom, moves, keyframes…)
   useEffect(() => {
@@ -126,7 +131,17 @@ export default function MaskOverlay({ k }: { k: number }) {
     const dy = p.y - g.cy;
     return { x: dx * Math.cos(a) + dy * Math.sin(a), y: -dx * Math.sin(a) + dy * Math.cos(a) };
   };
-  const set = (values: Record<string, number>) => useEditor.getState().setValues(clip.id, values, false);
+  // one store update per screen frame, however fast the finger sends moves (phones send many more)
+  const set = (values: Record<string, number>) => {
+    pending.current = { ...(pending.current ?? {}), ...values };
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      const v = pending.current;
+      pending.current = null;
+      if (v) useEditor.getState().setValues(clip.id, v, false);
+    });
+  };
 
   const begin = (e: React.PointerEvent, d: Drag) => {
     e.stopPropagation();

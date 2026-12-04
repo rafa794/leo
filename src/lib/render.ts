@@ -4,12 +4,15 @@ import type { Clip, MediaClip, ProjectSettings, Track } from '../types';
 import { drawText } from './textDraw';
 import { isMediaClip } from '../types';
 import { cutout } from '../ai/segmenter';
+import { drawAiFx } from './aiEffects';
+import { drawFxOverlay } from './fxOverlay';
+import { effectDef } from './effects';
 import { animated } from './keyframes';
 import { colorPass, needsColorPass } from './gl';
 import { stabAt } from './stabilize';
 import { UPSCALE_FROM, upscalePass } from './upscale';
 import { prefs } from '../store/prefs';
-import { enterInner, frameBack, frameFront, innerPath, mapHits } from './frames';
+import { enterInner, frameBack, frameFront, innerPath, mapHits, shapeFramePath } from './frames';
 import { drawTexture } from './textures';
 
 export interface FrameSource {
@@ -53,11 +56,27 @@ function drawBlurredBackground(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
   const w = src.width * k;
   const h = src.height * k;
   const amount = (input.settings.bgBlur ?? 50) / 100;
+  // blurred on a ⅛-size copy (the same look, ~60× less work: it was slow on phones), kept for still pictures
+  const key = `${W}x${H}|${amount}`;
+  let small = blurCache.get(src.image as object);
+  if (!small || small.key !== key) {
+    const sw = Math.max(8, Math.round(W / 8));
+    const sh = Math.max(8, Math.round(H / 8));
+    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sw, sh) : Object.assign(document.createElement('canvas'), { width: sw, height: sh });
+    const g = c.getContext('2d') as CanvasRenderingContext2D;
+    g.filter = `blur(${Math.max(1, Math.round((Math.max(W, H) * (0.01 + 0.05 * amount)) / 8))}px) brightness(0.85)`;
+    g.drawImage(src.image, (sw - w / 8) / 2, (sh - h / 8) / 2, w / 8, h / 8);
+    small = { key, canvas: c };
+    const still = (typeof HTMLImageElement !== 'undefined' && src.image instanceof HTMLImageElement) || (typeof ImageBitmap !== 'undefined' && src.image instanceof ImageBitmap);
+    if (still) blurCache.set(src.image as object, small);
+  }
   ctx.save();
-  ctx.filter = `blur(${Math.round(Math.max(W, H) * (0.01 + 0.05 * amount))}px) brightness(0.85)`;
-  ctx.drawImage(src.image, (W - w) / 2, (H - h) / 2, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(small.canvas as CanvasImageSource, 0, 0, W, H);
   ctx.restore();
 }
+const blurCache = new WeakMap<object, { key: string; canvas: OffscreenCanvas | HTMLCanvasElement }>();
 
 /** Draws one frame of the composition. Used by both the preview and the exporter. */
 export function renderFrame(
@@ -83,9 +102,19 @@ export function renderFrame(
   if (path || settings.bgStyle === 'transparent') {
     if (!frame) ctx.clearRect(0, 0, W, H);
   } else {
-    ctx.fillStyle = settings.background;
+    if (settings.bgStyle === 'gradient' && settings.bgGradient) {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, settings.bgGradient[0]);
+      g.addColorStop(1, settings.bgGradient[1]);
+      ctx.fillStyle = g;
+    } else ctx.fillStyle = settings.background;
     ctx.fillRect(0, 0, W, H);
     if (settings.bgStyle === 'blur') drawBlurredBackground(ctx, W, H, input);
+  }
+  // "Marco" shape: everything after the background is cut to it
+  if (!path && settings.frameShape) {
+    shapeFramePath(ctx, settings.frameShape, W, H);
+    ctx.clip();
   }
 
   // transitions between main-track clips (top level only): both clips are drawn during one
@@ -290,7 +319,12 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   if (!src.width || !src.height) return null;
   const clip = animated(clip0, time); // keyframes evaluated at this moment
   let image: CanvasImageSource = src.image;
-  if (clip.removeBg) {
+  if (clip.aiFx) {
+    // "Efectos IA": the person is found on this frame, then the effect is drawn around them (lib/aiEffects.ts)
+    const cut = cutout(src.image as TexImageSource, src.width, src.height);
+    if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : src.image, cut, src.width, src.height, time - clip.start);
+    else if (clip.removeBg) image = src.image;
+  } else if (clip.removeBg) {
     const cut = cutout(src.image as TexImageSource, src.width, src.height);
     if (cut) image = cut;
   }
@@ -361,6 +395,9 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     /* drawn by enlargeSharp */
   } else if (cr) ctx.drawImage(image, sx * kx, sy * ky, sw * kx, sh * ky, -w / 2, -h / 2, w, h);
   else ctx.drawImage(image, -w / 2, -h / 2, w, h);
+  // camera / film decorations of some effects (REC, VHS clock, date, film strip, Polaroid…)
+  const ov = clip.effect && clip.effect.intensity > 0 ? effectDef(clip.effect.id)?.overlay : undefined;
+  if (ov) drawFxOverlay(ctx, ov, w, h, (time - clip.start) * (clip.effect!.speed || 1), clip.effect!.intensity / 100);
   if (an.flash) {
     // "Destello": a white flash over the picture
     ctx.globalAlpha = an.flash;

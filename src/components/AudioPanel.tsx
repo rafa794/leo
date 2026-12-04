@@ -1,3 +1,4 @@
+import { RecordPanel } from './VideoTools';
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -189,7 +190,15 @@ export default function AudioPanel() {
             Voz en off
           </button>
         </div>
-        {kind === "voice" && <VoiceOverPanel />}
+        {kind === "voice" && (
+          <>
+            <div className="group" style={{ marginBottom: 10 }}>
+              <div className="group-head"><b>Grabar tu voz</b></div>
+              <RecordPanel />
+            </div>
+            <VoiceOverPanel />
+          </>
+        )}
         {kind === "music" && <MusicLibrary audioRef={audioRef} playingId={playingId} setPlayingId={setPlayingId} />}
         <div hidden={kind === "voice"}>
           <div hidden={kind !== "sfx"}>

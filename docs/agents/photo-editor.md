@@ -1,0 +1,140 @@
+# Photo editor
+
+Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integrar…), layout on computers and phones. Makeup lives in makeup.md. Read AGENTS.md first.
+
+- **Borrar objetos / «Borrar con IA»**: photos default to **LaMa** ("Alta", Apache-2.0, ~200 MB download, 512×512 fixed,
+  a few seconds on a laptop CPU) — it rebuilds the surroundings convincingly; MI-GAN is "Rápida" and the only option
+  for videos. The painted mask is grown (`dilateMask`/`growBy`) and the result blended back with a soft edge
+  (`softMask`): strokes never cover an object's edge / shadow, and a hard seam looked like a smudge. "Selección
+  inteligente" = tap an object (MediaPipe Interactive Segmenter "MagicTouch", legacy API). The same dialog
+  (`EraseDialog`, modes) also does Clonar / Mosaico / Desenfoque by hand on photos (baked into a new picture).
+- **Borrar objetos (beta)**: MI-GAN 512 Places2 (MIT, Picsart) converted to ONNX with the authors' own
+  `create_onnx_pipeline.py`, run on the CPU by onnxruntime-web in `ai/inpaint.worker.ts`. The model ships with the app
+  in `public/models/migan/` split in two parts (Cloudflare Pages takes files ≤ 25 MiB); the worker joins them. Only a
+  crop around the painted area goes to the model (fast on 4K). Photos → a new generated picture; videos → the same area
+  repainted on every frame via mediabunny `Conversion` (audio copied). Both switch the clip's media and are undoable.
+- **Editor de fotos 0.1.9 (like Hypic)**: the "Retoque" tab / phone tool (`components/PhotoTools.tsx`) holds the tools
+  that change the picture itself; each bakes a NEW generated picture (`replacePicture()` in `lib/objectRemoval.ts`,
+  one undo step), never touching the original:
+  - Face (`RetouchDialog` + engine `lib/faceRetouch.ts`, MediaPipe Face Landmarker): Retrato IA (preset), Rostro
+    (slim face, eyes, nose, mouth, smile, chin, forehead = landmark-driven warps), Piel (frequency-separation smoothing,
+    wrinkles, dark circles, teeth, brighten), Maquillaje (lips / blush colour blend, brows). WebGL2 with a CPU fallback;
+    small faces in full-body shots are found by retrying on tiles.
+  - **Borrar › Tocar objeto** has two levels: the first tap = the small thing under the finger (flood fill of the tapped
+    colour, kept only if closed and < 3 % of the picture: a pen stroke, a sticker); the same spot again = MagicTouch
+    (the whole object / person). «Lazo» raises its colour distance step by step on busy surroundings (hair) and falls
+    back to the loop when the AI's answer is just the loop.
+  - **No «Aplicar» anywhere in the photo tools (Dec 2026, maintainer's rule)**: what you do is kept when you leave the
+    tool — ✕ («Cerrar (se guarda)»), the back button, the rail or another tool (`leaveTools()` / `useLeaveTool(finish)`
+    in `lib/leaveTool.ts`; mode tools register `setModeFinish` through `ToolFooter`, and `closePhotoTool()` runs it).
+    Inside a tool ↶ ↷ / ⌘Z ⇧⌘Z go step by step; in the project one ⌘Z undoes the whole tool (`replacePicture` = one
+    step). Leaving with nothing changed just closes (no new picture). Retrato opens untouched (no automatic preset).
+  - Remodelar (`LiquifyDialog` + `lib/liquify.ts`): push / twirl / pinch / bloat / restore on a displacement field.
+  - Pincel (`DrawDialog`): pen / neon / marker / emoji pattern / text along the stroke / eraser → a transparent PNG the
+    canvas' size added as its own layer. "Formas" = code-drawn shapes in the stickers panel (colour editable).
+  - Mejorar calidad ×2/×4 (`lib/aiUpscale.ts`, Real-ESRGAN general x4v3 BSD-3, tiled in a worker, background job);
+    in a photo project the canvas grows with it (the export is the project size).
+  - Ajustar: one-tap Automático / Mejorar / Intensificar color / Borrar neblina / Flash / Iluminación
+    (`lib/autoAdjust.ts`, they only SET normal sliders), new Exposición, Claridad, Borrar neblina, Grano and HSL per
+    colour band (`adjust.hsl.<band><H|S|L>`, optional fields: old projects unchanged). Effects got an "Artístico" group
+    (sketch, watercolour, oil/Kuwahara, cartoon, halftone, pastel) — the free answer to generative "AI effects", which
+    need a GPU / a server and are NOT offered.
+  - Fondo del lienzo (`settings.bgStyle`: colour / blurred copy of the main picture / transparent → PNG).
+  - Collage (`lib/collage.ts`: a plain-colour base picture + each photo as a cropped layer) and Editar en lote
+    (`lib/batch.ts`: edit the first photo, save all with its adjust / filter / effect) from the start screens.
+  - Sliders stick to 0 / 100 % / right angles while dragged near them (magnet in `Prop`, with a buzz on phones).
+- **Phone photo editor layout (like InShot)**: one tool row (Lienzo, Filtros, Ajustar, Efectos, Efectos IA, Fondo,
+  Retrato, Stickers, Texto, Añadir foto, Borrar, Mejorar, Quitar fondo, Pincel, Maquillaje, Recortar, Marco, Girar…),
+  undo / compare / full screen float on the picture, no layers bar; tool panels DOCK under the picture
+  (`.m-sheet.dock`, title + ✓) so it stays visible; Stickers / Texto still slide up. Lienzo = `mobile/CanvasPanel.tsx`
+  (shape tiles with network glyphs, photo size slider, fit / fill, align).
+- **Quitar fondo (photos, 0.1.11)**: `CutoutDialog` + `lib/cutout.ts` + `ai/cutout.worker.ts`: Recorte = MODNet
+  (Apache-2.0, Xenova uint8 ONNX, 7 MB, people), Preciso = ISNet general-use (Apache-2.0, 179 MB, any object, 1024²),
+  Tocar = MagicTouch (taps add up), Borrador (erase / restore brush on the mask), Contorno (dilated silhouette + shadow),
+  Fondo (transparent / blur / colour / gradient / another photo). Opens untouched (no automatic cut); works on a ≤ 1600 px copy, ✓ bakes full size
+  (`replacePicture`, PNG when transparent). BiRefNet-lite (MIT) was tried: std::bad_alloc in WebAssembly at 1024 px.
+  Videos keep the live MediaPipe `removeBg`.
+- **Pincel / Marco / Recortar / Girar 0.1.11 (like InShot)**: Pincel (`DrawDialog`) is full screen on every device:
+  undo / redo · reset · ✓, size + opacity sliders, a white → rainbow → black colour bar, brush tiles drawn by the stroke
+  code itself (pen, calligraphy, dashed, arrow, neon, crayon, highlighter, emojis, text, eraser); strokes are point lists
+  replayed (so redo works). Marco = `settings.frameShape` (11 shapes in `lib/frames.ts`, `shapeFramePath`): everything
+  after the background is clipped to it in `render.ts` (first shape on plain black switches the background to blur);
+  the decorative `settings.frame` stays below it. Phone crop bar = ✕ · reset · ✓ + shape tiles with network glyphs; the
+  size sits on the box (`SizeLabel`, tap to type it). Phone "Girar" = Voltear · Girar (baked) · Ángulo · Ampliar (base
+  clip `transform.rotation` / `scale`, auto-zoomed so no corner shows); the separate Enderezar tool left the phone row.
+- **Loading, zoom and phone-minimal tools (0.1.11)**: every slow AI step shows `AiLoader` (a "magic" cover: morphing orb,
+  light sweep, sparkles, "Cargando… N %", never "descargando la IA"): Quitar fondo, Mejorar (phones: over the viewer via
+  `UpscaleCover`, not the background card — `job.quiet`), Borrar, Retrato. Quick "Mejorar" works on a ≤ 1600 px copy
+  (`QUICK_INPUT`) ×4. `ZoomStage` = two-finger pinch / ⌘+wheel zoom (+ a bottom bar `.zoom-btns`: − · % with presets · + | fit · `extra` buttons · full screen = the stage alone, photo centred on black, Esc exits; no native slider) for Remodelar, Retrato and Borrar (brushes keep
+  their on-screen size, so zooming in = finer work); `onPinchStart` drops the dab the first finger began. Borrar is
+  like InShot: pick Básico (MI-GAN) / Avanzado (LaMa) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·
+  ✕ with tap-to-pick / «Lazo» (first what stands out from the colours ON the loop line — `contrastPick`, catches pen strokes / stickers; else MagicTouch at a few points inside it; else the loop itself) / brush / eraser; each «Eliminar» bakes into the working picture, ✓ saves. Projects: long press
+  (or ⌘/Ctrl + click, or «Seleccionar» on computers) selects several to delete; deletes ask with Leo's own
+  `askConfirm()` (ConfirmDialog), never `window.confirm` (Android showed its system box). The heart mask in `gl.ts` and
+  its outline in `MaskOverlay` are the same shape (two circles over a V, stretched to the box).
+- **Speed + layers (0.1.11)**: `gl.ts` uploads a still photo to the GPU once (`uploaded`; re-uploading 12 MP on every
+  redraw made dragging masks / layers stutter on phones); the blurred canvas background is blurred on a ⅛ copy and
+  cached per picture; MaskOverlay coalesces moves into one store update per frame. Phones' «Mejorar» is NOT the AI model any more
+  (`quickEnhanceClip`: FSR ×2 when small + clarity + levels, ~1 s): the AI upscaler costs ~2 TFLOP per megapixel
+  (7.5 s per 400 px tile on an M-series Mac, single thread), minutes on a phone. The AI stays on computers. Photo layers: a red ✕
+  on the selected layer's corner (`DeleteHandle` in Preview, from `player.hits`) and «Eliminar» first in the phone bar;
+  «Borrador» (`openCutout(id, 'eraser')`) rubs parts of a layer away with what is under it drawn behind (exportImage of
+  the lower tracks + the layer's hit box), erased parts as a faint ghost. «Tocar» in Quitar fondo starts afresh; MagicTouch retries on the CPU (and stays there) when the GPU returns an empty mask OR fails inside MediaPipe — Android WebViews throw "segmented_masks.size() == …"; seen on the emulator. The phone back button needs MainActivity's OnBackPressedCallback (WebView goBack), Capacitor alone closes the app.
+  "Luz" (no "IA" label): Luz de cara = exposure gain on faces, Contraluz = lifts the PERSON only (selfie segmenter
+  person map, `portraitMasks`), Brillo del pelo = gel / gloss on any colour. Photo editor's gallery: photos only, sortable.
+- **Back button + layer eraser (0.1.11)**: the phone's back button = undo (`lib/backButton.ts`: one extra history
+  entry, `popstate`, no native plugin). Tools register `useBack()` (Pincel, Remodelar, Borrar, Quitar fondo /
+  Borrador, Retrato — which now has its own ↶ — and the crop bar): last stroke first, then close; the editor falls back
+  to undo → close panel → deselect → start screen. Hints over a picture (`.retouch-status`) are a bottom bubble with
+  `pointer-events: none` (the full-cover hint ate every «Tocar» tap on phones). Borrador on a layer: two fingers move /
+  turn / resize the layer (`ZoomStage onTwoFingers`, saved into its transform on ✓), a see-through slider (view only),
+  and «Lazo»: a loop around what to keep → MagicTouch on a crop around the loop snaps to the object's edges (∩ the
+  loop, widened a little), falling back to the loop itself. It is a PROPOSAL first (pulsing tint + white edge,
+  ✓ Aplicar / ✕ / «Mi lazo»); ISNet is used on the crop when «Preciso» is downloaded, else MagicTouch at 5 points (union).
+- **Integrar (photo layers, 0.1.11)**: `lib/integrate.ts` (+ pure maths in `integrateMath.ts`, unit-tested): Face
+  Landmarker on the layer and on what is under it (exportImage of the lower tracks) → least-squares similarity on
+  eyes / nose / mouth / chin → the layer's transform; per-channel skin mean / spread matched (inner face box); alpha
+  feathered inwards; the edge difference filled inside by push-pull (cheap seamless clone). Bakes a PNG
+  (`replacePicture`), `clip.integrateFrom` = the picture before, so the sliders redo it from there. No faces → light
+  and edges only (status says so). Phone: layer tool «Integrar» (docked panel); computer: rail «Fondo» → Integrar and the layer's menu. Computers also get «Lienzo» (mobile/CanvasPanel) and «Mejorar (rápido)» in the rail.
+- **Photo tools: same tools, same order on phones and computers.** Groups: Editar (Lienzo, Recortar, Girar y ampliar,
+  Enderezar y perspectiva, Cambiar tamaño) · Ajustar (Ajustes, Niveles, Curvas, Sustituir color, Pincel de ajustes,
+  Mejorar) · Filtros / Efectos / Efectos IA / Artístico / Texturas · Retoque (Retrato, Maquillaje, Remodelar) · Borrar
+  (IA, Clonar, Mosaico, Desenfocar) · Recorte (Quitar fondo, Borrador, Integrar) · Marco (marcos, Máscara, Fondo del
+  lienzo) · Texto, Stickers, Pincel, Añadir foto. Computers: `PhotoRail` groups; phones: the tool row with a thin line
+  between groups (`Tool.sep`). A tool's panel is ONE component, `PhotoToolBody` (PhotoRail.tsx), shown in the left panel
+  on computers and docked under the picture on phones (`sheet.kind === 'ptool'`; its ✓/✗ closes the sheet). Adding a
+  photo tool = add it to BOTH lists (and its search words in `lib/toolSearch.ts` WORDS, translated in en/fr/pt.json). The slow AI upscaler is on phones too, folded under «Mejorar» («Más calidad con IA (lento)»).
+- **⌘Z / Ctrl+Z inside a tool (computers)** = that tool's last step, **⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y** = redo (`useBack(fn, { can, run, canRedo, redo })` in `lib/backButton.ts`; every tool also shows ↶ ↷ buttons):
+  never closes the tool and never undoes the project behind it. Borrador on computers has «Mover» (drag = move,
+  wheel = size, ⇧ + wheel = turn). The photo sidebar's layer panel has Borrador / Quitar fondo / Integrar buttons.
+  Text layers in the photo sidebar sit inside `.panel-body` (scroll + margins). Every brush tool (Quitar fondo / Borrador,
+  Pincel, Borrar, Remodelar) draws its real size as a ring around the pointer (`.brush-ring.cutout-ring`, cursor hidden).
+  A designed sticker's text / colours (`DesignEditor`) are in the photo sidebar and in the phone's «Sticker» clip tool.
+  **Any new MediaItem field must be added to `MediaRecord` / `toRecord` / `fromRecord` in `lib/project.ts`**, or it is
+  lost on reload (`design` and `animated` were, until 0.1.11: stickers stopped being editable / animated after reopening).
+- **Photo tools on computers open INSIDE the editor** (like BeFunky): below the top bar and right of the rail
+  (`--tool-top` / `--tool-left`, measured by App), the tool's options in a 300 px column on the left, the photo filling
+  the rest, a zoom bar at the bottom (ZoomStage: − · % presets · +, fit, full screen). Pure CSS (`@media (min-width: 821px)`):
+  `.doodle` tools (Borrar, Pincel, Remodelar) and `.modal.portrait` ones (Quitar fondo, Retrato) — phones keep the
+  full-screen layout. Mouse panning in ZoomStage: plain drag where clicks don't paint (`dragPan`, Retrato), and in every
+  tool with the middle button or Space held (brush tools keep the left drag for painting). Don't put inline `position` on a `.portrait-stage` (it must be `fixed` there). Pincel has no zoom yet.
+- **Photo search 🔍 (0.1.11)**: first rail group «Buscar» on computers, first tool «Buscar» on phones; one component
+  (`components/ToolSearch.tsx`) + pure matching (`lib/toolSearch.ts`, unit-tested): every tool (each platform passes its
+  own, with how it opens), every effect (not `motion` ones) and filter; whole-word matching on label / group / what
+  people call it (WORDS lists, only for tools, translated whole so "hair" works in English). Picking an effect or filter
+  applies it to the layer and opens its panel. «Artístico» lives inside Efectos on both platforms (16 looks: the new
+  130…137 codes are a block in `effectColor` in gl.ts — `color2` must skip them).
+- **Photo editor** (like InShot, picked on the start screen): a photo project is a
+  normal project with `settings.mode = 'photo'` — the picture on the main track, texts / stickers / other pictures as
+  layers above it, everything at t = 0 (a store subscription in `lib/photoMode.ts` keeps every layer at start 0 and
+  as long as the picture, and the time at 0; since 0.1.11 the base picture moves / resizes / turns on the viewer like
+  any layer (`fixedOnViewer().still` is empty; «Encajar» in the photo sidebar resets it); `addMediaClips` puts new media on overlays). So it reuses all the
+  picture tools: crop / rotate, adjust, filters, effects, masks, background removal, AI erase, texts, stickers; the
+  export dialog is photo-only (`exportImage`). No timeline → the "Capas" bar; no time-based things (animation,
+  keyframe buttons, tracking, voice, captions, transitions, audio) are offered. "Editar este fotograma como foto"
+  (camera button in the transport / phone controls, right click on the viewer, ⇧F) renders the composed frame at
+  the project size into a new photo project with `settings.from` = the video project ("Volver al vídeo").
+  The future AI photo tools (detail / upscale, expand) belong here.
+- **Photo export (beta)**: `exportImage()` in `lib/exporter.ts` renders one frame (the playhead) with the same
+  renderer; the export dialog has "Vídeo / Foto" and opens on Foto when the project only has pictures.

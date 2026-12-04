@@ -1,3 +1,5 @@
+import { ArrowLeftRight } from 'lucide-react';
+import { beatTimes, swapWithMain } from '../lib/videoTools';
 import { mainCuts } from './Joints';
 import { keyMenuItems } from './keyMenu';
 import { dropKey, pickKey, useKeySel } from '../lib/keySelection';
@@ -156,6 +158,7 @@ const ClipView = memo(function ClipView(props: {
       title={clip.type === 'compound' ? 'Doble clic para entrar y editar su contenido' : undefined}
     >
       {thumbs}
+      {isMedia && clip.beats?.length ? <BeatDots clip={clip} px={zoom} /> : null}
       {showWave && (
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: waveH, background: clip.type === 'video' ? 'rgba(0,0,0,0.35)' : undefined }}>
           <Waveform
@@ -565,7 +568,7 @@ export default function Timeline() {
     const maxSrc = isMediaClip(clip) ? sourceDuration(clip, mediaById.get(clip.mediaId)) : Infinity;
     let moved = false;
     const others = s.clips.filter((c) => !orig.has(c.id));
-    const snapPoints = [0, s.time, ...others.flatMap((c) => [c.start, c.start + c.duration])];
+    const snapPoints = [0, s.time, ...others.flatMap((c) => [c.start, c.start + c.duration]), ...beatTimes(s.clips)];
     let above = false;
     const snap = (t: number) => {
       if (!snapOn) return null;
@@ -576,7 +579,7 @@ export default function Timeline() {
     };
     // trimming an edge: the playhead wins, then the edges of clips on OTHER rows and 0 s — never the neighbour on
     // the same row (its edge is where this clip already is, so it felt like snapping to a random point)
-    const trimPoints = [0, ...others.filter((c) => c.trackId !== o.trackId).flatMap((c) => [c.start, c.start + c.duration])];
+    const trimPoints = [0, ...others.filter((c) => c.trackId !== o.trackId).flatMap((c) => [c.start, c.start + c.duration]), ...beatTimes(others.filter((c) => c.trackId !== o.trackId))];
     const snapEdge = (t: number) => {
       if (!snapOn) return null;
       const th = SNAP_PX / zoom;
@@ -825,6 +828,9 @@ export default function Timeline() {
         onClick: () => openPasteAttributes(mediaSel.map((c) => c.id)),
       },
       { separator: true },
+      ...(single && single.trackId !== MAIN_TRACK && (single.type === 'video' || single.type === 'image')
+        ? [{ label: 'Intercambiar con el clip principal', icon: <ArrowLeftRight size={14} />, onClick: () => swapWithMain(single.id) } as MenuItem]
+        : []),
       ...(single?.type === 'video'
         ? [
             { label: 'Congelar fotograma (3 s)', icon: <Snowflake size={14} />, disabled: !under, onClick: () => void freezeFrame(3) } as MenuItem,
@@ -1138,5 +1144,17 @@ function TransitionMarks({ clips, zoom, dropCut }: { clips: Clip[]; zoom: number
         );
       })}
     </>
+  );
+}
+
+/** «Ritmo»: the beat marks of a clip, small dots along its bottom edge. */
+export function BeatDots({ clip, px }: { clip: { start: number; duration: number; trimStart: number; speed: number; beats?: number[] }; px: number }) {
+  return (
+    <div className="beat-dots" aria-hidden>
+      {(clip.beats ?? []).map((b, i) => {
+        const t = (b - clip.trimStart) / clip.speed;
+        return t >= 0 && t <= clip.duration ? <i key={i} style={{ left: t * px }} /> : null;
+      })}
+    </div>
   );
 }

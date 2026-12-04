@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { Check, ChevronDown, FolderOpen, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronDown, FolderOpen, X } from 'lucide-react';
 import { formatTime } from '../lib/util';
 import { sourceUris } from '../lib/media';
 import { missingMedia, relinkFiles } from '../lib/project';
@@ -34,6 +34,9 @@ const Gallery = registerPlugin<GalleryApi>('Gallery');
 
 /** Only in the Android app (the web and computers keep their usual file picker). */
 export const hasGallery = Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('Gallery');
+
+/** The gallery's own (instant) thumbnail of an item, as an image URL. */
+export const galleryThumb = (uri: string, size = 200) => Gallery.thumb({ uri, size }).then((r) => r.src);
 
 /** Hands the picked items to the next file input the editor opens. */
 export const queuePicked = (uris: string[]) => Gallery.queue({ uris });
@@ -162,6 +165,13 @@ function Thumb({ item }: { item: GalleryItem }) {
 }
 
 type Tab = 'video' | 'image' | 'all';
+type Sort = 'new' | 'old' | 'name' | 'big';
+const SORTS: [Sort, string][] = [
+  ['new', 'Más recientes'],
+  ['old', 'Más antiguas'],
+  ['name', 'Por nombre'],
+  ['big', 'Más pesadas'],
+];
 
 export default function GalleryPicker({
   title,
@@ -169,16 +179,36 @@ export default function GalleryPicker({
   onPick,
   onSystemPicker,
   initialTab = 'all',
+  photosOnly = false,
 }: {
   title: string;
   onCancel: () => void;
   onPick: (uris: string[]) => void;
   onSystemPicker: () => void;
   initialTab?: Tab;
+  /** the photo editor: no videos, no tabs */
+  photosOnly?: boolean;
 }) {
   const [items, setItems] = useState<GalleryItem[] | null>(null);
   const [limited, setLimited] = useState(false);
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [tab, setTab] = useState<Tab>(photosOnly ? 'image' : initialTab);
+  const [sort, setSort] = useState<Sort>(() => {
+    try {
+      return (localStorage.getItem('orion.gallerySort') as Sort) || 'new';
+    } catch {
+      return 'new';
+    }
+  });
+  const [sortOpen, setSortOpen] = useState(false);
+  const chooseSort = (s2: Sort) => {
+    setSort(s2);
+    setSortOpen(false);
+    try {
+      localStorage.setItem('orion.gallerySort', s2);
+    } catch {
+      /* private mode */
+    }
+  };
   const [album, setAlbum] = useState<string | null>(null);
   const [albumsOpen, setAlbumsOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -196,10 +226,19 @@ export default function GalleryPicker({
 
   const albums = useMemo(() => {
     const m = new Map<string, number>();
-    for (const i of items ?? []) if (i.album) m.set(i.album, (m.get(i.album) ?? 0) + 1);
+    for (const i of items ?? []) if (i.album && (!photosOnly || i.kind === 'image')) m.set(i.album, (m.get(i.album) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [items]);
-  const shown = useMemo(() => (items ?? []).filter((i) => (tab === 'all' || i.kind === tab) && (!album || i.album === album)), [items, tab, album]);
+  }, [items, photosOnly]);
+  const shown = useMemo(() => {
+    const list = (items ?? []).filter((i) => (tab === 'all' || i.kind === tab) && (!album || i.album === album));
+    const cmp: Record<Sort, (a: GalleryItem, b: GalleryItem) => number> = {
+      new: (a, b) => b.date - a.date,
+      old: (a, b) => a.date - b.date,
+      name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }),
+      big: (a, b) => b.size - a.size,
+    };
+    return list.sort(cmp[sort]);
+  }, [items, tab, album, sort]);
   const byUri = useMemo(() => new Map((items ?? []).map((i) => [i.uri, i])), [items]);
 
   const toggle = (uri: string) => setPicked((p) => (p.includes(uri) ? p.filter((u) => u !== uri) : [...p, uri]));
@@ -214,11 +253,23 @@ export default function GalleryPicker({
         <button className="gp-album" onClick={() => setAlbumsOpen(!albumsOpen)}>
           <span translate={album ? 'no' : undefined}>{album ?? 'Recientes'}</span> <ChevronDown size={16} />
         </button>
+        <button className={`icon-btn ${sortOpen ? 'active' : ''}`} title="Ordenar" data-testid="gallery-sort" onClick={() => setSortOpen(!sortOpen)}>
+          <ArrowUpDown size={20} />
+        </button>
         <button className="icon-btn" title="Buscar en otras carpetas" onClick={onSystemPicker}>
           <FolderOpen size={20} />
         </button>
       </header>
-      <div className="gp-tabs">
+      {sortOpen && (
+        <div className="gp-sort">
+          {SORTS.map(([id, label]) => (
+            <button key={id} className={sort === id ? 'active' : ''} data-sort={id} onClick={() => chooseSort(id)}>
+              {label} {sort === id && <Check size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="gp-tabs" hidden={photosOnly}>
         {(
           [
             ['all', 'Todo'],
@@ -234,7 +285,7 @@ export default function GalleryPicker({
       {albumsOpen && (
         <div className="gp-albums">
           <button className={!album ? 'active' : ''} onClick={() => (setAlbum(null), setAlbumsOpen(false))}>
-            Recientes <span>{items?.length ?? 0}</span>
+            Recientes <span>{(photosOnly ? items?.filter((i) => i.kind === 'image') : items)?.length ?? 0}</span>
           </button>
           {albums.map(([name, n]) => (
             <button key={name} className={album === name ? 'active' : ''} onClick={() => (setAlbum(name), setAlbumsOpen(false))}>

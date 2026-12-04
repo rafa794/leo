@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
+import { Check, FlipHorizontal2, FlipVertical2, Maximize2, Pencil, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import { useEditor, MAIN_TRACK } from '../../store/editor';
 import type { Geo, MediaClip } from '../../types';
 import { fitInside, maxRect, orientedCanvas, orientedSize, towards, warpCanvas, type Rect } from '../../lib/geometry';
 import { applyGeometry, closePhotoTool, cropStart, loadPicture } from '../../lib/photoEdit';
 import Range from '../Range';
+import { useBack } from '../../lib/backButton';
 import { ToolFooter } from './PhotoRail';
 
 /**
- * "Recortar y enderezar" (photos): the whole picture is shown on the viewer with a crop box (corners, sides, drag
- * inside to move, rule-of-thirds grid); the panel has shapes, straighten, turn, mirror and perspective. ✓ bakes it
- * (lib/photoEdit.ts applyGeometry): the photo's canvas takes the new shape.
+ * "Recortar" (photos): the whole picture on the viewer with a crop grid — drag a corner to resize diagonally, a side
+ * (or the top / bottom) to cut only that side, inside to move. No sliders: the panel only has shapes and turn /
+ * mirror buttons. "Enderezar y perspectiva" is its own tool (same viewer, sliders in its panel). ✓ bakes it
+ * (lib/photoEdit.ts applyGeometry): the photo's canvas takes the new shape. Phones use MobileCropBar.
  */
 
 interface CropState {
@@ -38,7 +40,7 @@ export const useCrop = create<CropState>(() => ({
   manual: false,
 }));
 
-const RATIOS: [string, string, number | null][] = [
+export const RATIOS: [string, string, number | null][] = [
   ['free', 'Libre', null],
   ['orig', 'Original', -1],
   ['1:1', '1:1', 1],
@@ -54,10 +56,14 @@ const RATIOS: [string, string, number | null][] = [
 
 const osize = (s: CropState) => orientedSize(s.sw, s.sh, s.geo.rot90);
 
+let startKey = '';
+/** the box / angle / turn differ from how the tool opened */
+export const cropChanged = () => JSON.stringify(useCrop.getState().geo) !== startKey;
 export function startCrop(clip: MediaClip) {
   const start = cropStart(clip);
   if (!start) return false;
   useCrop.setState({ clipId: clip.id, url: start.media.url, sw: start.media.width, sh: start.media.height, geo: start.geo, aspect: null, ratio: 'free', manual: !!clip.cropFrom });
+  startKey = JSON.stringify(start.geo);
   return true;
 }
 
@@ -69,7 +75,7 @@ const setGeo = (patch: Partial<Geo>, keepRect = false) =>
     return { geo };
   });
 
-function chooseRatio(id: string, value: number | null) {
+export function chooseRatio(id: string, value: number | null) {
   const s = useCrop.getState();
   const o = osize(s);
   const aspect = value === -1 ? o.w / o.h : value;
@@ -77,14 +83,14 @@ function chooseRatio(id: string, value: number | null) {
   useCrop.setState({ ratio: id, aspect, manual: false, geo: { ...s.geo, rect } });
 }
 
-function turn(dir: 1 | -1) {
+export function turn(dir: 1 | -1) {
   const s = useCrop.getState();
   const r = s.geo.rect;
   const geo = { ...s.geo, rot90: (((s.geo.rot90 + dir) % 4) + 4) % 4, rect: dir === 1 ? { cx: -r.cy, cy: r.cx, w: r.h, h: r.w } : { cx: r.cy, cy: -r.cx, w: r.h, h: r.w } };
   useCrop.setState({ geo, aspect: s.aspect ? 1 / s.aspect : null });
 }
 
-function flip(axis: 'x' | 'y') {
+export function flip(axis: 'x' | 'y') {
   const s = useCrop.getState();
   const g = { ...s.geo, rect: { ...s.geo.rect } };
   const flipSrcX = (axis === 'x') !== (g.rot90 % 2 === 1);
@@ -98,36 +104,50 @@ function flip(axis: 'x' | 'y') {
   useCrop.setState({ geo: g });
 }
 
-function reset() {
+export function reset() {
   const s = useCrop.getState();
   const o = orientedSize(s.sw, s.sh, 0);
   useCrop.setState({ geo: { rot90: 0, flipX: false, flipY: false, angle: 0, pv: 0, ph: 0, rect: { cx: 0, cy: 0, w: o.w, h: o.h } }, aspect: null, ratio: 'free', manual: false });
 }
 
-/** The left panel of the crop tool. */
-export function CropPanel({ clip }: { clip: MediaClip }) {
-  const st = useCrop();
-  const [busy, setBusy] = useState(false);
+/** Bakes the crop box into the picture and closes the tool. */
+export async function applyCrop(clipId: string) {
+  await applyGeometry(clipId, useCrop.getState().geo);
+  closePhotoTool();
+}
+
+function useCropFor(clip: MediaClip) {
   useEffect(() => {
     if (useCrop.getState().clipId !== clip.id) startCrop(clip);
     return () => useCrop.setState({ clipId: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clip.id]);
-  const isBase = clip.trackId === MAIN_TRACK;
-  const g = st.geo;
-  const outW = Math.round(g.rect.w);
-  const outH = Math.round(g.rect.h);
+}
+
+function useApply(clip: MediaClip) {
+  const [busy, setBusy] = useState(false);
   const apply = async () => {
     setBusy(true);
     try {
-      await applyGeometry(clip.id, useCrop.getState().geo);
-      closePhotoTool();
+      await applyCrop(clip.id);
     } catch (e) {
       useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo recortar');
     } finally {
       setBusy(false);
     }
   };
+  return { busy, apply };
+}
+
+/** The left panel of "Recortar": shapes and turn / mirror buttons, no sliders (the box is dragged on the viewer). */
+export function CropPanel({ clip }: { clip: MediaClip }) {
+  const st = useCrop();
+  useCropFor(clip);
+  const { busy, apply } = useApply(clip);
+  const isBase = clip.trackId === MAIN_TRACK;
+  const g = st.geo;
+  const outW = Math.round(g.rect.w);
+  const outH = Math.round(g.rect.h);
   return (
     <>
       <div className="tool-body" data-testid="crop-panel">
@@ -159,17 +179,67 @@ export function CropPanel({ clip }: { clip: MediaClip }) {
             <Undo2 size={13} /> Restablecer
           </button>
         </div>
+        <p className="hint">
+          {isBase
+            ? `Arrastra una esquina para cambiar el tamaño, un lado para recortar solo ese lado, o por dentro para moverlo. La foto quedará de ${outW} × ${outH}.`
+            : `Arrastra una esquina para cambiar el tamaño, un lado para recortar solo ese lado, o por dentro para moverlo. Quedará de ${outW} × ${outH}.`}
+        </p>
+      </div>
+      <ToolFooter busy={busy} onApply={() => (cropChanged() ? apply() : undefined)} />
+    </>
+  );
+}
+
+/** Phones (like phone photo editors): ✕ · reset · ✓ and a row of shape tiles; the size is on the box itself. */
+const PHONE_RATIOS = ['free', 'orig', '1:1', '4:5', '9:16', '16:9', '3:4', '4:3', '2:3', '3:2', '5:4'];
+export function MobileCropBar({ clip }: { clip: MediaClip }) {
+  const st = useCrop();
+  useCropFor(clip);
+  const { busy, apply } = useApply(clip);
+  const leave = () => void (cropChanged() ? apply() : closePhotoTool()); // no «Aplicar»: leaving keeps the crop
+  useBack(leave);
+  return (
+    <div className="m-crop-bar" data-testid="m-crop-bar">
+      <div className="m-crop-row">
+        <button className="icon-btn" title="Listo (se guarda)" data-testid="m-crop-cancel" onClick={leave} disabled={busy}>
+          <Check size={22} />
+        </button>
+        <button className="icon-btn" title="Volver a la foto entera, sin girar" onClick={reset}>
+          <RotateCcw size={20} />
+        </button>
+        <span className="spacer" />
+      </div>
+      <div className="m-crop-tiles">
+        {PHONE_RATIOS.map((id) => {
+          const [, label, v] = RATIOS.find((r) => r[0] === id)!;
+          return (
+            <button key={id} className={st.ratio === id ? 'active' : ''} data-ratio={id} onClick={() => chooseRatio(id, v)}>
+              <RatioGlyph id={id} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** "Enderezar y perspectiva": the same viewer (the box follows the biggest one that fits) with the sliders here. */
+export function StraightenPanel({ clip }: { clip: MediaClip }) {
+  const st = useCrop();
+  useCropFor(clip);
+  const { busy, apply } = useApply(clip);
+  const g = st.geo;
+  return (
+    <>
+      <div className="tool-body" data-testid="straighten-panel">
         <Slider label="Enderezar" value={g.angle} min={-45} max={45} step={0.1} unit="°" decimals={1} onChange={(v) => setGeo({ angle: v })} />
         <div className="tool-label">Perspectiva</div>
         <Slider label="Vertical" value={g.pv * 100} min={-100} max={100} onChange={(v) => setGeo({ pv: v / 100 }, true)} />
         <Slider label="Horizontal" value={g.ph * 100} min={-100} max={100} onChange={(v) => setGeo({ ph: v / 100 }, true)} />
-        <p className="hint">
-          {isBase
-            ? `Arrastra las esquinas o los lados del recuadro en la foto, o muévelo por dentro. La foto quedará de ${outW} × ${outH}.`
-            : `Arrastra las esquinas o los lados del recuadro en la foto, o muévelo por dentro. Quedará de ${outW} × ${outH}.`}
-        </p>
+        <p className="hint">Doble clic en una barra la vuelve a 0. El recuadro se ajusta solo para que no queden bordes vacíos; luego puedes recortar más con «Recortar».</p>
       </div>
-      <ToolFooter busy={busy} onApply={() => void apply()} />
+      <ToolFooter busy={busy} onApply={() => (cropChanged() ? apply() : undefined)} />
     </>
   );
 }
@@ -313,7 +383,7 @@ export function CropOverlay() {
     const y0 = size.h / 2 + (r.cy - r.h / 2) * scale;
     const x1 = x0 + r.w * scale;
     const y1 = y0 + r.h * scale;
-    const T = 14;
+    const T = window.matchMedia?.('(pointer: coarse)').matches ? 26 : 14;
     const nearL = Math.abs(px - x0) < T;
     const nearR = Math.abs(px - x1) < T;
     const nearT = Math.abs(py - y0) < T;
@@ -414,6 +484,98 @@ export function CropOverlay() {
   return (
     <div ref={wrap} className="photo-overlay crop-overlay" data-testid="crop-overlay" style={{ cursor }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       <canvas ref={cv} style={{ width: size.w, height: size.h }} />
+      {size.w > 0 && <SizeLabel x={size.w / 2 + g.rect.cx * scale} y={size.h / 2 + g.rect.cy * scale} />}
     </div>
+  );
+}
+
+/** The crop's size in pixels in the middle of the box; tap it to type an exact size. */
+function SizeLabel({ x, y }: { x: number; y: number }) {
+  const r = useCrop((s) => s.geo.rect);
+  const [edit, setEdit] = useState<{ w: string; h: string } | null>(null);
+  const stop = (e: React.PointerEvent) => e.stopPropagation();
+  const apply = () => {
+    if (!edit) return;
+    const w = Math.max(16, Math.round(Number(edit.w) || r.w));
+    const h = Math.max(16, Math.round(Number(edit.h) || r.h));
+    setExactSize(w, h);
+    setEdit(null);
+  };
+  return (
+    <div className="crop-size" style={{ left: x, top: y }} onPointerDown={stop} onPointerMove={stop}>
+      {edit ? (
+        <form
+          className="crop-size-edit"
+          onSubmit={(e) => {
+            e.preventDefault();
+            apply();
+          }}
+        >
+          <input inputMode="numeric" value={edit.w} autoFocus onChange={(e) => setEdit({ ...edit, w: e.target.value.replace(/\D/g, '') })} />
+          <span>×</span>
+          <input inputMode="numeric" value={edit.h} onChange={(e) => setEdit({ ...edit, h: e.target.value.replace(/\D/g, '') })} />
+          <button type="submit" className="icon-btn" title="Aplicar">
+            <Check size={16} />
+          </button>
+        </form>
+      ) : (
+        <button className="crop-size-btn" title="Escribir el tamaño exacto" onClick={() => setEdit({ w: String(Math.round(r.w)), h: String(Math.round(r.h)) })}>
+          <span translate="no">
+            {Math.round(r.w)}×{Math.round(r.h)}
+          </span>
+          <Pencil size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** An exact crop size in the picture's pixels (kept inside the picture, centred where the box is). */
+export function setExactSize(w: number, h: number) {
+  const s = useCrop.getState();
+  const o = osize(s);
+  const rect = fitInside({ ...s.geo.rect, w: Math.min(w, o.w), h: Math.min(h, o.h) }, s.geo.angle, o.w, o.h);
+  useCrop.setState({ geo: { ...s.geo, rect }, aspect: null, ratio: 'free', manual: true });
+}
+
+/** Shape tiles for phones: a social network's glyph where the shape is that network's. */
+function RatioGlyph({ id }: { id: string }) {
+  const p = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (id === 'free') return <Maximize2 size={20} />;
+  if (id === 'orig')
+    return (
+      <svg {...p}>
+        <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+      </svg>
+    );
+  if (id === '1:1' || id === '4:5')
+    return (
+      <svg {...p}>
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <circle cx="12" cy="12" r="4" />
+        <circle cx="17.5" cy="6.5" r="0.8" fill="currentColor" />
+      </svg>
+    );
+  if (id === '9:16')
+    return (
+      <svg {...p}>
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <path d="M3 8.5h18M8 3l3 5.5M14 3l3 5.5" />
+        <path d="M10 12.5v5l4.5-2.5z" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  if (id === '16:9')
+    return (
+      <svg {...p}>
+        <rect x="2" y="5" width="20" height="14" rx="4" />
+        <path d="M10 9v6l5-3z" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  const [a, b] = id.split(':').map(Number);
+  const k = 16 / Math.max(a, b);
+  return (
+    <svg {...p}>
+      <rect x={12 - (a * k) / 2} y={12 - (b * k) / 2} width={a * k} height={b * k} rx="2" />
+    </svg>
   );
 }

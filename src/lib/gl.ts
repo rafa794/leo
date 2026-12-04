@@ -1,6 +1,7 @@
 import type { MediaClip, MaskShape } from '../types';
 import { registerProjectExtra } from './project';
 import { effectDef } from './effects';
+import { FX2, FX2_PROTOS } from './effectsGlsl';
 import { toneActive, toneKey, toneTable } from './tone';
 
 /**
@@ -68,7 +69,8 @@ float maskAlpha() {
   else if (maskType == 3) { vec2 n = q / hs; d = (1.0 - length(n)) * min(hs.x, hs.y); }
   else if (maskType == 4) d = -sdBox(q, hs, mRound * min(hs.x, hs.y));
   else if (maskType == 5) { vec2 n = vec2(q.x, -q.y) / hs; d = -sdStar(n, 1.0) * min(hs.x, hs.y); }
-  else { vec2 n = vec2(q.x, -q.y) / hs; n.y += 0.55; n *= 0.85; d = -sdHeart(n) * min(hs.x, hs.y); }
+  // heart: fills its box like the outline drawn on the viewer (MaskOverlay heartPath): tip at the bottom, lobes at the top
+  else { vec2 n = vec2(q.x / hs.x * 0.604, (1.0 - q.y / hs.y) * 0.552); d = -sdHeart(n) * min(hs.x, hs.y) / 0.58; }
   float f = max(1.0, mFeather * length(size) * 0.25);
   float m = smoothstep(-f, f, d);
   return mInv == 1 ? 1.0 - m : m;
@@ -76,10 +78,13 @@ float maskAlpha() {
 
 /* ---------- effects ---------- */
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec2 hash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 float aspect() { return size.y / size.x; }
 
+${FX2_PROTOS}
 // where to read the picture from (distortions)
 vec2 warp(vec2 p) {
+  if (fx >= 30) return warp2(p);
   if (fx == 5) { // glitch: some horizontal bands jump sideways
     float k = floor(fxT * 12.0);
     float band = floor(p.y * 14.0);
@@ -112,6 +117,7 @@ vec2 warp(vec2 p) {
 }
 
 vec4 fetch(vec2 p) {
+  if (fx >= 30) return fetch2(p);
   if (fx == 1) { // desenfoque (disc of 16 samples)
     vec4 s = vec4(0);
     float r = 0.03 * fxA;
@@ -215,6 +221,7 @@ vec3 applyHsl(vec3 c) {
 }
 
 vec3 effectColor(vec3 c, vec2 p) {
+  if (fx >= 30 && (fx < 130 || fx > 137)) return color2(c, p); // 130…137: the new «Artístico» looks below
   if (fx == 6) { // vhs: lines, a bit of noise, washed colors
     c *= 1.0 - 0.14 * fxA * step(0.5, fract(uv.y * size.y / 3.0));
     c += (hash(uv * size + fract(fxT * 7.0) * 91.0) - 0.5) * 0.08 * fxA;
@@ -288,6 +295,73 @@ vec3 effectColor(vec3 c, vec2 p) {
     t = t * 0.8 + 0.18;
     t += vec3(0.05, 0.0, 0.04) * smoothstep(0.5, 1.0, dot(c, W));
     c = mix(c, t, fxA);
+  } else if (fx >= 130 && fx <= 137) { // «Artístico» (0.1.11): more painted / printed looks, one pass each
+    float k = max(1.0, size.x / 1280.0);
+    float L = dot(c, W);
+    vec3 t = c;
+    if (fx == 130) { // lápiz de color: pencil lines (colour dodge, like the sketch) tinted by the picture, hatching
+      float b = 0.0;
+      for (int i = 0; i < 8; i++) {
+        float an = float(i) * 0.7854;
+        b += dot(texture(tex, p + vec2(cos(an), sin(an)) * 4.0 * px * k).rgb, W);
+      }
+      b = 1.0 - b / 8.0;
+      float sk = pow(clamp(L / max(1.0 - b, 0.02), 0.0, 1.0), 3.0);
+      float hatch = 0.85 + 0.15 * step(0.5, fract((uv.x * size.x + uv.y * size.y) / (4.0 * k)));
+      vec3 col = mix(vec3(1.0), clamp(c * 1.25, 0.0, 1.0), 0.65);
+      t = col * sk * mix(1.0, hatch, 1.0 - L) * (0.95 + 0.05 * hash(floor(uv * size / 2.0)));
+    } else if (fx == 131) { // cómic: flat bold colours, thick ink lines, dots in the shadows
+      vec3 hsv = rgb2hsv(c);
+      hsv.z = floor(hsv.z * 4.0 + 0.5) / 4.0;
+      hsv.y = min(1.0, hsv.y * 1.45);
+      t = hsv2rgb(hsv);
+      vec2 f = fract(uv * size / (6.0 * k)) - 0.5;
+      t *= 1.0 - 0.35 * step(length(f), 0.45 * (1.0 - L)) * step(L, 0.45);
+      t *= 1.0 - smoothstep(0.15, 0.3, edges(p));
+    } else if (fx == 132) { // grabado: lines whose thickness follows the darkness, dark ink on cream paper
+      float lines = abs(fract((uv.y * size.y + sin(uv.x * 40.0) * 3.0 * k) / (5.0 * k)) - 0.5) * 2.0;
+      float ink = smoothstep(L - 0.12, L + 0.12, lines);
+      t = mix(vec3(0.12, 0.09, 0.07), vec3(0.96, 0.93, 0.85), ink);
+    } else if (fx == 133) { // pop art: four bright bands of light
+      float band = floor(clamp(L, 0.0, 0.999) * 4.0);
+      t = band < 1.0 ? vec3(0.13, 0.1, 0.45) : band < 2.0 ? vec3(0.93, 0.18, 0.47) : band < 3.0 ? vec3(0.13, 0.75, 0.85) : vec3(1.0, 0.9, 0.2);
+      t *= 1.0 - smoothstep(0.25, 0.45, edges(p)) * 0.8;
+    } else if (fx == 134) { // carboncillo: strong soft-black strokes, smudged mid-tones, grainy paper
+      float b = 0.0;
+      for (int i = 0; i < 8; i++) {
+        float an = float(i) * 0.7854 + 0.3;
+        b += dot(texture(tex, p + vec2(cos(an), sin(an)) * 3.0 * px * k).rgb, W);
+      }
+      float smudge = b / 8.0;
+      float v = smoothstep(0.15, 0.85, smudge);
+      v = mix(v, v * v, 0.5);
+      v *= 1.0 - smoothstep(0.1, 0.3, edges(p)) * 0.85;
+      float grain = hash(floor(uv * size / (1.5 * k)));
+      v = mix(v, v * (0.7 + 0.3 * grain), 1.0 - v);
+      t = vec3(v) * vec3(0.98, 0.97, 0.94) + 0.02;
+    } else if (fx == 135) { // puntillismo: coloured dots of paint on white paper
+      vec2 q = uv * size / (7.0 * k);
+      vec2 g = floor(q);
+      t = vec3(0.97, 0.96, 0.92);
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 cell = g + vec2(x, y);
+        vec2 o = cell + 0.2 + 0.6 * hash2(cell);
+        vec3 dotc = texture(tex, o * 7.0 * k / size).rgb;
+        dotc = mix(vec3(dot(dotc, W)), dotc, 1.5);
+        float r = 0.55 + 0.25 * hash(cell + 3.1);
+        t = mix(t, dotc, smoothstep(r, r - 0.12, length(q - o)));
+      }
+    } else if (fx == 136) { // tinta china: three grey washes and black brush edges, rice paper
+      float wash = floor(L * 3.0 + 0.5) / 3.0;
+      t = vec3(mix(0.08, 0.96, wash));
+      t *= 1.0 - smoothstep(0.12, 0.35, edges(p)) * 0.9;
+      t *= vec3(1.0, 0.98, 0.94) * (0.95 + 0.05 * hash(floor(uv * size / 3.0)));
+    } else { // 137 bordes de neón: the outlines glowing in shifting colours on black
+      float e = smoothstep(0.08, 0.35, edges(p));
+      vec3 hue = 0.5 + 0.5 * cos(6.2832 * (uv.x * 0.7 + uv.y * 0.4) + vec3(0.0, 2.1, 4.2));
+      t = c * 0.12 + hue * e * 1.6;
+    }
+    c = mix(c, clamp(t, 0.0, 1.0), fxA);
   } else if (fx == 22) { // arcoíris
     vec3 hue = 0.5 + 0.5 * cos(6.2832 * (uv.x * 0.6 + uv.y * 0.3 - fxT * 0.25) + vec3(0, 2.1, 4.2));
     c = mix(c, c * (0.45 + hue), 0.6 * fxA);
@@ -295,6 +369,7 @@ vec3 effectColor(vec3 c, vec2 p) {
   return c;
 }
 
+${FX2}
 void main() {
   vec2 st = fx > 0 ? warp(uv) : uv;
   vec4 s = fx > 0 ? fetch(st) : texture(tex, uv);
@@ -629,6 +704,8 @@ class ColorPass {
   private gl: WebGL2RenderingContext | null = null;
   private prog: WebGLProgram | null = null;
   private tex: WebGLTexture | null = null;
+  /** the still picture now in `tex` (skips re-uploading the same photo) */
+  private uploaded: CanvasImageSource | null = null;
   private lutTex: WebGLTexture | null = null;
   private lutLoaded = '';
   private toneTex: WebGLTexture | null = null;
@@ -663,9 +740,10 @@ class ColorPass {
     const loc = gl.getAttribLocation(prog, 'p');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT', 'tone', 'toneOn', 'repOn', 'repFrom', 'repTo', 'repRange', 'repSoft'])
+    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT', 'fxP', 'tone', 'toneOn', 'repOn', 'repFrom', 'repTo', 'repRange', 'repSoft'])
       this.u[n] = gl.getUniformLocation(prog, n);
     this.tex = gl.createTexture();
+    this.uploaded = null;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -709,7 +787,13 @@ class ColorPass {
     gl.viewport(0, 0, w, h);
     gl.activeTexture(gl.TEXTURE0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image as TexImageSource);
+    // a photo never changes: upload it once (a 12 MP picture took tens of ms per redraw on phones, so dragging a
+    // mask or a layer stuttered). Videos and canvases change every frame: always uploaded.
+    const still = (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) || (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap);
+    if (!still || image !== this.uploaded) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image as TexImageSource);
+      this.uploaded = still ? image : null;
+    }
 
     const a = c.adjust;
     const k = (v: number) => v / 100;
@@ -787,6 +871,8 @@ class ColorPass {
     gl.uniform1i(u.fx, fx ? fx.code : 0);
     gl.uniform1f(u.fxA, fx ? k(c.effect!.intensity) : 0);
     gl.uniform1f(u.fxT, fx ? t * (c.effect!.speed || 1) : 0);
+    const P = fx?.p ?? [0, 0, 0, 0];
+    gl.uniform4f(u.fxP, P[0], P[1], P[2], P[3]);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

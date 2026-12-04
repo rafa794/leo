@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Dice5, Undo2 } from 'lucide-react';
+import { Ban, Dice5, Undo2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
 import type { FrameSettings, TextureSettings } from '../../types';
-import { FRAMES, enterInner, frameBack, frameDef, frameFront, innerPath } from '../../lib/frames';
+import { FRAMES, FRAME_SHAPES, enterInner, frameBack, frameDef, frameFront, innerPath, shapeFramePath } from '../../lib/frames';
+import { useCompact } from '../../store/layout';
 import { TEXTURES, drawTexture, textureDef } from '../../lib/textures';
 import { baseClip, loadPicture, resizePhoto } from '../../lib/photoEdit';
 import { Slider } from './Crop';
@@ -40,9 +41,34 @@ const SWATCHES = ['#ffffff', '#f4f1ea', '#111111', '#3a2a1c', '#d4af37', '#e5484
 
 /* ---------- Marcos ---------- */
 
+const SHAPE_NAMES: Record<string, string> = {
+  square: 'Cuadrado', circle: 'Círculo', rounded: 'Redondeado', heart: 'Corazón', diamond: 'Rombo', star: 'Estrella',
+  triangle: 'Triángulo', hexagon: 'Hexágono', 'triangle-down': 'Triángulo invertido', wide: 'Horizontal', tall: 'Vertical',
+};
+/** shape icons as masks (they take the button's text colour in every theme) */
+let shapeIcons: Map<string, string> | null = null;
+function shapeIcon(id: string) {
+  if (!shapeIcons) {
+    shapeIcons = new Map();
+    for (const sh of FRAME_SHAPES) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const ctx = c.getContext('2d')!;
+      shapeFramePath(ctx, sh, 64, 64);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      shapeIcons.set(sh, c.toDataURL());
+    }
+  }
+  return shapeIcons.get(id);
+}
+
+/** "Marco": a row of shapes the photo is cut to (like phone photo editors), then decorated frames drawn by code. */
 export function FramesPanel() {
   const frame = useEditor((s) => s.settings.frame);
+  const shape = useEditor((s) => s.settings.frameShape);
   const thumb = useBaseThumb();
+  const compact = useCompact();
   const st = useEditor.getState();
   const tiles = useMemo(() => {
     if (!thumb) return new Map<string, string>();
@@ -72,20 +98,41 @@ export function FramesPanel() {
   };
   const live = (patch: Partial<FrameSettings>) => useEditor.setState((s) => ({ settings: { ...s.settings, frame: s.settings.frame ? { ...s.settings.frame, ...patch } : undefined } }));
   const groups = [...new Set(FRAMES.map((f) => f.group))];
+  const frameTile = (f: (typeof FRAMES)[number]) => (
+    <button key={f.id} className={`look ${frame?.id === f.id ? 'active' : ''}`} data-frame={f.id} onClick={() => choose(frame?.id === f.id ? '' : f.id)} title={f.name}>
+      <span className="look-img">{tiles.get(f.id) ? <img src={tiles.get(f.id)} alt="" draggable={false} /> : null}</span>
+      {!compact && <span className="look-name">{f.name}</span>}
+    </button>
+  );
   return (
-    <div className="tool-body" data-testid="frames-panel">
-      <button className={`look ${!frame ? 'active' : ''}`} style={{ width: 'auto' }} onClick={() => choose('')}>
-        <span className="look-name">Sin marco</span>
-      </button>
-      {frame && (
-        <div className="group" style={{ marginTop: 10 }}>
-          <div className="group-head">
-            <b>{frameDef(frame.id)?.name}</b>
-            <span className="spacer" />
-            <button className="kb-nav" title="Quitar el marco" onClick={() => choose('')}>
-              <Undo2 size={13} />
-            </button>
+    <div className="tool-body frames-panel" data-testid="frames-panel">
+      <div className={`frame-shapes ${compact ? "" : "wrap"}`}>
+        <button className={`none ${!shape && !frame ? 'active' : ''}`} title="Sin marco" onClick={() => st.setSettings({ frameShape: undefined, frame: undefined })}>
+          <Ban size={30} />
+        </button>
+        {FRAME_SHAPES.map((sh) => (
+          <button key={sh} className={shape === sh ? 'active' : ''} data-shape={sh} title={SHAPE_NAMES[sh]} onClick={() => {
+              const set = useEditor.getState().settings;
+              // the first shape on the plain black canvas: show the blurred photo around it, like phone editors
+              const plain = (set.bgStyle ?? 'color') === 'color' && set.background.toLowerCase() === '#000000';
+              st.setSettings({ frameShape: shape === sh ? undefined : sh, ...(plain && !shape ? { bgStyle: 'blur' as const } : {}) });
+            }}>
+            <i style={{ WebkitMaskImage: `url(${shapeIcon(sh)})`, maskImage: `url(${shapeIcon(sh)})` }} />
+          </button>
+        ))}
+      </div>
+      {compact ? (
+        <div className="frame-row">{FRAMES.map(frameTile)}</div>
+      ) : (
+        groups.map((g) => (
+          <div key={g}>
+            <div className="tool-label">{g}</div>
+            <div className="look-grid">{FRAMES.filter((f) => f.group === g).map(frameTile)}</div>
           </div>
+        ))
+      )}
+      {frame && (
+        <div className="frame-opts">
           <Slider label="Grosor" value={frame.size} min={0} max={100} onStart={st.checkpoint} onChange={(v) => live({ size: v })} />
           <div className="canvas-bg-swatches">
             {SWATCHES.map((c) => (
@@ -97,20 +144,6 @@ export function FramesPanel() {
           </div>
         </div>
       )}
-      {groups.map((g) => (
-        <div key={g}>
-          <div className="tool-label">{g}</div>
-          <div className="look-grid">
-            {FRAMES.filter((f) => f.group === g).map((f) => (
-              <button key={f.id} className={`look ${frame?.id === f.id ? 'active' : ''}`} data-frame={f.id} onClick={() => choose(f.id)} title={f.name}>
-                <span className="look-img">{tiles.get(f.id) ? <img src={tiles.get(f.id)} alt="" draggable={false} /> : null}</span>
-                <span className="look-name">{f.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-      <p className="hint">Los marcos se dibujan en tu equipo y salen en la foto exportada.</p>
     </div>
   );
 }

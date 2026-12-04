@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AudioFx, MediaItem } from '../types';
 import { decodeAudioRange } from '../lib/media';
+import { applyVoiceChanger, isVoiceChanger } from '../lib/voiceChanger';
 
 const SR = 48000;
 const PREROLL = 1; // seconds of audio fed before the range so the model is "warmed up"
@@ -36,7 +37,7 @@ async function resample(buf: AudioBuffer, sr: number) {
 }
 
 /** Applies a voice effect to an AudioBuffer (returns a new 48 kHz buffer). */
-export async function applyVoiceFx(buf: AudioBuffer, fx: Exclude<AudioFx, 'none'>, onProgress?: (p: number) => void): Promise<AudioBuffer> {
+export async function applyVoiceFx(buf: AudioBuffer, fx: 'isolate' | 'remove-voice', onProgress?: (p: number) => void): Promise<AudioBuffer> {
   const b = await resample(buf, SR);
   const channels = Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i).slice());
   const id = nextId++;
@@ -52,6 +53,14 @@ export async function applyVoiceFx(buf: AudioBuffer, fx: Exclude<AudioFx, 'none'
 /** Decodes [from, to) of a media file, applying a voice effect if requested. */
 export async function decodeWithFx(media: MediaItem, from: number, to: number, fx: AudioFx, onProgress?: (p: number) => void): Promise<AudioBuffer | null> {
   if (fx === 'none') return decodeAudioRange(media.file, from, to, onProgress);
+  // voice changers: plain Web Audio, fast, no warm-up needed
+  if (isVoiceChanger(fx)) {
+    const raw = await decodeAudioRange(media.file, from, to, (p) => onProgress?.(p * 0.6));
+    if (!raw) return null;
+    const out = await applyVoiceChanger(raw, fx);
+    onProgress?.(1);
+    return out;
+  }
   const pre = Math.min(PREROLL, from);
   // progress: reading the audio ≈ first quarter, the AI the rest
   const raw = await decodeAudioRange(media.file, from - pre, to, (p) => onProgress?.(p * 0.25));

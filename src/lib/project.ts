@@ -34,6 +34,10 @@ export interface MediaRecord {
   generated?: boolean;
   /** Android gallery id of the file (see MediaItem.sourceUri) */
   sourceUri?: string;
+  /** a sticker drawn by code: what to redraw it with (MediaItem.design) — was lost on reload before 0.1.11 */
+  design?: MediaItem['design'];
+  /** animated WebP / GIF sticker (MediaItem.animated) */
+  animated?: boolean;
   stored: boolean;
 }
 
@@ -143,6 +147,8 @@ function toRecord(m: MediaItem, stored: boolean): MediaRecord {
     credit: m.credit,
     generated: m.generated,
     sourceUri: m.sourceUri,
+    design: m.design,
+    animated: m.animated,
     stored,
   };
 }
@@ -388,6 +394,8 @@ function fromRecord(r: MediaRecord, file: File, url: string, missing: boolean): 
     credit: r.credit,
     generated: r.generated,
     sourceUri: r.sourceUri,
+    design: r.design,
+    animated: r.animated,
   } as MediaItem;
   if (missing) {
     m.missing = true;

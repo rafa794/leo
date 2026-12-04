@@ -1,10 +1,11 @@
 {
   "name": "leo",
   "private": true,
-  "version": "0.1.10",
+  "version": "0.1.11",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:lan": "vite --host 0.0.0.0",
     "start": "node scripts/dev.mjs all",
     "dev:web": "node scripts/dev.mjs web",
     "dev:phone": "node scripts/dev.mjs phone",
@@ -33,6 +34,7 @@
     "site:preview": "npx --yes wrangler@4 pages dev site-dist",
     "android:release": "node scripts/licenses.mjs && vite build && cap sync android && cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../release/Leo-android.apk",
     "android:live": "node scripts/android-live.mjs",
+    "android:install": "npm run android:release && node scripts/android-install.mjs",
     "promo:shots": "vite build && node scripts/promo-shots.mjs",
     "stats": "node scripts/download-stats.mjs"
   },
@@ -87,6 +89,9 @@
     "mac": {
       "category": "public.app-category.video",
       "icon": "build/icon.png",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Leo usa el micrófono solo para grabar tu voz en off. No se envía a ningún sitio."
+      },
       "identity": null,
       "target": [
         {

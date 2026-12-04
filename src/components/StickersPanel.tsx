@@ -9,6 +9,7 @@ import {
 import { DESIGN_SUBS, DESIGNS, designReady, renderDesign, type Design } from '../lib/stickerDesigns';
 import { t } from '../i18n';
 import { useEditor } from '../store/editor';
+import { useCompact } from '../store/layout';
 import { isLineKind, newShapeStyle, SHAPES, shapePath, type ShapeDef } from '../lib/shapes';
 
 /**
@@ -164,6 +165,8 @@ function MineTile({ m }: { m: Mine }) {
 }
 
 export default function StickersPanel() {
+  const photoMode = useEditor((s) => s.settings.mode === 'photo');
+  const compact = useCompact();
   const [catalog, setCatalog] = useState<CatItem[] | null>(null);
   useEffect(() => void loadCatalog().then(setCatalog), []);
   const wrap = useRef<HTMLDivElement>(null);
@@ -348,9 +351,13 @@ export default function StickersPanel() {
               </div>
             </>
           )}
-          {DESIGN_SECTIONS.has(section) && !q && <p className="hint">Hechos por Leo: después de ponerlo puedes cambiar su texto y sus colores en «Sticker», a la derecha.</p>}
+          {DESIGN_SECTIONS.has(section) && !q && <p className="hint">{compact ? 'Hechos por Leo: después de ponerlo, toca «Sticker» abajo para cambiar su texto y sus colores.' : 'Hechos por Leo: después de ponerlo puedes cambiar su texto y sus colores en «Sticker», a la derecha.'}</p>}
           {pack && !q && <p className="hint">{pack.note}</p>}
-          <p className="hint">Clic para ponerlo en la aguja, o arrástralo a la línea de tiempo. Cada sticker se descarga la primera vez y luego funciona sin internet; dentro de tu proyecto queda guardado.</p>
+          <p className="hint">
+            {photoMode
+              ? 'Clic para ponerlo en la foto. Cada sticker se descarga la primera vez y luego funciona sin internet; dentro de tu proyecto queda guardado.'
+              : 'Clic para ponerlo en la aguja, o arrástralo a la línea de tiempo. Cada sticker se descarga la primera vez y luego funciona sin internet; dentro de tu proyecto queda guardado.'}
+          </p>
         </div>
       </div>
     </>

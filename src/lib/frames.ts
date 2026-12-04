@@ -431,3 +431,74 @@ export function frameFront(ctx: Ctx, W: number, H: number, f: FrameSettings, i: 
   }
   ctx.restore();
 }
+
+/* ---------- "Marco" shapes (like phone photo editors) ---------- */
+
+/** Shapes the picture (and its layers) can be cut to; the canvas background shows around them. */
+export const FRAME_SHAPES = ['square', 'circle', 'rounded', 'heart', 'diamond', 'star', 'triangle', 'hexagon', 'triangle-down', 'wide', 'tall'] as const;
+export type FrameShape = (typeof FRAME_SHAPES)[number];
+
+function poly(ctx: Ctx, cx: number, cy: number, pts: [number, number][]) {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(cx + x, cy + y) : ctx.moveTo(cx + x, cy + y)));
+  ctx.closePath();
+}
+
+/** The path of a "Marco" shape, centred on a W × H canvas. */
+export function shapeFramePath(ctx: Ctx, id: string, W: number, H: number) {
+  const m = Math.min(W, H) * 0.94;
+  const cx = W / 2;
+  const cy = H / 2;
+  const r = m / 2;
+  switch (id as FrameShape) {
+    case 'circle':
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      return;
+    case 'rounded':
+      return roundRect(ctx, cx - r, cy - r, m, m, m * 0.18);
+    case 'heart':
+      return heartPath(ctx, cx, cy + m * 0.04, m * 1.02);
+    case 'diamond':
+      return poly(ctx, cx, cy, [[0, -r], [r * 0.8, 0], [0, r], [-r * 0.8, 0]]);
+    case 'star': {
+      const pts: [number, number][] = [];
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const k = i % 2 ? r * 0.45 : r;
+        pts.push([Math.cos(a) * k, Math.sin(a) * k + r * 0.06]);
+      }
+      return poly(ctx, cx, cy, pts);
+    }
+    case 'triangle':
+      return poly(ctx, cx, cy, [[0, -r], [r, r * 0.75], [-r, r * 0.75]]);
+    case 'triangle-down':
+      return poly(ctx, cx, cy, [[-r, -r * 0.75], [r, -r * 0.75], [0, r]]);
+    case 'hexagon': {
+      const pts: [number, number][] = [];
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 3;
+        pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+      }
+      return poly(ctx, cx, cy, pts);
+    }
+    case 'wide': {
+      const w = Math.min(W * 0.94, ((H * 0.94) * 16) / 9);
+      const h = (w * 9) / 16;
+      ctx.beginPath();
+      ctx.rect(cx - w / 2, cy - h / 2, w, h);
+      return;
+    }
+    case 'tall': {
+      const h = Math.min(H * 0.94, ((W * 0.94) * 16) / 9);
+      const w = (h * 9) / 16;
+      ctx.beginPath();
+      ctx.rect(cx - w / 2, cy - h / 2, w, h);
+      return;
+    }
+    case 'square':
+    default:
+      ctx.beginPath();
+      ctx.rect(cx - r, cy - r, m, m);
+  }
+}

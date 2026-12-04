@@ -354,7 +354,7 @@ function QuickStyles({ clip }: { clip: TextClip }) {
       </button>
       {QUICK_STYLES.slice(1).map((q, i) => (
         <button key={i} className="te-quick-btn" data-quick={i + 1} onClick={() => set(q, true)}>
-          <img src={textThumb('Aa', { ...s, ...q, curve: 0, rotation: 0, letterSpacing: 0, deco: undefined, fontFamily: 'Montserrat', bold: true, italic: false, scale: 1 }, 64, 48)} alt="" draggable={false} />
+          <img src={textThumb('Aa', { ...s, ...q, curve: 0, rotation: 0, letterSpacing: 0, deco: undefined, fontFamily: 'Montserrat', bold: true, italic: false, scale: 1 }, 64, 48, 0.62)} alt="" draggable={false} />
         </button>
       ))}
     </div>

@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Coffee, Film, Globe, ImagePlus, Images, LayoutGrid, Settings, Trash2 } from 'lucide-react';
+import { Check, CheckCheck, Coffee, Film, Globe, ImagePlus, Settings, Trash2, X } from 'lucide-react';
+import { askConfirm, useMultiSelect } from '../components/ConfirmDialog';
 import { openSettings } from '../components/SettingsDialog';
 import { deleteProject, listProjects, onProjectChange, type ProjectSummary } from '../lib/project';
 import { openAbout } from '../components/AboutDialog';
 import { openLanguagePicker } from '../components/LanguagePicker';
 import { getLang } from '../i18n';
+import ShortcutRow from '../components/ShortcutRow';
+import type { ShortcutId } from '../lib/homeShortcuts';
 
 /** Phone start screen: a big "new project" button and your projects, like mobile editors. */
 export default function MobileHome({
@@ -13,12 +16,14 @@ export default function MobileHome({
   onOpen,
   onCollage,
   onBatch,
+  onShortcut,
 }: {
   onNew: () => void;
   onNewPhoto: () => void;
   onOpen: (id: string) => void;
   onCollage: () => void;
   onBatch: () => void;
+  onShortcut: (id: ShortcutId) => void;
 }) {
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   useEffect(() => {
@@ -26,6 +31,20 @@ export default function MobileHome({
     load();
     return onProjectChange(load);
   }, []);
+  const ms = useMultiSelect();
+  const removeMany = async (ids: string[]) => {
+    const one = ids.length === 1 ? list?.find((p) => p.id === ids[0]) : undefined;
+    const ok = await askConfirm({
+      title: one ? `¿Borrar «${one.name}»?` : `¿Borrar ${ids.length} proyectos?`,
+      message: 'No se puede deshacer. Tus vídeos y fotos originales no se borran.',
+      ok: 'Borrar',
+      danger: true,
+    });
+    if (!ok) return;
+    for (const id of ids) await deleteProject(id);
+    setList((l) => l?.filter((x) => !ids.includes(x.id)) ?? null);
+    ms.setSel(null);
+  };
   const when = (t: number) => new Date(t).toLocaleDateString(getLang(), { day: 'numeric', month: 'short', year: 'numeric' });
 
   return (
@@ -62,20 +81,33 @@ export default function MobileHome({
           <span className="hint">Recorta, ajusta, filtros, textos, stickers e IA</span>
         </button>
       </div>
-      <div className="m-mini-row">
-        <button className="home-mini-card" data-start="collage" onClick={onCollage}>
-          <LayoutGrid size={18} /> Collage
-        </button>
-        <button className="home-mini-card" data-start="batch" onClick={onBatch}>
-          <Images size={18} /> Editar en lote
-        </button>
-      </div>
-      <h3 className="m-home-h">Proyectos</h3>
+      <ShortcutRow onPick={onShortcut} onCollage={onCollage} onBatch={onBatch} />
+      {ms.active ? (
+        // several projects picked (long press): how many, all, delete, done
+        <div className="m-select-bar">
+          <button className="icon-btn" title="Cancelar" onClick={() => ms.setSel(null)}>
+            <X size={20} />
+          </button>
+          <b>{ms.sel!.size === 1 ? `1 seleccionado` : `${ms.sel!.size} seleccionados`}</b>
+          <span className="spacer" />
+          <button className="icon-btn" title="Seleccionar todo" onClick={() => ms.setSel(new Set(list?.map((p) => p.id)))}>
+            <CheckCheck size={20} />
+          </button>
+          <button className="icon-btn danger" title="Borrar" data-testid="delete-selected" onClick={() => void removeMany([...ms.sel!])}>
+            <Trash2 size={20} />
+          </button>
+        </div>
+      ) : (
+        <h3 className="m-home-h">Proyectos</h3>
+      )}
       {list && !list.length && <p className="hint m-home-empty">Aquí aparecerán tus proyectos. Se guardan solos mientras editas.</p>}
-      <div className="m-projects">
+      <div className={`m-projects ${ms.active ? 'selecting' : ''}`}>
         {list?.map((p) => (
-          <div key={p.id} className="m-project" onClick={() => onOpen(p.id)}>
-            <div className="cover">{p.cover ? <img src={p.cover} alt="" /> : null}</div>
+          <div key={p.id} className={`m-project ${ms.sel?.has(p.id) ? 'picked' : ''}`} {...ms.bind(p.id, () => onOpen(p.id))}>
+            <div className="cover">
+              {p.cover ? <img src={p.cover} alt="" draggable={false} /> : null}
+              {ms.active && <span className="pick-dot">{ms.sel?.has(p.id) && <Check size={14} />}</span>}
+            </div>
             <div className="info">
               <b translate="no">{p.name}</b>
               <span className="hint">
@@ -83,16 +115,19 @@ export default function MobileHome({
                 {p.photo ? '' : ` · ${p.clips} clips`}
               </span>
             </div>
-            <button
-              className="icon-btn"
-              title="Borrar proyecto"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (confirm(`¿Borrar «${p.name}»? No se puede deshacer. (Tus vídeos originales no se borran.)`)) void deleteProject(p.id).then(() => setList((l) => l?.filter((x) => x.id !== p.id) ?? null));
-              }}
-            >
-              <Trash2 size={17} />
-            </button>
+            {!ms.active && (
+              <button
+                className="icon-btn"
+                title="Borrar proyecto"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void removeMany([p.id]);
+                }}
+              >
+                <Trash2 size={17} />
+              </button>
+            )}
           </div>
         ))}
       </div>

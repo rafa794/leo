@@ -14,8 +14,12 @@ import ExportJobs from './components/ExportJobs';
 import LicensesDialog from './components/LicensesDialog';
 import AboutDialog from './components/AboutDialog';
 import DrawDialog from './components/DrawDialog';
+import ConfirmDialog from './components/ConfirmDialog';
 import CollageDialog from './components/CollageDialog';
 import RetouchDialog from './components/RetouchDialog';
+import CutoutDialog from './components/CutoutDialog';
+import AutoEditDialog from './components/AutoEditDialog';
+import CoverDialog from './components/CoverDialog';
 import LiquifyDialog from './components/LiquifyDialog';
 import EraseDialog from './components/EraseDialog';
 import SuggestionsDialog from './components/SuggestionsDialog';
@@ -40,6 +44,21 @@ export default function App() {
   const cinema = useLayout((s) => s.cinema);
   useShortcuts();
   useEffect(() => initAutoFormat(), []);
+  // tools (Borrar, Quitar fondo, Retrato…) open INSIDE the editor on computers: below the top bar, right of the rail
+  useEffect(() => {
+    const place = () => {
+      const ws = document.querySelector('.workspace')?.getBoundingClientRect();
+      const rail = document.querySelector('.left-tabs')?.getBoundingClientRect();
+      const root = document.documentElement.style;
+      root.setProperty('--tool-top', `${Math.round(ws?.top ?? 0)}px`);
+      root.setProperty('--tool-left', `${Math.round(rail?.right ?? 0)}px`);
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(document.body);
+    const t = setInterval(place, 1500); // panels opening / closing don't resize the body
+    return () => (ro.disconnect(), clearInterval(t));
+  }, []);
 
   // Projects save themselves; only warn if a save is still pending when closing
   useEffect(() => {
@@ -139,8 +158,12 @@ export default function App() {
             <TransitionPicker />
             <EraseDialog />
       <DrawDialog />
+      <ConfirmDialog />
       <CollageDialog />
       <RetouchDialog />
+      <CutoutDialog />
+      <AutoEditDialog />
+      <CoverDialog />
       <LiquifyDialog />
             <SuggestionsDialog />
             <Toast />
@@ -175,8 +198,12 @@ export default function App() {
       <TransitionPicker />
       <EraseDialog />
       <DrawDialog />
+      <ConfirmDialog />
       <CollageDialog />
       <RetouchDialog />
+      <CutoutDialog />
+      <AutoEditDialog />
+      <CoverDialog />
       <LiquifyDialog />
       <SuggestionsDialog />
       <HomeScreen />

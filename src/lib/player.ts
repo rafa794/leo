@@ -1,3 +1,4 @@
+import { setForeground } from './foreground';
 import { fixedOnViewer } from './photoLayers';
 import { useEditor, projectDuration } from '../store/editor';
 import { onFontLoaded } from './fonts';
@@ -61,12 +62,14 @@ class PreviewEngine {
   beginScrub() {
     this.scrubbing = true;
     setScrubbing(true);
+    setForeground('scrub', true);
     if (this.scrubRelease) clearTimeout(this.scrubRelease);
   }
 
   endScrub() {
     this.scrubbing = false;
     setScrubbing(false);
+    setForeground('scrub', false);
     this.scrubAudioEls.forEach((el) => el.pause());
     this.dirty = true;
     // keep the decoded frames a while (you may drag again); then free the memory
@@ -624,4 +627,9 @@ onGlTransitions(() => player.invalidate());
 // sound while dragging the playhead (if turned on in Configuración)
 useEditor.subscribe((s, prev) => {
   if (s.time !== prev.time && !s.playing) player.scrubSound(s.time);
+});
+
+// background work (filmstrips, waveforms) pauses while something plays
+useEditor.subscribe((s, prev) => {
+  if (s.playing !== prev.playing) setForeground('play', s.playing);
 });

@@ -1,0 +1,28 @@
+# Phone editor rules and donations
+
+
+
+Phone editor (`src/mobile`, used for Android and any screen ≤ 820 px)
+- Not a shrunken desktop: it follows the mobile editor pattern (CapCut-like *behaviour*, Leo's own look).
+- Home screen → "Nuevo proyecto" opens the gallery and goes **straight to the timeline** with the clips added.
+- Timeline: **playhead fixed in the middle**, the content scrolls under it (swipe = scrub, pinch = zoom),
+  tap = select, `+` adds at the end, "+ Añadir audio / texto" lanes run **to the end of the timeline** (the end of
+  whatever ends last).
+- Bottom bar: general tools when nothing is selected; the selected clip's tools otherwise (each opens its panel as a
+  bottom sheet via `MediaInspector only=… videoSub=…`). "Superposición" adds media **above** the main track.
+- Controls row under the viewer: full screen, play, ◆ keyframe, undo / redo. Coffee button in the top bar.
+- Viewer: drag to move, finger-sized corners, two-finger pinch to scale and twist to rotate.
+
+Coffee / donations
+- `AUTHOR.paypalMe` and `STRIPE_LINKS` in `src/config/author.ts`. Picking a coffee shows, at the same time, the
+  dance video (`public/support/dance.webm`, full-screen thanks + confetti) on top and "¿Cómo quieres pagar?" below
+  with **PayPal** (paypal.me/<name>/<amount>EUR) and **Tarjeta · Google Pay · Apple Pay** (the coffee's own Stripe
+  Payment Link: 1 / 3 / 5 / 10 €; any other amount uses the "customer chooses" link). Nothing opens by itself.
+  Don't show the dance before a coffee is picked (the maintainer doesn't want it to feel like spam).
+- Stripe Payment Links are public URLs (`https://buy.stripe.com/...`). **Never put Stripe keys** (`sk_`, `pk_`,
+  `rk_`) in the repo. New amounts = new links created by the maintainer in dashboard.stripe.com/payment-links
+  (tax collection off).
+- **No Bizum**: Bizum has no payment links for individuals (only shops via Redsys), so it would require publishing
+  the maintainer's phone number. **Never put his phone number in the repo, the app or the website.**
+
+---

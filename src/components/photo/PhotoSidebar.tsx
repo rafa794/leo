@@ -1,3 +1,6 @@
+import { openCutout } from '../CutoutDialog';
+import DesignEditor from '../DesignEditor';
+import { Combine, Eraser, Maximize, Scissors } from 'lucide-react';
 import { useState } from 'react';
 import {
   ArrowLeft, ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronRight, ChevronUp, Copy, Crop, Eye, EyeOff, GripVertical, Image as ImageIcon, Lock, LockOpen, PanelRightClose, Scaling,
@@ -140,7 +143,8 @@ function LayerProps({ clip }: { clip: Clip }) {
   const [pos, setPos] = useState(false);
   const isBase = clip.trackId === MAIN_TRACK;
   const settings = useEditor((s) => s.settings);
-  if (isTextClip(clip)) return <TextEditor clip={clip} />;
+  // inside .panel-body: it scrolls to the end and has the panel margins (it sat flush and cut off)
+  if (isTextClip(clip)) return <div className="panel-body photo-text"><TextEditor clip={clip} /></div>;
   if (!isMediaClip(clip)) return null;
   const c = clip as MediaClip;
   if (isBase)
@@ -159,20 +163,44 @@ function LayerProps({ clip }: { clip: Clip }) {
             <button className="btn small" onClick={() => (usePhotoUi.setState({ group: 'edit' }), openPhotoTool('resize'))}>
               <Scaling size={13} /> Tamaño
             </button>
-            <button className="btn small" onClick={() => (usePhotoUi.setState({ group: 'edit' }), openPhotoTool('adjust'))}>
+            <button className="btn small" onClick={() => (usePhotoUi.setState({ group: 'adjust' }), openPhotoTool('adjust'))}>
               <SlidersHorizontal size={13} /> Ajustes
             </button>
+            <button
+              className="btn small"
+              data-testid="photo-fit"
+              title="Vuelve a ponerla entera en el centro del lienzo"
+              onClick={() => useEditor.getState().updateClip(c.id, { transform: { x: 0, y: 0, scale: 1, rotation: 0 } })}
+            >
+              <Maximize size={13} /> Encajar
+            </button>
           </div>
-          <p className="hint">La foto es la capa de abajo y ocupa todo el lienzo. Para encuadrarla usa Recortar; las herramientas de la izquierda se aplican a ella.</p>
+          <p className="hint">La foto es la capa de abajo. Arrástrala en la vista previa para moverla, tira de una esquina para cambiar su tamaño y del asa de arriba para girarla; alrededor se ve el fondo del lienzo.</p>
         </div>
       </div>
     );
   return (
     <div className="panel-body">
+      {/* a sticker drawn by Leo: its text and colours first (DesignEditor shows nothing for other pictures) */}
+      {c.type === 'image' && <DesignEditor clip={c} />}
       <div className="group">
         <div className="group-head">
           <b>Capa</b>
         </div>
+        {c.type === 'image' && (
+          // the layer tools straight from here (no trip to the left: Recorte › Borrador)
+          <div className="quick-grid layer-quick">
+            <button className="btn small" data-layer-tool="rub" onClick={() => openCutout(c.id, 'eraser')}>
+              <Eraser size={13} /> Borrador
+            </button>
+            <button className="btn small" data-layer-tool="bg" onClick={() => openCutout(c.id)}>
+              <Scissors size={13} /> Quitar fondo
+            </button>
+            <button className="btn small" data-layer-tool="integrate" onClick={() => (usePhotoUi.setState({ group: 'cutout' }), openPhotoTool('integrate'))}>
+              <Combine size={13} /> Integrar
+            </button>
+          </div>
+        )}
         <Prop clip={c} path="opacity" label="Opacidad" min={0} max={1} scale={100} unit="%" keys={false} />
         <div className="prop">
           <div className="prop-head">

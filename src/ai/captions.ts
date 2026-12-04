@@ -52,7 +52,7 @@ let worker: Worker | null = null;
 
 const WINDOW = 600; // transcribe 10 minutes at a time (keeps memory low on long projects)
 
-function transcribe(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void) {
+export function transcribe(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void) {
   worker ??= new Worker(new URL('./whisper.worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Chunk[]>((resolve, reject) => {
     worker!.onmessage = (e) => {

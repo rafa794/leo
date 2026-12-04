@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Droplets, Eraser, Grid3x3, Hand, ImageUpscale, Paintbrush, Palette, ScanFace, Smile, Sparkles, Stamp, Wand2 } from 'lucide-react';
+import { Ban, SplitSquareHorizontal, Droplets, Eraser, Grid3x3, Hand, ImageUpscale, Paintbrush, Palette, ScanFace, Smile, Sparkles, Stamp, Wand2 } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
 import { openEraser } from './EraseDialog';
 import { openDraw } from './DrawDialog';
 import { openRetouch, type RetouchTab } from './RetouchDialog';
 import { openLiquify } from './LiquifyDialog';
-import { cancelUpscale, onUpscaleJobs, upscaleJob, upscalePhotoClip, upscaleSize } from '../lib/aiUpscale';
+import { cancelUpscale, onUpscaleJobs, quickEnhanceClip, upscaleJob, upscalePhotoClip, upscaleSize } from '../lib/aiUpscale';
+import AiLoader from './AiLoader';
 import { MAIN_TRACK } from '../store/editor';
 
 /**
@@ -109,4 +110,52 @@ export function UpscaleBox({ clip }: { clip: MediaClip }) {
         {!can2 && !!w && <p className="hint">Esta foto ya es muy grande para ampliarla más en este dispositivo.</p>}
       </div>
   );
+}
+
+/**
+ * "Mejorar" on phones (minimal, like phone editors): Original · Mejorar (HD) · Comparar. The size is chosen by itself
+ * (×4 for small photos, ×2 otherwise); a ring fills on the HD icon while it works (tap it again to stop).
+ */
+export function EnhancePanel({ clip }: { clip: MediaClip }) {
+  const media = useEditor((s) => s.media.find((m) => m.id === clip.mediaId));
+  const [, force] = useState(0);
+  useEffect(() => onUpscaleJobs(() => force((n) => n + 1)), []);
+  const job = upscaleJob(clip.id);
+  const w = media?.width ?? 0;
+  const h = media?.height ?? 0;
+  const can = w > 0 && h > 0;
+  const enhanced = !!clip.orig && clip.orig !== clip.mediaId;
+  const st = useEditor.getState();
+  const original = () => {
+    if (!enhanced || !clip.orig) return;
+    st.checkpoint();
+    st.updateClip(clip.id, { mediaId: clip.orig, orig: undefined }, false);
+  };
+  const hold = (on: boolean) => () => void import('../lib/photoEdit').then((m) => m.usePhotoUi.setState({ compare: on }));
+  return (
+    <div className="enhance">
+      <button className={`portrait-item ${!enhanced && !job ? 'active' : ''}`} onClick={original}>
+        <Ban size={24} />
+        <span>Original</span>
+      </button>
+      {/* the magic loading cover sits on the picture (UpscaleCover); this button cancels while it runs */}
+      <button className={`portrait-item ${enhanced || job ? 'active' : ''}`} data-testid="enhance" disabled={!can} onClick={() => (job ? cancelUpscale(clip.id) : void quickEnhanceClip(clip.id))}>
+        <ImageUpscale size={24} />
+        <span>{job ? 'Cancelar' : 'Mejorar'}</span>
+      </button>
+      <button className="portrait-item" disabled={!enhanced} onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerLeave={hold(false)} onContextMenu={(e) => e.preventDefault()}>
+        <SplitSquareHorizontal size={24} />
+        <span>Comparar</span>
+      </button>
+    </div>
+  );
+}
+
+/** The AI loading cover over the picture while a quick "Mejorar" runs (phones). */
+export function UpscaleCover({ clipId }: { clipId?: string }) {
+  const [, force] = useState(0);
+  useEffect(() => onUpscaleJobs(() => force((n) => n + 1)), []);
+  const job = clipId ? upscaleJob(clipId) : undefined;
+  if (!job?.quiet) return null;
+  return <AiLoader key={clipId} progress={job.progress} onCancel={() => cancelUpscale(job.clipId)} />;
 }

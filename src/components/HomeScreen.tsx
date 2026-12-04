@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import { ArrowRight, Coffee, Film, Globe, ImagePlus, Images, LayoutGrid, Settings, Trash2 } from 'lucide-react';
+import { ArrowRight, Check, CheckCheck, Coffee, Film, Globe, ImagePlus, Settings, Trash2, X } from 'lucide-react';
+import { askConfirm, useMultiSelect } from './ConfirmDialog';
 import { startCollage } from './CollageDialog';
 import { startBatch } from '../lib/batch';
 import { useEditor } from '../store/editor';
@@ -10,6 +11,8 @@ import { openSettings } from './SettingsDialog';
 import { openLanguagePicker } from './LanguagePicker';
 import { openAbout } from './AboutDialog';
 import { getLang } from '../i18n';
+import ShortcutRow from './ShortcutRow';
+import { pickForShortcut } from '../lib/homeShortcuts';
 
 /**
  * Start screen (computers), outside both editors — like the language screen: "Editar vídeo" / "Editar foto" and your
@@ -24,6 +27,7 @@ export default function HomeScreen() {
   const open = useHome((s) => s.open);
   const [list, setList] = useState<ProjectSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const ms = useMultiSelect(); // before the early return below (hooks always run in the same order)
   useEffect(() => {
     if (!open) return;
     const load = () => listProjects().then((l) => setList(l.filter((p) => p.clips > 0)));
@@ -67,6 +71,20 @@ export default function HomeScreen() {
     input.click();
   };
   const cur = currentProject();
+  const removeMany = async (ids: string[]) => {
+    const one = ids.length === 1 ? list?.find((p) => p.id === ids[0]) : undefined;
+    const ok = await askConfirm({
+      title: one ? `¿Borrar «${one.name}»?` : `¿Borrar ${ids.length} proyectos?`,
+      message: 'No se puede deshacer. Tus vídeos y fotos originales no se borran.',
+      ok: 'Borrar',
+      danger: true,
+    });
+    if (!ok) return;
+    for (const id of ids) await deleteProject(id);
+    if (cur && ids.includes(cur.id)) await newProject();
+    setList((l) => l?.filter((x) => !ids.includes(x.id)) ?? null);
+    ms.setSel(null);
+  };
   const when = (t: number) => new Date(t).toLocaleDateString(getLang(), { day: 'numeric', month: 'short', year: 'numeric' });
 
   return (
@@ -105,28 +123,46 @@ export default function HomeScreen() {
             <span>Recorta, ajusta, filtros, textos, stickers y herramientas con IA</span>
           </button>
         </div>
-        <div className="home-mini">
-          <button className="home-mini-card" data-start="collage" disabled={busy} onClick={() => startCollage(close)}>
-            <LayoutGrid size={18} /> Collage
-          </button>
-          <button className="home-mini-card" data-start="batch" disabled={busy} onClick={() => startBatch(close)}>
-            <Images size={18} /> Editar en lote
-          </button>
-        </div>
+        <ShortcutRow disabled={busy} onPick={(id) => pickForShortcut(id, close)} onCollage={() => startCollage(close)} onBatch={() => startBatch(close)} />
         {list && list.length > 0 && (
           <>
-            <h3 className="home-h">Tus proyectos</h3>
-            <div className="home-projects">
+            <div className="home-h-row">
+              {ms.active ? (
+                <>
+                  <button className="icon-btn" title="Cancelar" onClick={() => ms.setSel(null)}>
+                    <X size={18} />
+                  </button>
+                  <b>{ms.sel!.size === 1 ? `1 seleccionado` : `${ms.sel!.size} seleccionados`}</b>
+                  <span className="spacer" />
+                  <button className="btn small" onClick={() => ms.setSel(new Set(list.map((p) => p.id)))}>
+                    <CheckCheck size={14} /> Seleccionar todo
+                  </button>
+                  <button className="btn small danger" data-testid="delete-selected" onClick={() => void removeMany([...ms.sel!])}>
+                    <Trash2 size={14} /> Borrar
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h3 className="home-h">Tus proyectos</h3>
+                  <span className="spacer" />
+                  <button className="btn small ghost" title="Elige varios proyectos (también: mantén pulsado uno, o ⌘/Ctrl + clic)" onClick={() => ms.setSel(new Set())}>
+                    <CheckCheck size={14} /> Seleccionar
+                  </button>
+                </>
+              )}
+            </div>
+            <div className={`home-projects ${ms.active ? 'selecting' : ''}`}>
               {list.map((p) => (
                 <div
                   key={p.id}
-                  className={`home-project ${p.id === cur?.id ? 'current' : ''}`}
+                  className={`home-project ${p.id === cur?.id ? 'current' : ''} ${ms.sel?.has(p.id) ? 'picked' : ''}`}
                   data-testid={p.id === cur?.id ? 'home-continue' : undefined}
-                  onClick={() => void run(() => (p.id === cur?.id ? Promise.resolve() : openProject(p.id)))}
+                  {...ms.bind(p.id, () => void run(() => (p.id === cur?.id ? Promise.resolve() : openProject(p.id))))}
                 >
                   <div className="cover">
-                    {p.cover ? <img src={p.cover} alt="" /> : null}
-                    {p.id === cur?.id && (
+                    {p.cover ? <img src={p.cover} alt="" draggable={false} /> : null}
+                    {ms.active && <span className="pick-dot">{ms.sel?.has(p.id) && <Check size={14} />}</span>}
+                    {p.id === cur?.id && !ms.active && (
                       <span className="home-continue">
                         Seguir editando <ArrowRight size={13} />
                       </span>
@@ -138,20 +174,19 @@ export default function HomeScreen() {
                       <span className={p.photo ? 'photo-badge' : 'video-badge'}>{p.photo ? 'Foto' : 'Vídeo'}</span> {when(p.updatedAt)}
                     </span>
                   </div>
-                  <button
-                    className="icon-btn sm home-del"
-                    title="Borrar proyecto"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (confirm(`¿Borrar «${p.name}»? No se puede deshacer. (Tus vídeos originales no se borran.)`))
-                        void deleteProject(p.id).then(async () => {
-                          if (p.id === cur?.id) await newProject();
-                          setList((l) => l?.filter((x) => x.id !== p.id) ?? null);
-                        });
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {!ms.active && (
+                    <button
+                      className="icon-btn sm home-del"
+                      title="Borrar proyecto"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void removeMany([p.id]);
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

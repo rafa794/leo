@@ -1,0 +1,90 @@
+# Texts, stickers, music, voice
+
+Texts, shapes, tracking, stickers, music library, text-to-speech / voice-over. Read AGENTS.md first.
+
+- **Stickers 0.1.11**: + Fluent "Color" / "Flat" styles (derived from the 3D entries at load time, no catalog growth)
+  and Blobmoji (`blobCatalog.json`, `scripts/stickers-blob.mjs`, entries point `r` to the emoji they draw): ~13,700.
+- **Stickers** (left panel): a store of ~4,500 free stickers in `stickerCatalog.json` (names / search words in 4
+  languages from Unicode CLDR), each downloaded the first time it's used into Cache Storage `orion-stickers-v1` and
+  then stored INSIDE the project. Noto (CC BY) and OpenMoji (CC BY-SA) set `media.credit` (listed with the project credits to copy into the description). "Mis
+  stickers" = the user's own PNG / GIF / WebP (e.g. WhatsApp) kept in IndexedDB (`keptFiles`, keys `mine:<id>`).
+  No copyrighted meme pictures are bundled and no Giphy / Tenor (they need keys / accounts and track searches).
+  Illustrations (`illustrationCatalog.json`, `scripts/illustrations.mjs`): Open Peeps, Humaaans, Open Doodles, Kenney,
+  game-icons.net, served by jsDelivr from third-party mirrors PINNED to a commit (Kenney's mirror is too big for
+  jsDelivr's listing, so it falls back to raw.githubusercontent.com). Never unDraw / Icons8 / DrawKit (their licences
+  forbid bundling) nor branded characters. Stickers drawn by code (`lib/stickerDesigns.ts`, "Diseños"): canvas 2D
+  with the bundled fonts, white sticker border by dilation (`stickerOutline`); the media keeps `design = { id, text,
+  colors }` and the inspector's "Sticker" group redraws it into a NEW media (debounced, one undo step per burst).
+  Default texts are Spanish keys translated whole and re-split into the same number of lines.
+- **Música** (Audio panel, `lib/music.ts` + `components/MusicLibrary.tsx`, like CapCut): ~8,500 free tracks in
+  `musicCatalog.json` (`scripts/music.mjs`, one letter per source): i Kevin MacLeod / Incompetech, a Audionautix, j Josh
+  Woodward (needs a browser User-Agent), e Jamendo CC BY / CC0 through **Openverse** (no key; anonymous quota 1,000
+  requests/day, so every answer is cached in `.cache/openverse/`), w Wikimedia Commons classical recordings, x selected
+  free artists + Musopen in the Internet Archive (item licence checked), o OpenGameArt (CC0 / CC BY). NOT ccMixter (its
+  files are only served to its own pages: never fake its Referer), Scott Buckley (too slow), FMA (no public files /
+  API), Pixabay / NCS / YouTube library (licences forbid redistribution). Plus a LIVE Internet Archive search.
+  Licences: CC0 / PD / CC BY only — never NC, ND or BY-SA. The credit line goes into `media.credit`. Downloads go
+  through the `__download` proxy (allow-list in vite.config.ts, electron/main.cjs, functions/app/__download.js — keep
+  the three in sync) which sends a browser User-Agent.
+  - **Search** (`filterMusic` / `scoreTrack`): ranked, whole words with Spanish / English plurals stemmed
+    (trumpets = trumpet = trompeta via `CONCEPT_WORDS`), title > lead instrument > listed instrument > tags; every
+    word must match. "Instrumento protagonista" (`filter.lead`) keeps only tracks where the instrument carries the
+    piece. BPM search was dropped at the maintainer's request (the old "Ritmo" chips remain for sources that have BPM).
+  - **Listened to by AI** (`scripts/music-analyze.mjs`, run on the developer's Mac, hours, resumable): 2 × 10 s of
+    every track (long MP3s: only two byte-range slices are downloaded) → CLAP (LAION larger_clap_music_and_speech,
+    Apache-2.0, Xenova ONNX, pinned revision) embeddings in `.cache/music-analysis.jsonl`; `tag` step z-scores text
+    prompts across the catalog → `ld` (lead instruments), `so` (solo), `v` (vocals), `ai`, and writes
+    `src/lib/musicEmbeds.bin` (int8). Kevin MacLeod's tags list EVERY instrument, that's why this exists.
+  - **"Buscar con IA"** (✨ next to the search box): the phrase (Spanish words → English via `TO_EN`, the text model is
+    English-only) → CLAP text embedding in `ai/musicSearch.worker.ts` (text half ~125 MB, downloaded once, transformers
+    cache) → cosine against `musicEmbeds.bin`.
+- **Texts** (0.1.7): fonts ship with the app (`public/fonts`, Latin subsets, regular + boldest weight, OFL / Apache,
+  each with its LICENSE.txt; `scripts/fonts.mjs`). Nothing is loaded from Google Fonts (privacy + offline); the export
+  waits for the fonts (`fontsReady`), the preview redraws when one arrives (`onFontLoaded`). Every text look is drawn by
+  code in `lib/textDraw.ts` (canvas 2D, no images, no WebGL): stroke, glow ("Resplandor"), shadow, background, curve,
+  letter / line spacing, rotation, 20 effects, 15 bubbles, entrance / exit / loop animations (per-letter ones too), and
+  30 templates. All new `TextStyle` fields are optional: old projects look the same (`textAnims` maps the old
+  `animation`). Tiles in the panels are rendered by the same code (`components/textThumbs.ts`), so they show exactly
+  what you get. New texts arrive without animation (you see them while typing). Caption style AND animation edits go to
+  every caption.
+- **Text layout like CapCut** (0.1.8): the left "Texto" panel adds things (a sample text, an effect or a template each
+  ADD a new text; it gets a side menu when ≥ 420 px wide, chips on phones; App widens it to 430 px on big screens); the
+  right panel edits the selected text. "Agregar texto" adds a sample (`placeholder: true`) selected in the box: typing
+  replaces it. Effects are presets (`TEXT_EFFECTS`: id, category, `algo` = how it's drawn, colours); templates
+  (`TEXT_TEMPLATES`, ~70 in categories) may place Fluent stickers around the text (`style.deco`, loaded like fonts).
+- **Text effects as layer recipes** (`lib/textRecipes.ts`, drawn by `drawRecipeLetters` / `drawRecipeBg` in
+  `textDraw.ts`): ~60 families (3D block, long shadow, echo, neon tube, metallic, stripes, glitter, marker, slanted tag…)
+  × palettes = ~460 effects (`r:<family>:<palette>` ids) on top of the 47 hand-made ones. Colours may follow the text's
+  (`$c`, `$e`, `$s`, `±k` lighter / darker), so recolouring works. Names = family + palette, translated one by one
+  (`effectLabel`). **Templates**: the 74 hand-made + generated ones (`PHRASES` × `LOOKS` per category in
+  `textStyles.ts`, ≈ 36 per category, 16 categories incl. Intro y final, Ventas, Viajes, Comida, Deporte, Gaming);
+  generated names are ids (`g:cat:i:k`), the tile label is `label`. Template stickers come from `public/stickers`.
+- **Formas** (vector shapes, Stickers › Formas, `lib/shapes.ts`): a shape is a TEXT clip with `style.shape`
+  (rect, ellipse, triangle, parallelogram, trapezoid, line, arrow, star, pentagon, hexagon, heart), so it gets
+  position / scale / rotation / opacity, keyframes (`style.shape.w`, `.h`, `.weight`, `.radius`, `.slant`,
+  `.strokeOpacity`, colours), animations ("Barrido" draws a line / arrow on), tracking, photo layers and the phone UI
+  for free. Fill = `style.color`, outline = `style.strokeColor`; dashes, line ends (arrow, triangle, dot, round),
+  rounded corners, shadow. Inspector: `ShapePanel` in `TextEditor.tsx` (Forma · Animación · Seguimiento).
+- **Keyframes on texts**: `lib/keyframes.ts` works on any `KClip` (media and texts). Text keys are in the text's own
+  seconds (`trimStart` = seconds cut off its start, set by splitting / trimming the left edge). Paths 'style.x',
+  'style.scale', 'style.opacity', 'style.strokeWidth'… and COLOURS ('style.color', 'style.strokeColor'…: stored as
+  0xRRGGBB, each channel interpolated). Unset optional settings have defaults in `DEFAULTS` (scale 1, opacity 1…),
+  never 0. The viewer moves / scales texts through `setValues` (keyframe-aware). ◆ / K on a text = x, y, scale, rotation.
+- **Seguimiento (tracking)**: texts and stickers / photos above the video. The box is drawn on the viewer at the
+  playhead; the tracker follows the object on the COMPOSED picture (so crops, zooms and keyframes are included), at
+  320 px / 30 fps (256 px / 15 fps for clips over 20 s), forwards and backwards from that frame (OpenCV median flow
+  + template matching when the points get lost). The path is thinned (RDP, 0.0025, a key at least every 0.5 s) into
+  normal position (and optional size) keyframes; `clip.track` remembers it. Background job (busy card, cancellable).
+  With "Reconocer personas y objetos con IA" (on by default) every 2nd–3rd rendered frame also goes through MediaPipe's
+  Object Detector (EfficientDet-Lite0, CPU, ~50 ms at 320 px, model downloaded once): `fuse()` in `ai/detector.ts`
+  picks the detection under the box at the start and moves the point-tracker path onto that same thing in later frames
+  (blended corrections) — it keeps following a person who turns around. Offline / no model: plain tracking.
+- **Voz en off**: Audio panel › "Voz en off" (also Texto panel and the phone's bottom bar): text → Piper voice → an
+  audio clip at the playhead, no text clip (`voiceOver()` in `lib/tts.ts`; shared voice picker in `TtsPanel.tsx`).
+- **Texto a voz**: Piper voices (rhasspy/piper-voices on Hugging Face), only licences that allow any use (CC0, public
+  domain, CC BY / BY-SA, Apache, Unlicense, CMU) — never NC ones. The phonemizer's wasm + espeak data (jsDelivr,
+  @diffusionstudio/piper-wasm@1.0.0, checked by SHA-256) and each voice download once into Cache Storage
+  `orion-voices-v1` (Configuración → Espacio counts / deletes it). The result is a WAV stored in the project
+  (`generated`), on an audio track at the text's start; `text.tts` points to it (re-voicing replaces it).
+  onnxruntime-web doesn't load its .wasm in `vite` dev when node_modules is a symlink (worktrees): test TTS on a build.
+- Text previews (tiles) sit on `--text-stage` (dark in every theme), like the video they'll be drawn on.

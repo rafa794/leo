@@ -1,6 +1,8 @@
 import type { ClipEffect, Lut, MediaClip } from '../types';
 import { defaultAdjust } from '../store/editor';
 import { colorPass } from './gl';
+import { effectDef } from './effects';
+import { drawFxOverlay } from './fxOverlay';
 
 /**
  * Small previews for the "Filtros" and "Efectos" galleries: a frame of the clip run through the same WebGL
@@ -65,7 +67,19 @@ export function lookThumb(base: HTMLCanvasElement, baseKey: string, look: { lut?
   if (hit !== undefined) return hit;
   const fake = { adjust: defaultAdjust(), lut: look.lut, effect: look.effect } as MediaClip;
   const out = colorPass.run(fake, base, base.width, base.height, base.width, base.height, 0.6);
-  const url = out ? out.toDataURL('image/jpeg', 0.8) : '';
+  let url = '';
+  const ov = look.effect && effectDef(look.effect.id)?.overlay;
+  if (out && ov) {
+    // the tile also shows the decoration drawn on top (REC, film strip…)
+    const c = document.createElement('canvas');
+    c.width = base.width;
+    c.height = base.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(out, 0, 0);
+    g.translate(c.width / 2, c.height / 2);
+    drawFxOverlay(g, ov, c.width, c.height, 0.6, look.effect!.intensity / 100);
+    url = c.toDataURL('image/jpeg', 0.8);
+  } else if (out) url = out.toDataURL('image/jpeg', 0.8);
   if (cache.size > 600) cache.clear();
   cache.set(key, url);
   return url;
