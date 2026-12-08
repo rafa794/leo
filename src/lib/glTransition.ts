@@ -98,9 +98,13 @@ function context() {
   (canvas as HTMLCanvasElement).addEventListener?.('webglcontextlost', () => {
     gl = null;
     programs.clear();
+    lastFrom = lastTo = null;
   });
   return gl;
 }
+
+/** Whether `id`'s program was already tried (compiled or failed): drawing it costs no compile. */
+export const glCompiled = (id: string) => programs.has(id);
 
 function program(id: string): Prog | null {
   if (programs.has(id)) {
@@ -156,29 +160,40 @@ export function glReady(id: string) {
  * Mixes two pictures of the same size with transition `id` at `p` (0 → 1). Returns the canvas holding the result
  * (valid until the next call), or null when it can't (then the caller cross-fades).
  */
-export function glMix(from: TexImageSource, to: TexImageSource, W: number, H: number, id: string, p: number): HTMLCanvasElement | OffscreenCanvas | null {
+let lastFrom: TexImageSource | null = null;
+let lastTo: TexImageSource | null = null;
+export function glMix(from: TexImageSource, to: TexImageSource, W: number, H: number, id: string, p: number, still = false, at?: { x: number; y: number; cw: number; ch: number }): HTMLCanvasElement | OffscreenCanvas | null {
   if (!glReady(id)) return null;
+  // still = the pictures never change (panel tiles): upload them once, not every frame (uploads were most of the cost)
+  const reuse = still && from === lastFrom && to === lastTo;
+  lastFrom = still ? from : null;
+  lastTo = still ? to : null;
   const g = gl!;
   const pr = program(id)!;
-  if (canvas!.width !== W || canvas!.height !== H) {
-    canvas!.width = W;
-    canvas!.height = H;
+  // at = draw into one cell of a bigger canvas (panel tiles: one GPU→canvas copy per frame for all, not one per tile)
+  const cw = at?.cw ?? W;
+  const ch = at?.ch ?? H;
+  if (canvas!.width !== cw || canvas!.height !== ch) {
+    canvas!.width = cw;
+    canvas!.height = ch;
   }
-  g.viewport(0, 0, W, H);
+  g.viewport(at?.x ?? 0, at ? ch - at.y - H : 0, W, H);
   g.useProgram(pr.prog);
   g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
   g.activeTexture(g.TEXTURE0);
   g.bindTexture(g.TEXTURE_2D, texFrom);
-  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, from);
+  if (!reuse) g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, from);
   g.activeTexture(g.TEXTURE1);
   g.bindTexture(g.TEXTURE_2D, texTo);
-  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, to);
+  if (!reuse) g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, to);
   g.uniform1f(pr.progress, p);
   g.uniform1f(pr.ratio, W / H);
   g.enableVertexAttribArray(0);
   g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
-  g.clearColor(0, 0, 0, 1);
-  g.clear(g.COLOR_BUFFER_BIT);
+  if (!at) {
+    g.clearColor(0, 0, 0, 1);
+    g.clear(g.COLOR_BUFFER_BIT);
+  }
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
   return canvas;
 }

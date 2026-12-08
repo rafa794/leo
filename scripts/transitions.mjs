@@ -134,25 +134,44 @@ const browser = await chromium.launch({ args }).catch(() => chromium.launch({ ch
 const page = await browser.newPage();
 const webp = await page.evaluate(async (list) => {
   const TW = 96, TH = 56, COLS = 20;
-  const face = (a, b, letter) => {
+  // two little scenes of our own (A: sunset over mountains, B: a sunny day, city by a field) instead of letters
+  const scene = (x, w, h, which) => {
+    const sky = x.createLinearGradient(0, 0, 0, h);
+    if (which === 'A') {
+      sky.addColorStop(0, '#3b2a6b'); sky.addColorStop(0.55, '#f2706b'); sky.addColorStop(1, '#ffc46b');
+      x.fillStyle = sky; x.fillRect(0, 0, w, h);
+      x.fillStyle = '#fff1b8'; x.beginPath(); x.arc(w * 0.62, h * 0.62, h * 0.2, 0, Math.PI * 2); x.fill();
+      const hill = (c, pts) => { x.fillStyle = c; x.beginPath(); x.moveTo(0, h); pts.forEach(([a, b]) => x.lineTo(a * w, b * h)); x.lineTo(w, h); x.fill(); };
+      hill('#7a3e6e', [[0, 0.7], [0.18, 0.45], [0.36, 0.66], [0.55, 0.4], [0.8, 0.68], [1, 0.5]]);
+      hill('#3c2350', [[0, 0.82], [0.25, 0.62], [0.5, 0.84], [0.72, 0.66], [1, 0.8]]);
+    } else {
+      sky.addColorStop(0, '#3fa4f0'); sky.addColorStop(0.7, '#bfe6ff');
+      x.fillStyle = sky; x.fillRect(0, 0, w, h);
+      x.fillStyle = 'rgba(255,255,255,.9)';
+      [[0.2, 0.2], [0.3, 0.17], [0.72, 0.26]].forEach(([a, b]) => { x.beginPath(); x.arc(a * w, b * h, h * 0.08, 0, Math.PI * 2); x.fill(); });
+      const bs = [[0.05, 0.4], [0.13, 0.28], [0.22, 0.46], [0.3, 0.2], [0.4, 0.36], [0.5, 0.3], [0.6, 0.44], [0.7, 0.24], [0.8, 0.38], [0.9, 0.32]];
+      bs.forEach(([a, b], i) => {
+        x.fillStyle = i % 2 ? '#8796ad' : '#a7b3c6';
+        x.fillRect(a * w, b * h + h * 0.18, w * 0.085, h);
+        x.fillStyle = 'rgba(255,240,180,.8)';
+        for (let y = b * h + h * 0.24; y < h * 0.7; y += h * 0.08) x.fillRect(a * w + w * 0.02, y, w * 0.045, h * 0.025);
+      });
+      const f = x.createLinearGradient(0, h * 0.68, 0, h);
+      f.addColorStop(0, '#5cc25a'); f.addColorStop(1, '#2f8f3a');
+      x.fillStyle = f; x.fillRect(0, h * 0.68, w, h);
+      x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = Math.max(1, h / 60);
+      x.beginPath(); x.ellipse(w / 2, h * 0.86, w * 0.16, h * 0.07, 0, 0, Math.PI * 2); x.stroke();
+    }
+  };
+  const face = (which) => {
     const c = document.createElement('canvas');
     c.width = TW;
     c.height = TH;
-    const x = c.getContext('2d');
-    const g = x.createLinearGradient(0, 0, TW, TH);
-    g.addColorStop(0, a);
-    g.addColorStop(1, b);
-    x.fillStyle = g;
-    x.fillRect(0, 0, TW, TH);
-    x.fillStyle = 'rgba(255,255,255,.92)';
-    x.font = `700 ${TH * 0.5}px system-ui, sans-serif`;
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.fillText(letter, TW / 2, TH / 2 + 1);
+    scene(c.getContext('2d'), TW, TH, which); // keep in sync with face() in src/components/TransitionGallery.tsx
     return c;
   };
-  const A = face('#2563eb', '#7c3aed', 'A');
-  const B = face('#f59e0b', '#ef4444', 'B');
+  const A = face('A');
+  const B = face('B');
   const glc = document.createElement('canvas');
   glc.width = TW;
   glc.height = TH;

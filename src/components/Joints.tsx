@@ -1,6 +1,8 @@
 import { ArrowRightLeft, Blend } from 'lucide-react';
 import { isMediaClip, type Clip, type MediaClip } from '../types';
+import { useEffect } from 'react';
 import { openTransitions } from './TransitionPicker';
+import { preloadTransitionThumbs } from './TransitionGallery';
 
 /**
  * The little button on each cut between two clips of the main track ("unión"): tap it to pick a transition.
@@ -21,6 +23,13 @@ export function mainCuts(clips: Clip[]): { a: MediaClip; t: number }[] {
 /** Phone only: a button on each cut ("unión"). On computers transitions are dragged from the Transiciones panel. */
 export default function Joints({ clips, x, size = 22, className = '' }: { clips: Clip[]; x: (t: number) => number; size?: number; className?: string }) {
   const cuts = mainCuts(clips);
+  const any = cuts.length > 0;
+  // a cut on screen: warm up the transitions catalog + stills while idle (first open was the slowest tap on the S22)
+  useEffect(() => {
+    if (!any) return;
+    const h = window.setTimeout(preloadTransitionThumbs, 1500);
+    return () => clearTimeout(h);
+  }, [any]);
   return (
     <>
       {cuts.map(({ a, t }) => {
