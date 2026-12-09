@@ -15,6 +15,8 @@ import { GRADIENTS } from './CanvasBackground';
 import AiLoader from './AiLoader';
 import ZoomStage from './ZoomStage';
 import { useToolMemory } from '../lib/toolMemory';
+import { newCanvas } from '../lib/canvas';
+import { followPointer } from '../lib/pointer';
 
 /**
  * "Recorte" for photos (like phone editors): Recorte (people, MODNet) · Preciso (anything, ISNet) · Tocar (tap an
@@ -156,16 +158,12 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
       if (!alive) return;
       fullRef.current = full;
       const k = Math.min(1, WORK / Math.max(full.width, full.height));
-      const work = document.createElement('canvas');
-      work.width = Math.round(full.width * k);
-      work.height = Math.round(full.height * k);
+      const work = newCanvas(Math.round(full.width * k), Math.round(full.height * k));
       const g = work.getContext('2d')!;
       g.imageSmoothingQuality = 'high';
       g.drawImage(full, 0, 0, work.width, work.height);
       workRef.current = work;
-      const m = document.createElement('canvas');
-      m.width = work.width;
-      m.height = work.height;
+      const m = newCanvas(work.width, work.height);
       const mg = m.getContext('2d')!;
       mg.fillStyle = '#fff';
       mg.fillRect(0, 0, m.width, m.height);
@@ -381,13 +379,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
       const x0 = e.clientX;
       const y0 = e.clientY;
       const mv = (ev: PointerEvent) => moveLayer({ dx: ev.clientX - x0, dy: ev.clientY - y0, k: 1, da: 0 });
-      const up = () => {
-        moveLayer({ dx: 0, dy: 0, k: 1, da: 0, done: true });
-        el.removeEventListener('pointermove', mv);
-        el.removeEventListener('pointerup', up);
-      };
-      el.addEventListener('pointermove', mv);
-      el.addEventListener('pointerup', up);
+      followPointer(mv, () => moveLayer({ dx: 0, dy: 0, k: 1, da: 0, done: true }), { on: el });
       return;
     }
     if (tool === 'eraser' && erase === 'lasso') {
@@ -447,9 +439,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
   const vizOf = (keep: HTMLCanvasElement): Pick => {
     const W = keep.width;
     const H = keep.height;
-    const viz = document.createElement('canvas');
-    viz.width = W;
-    viz.height = H;
+    const viz = newCanvas(W, H);
     const vg = viz.getContext('2d')!;
     const r = Math.max(2, Math.round(Math.max(W, H) / 300));
     for (let k = 0; k < 12; k++) vg.drawImage(keep, Math.cos((k / 12) * Math.PI * 2) * r, Math.sin((k / 12) * Math.PI * 2) * r);
@@ -458,9 +448,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     vg.fillRect(0, 0, W, H);
     vg.globalCompositeOperation = 'destination-out';
     vg.drawImage(keep, 0, 0);
-    const tint = document.createElement('canvas');
-    tint.width = W;
-    tint.height = H;
+    const tint = newCanvas(W, H);
     const tg = tint.getContext('2d')!;
     tg.drawImage(keep, 0, 0);
     tg.globalCompositeOperation = 'source-in';
@@ -485,9 +473,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     if (!L || L.length < 6 || !work) return;
     const W = work.width;
     const H = work.height;
-    const poly = document.createElement('canvas');
-    poly.width = W;
-    poly.height = H;
+    const poly = newCanvas(W, H);
     const pg = poly.getContext('2d')!;
     pg.fillStyle = '#fff';
     pg.beginPath();
@@ -513,13 +499,9 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     if (bw > 8 && bh > 8) {
       setFinding(true);
       try {
-        const crop = document.createElement('canvas');
-        crop.width = bw;
-        crop.height = bh;
+        const crop = newCanvas(bw, bh);
         crop.getContext('2d')!.drawImage(work, bx, by, bw, bh, 0, 0, bw, bh);
-        const ai = document.createElement('canvas');
-        ai.width = W;
-        ai.height = H;
+        const ai = newCanvas(W, H);
         const ag = ai.getContext('2d')!;
         if (lassoPrecise && ready.isnet) {
           const mk = await autoMask(crop, 'isnet');
@@ -549,9 +531,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
           ag.putImageData(id, bx, by);
         }
         // only inside the loop, a little wider
-        const wide = document.createElement('canvas');
-        wide.width = W;
-        wide.height = H;
+        const wide = newCanvas(W, H);
         const wg = wide.getContext('2d')!;
         wg.drawImage(poly, 0, 0);
         wg.strokeStyle = '#fff';
@@ -660,9 +640,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     if (!clip || !media || !full || !mask) return;
     setBusy(true);
     try {
-      const big = document.createElement('canvas');
-      big.width = full.width;
-      big.height = full.height;
+      const big = newCanvas(full.width, full.height);
       const bg2 = big.getContext('2d')!;
       bg2.imageSmoothingQuality = 'high';
       bg2.drawImage(mask, 0, 0, big.width, big.height);

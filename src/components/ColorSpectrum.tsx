@@ -1,4 +1,5 @@
 import { useRef, type PointerEvent } from 'react';
+import { followPointer, unitPos } from '../lib/pointer';
 
 /**
  * A colour chooser like the ones in phone editors: a square (white → colour across, light → dark down) and a hue
@@ -35,19 +36,11 @@ export default function ColorSpectrum({ value, onChange }: { value: string; onCh
       /* not a live pointer */
     }
     const at = (ev: { clientX: number; clientY: number }) => {
-      const r = el.getBoundingClientRect();
-      f(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)));
+      const q = unitPos(el, ev);
+      f(q.x, q.y);
     };
     at(e);
-    const move = (ev: globalThis.PointerEvent) => at(ev);
-    const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
+    followPointer(at, undefined, { on: el, cancel: true });
   };
   return (
     <div className="spectrum">

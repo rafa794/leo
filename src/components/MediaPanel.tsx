@@ -8,6 +8,7 @@ import { importFiles } from '../lib/importFiles';
 import { formatTime } from '../lib/util';
 import ContextMenu, { type MenuState } from './ContextMenu';
 import { useCompact } from '../store/layout';
+import { followPointer } from '../lib/pointer';
 
 export const MEDIA_DRAG_TYPE = 'application/x-orion-media';
 
@@ -107,15 +108,11 @@ export default function MediaPanel() {
       boxing = true;
       update();
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+    followPointer(move, () => {
       cancelAnimationFrame(raf);
       setBox(null);
       if (!boxing && !additive) setSelected([]);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    });
   };
 
   const fileInput = (

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { GripVertical, Maximize, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { followPointer } from '../lib/pointer';
 
 /**
  * A picture you can zoom into while you work on it (Remodelar, Retrato / Maquillaje, Borrar…): two fingers pinch and
@@ -175,15 +176,7 @@ export default function ZoomStage({
     }
     setGrabbing(true);
     const mv = (ev: PointerEvent) => set(viewRef.current.z, v0.tx + ev.clientX - x0, v0.ty + ev.clientY - y0);
-    const up = () => {
-      el.removeEventListener('pointermove', mv);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
-      setGrabbing(false);
-    };
-    el.addEventListener('pointermove', mv);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
+    followPointer(mv, () => setGrabbing(false), { on: el, cancel: true });
   };
 
   const local = (e: { clientX: number; clientY: number }) => {

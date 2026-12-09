@@ -34,6 +34,7 @@ import PhotoRail from './components/photo/PhotoRail';
 import PhotoSidebar from './components/photo/PhotoSidebar';
 import HomeScreen from './components/HomeScreen';
 import { usePhotoMode } from './lib/photoMode';
+import { followPointer } from './lib/pointer';
 
 export default function App() {
   const exportRequest = useEditor((s) => s.exportRequest);
@@ -106,15 +107,13 @@ export default function App() {
     const y0 = e.clientY;
     document.body.style.cursor = cursor;
     document.body.classList.add('resizing');
-    const move = (ev: PointerEvent) => onMove(ev.clientX - x0, ev.clientY - y0);
-    const up = () => {
-      document.body.style.cursor = '';
-      document.body.classList.remove('resizing');
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    followPointer(
+      (ev) => onMove(ev.clientX - x0, ev.clientY - y0),
+      () => {
+        document.body.style.cursor = '';
+        document.body.classList.remove('resizing');
+      },
+    );
   };
 
   const resizeTimeline = (e: React.PointerEvent) => {

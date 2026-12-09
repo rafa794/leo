@@ -6,6 +6,8 @@ import Range from './Range';
 import { useEditor } from '../store/editor';
 import { importFile } from '../lib/media';
 import { useToolMemory } from '../lib/toolMemory';
+import { canvasBlob, newCanvas } from '../lib/canvas';
+import { followPointer } from '../lib/pointer';
 
 let openFn: (() => void) | null = null;
 /** "Pincel" (Doodle): draw on the picture; the drawing becomes its own layer (a transparent picture the canvas' size). */
@@ -98,7 +100,7 @@ function along(pts: Pt[], gap: number, f: (p: Pt, ang: number, i: number) => voi
 const scaled = (s: Stroke, k: number): Stroke => (k === 1 ? s : { ...s, w: s.w * k, pts: s.pts.map((q) => ({ ...q, x: q.x * k, y: q.y * k })) });
 
 /** Draws one stroke (its own layer, so overlapping parts of the same stroke don't get darker). */
-export function drawStroke(ctx: Ctx, s: Stroke) {
+function drawStroke(ctx: Ctx, s: Stroke) {
   const { pts, w, color } = s;
   if (s.brush === 'clear') return ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (!pts.length) return;
@@ -121,9 +123,7 @@ export function drawStroke(ctx: Ctx, s: Stroke) {
   const lx = Math.max(0, Math.floor(x0 - m)), ly = Math.max(0, Math.floor(y0 - m));
   const lw = Math.min(CW, Math.ceil(x1 + m)) - lx, lh = Math.min(CH, Math.ceil(y1 + m)) - ly;
   if (lw <= 0 || lh <= 0) return;
-  const layer = document.createElement('canvas');
-  layer.width = lw;
-  layer.height = lh;
+  const layer = newCanvas(lw, lh);
   const g = layer.getContext('2d')!;
   g.translate(-lx, -ly);
   g.lineCap = g.lineJoin = 'round';
@@ -432,7 +432,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       replay(inkRef.current!, inked, strokes);
-      const blob = await new Promise<Blob>((r) => inkRef.current!.toBlob((b) => r(b!), 'image/png'));
+      const blob = (await canvasBlob(inkRef.current!))!;
       const item = await importFile(new File([blob], 'Dibujo.png', { type: 'image/png' }));
       item.generated = true;
       const st = useEditor.getState();
@@ -453,9 +453,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     const out = new Map<Brush, string>();
     for (const b of BRUSHES) {
       if (b.id === 'text') continue;
-      const c = document.createElement('canvas');
-      c.width = 96;
-      c.height = 72;
+      const c = newCanvas(96, 72);
       drawStroke(c.getContext('2d')!, { brush: b.id, color: b.color, w: b.id === 'stamp' ? 9 : b.id === 'highlight' ? 7 : 9, alpha: 1, pts: SQUIGGLE(96, 72), stamp: '❤️' });
       out.set(b.id, c.toDataURL());
     }
@@ -479,19 +477,15 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     // only while THIS press lasts: a mouse merely passing over the bar later must never pick a colour
     // (a listener left behind made hovering switch the eraser back to the pen)
     const id = e.pointerId;
-    const mv = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
-      if (ev.pointerType === 'mouse' && !(ev.buttons & 1)) return end();
-      at(ev);
-    };
-    const end = () => {
-      window.removeEventListener('pointermove', mv);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-    };
-    window.addEventListener('pointermove', mv);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
+    const stop = followPointer(
+      (ev) => {
+        if (ev.pointerId !== id) return;
+        if (ev.pointerType === 'mouse' && !(ev.buttons & 1)) return stop();
+        at(ev);
+      },
+      undefined,
+      { cancel: true },
+    );
   };
   const chooseBrush = (b: Brush) => {
     setBrush(b);

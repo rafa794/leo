@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, X } from 'lucide-react';
+import { followPointer, unitPos } from '../lib/pointer';
 
 /** Colours the user picked by hand, kept per palette (localStorage `orion.colours.<key>`), newest first. */
 const KEY = (k: string) => `orion.colours.${k}`;
-export function savedColours(key: string): string[] {
+function savedColours(key: string): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY(key)) ?? '[]');
     return Array.isArray(v) ? v.filter((c) => typeof c === 'string').slice(0, 12) : [];
@@ -51,14 +52,11 @@ function Picker({ start, onChange, onDone, onClose }: { start: string; onChange:
   const drag = (el: HTMLElement, e: React.PointerEvent, f: (x: number, y: number) => void) => {
     el.setPointerCapture?.(e.pointerId);
     const at = (ev: { clientX: number; clientY: number }) => {
-      const r = el.getBoundingClientRect();
-      f(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)));
+      const q = unitPos(el, ev);
+      f(q.x, q.y);
     };
     at(e);
-    const move = (ev: PointerEvent) => at(ev);
-    const up = () => (el.removeEventListener('pointermove', move), el.removeEventListener('pointerup', up));
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
+    followPointer(at, undefined, { on: el });
   };
   return createPortal(
     <div className="cp-back" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>

@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import Range from './Range';
 import { useEditor } from '../store/editor';
-import { exportImage } from '../lib/exporter';
-import { player } from '../lib/player';
 import { newPhotoProject } from '../lib/photoMode';
 import { saveNow } from '../lib/project';
 import { TEXT_TEMPLATES } from '../lib/textStyles';
 import Modal from './Modal';
+import { canvasBlob, newCanvas } from '../lib/canvas';
+import { followPointer } from '../lib/pointer';
 
 /**
  * «Portada» (a cover / thumbnail): pick the moment of a video (or take the frame under the playhead), the shape of the
@@ -20,17 +20,8 @@ interface CoverSrc {
   name?: string;
   from?: string;
 }
-export const useCover = create<{ src: CoverSrc | null; done?: () => void }>(() => ({ src: null }));
+const useCover = create<{ src: CoverSrc | null; done?: () => void }>(() => ({ src: null }));
 export const openCover = (file: File, done?: () => void) => useCover.setState({ src: { file, video: file.type.startsWith('video/') }, done });
-
-/** From inside the video editor: the composed frame under the playhead (texts and all) is the starting picture. */
-export async function coverFromProject(done?: () => void) {
-  player.pause();
-  const s = useEditor.getState();
-  if (!s.clips.length) return s.setStatus('Añade primero un vídeo');
-  const blob = await exportImage({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings }, { width: s.settings.width, height: s.settings.height, time: s.time, format: 'png' });
-  useCover.setState({ src: { file: new File([blob], 'Portada.png', { type: 'image/png' }), video: false }, done });
-}
 
 const FORMATS: { id: string; label: string; w: number; h: number }[] = [
   { id: '16:9', label: 'Miniatura 16:9', w: 1280, h: 720 },
@@ -111,22 +102,15 @@ function Cover({ src }: { src: CoverSrc }) {
         x: roomX > 1 ? Math.max(-1, Math.min(1, o0.x + ((ev.clientX - x0) * 2) / roomX)) : 0,
         y: roomY > 1 ? Math.max(-1, Math.min(1, o0.y + ((ev.clientY - y0) * 2) / roomY)) : 0,
       });
-    const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
+    followPointer(move, undefined, { on: el });
   };
 
   const make = async () => {
     setBusy(true);
     try {
-      const c = document.createElement('canvas');
-      c.width = fmt.w;
-      c.height = fmt.h;
+      const c = newCanvas(fmt.w, fmt.h);
       draw(c, fmt.w, fmt.h);
-      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+      const blob = await canvasBlob(c);
       if (!blob) throw new Error('No se pudo crear la portada');
       await newPhotoProject(new File([blob], 'Portada.png', { type: 'image/png' }), { name: 'Portada' });
       // a big title, selected and ready to type over

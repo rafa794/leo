@@ -11,7 +11,7 @@ import { frameToPhoto, usePhotoMode } from '../lib/photoMode';
 import { useCompact, useLayout } from '../store/layout';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { player, rotHandlePos } from '../lib/player';
-import { clamp, formatTime } from '../lib/util';
+import { clamp } from '../lib/util';
 import { isMediaClip, type Clip, type Transform } from '../types';
 import type { HitBox } from '../lib/render';
 import MaskOverlay, { useMaskEdit } from './MaskOverlay';
@@ -20,6 +20,7 @@ import { UpscaleCover } from './PhotoTools';
 import TrackOverlay from './TrackOverlay';
 import { useDeviceTier } from '../lib/deviceTier';
 import { animated, newRecording, recordValues, valueAt, type Recording } from '../lib/keyframes';
+import { followPointer } from '../lib/pointer';
 
 const STAGE_PAD = 14;
 const HANDLE_CSS = 12; // corner handle size in screen pixels
@@ -366,13 +367,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       const x0 = e.clientX;
       const y0 = e.clientY;
       const v0 = viewRef.current;
-      const move = (ev: PointerEvent) => setView(clampRef.current({ z: v0.z, x: v0.x + ev.clientX - x0, y: v0.y + ev.clientY - y0 }));
-      const up = () => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
+      followPointer((ev) => setView(clampRef.current({ z: v0.z, x: v0.x + ev.clientX - x0, y: v0.y + ev.clientY - y0 })));
       return;
     }
     if (e.button !== 0) return;
@@ -433,15 +428,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         }
         useEditor.getState().setTransform(clip.id, { rotation: Math.round(r * 10) / 10 }, false);
       };
-      const up = () => {
-        setCursor('grab');
-        canvas.removeEventListener('pointermove', move);
-        canvas.removeEventListener('pointerup', up);
-        canvas.removeEventListener('pointercancel', up);
-      };
-      canvas.addEventListener('pointermove', move);
-      canvas.addEventListener('pointerup', up);
-      canvas.addEventListener('pointercancel', up);
+      followPointer(move, () => setCursor('grab'), { on: canvas, cancel: true });
       return;
     }
     const corner = cornerAt(p, finger);
@@ -519,17 +506,13 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       last = q;
       apply(q);
     };
-    const up = () => {
+    const done = () => {
       cancelAnimationFrame(raf);
-      canvas.removeEventListener('pointermove', move);
-      canvas.removeEventListener('pointerup', up);
-      canvas.removeEventListener('pointercancel', up);
-      if (cancelDrag.current === up) cancelDrag.current = null;
+      if (cancelDrag.current === cancel) cancelDrag.current = null;
     };
-    cancelDrag.current = up;
-    canvas.addEventListener('pointermove', move);
-    canvas.addEventListener('pointerup', up);
-    canvas.addEventListener('pointercancel', up);
+    const stop = followPointer(move, done, { on: canvas, cancel: true });
+    const cancel = () => (stop(), done());
+    cancelDrag.current = cancel;
   };
 
   // Over the preview: pinch on the trackpad / ⌘ (Ctrl) + wheel = zoom the VIEW towards the pointer; two fingers on
@@ -719,10 +702,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
               const r = e.currentTarget.getBoundingClientRect();
               const go = (x: number) => player.seek(clamp((x - r.left) / r.width, 0, 1) * duration);
               go(e.clientX);
-              const move = (ev: PointerEvent) => go(ev.clientX);
-              const up = () => (window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up));
-              window.addEventListener('pointermove', move);
-              window.addEventListener('pointerup', up);
+              followPointer((ev) => go(ev.clientX));
             }}
           >
             <i style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />

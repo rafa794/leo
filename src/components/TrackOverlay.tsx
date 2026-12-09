@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useTrackBox } from '../lib/tracker';
 import { clamp } from '../lib/util';
+import { followPointer } from '../lib/pointer';
 
 /**
  * The box of "Seguimiento" on the viewer: drag it onto the object, its corners to fit it. Sizes are fractions of the
@@ -32,14 +33,7 @@ export default function TrackOverlay() {
       }
       useTrackBox.setState({ box: b });
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    followPointer(move, undefined, { cancel: true });
   };
   return (
     <div
