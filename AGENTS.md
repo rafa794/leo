@@ -14,6 +14,7 @@ hygiene, traps). The rest is split by area in `docs/agents/` — **read only the
 | phone editor layout rules, coffee / donations | `docs/agents/phone-and-donations.md` |
 | running the test suites, releases, roadmap | `docs/agents/testing-and-releases.md` |
 | phone speed: measuring every feature, `npm run perf`, baseline numbers | `docs/agents/performance.md` |
+| the code refactor (shared styles, buttons, dialogs, helpers; Dec 2026) | `docs/agents/refactor.md` |
 
 **Open work on the phone video editor (Dec 2026)**: `docs/feedback/2026-12-video/README.md` lists 27 issues /
 requests with screenshots, the maintainer's decisions and an up-to-date **Estado** (done ✅ / pending). Read it before
