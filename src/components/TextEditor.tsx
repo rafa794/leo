@@ -8,6 +8,7 @@ import { DEFAULT_TEXT_STYLE, useEditor } from '../store/editor';
 import { usePrefs } from '../store/prefs';
 import { player } from '../lib/player';
 import { FONT_CATS, FONTS, loadFont } from '../lib/fonts';
+import { MyFonts, MINE_CAT } from './MyFonts';
 import { TEXT_TRANSFORM_KEYS, valueAt } from '../lib/keyframes';
 import {
   ANIM_DEFAULT_DUR, ANIMS, BUBBLES, EFFECT_CATS, TEXT_EFFECTS, TEXT_TEMPLATES, effectInfo, effectLabel, effectsIn, isLight, QUICK_STYLES, SWATCHES, TEMPLATE_CATS, templatesIn, textAnims, type AnimKind,
@@ -194,13 +195,16 @@ function FontList({ clip, onPicked }: { clip: TextClip; onPicked?: () => void })
       </div>
       {!q && (
         <div className="chips look-cats">
-          {FONT_CATS.map((c) => (
+          {[MINE_CAT, ...FONT_CATS].map((c) => (
             <button key={c} className={`chip ${c === cat ? 'active' : ''}`} data-font-cat={c} onClick={() => setCat(c)}>
               {c}
             </button>
           ))}
         </div>
       )}
+      {!q && cat === MINE_CAT ? (
+        <MyFonts clip={clip} onPick={(family) => (set({ fontFamily: family }, true), onPicked?.())} />
+      ) : (
       <div className="te-fonts">
         {shown.map((f) => (
           <button
@@ -219,6 +223,7 @@ function FontList({ clip, onPicked }: { clip: TextClip; onPicked?: () => void })
           </button>
         ))}
       </div>
+      )}
     </>
   );
 }

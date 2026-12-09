@@ -1998,3 +1998,43 @@ button:has(> .gift-bow) { position: relative; }
 .cap-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .cap-swatches button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; padding: 0; }
 .cap-swatches button.active { outline: 2px solid var(--hi); outline-offset: 2px; }
+
+/* ---------- «Fuente con tu letra» (components/HandFontEditor.tsx, MyFonts.tsx) ---------- */
+.hf-mine { grid-template-columns: minmax(0, 1fr); }
+.hf-new { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; border: 1px dashed var(--border); }
+.hf-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.hf-row .te-font { flex: 1; min-width: 0; text-align: left; }
+.hf-row.active .te-font { border-color: var(--accent); }
+.hf-screen { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: var(--bg); color: var(--text); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); -webkit-user-select: none; user-select: none; }
+.hf-head { flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 10px; }
+.hf-name { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 15px; text-align: center; }
+.hf-ok:disabled { opacity: .35; }
+.hf-preview { flex: none; margin: 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel); font-size: 30px; line-height: 1.25; max-height: 25vh; overflow: auto; }
+.hf-tabs { flex: none; display: flex; gap: 18px; align-items: center; padding: 8px 16px 0; border-bottom: 1px solid var(--border); }
+.hf-tabs button { background: none; border: none; color: var(--muted); padding: 6px 0 8px; font-size: 14px; border-bottom: 2px solid transparent; cursor: pointer; }
+.hf-tabs button.on { color: var(--text); border-bottom-color: var(--hi); }
+.hf-count { margin-left: auto; font-size: 12px; color: var(--muted); }
+.hf-grid-wrap { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 16px; }
+.hf-grid-wrap h4 { margin: 10px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.hf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; }
+.hf-cell { aspect-ratio: 1; display: grid; place-items: center; padding: 2px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: 18px; cursor: pointer; }
+.hf-cell.done { color: var(--text); border-color: var(--hi); }
+.hf-thumb { width: 100%; height: 100%; }
+.hf-pad-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 6px; }
+.hf-pad-bar { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
+.hf-pad-bar b { font-size: 22px; min-width: 28px; text-align: center; }
+.hf-pad-bar .spacer { flex: 1; }
+.hf-vars { display: flex; gap: 4px; }
+.hf-pad-row { flex: 1; min-height: 0; display: flex; align-items: center; gap: 2px; }
+.hf-pad { flex: 1; min-width: 0; max-height: 100%; aspect-ratio: 1.25; background: #fff; color: #111; border-radius: 10px; touch-action: none; cursor: crosshair; }
+.hf-guide { stroke: #c8c8c8; stroke-width: .004; stroke-dasharray: .02 .015; }
+.hf-base { stroke: #8aa4ff; stroke-width: .006; }
+.hf-ghost { font-size: .07px; fill: #b8b8b8; }
+.hf-photo { fill: #999; }
+.hf-pen { display: flex; align-items: center; gap: 10px; padding: 0 14px 4px; font-size: 13px; color: var(--muted); }
+.hf-pen > :last-child { flex: 1; }
+.hf-photo-tab { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; font-size: 14px; line-height: 1.45; }
+.hf-photo-tab ol { margin: 0 0 14px; padding-left: 20px; color: var(--muted); }
+.hf-photo-btns { display: flex; gap: 10px; justify-content: center; }
+.hf-big { width: auto; height: auto; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 12px; background: var(--panel); font-size: 12px; display: flex; align-items: center; }
+.hf-msg { margin-top: 14px; text-align: center; }

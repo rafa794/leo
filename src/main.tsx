@@ -7,6 +7,8 @@ import { initScrubCache } from './lib/scrubCache';
 import { installWheelScroll } from './lib/wheelScroll';
 import { installLoupe } from './lib/loupe';
 import { registerFonts } from './lib/fonts';
+import { registerHandFonts } from './lib/handFont';
+import HandFontHost from './components/HandFontEditor';
 import { applyTheme } from './lib/themes';
 import { usePrefs } from './store/prefs';
 import './styles.css';
@@ -17,6 +19,7 @@ if (navigator.userAgent.includes('Electron')) document.documentElement.classList
 initI18n();
 // the fonts that ship with the app (texts and the interface): registered now, each file loads when it's used
 registerFonts();
+void registerHandFonts();
 // the colours picked in Configuración → General → Tema, before anything is drawn
 applyTheme(usePrefs.getState().theme);
 installLoupe(); // painting with a finger: a magnified view of what it covers
@@ -33,6 +36,7 @@ createRoot(document.getElementById('root')!).render(
   <>
     <App />
     <LanguagePicker />
+    <HandFontHost />
   </>,
 );
 

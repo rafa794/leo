@@ -545,3 +545,8 @@ export const keptFiles = {
   put: (id: string, blob: Blob) => idbPut('blobs', blob, `mine:${id}`),
   del: (id: string) => idbDel('blobs', `mine:${id}`),
 };
+
+/* ---------------- loose blobs (e.g. «Fuente con tu letra») ---------------- */
+export const putBlob = (key: string, v: unknown) => idbPut('blobs', v, key);
+export const getBlob = <T>(key: string) => idbGet<T>('blobs', key);
+export const delBlob = (key: string) => idbDel('blobs', key);

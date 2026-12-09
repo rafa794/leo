@@ -116,3 +116,17 @@ Texts, shapes, tracking, stickers, music library, text-to-speech / voice-over. R
 - **Edit all / only this one**: `useCaptionEdit.onlyThis` (in `store/editor.ts`) stops caption style edits from going to every caption.
   On phones, the caption text sheet opens on a new «Subtítulos» tab (`CaptionStylePanel`). On computers the panel sits above the text inspector.
 - Tests: `tests/unit/captionStyles.test.ts`.
+
+- **«Fuente con tu letra»** (Dec 2026): Texto → Fuente → chip «Mis fuentes» → «Crear con tu letra» (`components/MyFonts.tsx`,
+  full-screen `components/HandFontEditor.tsx`, mounted once in `main.tsx`). Pure part in `lib/handFontCore.ts` (unit test
+  `tests/unit/handFont.test.ts`): a cell bitmap is traced along pixel edges (outer shapes and holes get opposite
+  windings), simplified + Chaikin-smoothed, and opentype.js builds a real TTF (EM 1000, baseline at 0.75 of the cell;
+  guides cap 0.10 / x-height 0.32). Accents á é í ó ú ü (+ capitals) are composed from the base letter + the drawn ´ / ¨;
+  í uses the i without its dot. 2–3 versions of a letter → a `liga` glyph for the doubled pair ("ll", "oo") drawn with two
+  versions. `lib/handFont.ts`: drawn strokes are rasterised (round pen) and traced the same way; list in localStorage
+  `orion.handFonts`, drawings + .ttf in IndexedDB `blobs` (`handfont:<id>`, `handfont:<id>:ttf`), registered with
+  `FontFace` at start-up (`registerHandFonts`) so texts / effects / export use them like any font; missing characters
+  fall back to sans-serif. Photo: `templateCanvas()` = A4 PNG with 4 black corner squares and 8×11 boxes;
+  `readSheet()` finds the squares (Otsu + connected parts, no OpenCV), maps every box with a homography, keeps ink darker
+  than 55 % of the paper and traces it. Checked in the browser (template round trip with a rotated "photo", drawn «A»
+  in the built font); not tried with a real photo / on a phone yet.
