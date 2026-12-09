@@ -4,6 +4,7 @@ import { AUTHOR, TREATS, donateUrl, cardUrl, STRIPE_LINKS } from '../config/auth
 import { openLicenses } from './LicensesDialog';
 import { openSuggestions } from './SuggestionsDialog';
 import { markDonated, useSupport } from '../lib/support';
+import Modal from './Modal';
 
 let openFn: (() => void) | null = null;
 /** Opens "Acerca de Leo · Invítame a un café" (also from the Mac app's menu and the ☕ button). */
@@ -89,127 +90,46 @@ export default function AboutDialog() {
   const customAmount = Math.max(0, Number(custom.replace(',', '.')) || 0);
 
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="modal about">
-        <button className="icon-btn about-close" onClick={() => setOpen(false)}>
-          <X size={16} />
-        </button>
+    <Modal onClose={() => setOpen(false)} className="about">
+      <button className="icon-btn about-close" onClick={() => setOpen(false)}>
+        <X size={16} />
+      </button>
 
-        {thanks ? (
-          <div className="thanks">
-            <Confetti />
-            {AUTHOR.thanksVideo && <video className="thanks-video" src={AUTHOR.thanksVideo} autoPlay loop muted playsInline />}
-            <div className="thanks-text">
-              <b>¡GRACIAS! {thanks.emoji}</b>
-              <span>{thanks.label}</span>
-            </div>
-            <div className="pay-choice">
-              <b>¿Cómo quieres pagar?</b>
-              <div className="pay-buttons">
-                {donateUrl() && (
-                  <button className="pay-btn paypal" onClick={() => window.open(donateUrl(thanks.amount)!, '_blank', 'noopener')}>
-                    <span className="pay-logo">P</span>
-                    PayPal
-                  </button>
-                )}
-                {cardUrl(thanks.amount) && (
-                  <button className="pay-btn card" onClick={() => window.open(cardUrl(thanks.amount)!, '_blank', 'noopener')}>
-                    <CreditCard size={18} />
-                    <span className="pay-card-text">
-                      Tarjeta
-                      <small>Google Pay · Apple Pay</small>
-                    </span>
-                  </button>
-                )}
-              </div>
-              {thanks.amount && !STRIPE_LINKS.byAmount[thanks.amount] && cardUrl(thanks.amount) && (
-                <p className="hint" style={{ margin: 0, textAlign: 'center' }}>
-                  {`Con tarjeta, escribe ${thanks.amount} € en la página de pago.`}
-                </p>
-              )}
-              <div className="about-links mt0">
-                <button className="link" onClick={() => setThanks(null)}>
-                  Volver
-                </button>
-                {donated ? (
-                  <span className="about-donated">💛 ¡Gracias por tu café!</span>
-                ) : (
-                  <button className="link coffee-done" onClick={markDonated} title="No volveré a recordártelo">
-                    Ya he invitado
-                  </button>
-                )}
-              </div>
-            </div>
+      {thanks ? (
+        <div className="thanks">
+          <Confetti />
+          {AUTHOR.thanksVideo && <video className="thanks-video" src={AUTHOR.thanksVideo} autoPlay loop muted playsInline />}
+          <div className="thanks-text">
+            <b>¡GRACIAS! {thanks.emoji}</b>
+            <span>{thanks.label}</span>
           </div>
-        ) : (
-          <>
-            <div className="about-top">
-              <div className="about-logo">◆</div>
-              <div>
-                <b style={{ fontSize: 18 }}>Leo</b>
-                <div className="hint">Editor de vídeo gratis{VERSION ? ` · versión ${VERSION}` : ''}</div>
-              </div>
-            </div>
-            <div className="about-me">
-              {photoOk && AUTHOR.photo ? (
-                <img src={AUTHOR.photo} alt={AUTHOR.name} className="about-photo" onError={() => setPhotoOk(false)} />
-              ) : (
-                <div className="about-photo initials">{initials || '☺'}</div>
-              )}
-              <div>
-                <b>{AUTHOR.hello}</b>
-                <div className="hint" style={{ marginTop: 2 }}>
-                  {AUTHOR.name}
-                </div>
-              </div>
-            </div>
-            <p className="about-text">{AUTHOR.bio}</p>
-            <p className="about-text">
-              <b>{AUTHOR.ask}</b>
-            </p>
-
-            <div className="treats">
-              {TREATS.map((t) => (
-                <button key={t.amount} className="treat" onClick={() => give(t.emoji, `${t.name} · ${t.amount} €`, t.amount)}>
-                  <span className="treat-emoji">{t.emoji}</span>
-                  <span className="treat-name">{t.name}</span>
-                  <b>{t.amount} €</b>
+          <div className="pay-choice">
+            <b>¿Cómo quieres pagar?</b>
+            <div className="pay-buttons">
+              {donateUrl() && (
+                <button className="pay-btn paypal" onClick={() => window.open(donateUrl(thanks.amount)!, '_blank', 'noopener')}>
+                  <span className="pay-logo">P</span>
+                  PayPal
                 </button>
-              ))}
-            </div>
-            <div className="treat-custom">
-              <span>💛 Lo que tú quieras</span>
-              <span className="num">
-                <input inputMode="decimal" placeholder="15" value={custom} onChange={(e) => setCustom(e.target.value)} />
-                <i>€</i>
-              </span>
-              <button className="btn small primary" disabled={customAmount < 1} title={customAmount < 1 ? 'Mínimo 1 €' : ''} onClick={() => give('💛', `${customAmount} €`, customAmount)}>
-                Invitar
-              </button>
-            </div>
-            <div className="about-links">
-              <button
-                className="link"
-                onClick={() => {
-                  setOpen(false);
-                  openSuggestions();
-                }}
-              >
-                <Lightbulb size={12} /> Enviar una sugerencia
-              </button>
-              {AUTHOR.website && (
-                <a href={AUTHOR.website} target="_blank" rel="noreferrer">
-                  <ExternalLink size={12} /> Web
-                </a>
               )}
-              <button
-                className="link"
-                onClick={() => {
-                  setOpen(false);
-                  openLicenses();
-                }}
-              >
-                Licencias y créditos
+              {cardUrl(thanks.amount) && (
+                <button className="pay-btn card" onClick={() => window.open(cardUrl(thanks.amount)!, '_blank', 'noopener')}>
+                  <CreditCard size={18} />
+                  <span className="pay-card-text">
+                    Tarjeta
+                    <small>Google Pay · Apple Pay</small>
+                  </span>
+                </button>
+              )}
+            </div>
+            {thanks.amount && !STRIPE_LINKS.byAmount[thanks.amount] && cardUrl(thanks.amount) && (
+              <p className="hint" style={{ margin: 0, textAlign: 'center' }}>
+                {`Con tarjeta, escribe ${thanks.amount} € en la página de pago.`}
+              </p>
+            )}
+            <div className="about-links mt0">
+              <button className="link" onClick={() => setThanks(null)}>
+                Volver
               </button>
               {donated ? (
                 <span className="about-donated">💛 ¡Gracias por tu café!</span>
@@ -218,13 +138,92 @@ export default function AboutDialog() {
                   Ya he invitado
                 </button>
               )}
-              <span className="hint">
-                Hecho con <Heart size={11} style={{ verticalAlign: -1 }} /> y software libre
-              </span>
             </div>
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="about-top">
+            <div className="about-logo">◆</div>
+            <div>
+              <b style={{ fontSize: 18 }}>Leo</b>
+              <div className="hint">Editor de vídeo gratis{VERSION ? ` · versión ${VERSION}` : ''}</div>
+            </div>
+          </div>
+          <div className="about-me">
+            {photoOk && AUTHOR.photo ? (
+              <img src={AUTHOR.photo} alt={AUTHOR.name} className="about-photo" onError={() => setPhotoOk(false)} />
+            ) : (
+              <div className="about-photo initials">{initials || '☺'}</div>
+            )}
+            <div>
+              <b>{AUTHOR.hello}</b>
+              <div className="hint" style={{ marginTop: 2 }}>
+                {AUTHOR.name}
+              </div>
+            </div>
+          </div>
+          <p className="about-text">{AUTHOR.bio}</p>
+          <p className="about-text">
+            <b>{AUTHOR.ask}</b>
+          </p>
+
+          <div className="treats">
+            {TREATS.map((t) => (
+              <button key={t.amount} className="treat" onClick={() => give(t.emoji, `${t.name} · ${t.amount} €`, t.amount)}>
+                <span className="treat-emoji">{t.emoji}</span>
+                <span className="treat-name">{t.name}</span>
+                <b>{t.amount} €</b>
+              </button>
+            ))}
+          </div>
+          <div className="treat-custom">
+            <span>💛 Lo que tú quieras</span>
+            <span className="num">
+              <input inputMode="decimal" placeholder="15" value={custom} onChange={(e) => setCustom(e.target.value)} />
+              <i>€</i>
+            </span>
+            <button className="btn small primary" disabled={customAmount < 1} title={customAmount < 1 ? 'Mínimo 1 €' : ''} onClick={() => give('💛', `${customAmount} €`, customAmount)}>
+              Invitar
+            </button>
+          </div>
+          <div className="about-links">
+            <button
+              className="link"
+              onClick={() => {
+                setOpen(false);
+                openSuggestions();
+              }}
+            >
+              <Lightbulb size={12} /> Enviar una sugerencia
+            </button>
+            {AUTHOR.website && (
+              <a href={AUTHOR.website} target="_blank" rel="noreferrer">
+                <ExternalLink size={12} /> Web
+              </a>
+            )}
+            <button
+              className="link"
+              onClick={() => {
+                setOpen(false);
+                openLicenses();
+              }}
+            >
+              Licencias y créditos
+            </button>
+            {donated ? (
+              <span className="about-donated">💛 ¡Gracias por tu café!</span>
+            ) : (
+              <button className="link coffee-done" onClick={markDonated} title="No volveré a recordártelo">
+                Ya he invitado
+              </button>
+            )}
+            <span className="hint">
+              Hecho con <Heart size={11} style={{ verticalAlign: -1 }} /> y software libre
+            </span>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }

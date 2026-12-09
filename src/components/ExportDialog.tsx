@@ -1,6 +1,6 @@
 import { prefs } from '../store/prefs';
 import { useEffect, useRef, useState } from 'react';
-import { Download, Image as ImageIcon, Video, X } from 'lucide-react';
+import { Download, Image as ImageIcon, Video } from 'lucide-react';
 import { isNative, saveFile } from '../lib/platform';
 import { blockingTasks, busyLabels, useBusy, whenIdle } from '../lib/busy';
 import { enqueueExport } from '../lib/exportQueue';
@@ -9,6 +9,7 @@ import { getRootTimeline, useEditor } from '../store/editor';
 import { exportDuration, exportImage, selectionJob, singleClipJob, type ExportOptions } from '../lib/exporter';
 import { isMediaClip } from '../types';
 import { formatTime } from '../lib/util';
+import Modal from './Modal';
 
 const RESOLUTIONS = [
   { label: '720p', short: 720 },
@@ -131,162 +132,153 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
   };
 
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <div className="row mb6">
-          <h3 className="m0">
-            {clipId ? (clip?.type === 'compound' ? 'Exportar clip combinado' : 'Exportar este clip') : multi ? `Exportar ${clipIds!.length} clips seleccionados` : mode === 'photo' ? 'Exportar foto' : 'Exportar vídeo'}
-          </h3>
-          <div className="flex-none">
-            <button className="icon-btn" onClick={onClose}>
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-        {whole && !photoProject && (
-          <div className="chips mb10">
-            <button className={`chip ${mode === 'video' ? 'active' : ''}`} data-mode="video" onClick={() => setMode('video')}>
-              <Video size={13} /> Vídeo
-            </button>
-            <button className={`chip ${mode === 'photo' ? 'active' : ''}`} data-mode="photo" onClick={() => setMode('photo')}>
-              <ImageIcon size={13} /> Foto <span className="beta">beta</span>
-            </button>
-          </div>
-        )}
-        {mode === 'photo' ? (
-          <>
-            <p className="hint mt0">
-              {photoProject ? 'Guarda tu foto tal como se ve, con filtros, efectos, textos y stickers.' : 'Guarda lo que se ve en el visor en la posición de la aguja, con filtros, efectos, textos y stickers.'}
-            </p>
-            <div className="field">
-              <label>Nombre del archivo</label>
-              <input className="input wfull" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <div className="row">
-              <div className="field">
-                <label>Tamaño</label>
-                <select className="input wfull" value={photoSize} onChange={(e) => setPhotoSize(Number(e.target.value))}>
-                  <option value={0}>{`Original · ${settings.width}×${settings.height}`}</option>
-                  {[1080, 2160].filter((v) => v !== shortSide).map((v) => (
-                    <option key={v} value={v}>
-                      {`${v}p${v > shortSide ? ' · ampliado' : ''}`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Formato</label>
-                <div className="chips">
-                  <button className={`chip ${photoFormat === 'jpeg' ? 'active' : ''}`} onClick={() => setPhotoFormat('jpeg')}>
-                    JPG
-                  </button>
-                  <button className={`chip ${photoFormat === 'png' ? 'active' : ''}`} onClick={() => setPhotoFormat('png')}>
-                    PNG
-                  </button>
-                </div>
-              </div>
-            </div>
-            <p className="hint">
-              Salida: {photoW}×{photoH} · {photoFormat === 'png' ? 'PNG (sin pérdida)' : 'JPG'}
-            </p>
-            {waitNote && (
-              <p className="hint wait-note" data-testid="export-wait">
-                {waitNote}
-              </p>
-            )}
-            <div className="row mt10">
-              <button className="btn primary block" data-testid="save-photo" disabled={saving} onClick={() => void savePhoto()}>
-                <Download size={16} /> {saving ? (waitNote ? 'Esperando a que termine…' : 'Guardando…') : waitNote ? 'Guardar foto cuando termine' : 'Guardar foto'}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-        <p className="hint mt0">
-          {clipId && 'Solo este clip, sin el resto de la línea de tiempo · '}
-          {multi && 'Solo los clips seleccionados, juntos · '}Duración {formatTime(duration)} · MP4 · {isNative ? 'se procesa en tu móvil' : 'se procesa en tu ordenador'}
-        </p>
-
-        <div className="field">
-          <label>Nombre del archivo</label>
-          <input className="input wfull" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <div className="row">
-          <div className="field">
-            <label>Resolución</label>
-            <select className="input wfull" value={res} onChange={(e) => setRes(Number(e.target.value))}>
-              {RESOLUTIONS.map((r, i) => (
-                <option key={r.label} value={i}>
-                  {r.label}
-                  {r.short > Math.min(settings.width, settings.height) ? ' · ampliado' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label>Fotogramas/s</label>
-            <select
-              className="input wfull"
-              value={fps}
-              onChange={(e) => {
-                touchedFps.current = true;
-                setFps(Number(e.target.value));
-              }}
-            >
-              {EXPORT_FPS.map((f) => (
-                <option key={f} value={f}>
-                  {f} fps{f === camFps ? ' · como tus vídeos' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="field">
-          <label>Calidad</label>
-          <div className="chips">
-            {(
-              [
-                ['medium', 'Normal (archivo pequeño)'],
-                ['high', 'Alta'],
-                ['very-high', 'Máxima'],
-              ] as const
-            ).map(([id, label]) => (
-              <button key={id} className={`chip ${quality === id ? 'active' : ''}`} onClick={() => setQuality(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="hint">
-          Salida: {width}×{height} · {fps} fps
-        </p>
-        {camFps && fps > camFps && (
-          <p className="hint" style={{ color: '#fbbf24' }}>
-            {`Tus vídeos son de ${camFps} fps: a ${fps} fps cada imagen de la cámara se repite y el partido no se verá más fluido (solo los textos, zooms y animaciones). El archivo será más grande.`}
-          </p>
-        )}
-        {camFps && fps < camFps && (
-          <p className="hint" style={{ color: '#fbbf24' }}>
-            {`Tus vídeos son de ${camFps} fps: a ${fps} fps se descartan imágenes y las jugadas rápidas se verán menos fluidas.`}
-          </p>
-        )}
-
-        {waitNote && (
-          <p className="hint wait-note" data-testid="export-wait">
-            {waitNote}
-          </p>
-        )}
-        <div className="row mt10">
-          <button className="btn primary block" onClick={start}>
-            <Download size={16} /> {waitNote ? 'Exportar cuando termine' : 'Exportar'}
+    <Modal
+      onClose={onClose}
+      title={clipId ? (clip?.type === 'compound' ? 'Exportar clip combinado' : 'Exportar este clip') : multi ? `Exportar ${clipIds!.length} clips seleccionados` : mode === 'photo' ? 'Exportar foto' : 'Exportar vídeo'}
+    >
+      {whole && !photoProject && (
+        <div className="chips mb10">
+          <button className={`chip ${mode === 'video' ? 'active' : ''}`} data-mode="video" onClick={() => setMode('video')}>
+            <Video size={13} /> Vídeo
+          </button>
+          <button className={`chip ${mode === 'photo' ? 'active' : ''}`} data-mode="photo" onClick={() => setMode('photo')}>
+            <ImageIcon size={13} /> Foto <span className="beta">beta</span>
           </button>
         </div>
-        <p className="hint" style={{ marginBottom: 0, textAlign: 'center' }}>
-          Se exporta en segundo plano: puedes cerrar esto y seguir editando. Verás el progreso abajo a la derecha.
-        </p>
-          </>
-        )}
+      )}
+      {mode === 'photo' ? (
+        <>
+          <p className="hint mt0">
+            {photoProject ? 'Guarda tu foto tal como se ve, con filtros, efectos, textos y stickers.' : 'Guarda lo que se ve en el visor en la posición de la aguja, con filtros, efectos, textos y stickers.'}
+          </p>
+          <div className="field">
+            <label>Nombre del archivo</label>
+            <input className="input wfull" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="row">
+            <div className="field">
+              <label>Tamaño</label>
+              <select className="input wfull" value={photoSize} onChange={(e) => setPhotoSize(Number(e.target.value))}>
+                <option value={0}>{`Original · ${settings.width}×${settings.height}`}</option>
+                {[1080, 2160].filter((v) => v !== shortSide).map((v) => (
+                  <option key={v} value={v}>
+                    {`${v}p${v > shortSide ? ' · ampliado' : ''}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label>Formato</label>
+              <div className="chips">
+                <button className={`chip ${photoFormat === 'jpeg' ? 'active' : ''}`} onClick={() => setPhotoFormat('jpeg')}>
+                  JPG
+                </button>
+                <button className={`chip ${photoFormat === 'png' ? 'active' : ''}`} onClick={() => setPhotoFormat('png')}>
+                  PNG
+                </button>
+              </div>
+            </div>
+          </div>
+          <p className="hint">
+            Salida: {photoW}×{photoH} · {photoFormat === 'png' ? 'PNG (sin pérdida)' : 'JPG'}
+          </p>
+          {waitNote && (
+            <p className="hint wait-note" data-testid="export-wait">
+              {waitNote}
+            </p>
+          )}
+          <div className="row mt10">
+            <button className="btn primary block" data-testid="save-photo" disabled={saving} onClick={() => void savePhoto()}>
+              <Download size={16} /> {saving ? (waitNote ? 'Esperando a que termine…' : 'Guardando…') : waitNote ? 'Guardar foto cuando termine' : 'Guardar foto'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+      <p className="hint mt0">
+        {clipId && 'Solo este clip, sin el resto de la línea de tiempo · '}
+        {multi && 'Solo los clips seleccionados, juntos · '}Duración {formatTime(duration)} · MP4 · {isNative ? 'se procesa en tu móvil' : 'se procesa en tu ordenador'}
+      </p>
+
+      <div className="field">
+        <label>Nombre del archivo</label>
+        <input className="input wfull" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
-    </div>
+      <div className="row">
+        <div className="field">
+          <label>Resolución</label>
+          <select className="input wfull" value={res} onChange={(e) => setRes(Number(e.target.value))}>
+            {RESOLUTIONS.map((r, i) => (
+              <option key={r.label} value={i}>
+                {r.label}
+                {r.short > Math.min(settings.width, settings.height) ? ' · ampliado' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label>Fotogramas/s</label>
+          <select
+            className="input wfull"
+            value={fps}
+            onChange={(e) => {
+              touchedFps.current = true;
+              setFps(Number(e.target.value));
+            }}
+          >
+            {EXPORT_FPS.map((f) => (
+              <option key={f} value={f}>
+                {f} fps{f === camFps ? ' · como tus vídeos' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="field">
+        <label>Calidad</label>
+        <div className="chips">
+          {(
+            [
+              ['medium', 'Normal (archivo pequeño)'],
+              ['high', 'Alta'],
+              ['very-high', 'Máxima'],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} className={`chip ${quality === id ? 'active' : ''}`} onClick={() => setQuality(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="hint">
+        Salida: {width}×{height} · {fps} fps
+      </p>
+      {camFps && fps > camFps && (
+        <p className="hint" style={{ color: '#fbbf24' }}>
+          {`Tus vídeos son de ${camFps} fps: a ${fps} fps cada imagen de la cámara se repite y el partido no se verá más fluido (solo los textos, zooms y animaciones). El archivo será más grande.`}
+        </p>
+      )}
+      {camFps && fps < camFps && (
+        <p className="hint" style={{ color: '#fbbf24' }}>
+          {`Tus vídeos son de ${camFps} fps: a ${fps} fps se descartan imágenes y las jugadas rápidas se verán menos fluidas.`}
+        </p>
+      )}
+
+      {waitNote && (
+        <p className="hint wait-note" data-testid="export-wait">
+          {waitNote}
+        </p>
+      )}
+      <div className="row mt10">
+        <button className="btn primary block" onClick={start}>
+          <Download size={16} /> {waitNote ? 'Exportar cuando termine' : 'Exportar'}
+        </button>
+      </div>
+      <p className="hint" style={{ marginBottom: 0, textAlign: 'center' }}>
+        Se exporta en segundo plano: puedes cerrar esto y seguir editando. Verás el progreso abajo a la derecha.
+      </p>
+        </>
+      )}
+    </Modal>
   );
 }

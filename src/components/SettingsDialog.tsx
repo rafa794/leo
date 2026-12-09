@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { DEFAULT_PREFS, resetPrefs, setPrefs, usePrefs, type Prefs } from '../store/prefs';
 import { EXPORT_FPS } from '../lib/fps';
 import { LANGS, useLang } from '../i18n';
@@ -12,6 +12,7 @@ import { useEditor } from '../store/editor';
 import { deleteProxies, needsProxy, proxiesSize, setProjectProxies, useProxies } from '../lib/proxies';
 import { useBusy } from '../lib/busy';
 import ShortcutsEditor from './ShortcutsEditor';
+import Modal from './Modal';
 
 let openFn: ((tab?: Tab) => void) | null = null;
 /** Opens "Configuración" (gear button, Mac menu Leo → Configuración…, ⌘,). */
@@ -163,203 +164,195 @@ export default function SettingsDialog() {
   const touch = matchMedia('(pointer: coarse)').matches;
 
   return (
-    <div className="modal-back settings-back" onPointerDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="modal settings" role="dialog" aria-label="Configuración">
-        <div className="set-head">
-          <h3>Configuración</h3>
-          <button className="icon-btn" title="Cerrar" onClick={() => setOpen(false)}>
-            <X size={18} />
+    <Modal onClose={() => setOpen(false)} backClass="settings-back" className="settings" role="dialog" label="Configuración" title="Configuración">
+      <div className="set-tabs">
+        {TABS.map((t) => (
+          <button key={t.id} className={tab === t.id ? 'active' : ''} data-tab={t.id} onClick={() => setTab(t.id)}>
+            {t.label}
           </button>
-        </div>
-        <div className="set-tabs">
-          {TABS.map((t) => (
-            <button key={t.id} className={tab === t.id ? 'active' : ''} data-tab={t.id} onClick={() => setTab(t.id)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <div className="set-body">
-          {tab === 'edit' && (
-            <>
-              <Row label="Imán" hint="Al recortar o mover, los bordes se pegan a la aguja y a los bordes de otros clips.">
-                <Switch id="magnet" on={p.magnet} onChange={(v) => set({ magnet: v })} />
-              </Row>
-              <Row label="Mostrar lazos de regalo" hint="Un lazo pequeño en las herramientas que en otros editores son de pago.">
-                <Switch id="giftBows" on={p.giftBows} onChange={(v) => set({ giftBows: v })} />
-              </Row>
-              {(touch || isNative) && (
-                <Row label="Vibrar al imantar" hint="Una vibración muy corta cuando algo se pega a la aguja.">
-                  <Switch id="vibrate" on={p.vibrate} onChange={(v) => set({ vibrate: v })} />
-                </Row>
-              )}
-              <Row label="Reproducir el audio al mover la aguja" hint="Oyes el sonido mientras arrastras el cursor de reproducción.">
-                <Switch id="scrubAudio" on={p.scrubAudio} onChange={(v) => set({ scrubAudio: v })} />
-              </Row>
-              {!touch && (
-                <Row label="Avanzar o retroceder (⇧ + ← →)" hint="Con Mayúsculas y las flechas, la aguja salta estos fotogramas.">
-                  <NumberBox id="jumpFrames" value={p.jumpFrames} min={1} max={300} unit="fotogramas" onChange={(v) => set({ jumpFrames: v })} />
-                </Row>
-              )}
-              <Row label="Duración de las fotos" hint="Lo que dura una foto al añadirla. Luego puedes alargarla o acortarla.">
-                <NumberBox id="imageSeconds" value={p.imageSeconds} min={0.5} max={60} step={0.5} unit="s" onChange={(v) => set({ imageSeconds: v })} />
-              </Row>
-              <Row label="Quitar silencios · sensibilidad" hint="Más alto = más partes cuentan como silencio. En el móvil, «Suave» y «Agresivo» parten de aquí.">
-                <NumberBox id="silenceSensitivity" value={Math.round(p.silenceSensitivity * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => set({ silenceSensitivity: v / 100 })} />
-              </Row>
-              <Row label="Quitar silencios · pausa mínima" hint="Solo se quitan las pausas más largas que esto.">
-                <NumberBox id="silenceMinPause" value={p.silenceMinPause} min={0.2} max={3} step={0.1} unit="s" onChange={(v) => set({ silenceMinPause: v })} />
-              </Row>
-              <Row label="Quitar silencios · margen" hint="Aire que se deja antes y después de cada frase.">
-                <NumberBox id="silencePad" value={p.silencePad} min={0} max={0.5} step={0.02} unit="s" onChange={(v) => set({ silencePad: v })} />
-              </Row>
-              <Row label="Código de tiempo">
-                <Choice
-                  id="timecode"
-                  value={p.timecode}
-                  onChange={(v) => set({ timecode: v })}
-                  options={[
-                    { v: 'auto', label: 'Automático' },
-                    { v: 'seconds', label: 'MM:SS' },
-                    { v: 'frames', label: 'MM:SS:fotograma' },
-                  ]}
-                />
-              </Row>
-              <Row label="Fotogramas por segundo al exportar" hint="«Como tus vídeos» usa el de la grabación (recomendado).">
-                <select className="input" data-pref="exportFps" value={p.exportFps} onChange={(e) => set({ exportFps: Number(e.target.value) })}>
-                  <option value={0}>Como tus vídeos</option>
-                  {EXPORT_FPS.map((f) => (
-                    <option key={f} value={f}>
-                      {f} fps
-                    </option>
-                  ))}
-                </select>
-              </Row>
-              <Row label="Aviso al terminar de exportar" hint="Un sonido corto (y una vibración en el móvil) cuando el vídeo está listo.">
-                <Switch id="exportSound" on={p.exportSound} onChange={(v) => set({ exportSound: v })} />
-              </Row>
-            </>
-          )}
-
-          {tab === 'keys' && <ShortcutsEditor />}
-
-          {tab === 'performance' && (
-            <>
-              <Row
-                label="Proxies (este proyecto)"
-                hint="Copias ligeras (540p en el móvil, 720p en el ordenador) de tus vídeos pesados (4K, 60 fps o largos), hechas solas en segundo plano. Editas con ellas y la vista previa va fluida; al exportar se usan siempre los originales, con toda su calidad. Ocupan como mucho 5 GB (se borran las más antiguas); puedes quitar un vídeo concreto con clic derecho en Medios."
-              >
-                <Switch id="proxies" on={proxiesOn} onChange={(v) => setProjectProxies(v)} />
-              </Row>
-              {proxiesOn && (
-                <p className="hint set-note" data-testid="proxy-note">
-                  {proxyCount
-                    ? `${Math.min(proxyDone, proxyCount)} de ${proxyCount} vídeos grandes con proxy${proxyBusy ? ' · creando el resto en segundo plano' : ''}.`
-                    : 'Ningún vídeo de este proyecto es pesado: no hacen falta proxies.'}
-                </p>
-              )}
-              <Row label="Calidad de la vista previa" hint="Con menos calidad el visor dibuja menos píxeles y va más suave en móviles y ordenadores modestos. No cambia el vídeo exportado.">
-                <Choice
-                  id="previewQuality"
-                  value={p.previewQuality}
-                  onChange={(v) => set({ previewQuality: v })}
-                  options={[
-                    { v: 'auto', label: 'Automática' },
-                    { v: 'high', label: 'Alta' },
-                    { v: 'medium', label: 'Media' },
-                    { v: 'low', label: 'Baja' },
-                  ]}
-                />
-              </Row>
-              {tierNote && (
-                <p className="hint set-note" data-testid="tier-note">
-                  {tierNote}
-                </p>
-              )}
-              <Row label="Nitidez al ampliar" hint="Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.">
-                <Switch id="sharpZoom" on={p.sharpZoom} onChange={(v) => set({ sharpZoom: v })} />
-              </Row>
-              <Row label="Acelerar la exportación por hardware" hint="Usa el codificador de vídeo del equipo: mucho más rápido. Desactívalo solo si una exportación sale con fallos.">
-                <Switch id="hwEncode" on={p.hwEncode} onChange={(v) => set({ hwEncode: v })} />
-              </Row>
-            </>
-          )}
-
-          {tab === 'storage' && (
-            <>
-              <Row label="Espacio que usa Leo" hint="Proyectos, vídeos guardados dentro de ellos y modelos de IA. Todo está solo en este dispositivo.">
-                <b className="set-size" data-size="total">{fmtBytes(sizes.total)}</b>
-              </Row>
-              <Row label="Modelos de IA descargados" hint="Los de subtítulos y las voces de «Texto a voz» se descargan la primera vez que los usas. Si los borras, se vuelven a descargar cuando hagan falta.">
-                <span className="set-inline">
-                  <b className="set-size" data-size="models">{fmtBytes(sizes.models)}</b>
-                  <button className="icon-btn" title="Borrar los modelos" disabled={!sizes.models} onClick={() => void Promise.all(MODELS_CACHES.map((n) => caches.delete(n))).then(measure)}>
-                    <Trash2 size={16} />
-                  </button>
-                </span>
-              </Row>
-              <Row label="Proxies" hint="Copias ligeras de los vídeos para editar con fluidez (Rendimiento → Proxies). Si las borras, se vuelven a hacer en los proyectos que las usan.">
-                <span className="set-inline">
-                  <b className="set-size" data-size="proxies">{fmtBytes(sizes.proxies ?? null)}</b>
-                  <button className="icon-btn" title="Borrar los proxies" disabled={!sizes.proxies} onClick={() => void deleteProxies().then(measure)}>
-                    <Trash2 size={16} />
-                  </button>
-                </span>
-              </Row>
-              <Row label="Caché de arrastre" hint="Imágenes pequeñas de tus vídeos para que la aguja vaya fluida aunque la arrastres muy rápido. Se hacen solas en segundo plano. Si la borras, se vuelve a hacer cuando haga falta.">
-                <span className="set-inline">
-                  <b className="set-size" data-size="scrub">{fmtBytes(sizes.scrub ?? null)}</b>
-                  <button className="icon-btn" title="Borrar la caché de arrastre" disabled={!sizes.scrub} onClick={() => void clearScrubCache().then(measure)}>
-                    <Trash2 size={16} />
-                  </button>
-                </span>
-              </Row>
-            </>
-          )}
-
-          {tab === 'general' && (
-            <>
-              <Row label="Tema" hint="Los colores de Leo. Solo cambia cómo se ve el editor, no tus vídeos.">
-                <div className="theme-grid" data-pref="theme">
-                  {[false, true].map((isLight) => (
-                    <div key={String(isLight)} className="theme-group">
-                      <span className="theme-group-name">{isLight ? 'Claros' : 'Oscuros'}</span>
-                      <div className="theme-row">
-                        {THEMES.filter((t) => t.light === isLight).map((t) => (
-                          <button key={t.id} type="button" className={`theme-opt ${p.theme === t.id ? 'active' : ''}`} data-theme-id={t.id} onClick={() => set({ theme: t.id })} title={t.name}>
-                            <span className="theme-swatch" style={{ background: `${t.vars['--bg'] ?? '#0e0e10'} ${t.vars['--pattern'] ?? ''}` }}>
-                              <i style={{ background: t.vars['--panel'] ?? '#18181b' }} />
-                              <i style={{ background: t.vars['--accent'] ?? '#22d3ee' }} />
-                              <i style={{ background: t.vars['--grad-2'] ?? '#a855f7' }} />
-                            </span>
-                            <span className="theme-name">{t.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Row>
-              <Row label="Idioma">
-                <button className="btn" onClick={() => openLanguagePicker()}>
-                  <span translate="no">{LANGS.find((l) => l.id === lang)?.flag} {LANGS.find((l) => l.id === lang)?.name}</span>
-                </button>
-              </Row>
-              <Row label="Restablecer la configuración" hint="Vuelve a dejar todas estas opciones como venían. No toca tus proyectos.">
-                <button
-                  className="btn"
-                  data-testid="reset-prefs"
-                  disabled={JSON.stringify(p) === JSON.stringify(DEFAULT_PREFS)}
-                  onClick={() => {
-                    resetPrefs();
-                  }}
-                >
-                  Restablecer
-                </button>
-              </Row>
-            </>
-          )}
-        </div>
+        ))}
       </div>
-    </div>
+      <div className="set-body">
+        {tab === 'edit' && (
+          <>
+            <Row label="Imán" hint="Al recortar o mover, los bordes se pegan a la aguja y a los bordes de otros clips.">
+              <Switch id="magnet" on={p.magnet} onChange={(v) => set({ magnet: v })} />
+            </Row>
+            <Row label="Mostrar lazos de regalo" hint="Un lazo pequeño en las herramientas que en otros editores son de pago.">
+              <Switch id="giftBows" on={p.giftBows} onChange={(v) => set({ giftBows: v })} />
+            </Row>
+            {(touch || isNative) && (
+              <Row label="Vibrar al imantar" hint="Una vibración muy corta cuando algo se pega a la aguja.">
+                <Switch id="vibrate" on={p.vibrate} onChange={(v) => set({ vibrate: v })} />
+              </Row>
+            )}
+            <Row label="Reproducir el audio al mover la aguja" hint="Oyes el sonido mientras arrastras el cursor de reproducción.">
+              <Switch id="scrubAudio" on={p.scrubAudio} onChange={(v) => set({ scrubAudio: v })} />
+            </Row>
+            {!touch && (
+              <Row label="Avanzar o retroceder (⇧ + ← →)" hint="Con Mayúsculas y las flechas, la aguja salta estos fotogramas.">
+                <NumberBox id="jumpFrames" value={p.jumpFrames} min={1} max={300} unit="fotogramas" onChange={(v) => set({ jumpFrames: v })} />
+              </Row>
+            )}
+            <Row label="Duración de las fotos" hint="Lo que dura una foto al añadirla. Luego puedes alargarla o acortarla.">
+              <NumberBox id="imageSeconds" value={p.imageSeconds} min={0.5} max={60} step={0.5} unit="s" onChange={(v) => set({ imageSeconds: v })} />
+            </Row>
+            <Row label="Quitar silencios · sensibilidad" hint="Más alto = más partes cuentan como silencio. En el móvil, «Suave» y «Agresivo» parten de aquí.">
+              <NumberBox id="silenceSensitivity" value={Math.round(p.silenceSensitivity * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => set({ silenceSensitivity: v / 100 })} />
+            </Row>
+            <Row label="Quitar silencios · pausa mínima" hint="Solo se quitan las pausas más largas que esto.">
+              <NumberBox id="silenceMinPause" value={p.silenceMinPause} min={0.2} max={3} step={0.1} unit="s" onChange={(v) => set({ silenceMinPause: v })} />
+            </Row>
+            <Row label="Quitar silencios · margen" hint="Aire que se deja antes y después de cada frase.">
+              <NumberBox id="silencePad" value={p.silencePad} min={0} max={0.5} step={0.02} unit="s" onChange={(v) => set({ silencePad: v })} />
+            </Row>
+            <Row label="Código de tiempo">
+              <Choice
+                id="timecode"
+                value={p.timecode}
+                onChange={(v) => set({ timecode: v })}
+                options={[
+                  { v: 'auto', label: 'Automático' },
+                  { v: 'seconds', label: 'MM:SS' },
+                  { v: 'frames', label: 'MM:SS:fotograma' },
+                ]}
+              />
+            </Row>
+            <Row label="Fotogramas por segundo al exportar" hint="«Como tus vídeos» usa el de la grabación (recomendado).">
+              <select className="input" data-pref="exportFps" value={p.exportFps} onChange={(e) => set({ exportFps: Number(e.target.value) })}>
+                <option value={0}>Como tus vídeos</option>
+                {EXPORT_FPS.map((f) => (
+                  <option key={f} value={f}>
+                    {f} fps
+                  </option>
+                ))}
+              </select>
+            </Row>
+            <Row label="Aviso al terminar de exportar" hint="Un sonido corto (y una vibración en el móvil) cuando el vídeo está listo.">
+              <Switch id="exportSound" on={p.exportSound} onChange={(v) => set({ exportSound: v })} />
+            </Row>
+          </>
+        )}
+
+        {tab === 'keys' && <ShortcutsEditor />}
+
+        {tab === 'performance' && (
+          <>
+            <Row
+              label="Proxies (este proyecto)"
+              hint="Copias ligeras (540p en el móvil, 720p en el ordenador) de tus vídeos pesados (4K, 60 fps o largos), hechas solas en segundo plano. Editas con ellas y la vista previa va fluida; al exportar se usan siempre los originales, con toda su calidad. Ocupan como mucho 5 GB (se borran las más antiguas); puedes quitar un vídeo concreto con clic derecho en Medios."
+            >
+              <Switch id="proxies" on={proxiesOn} onChange={(v) => setProjectProxies(v)} />
+            </Row>
+            {proxiesOn && (
+              <p className="hint set-note" data-testid="proxy-note">
+                {proxyCount
+                  ? `${Math.min(proxyDone, proxyCount)} de ${proxyCount} vídeos grandes con proxy${proxyBusy ? ' · creando el resto en segundo plano' : ''}.`
+                  : 'Ningún vídeo de este proyecto es pesado: no hacen falta proxies.'}
+              </p>
+            )}
+            <Row label="Calidad de la vista previa" hint="Con menos calidad el visor dibuja menos píxeles y va más suave en móviles y ordenadores modestos. No cambia el vídeo exportado.">
+              <Choice
+                id="previewQuality"
+                value={p.previewQuality}
+                onChange={(v) => set({ previewQuality: v })}
+                options={[
+                  { v: 'auto', label: 'Automática' },
+                  { v: 'high', label: 'Alta' },
+                  { v: 'medium', label: 'Media' },
+                  { v: 'low', label: 'Baja' },
+                ]}
+              />
+            </Row>
+            {tierNote && (
+              <p className="hint set-note" data-testid="tier-note">
+                {tierNote}
+              </p>
+            )}
+            <Row label="Nitidez al ampliar" hint="Cuando un vídeo o una foto se ve más grande que su resolución (con mucho zoom, o un vídeo 720p en un proyecto 4K), se amplía con AMD FSR 1: bordes limpios y algo más de nitidez, sin esperas. Igual en la vista previa y en el vídeo exportado.">
+              <Switch id="sharpZoom" on={p.sharpZoom} onChange={(v) => set({ sharpZoom: v })} />
+            </Row>
+            <Row label="Acelerar la exportación por hardware" hint="Usa el codificador de vídeo del equipo: mucho más rápido. Desactívalo solo si una exportación sale con fallos.">
+              <Switch id="hwEncode" on={p.hwEncode} onChange={(v) => set({ hwEncode: v })} />
+            </Row>
+          </>
+        )}
+
+        {tab === 'storage' && (
+          <>
+            <Row label="Espacio que usa Leo" hint="Proyectos, vídeos guardados dentro de ellos y modelos de IA. Todo está solo en este dispositivo.">
+              <b className="set-size" data-size="total">{fmtBytes(sizes.total)}</b>
+            </Row>
+            <Row label="Modelos de IA descargados" hint="Los de subtítulos y las voces de «Texto a voz» se descargan la primera vez que los usas. Si los borras, se vuelven a descargar cuando hagan falta.">
+              <span className="set-inline">
+                <b className="set-size" data-size="models">{fmtBytes(sizes.models)}</b>
+                <button className="icon-btn" title="Borrar los modelos" disabled={!sizes.models} onClick={() => void Promise.all(MODELS_CACHES.map((n) => caches.delete(n))).then(measure)}>
+                  <Trash2 size={16} />
+                </button>
+              </span>
+            </Row>
+            <Row label="Proxies" hint="Copias ligeras de los vídeos para editar con fluidez (Rendimiento → Proxies). Si las borras, se vuelven a hacer en los proyectos que las usan.">
+              <span className="set-inline">
+                <b className="set-size" data-size="proxies">{fmtBytes(sizes.proxies ?? null)}</b>
+                <button className="icon-btn" title="Borrar los proxies" disabled={!sizes.proxies} onClick={() => void deleteProxies().then(measure)}>
+                  <Trash2 size={16} />
+                </button>
+              </span>
+            </Row>
+            <Row label="Caché de arrastre" hint="Imágenes pequeñas de tus vídeos para que la aguja vaya fluida aunque la arrastres muy rápido. Se hacen solas en segundo plano. Si la borras, se vuelve a hacer cuando haga falta.">
+              <span className="set-inline">
+                <b className="set-size" data-size="scrub">{fmtBytes(sizes.scrub ?? null)}</b>
+                <button className="icon-btn" title="Borrar la caché de arrastre" disabled={!sizes.scrub} onClick={() => void clearScrubCache().then(measure)}>
+                  <Trash2 size={16} />
+                </button>
+              </span>
+            </Row>
+          </>
+        )}
+
+        {tab === 'general' && (
+          <>
+            <Row label="Tema" hint="Los colores de Leo. Solo cambia cómo se ve el editor, no tus vídeos.">
+              <div className="theme-grid" data-pref="theme">
+                {[false, true].map((isLight) => (
+                  <div key={String(isLight)} className="theme-group">
+                    <span className="theme-group-name">{isLight ? 'Claros' : 'Oscuros'}</span>
+                    <div className="theme-row">
+                      {THEMES.filter((t) => t.light === isLight).map((t) => (
+                        <button key={t.id} type="button" className={`theme-opt ${p.theme === t.id ? 'active' : ''}`} data-theme-id={t.id} onClick={() => set({ theme: t.id })} title={t.name}>
+                          <span className="theme-swatch" style={{ background: `${t.vars['--bg'] ?? '#0e0e10'} ${t.vars['--pattern'] ?? ''}` }}>
+                            <i style={{ background: t.vars['--panel'] ?? '#18181b' }} />
+                            <i style={{ background: t.vars['--accent'] ?? '#22d3ee' }} />
+                            <i style={{ background: t.vars['--grad-2'] ?? '#a855f7' }} />
+                          </span>
+                          <span className="theme-name">{t.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Row>
+            <Row label="Idioma">
+              <button className="btn" onClick={() => openLanguagePicker()}>
+                <span translate="no">{LANGS.find((l) => l.id === lang)?.flag} {LANGS.find((l) => l.id === lang)?.name}</span>
+              </button>
+            </Row>
+            <Row label="Restablecer la configuración" hint="Vuelve a dejar todas estas opciones como venían. No toca tus proyectos.">
+              <button
+                className="btn"
+                data-testid="reset-prefs"
+                disabled={JSON.stringify(p) === JSON.stringify(DEFAULT_PREFS)}
+                onClick={() => {
+                  resetPrefs();
+                }}
+              >
+                Restablecer
+              </button>
+            </Row>
+          </>
+        )}
+      </div>
+    </Modal>
   );
 }

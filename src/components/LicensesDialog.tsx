@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, ExternalLink, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, Search } from 'lucide-react';
+import Modal from './Modal';
 
 interface Lib {
   name: string;
@@ -82,40 +83,31 @@ export default function LicensesDialog() {
   };
 
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="modal licenses">
-        <div className="modal-head">
-          <b>Licencias y créditos</b>
-          <span className="spacer" />
-          <button className="icon-btn" onClick={() => setOpen(false)}>
-            <X size={16} />
-          </button>
-        </div>
-        {error && <p className="hint">No se pudo cargar la lista de licencias.</p>}
-        {data && (
-          <>
-            <p className="hint mt0">
-              {data.app.name} {data.app.version} está hecho con software libre y gratuito. Gracias a sus autores. Pulsa cualquier librería para ver el texto completo de su licencia.
-            </p>
-            <div className="chips mb10">
-              {counts.map(([lic, n]) => (
-                <span key={lic} className="chip" style={{ cursor: 'default' }}>
-                  {lic} · {n}
-                </span>
-              ))}
-            </div>
-            <div className="search-box mb10">
-              <Search size={14} />
-              <input className="input" placeholder="Buscar librería o licencia…" value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
-            <div className="lic-section">Modelos de IA, fuentes, stickers y contenido</div>
-            {data.resources.filter(filter).map((l) => row(l, 'r'))}
-            <div className="lic-section">Librerías ({data.libraries.length})</div>
-            {data.libraries.filter(filter).map((l) => row(l, 'l'))}
-            <p className="hint">La app de Mac incluye además Chromium (dentro de Electron); sus licencias completas están en el menú Ayuda → «Licencias de Chromium».</p>
-          </>
-        )}
-      </div>
-    </div>
+    <Modal onClose={() => setOpen(false)} className="licenses" title="Licencias y créditos">
+      {error && <p className="hint">No se pudo cargar la lista de licencias.</p>}
+      {data && (
+        <>
+          <p className="hint mt0">
+            {data.app.name} {data.app.version} está hecho con software libre y gratuito. Gracias a sus autores. Pulsa cualquier librería para ver el texto completo de su licencia.
+          </p>
+          <div className="chips mb10">
+            {counts.map(([lic, n]) => (
+              <span key={lic} className="chip" style={{ cursor: 'default' }}>
+                {lic} · {n}
+              </span>
+            ))}
+          </div>
+          <div className="search-box mb10">
+            <Search size={14} />
+            <input className="input" placeholder="Buscar librería o licencia…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <div className="lic-section">Modelos de IA, fuentes, stickers y contenido</div>
+          {data.resources.filter(filter).map((l) => row(l, 'r'))}
+          <div className="lic-section">Librerías ({data.libraries.length})</div>
+          {data.libraries.filter(filter).map((l) => row(l, 'l'))}
+          <p className="hint">La app de Mac incluye además Chromium (dentro de Electron); sus licencias completas están en el menú Ayuda → «Licencias de Chromium».</p>
+        </>
+      )}
+    </Modal>
   );
 }

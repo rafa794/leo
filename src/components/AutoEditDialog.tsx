@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { Music2, Pause, Play, Upload, VolumeX, X } from 'lucide-react';
+import { Music2, Pause, Play, Upload, VolumeX } from 'lucide-react';
 import AiLoader from './AiLoader';
 import { MONTAGE_FORMATS, MONTAGE_MOODS, MONTAGE_PACES, buildMontage, moodTracks, type MontageMusic } from '../lib/autoEdit';
 import { asResult, type Track } from '../lib/music';
 import { useEditor } from '../store/editor';
+import Modal from './Modal';
 
 /**
  * «Montaje automático»: your clips (already picked) → a song (a mood of the free library, yours, or none) → shape,
@@ -101,102 +102,92 @@ function AutoEdit({ files }: { files: File[] }) {
 
   const picked = music.kind === 'track' ? music.track.id : music.kind;
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && progress === null && close()}>
-      <div className="modal autoedit-modal" data-testid="autoedit">
-        <div className="row" style={{ marginBottom: 2 }}>
-          <h3 className="m0">Montaje automático</h3>
-          <div className="flex-none">
-            <button className="icon-btn" onClick={close} title="Cerrar" disabled={progress !== null}>
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-        <div className="ae-strip">
-          {thumbs.map((t, i) => (t.video ? <video key={i} src={t.url} muted preload="metadata" /> : <img key={i} src={t.url} alt="" />))}
-          {files.length > thumbs.length && <span className="ae-more">+{files.length - thumbs.length}</span>}
-        </div>
+    <Modal onClose={close} canClose={progress === null} className="autoedit-modal" testId="autoedit" title="Montaje automático">
+      <div className="ae-strip">
+        {thumbs.map((t, i) => (t.video ? <video key={i} src={t.url} muted preload="metadata" /> : <img key={i} src={t.url} alt="" />))}
+        {files.length > thumbs.length && <span className="ae-more">+{files.length - thumbs.length}</span>}
+      </div>
 
-        <div className="ae-h">
-          <Music2 size={14} /> Música
+      <div className="ae-h">
+        <Music2 size={14} /> Música
+      </div>
+      <div className="chips">
+        {MONTAGE_MOODS.map(([id, label]) => (
+          <button key={id} className={`chip ${mood === id && music.kind === 'track' ? 'active' : ''}`} onClick={() => setMood(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="ae-songs">
+        {tracks.map((t) => (
+          <div key={t.id} className={`ae-song ${picked === t.id ? 'on' : ''}`} onClick={() => setMusic({ kind: 'track', track: t })}>
+            <button
+              className="icon-btn sm"
+              title="Escuchar"
+              onClick={(e) => {
+                e.stopPropagation();
+                listen(t);
+              }}
+            >
+              {playing === t.id ? <Pause size={14} /> : <Play size={14} />}
+            </button>
+            <span className="ae-song-name" translate="no">
+              {t.t}
+            </span>
+            <span className="hint" translate="no">
+              {t.a}
+            </span>
+          </div>
+        ))}
+        <div className={`ae-song ${picked === 'file' ? 'on' : ''}`} onClick={ownSong}>
+          <span className="icon-btn sm">
+            <Upload size={14} />
+          </span>
+          <span className="ae-song-name">{music.kind === 'file' ? <span translate="no">{music.file.name}</span> : 'Mi canción'}</span>
         </div>
+        <div className={`ae-song ${picked === 'none' ? 'on' : ''}`} onClick={() => setMusic({ kind: 'none' })}>
+          <span className="icon-btn sm">
+            <VolumeX size={14} />
+          </span>
+          <span className="ae-song-name">Sin música</span>
+        </div>
+      </div>
+
+      <div className="ae-grid">
+        <span className="ae-label">Formato</span>
         <div className="chips">
-          {MONTAGE_MOODS.map(([id, label]) => (
-            <button key={id} className={`chip ${mood === id && music.kind === 'track' ? 'active' : ''}`} onClick={() => setMood(id)}>
+          {MONTAGE_FORMATS.map((f) => (
+            <button key={f.id} className={`chip ${format === f.id ? 'active' : ''}`} onClick={() => setFormat(f.id)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <span className="ae-label">Ritmo</span>
+        <div className="chips">
+          {MONTAGE_PACES.map((p) => (
+            <button key={p.id} className={`chip ${pace === p.id ? 'active' : ''}`} onClick={() => setPace(p.id)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <span className="ae-label">Duración</span>
+        <div className="chips">
+          {LENGTHS.map(([v, label]) => (
+            <button key={v} className={`chip ${length === v ? 'active' : ''}`} disabled={v === 0 && music.kind === 'none'} onClick={() => setLength(v)}>
               {label}
             </button>
           ))}
         </div>
-        <div className="ae-songs">
-          {tracks.map((t) => (
-            <div key={t.id} className={`ae-song ${picked === t.id ? 'on' : ''}`} onClick={() => setMusic({ kind: 'track', track: t })}>
-              <button
-                className="icon-btn sm"
-                title="Escuchar"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  listen(t);
-                }}
-              >
-                {playing === t.id ? <Pause size={14} /> : <Play size={14} />}
-              </button>
-              <span className="ae-song-name" translate="no">
-                {t.t}
-              </span>
-              <span className="hint" translate="no">
-                {t.a}
-              </span>
-            </div>
-          ))}
-          <div className={`ae-song ${picked === 'file' ? 'on' : ''}`} onClick={ownSong}>
-            <span className="icon-btn sm">
-              <Upload size={14} />
-            </span>
-            <span className="ae-song-name">{music.kind === 'file' ? <span translate="no">{music.file.name}</span> : 'Mi canción'}</span>
-          </div>
-          <div className={`ae-song ${picked === 'none' ? 'on' : ''}`} onClick={() => setMusic({ kind: 'none' })}>
-            <span className="icon-btn sm">
-              <VolumeX size={14} />
-            </span>
-            <span className="ae-song-name">Sin música</span>
-          </div>
-        </div>
-
-        <div className="ae-grid">
-          <span className="ae-label">Formato</span>
-          <div className="chips">
-            {MONTAGE_FORMATS.map((f) => (
-              <button key={f.id} className={`chip ${format === f.id ? 'active' : ''}`} onClick={() => setFormat(f.id)}>
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <span className="ae-label">Ritmo</span>
-          <div className="chips">
-            {MONTAGE_PACES.map((p) => (
-              <button key={p.id} className={`chip ${pace === p.id ? 'active' : ''}`} onClick={() => setPace(p.id)}>
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <span className="ae-label">Duración</span>
-          <div className="chips">
-            {LENGTHS.map(([v, label]) => (
-              <button key={v} className={`chip ${length === v ? 'active' : ''}`} disabled={v === 0 && music.kind === 'none'} onClick={() => setLength(v)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {music.kind !== 'none' && (
-          <label className="ae-check">
-            <input type="checkbox" checked={original} onChange={(e) => setOriginal(e.target.checked)} /> Mantener el sonido de los vídeos
-          </label>
-        )}
-        <button className="btn primary block" data-testid="autoedit-create" disabled={progress !== null} onClick={() => void create()}>
-          Crear montaje
-        </button>
-        {progress !== null && <AiLoader progress={progress} />}
       </div>
-    </div>
+      {music.kind !== 'none' && (
+        <label className="ae-check">
+          <input type="checkbox" checked={original} onChange={(e) => setOriginal(e.target.checked)} /> Mantener el sonido de los vídeos
+        </label>
+      )}
+      <button className="btn primary block" data-testid="autoedit-create" disabled={progress !== null} onClick={() => void create()}>
+        Crear montaje
+      </button>
+      {progress !== null && <AiLoader progress={progress} />}
+    </Modal>
   );
 }

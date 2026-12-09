@@ -11,6 +11,7 @@ import { allowAccess, autoRelink, initFileAccess } from '../lib/fileAccess';
 import GalleryPicker, { hasGallery, relinkFromGallery, relinkPicked } from '../mobile/GalleryPicker';
 import { openLicenses } from './LicensesDialog';
 import { getLang, t } from '../i18n';
+import Modal from './Modal';
 
 /** When, for the projects list: "ahora", "hace 3 min" or the date. */
 function ago(t?: number) {
@@ -208,119 +209,110 @@ export default function ProjectBar() {
       )}
 
       {open && (
-        <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-          <div className="modal projects">
-            <div className="modal-head">
-              <b>Proyectos</b>
-              <span className="spacer" />
-              <button className="icon-btn" onClick={() => setOpen(false)}>
-                <X size={16} />
-              </button>
-            </div>
-            <div className="btn-row">
-              <button
-                className="btn small primary"
-                onClick={() =>
-                  run(async () => {
-                    await newProject();
-                    setOpen(false);
-                  })
-                }
-              >
-                <Plus size={14} /> Nuevo vídeo
-              </button>
-              <button
-                className="btn small"
-                data-testid="new-photo"
-                onClick={() => {
-                  const input = document.createElement('input');
-                  input.type = 'file';
-                  input.accept = 'image/*';
-                  input.onchange = () => {
-                    const f = input.files?.[0];
-                    if (f)
-                      run(async () => {
-                        await newPhotoProject(f);
-                        setOpen(false);
-                      });
-                  };
-                  input.click();
-                }}
-              >
-                <ImagePlus size={14} /> Nueva foto
-              </button>
-              <button className="btn small" onClick={() => run(exportProjectFile)} disabled={!cur} title="Descarga el proyecto como archivo (sin los vídeos) para guardarlo o llevarlo a otro ordenador">
-                <FileDown size={14} /> Guardar como archivo
-              </button>
-              <button className="btn small" onClick={() => fileRef.current?.click()}>
-                <FileUp size={14} /> Abrir archivo
-              </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".json,.orion"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
+        <Modal onClose={() => setOpen(false)} className="projects" title="Proyectos">
+          <div className="btn-row">
+            <button
+              className="btn small primary"
+              onClick={() =>
+                run(async () => {
+                  await newProject();
+                  setOpen(false);
+                })
+              }
+            >
+              <Plus size={14} /> Nuevo vídeo
+            </button>
+            <button
+              className="btn small"
+              data-testid="new-photo"
+              onClick={() => {
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = 'image/*';
+                input.onchange = () => {
+                  const f = input.files?.[0];
                   if (f)
                     run(async () => {
-                      await importProjectFile(f);
+                      await newPhotoProject(f);
                       setOpen(false);
                     });
-                }}
-              />
-            </div>
-            <div className="project-list">
-              {list.length === 0 && <p className="hint">Todavía no hay proyectos guardados.</p>}
-              {list.map((p) => (
-                <div key={p.id} className={`project-item ${p.id === cur?.id ? 'current' : ''}`}>
-                  <div className="cover">{p.cover ? <img src={p.cover} alt="" /> : null}</div>
-                  <div className="info">
-                    <b translate="no">{p.name}</b>
-                    <span className="hint">
-                      {p.photo ? <span className="photo-badge">Foto</span> : null} {p.photo ? '' : `${p.clips} clips · `}
-                      {ago(p.updatedAt)}
-                      {p.id === cur?.id ? ' · abierto' : ''}
-                    </span>
-                  </div>
-                  {p.id !== cur?.id && (
-                    <button
-                      className="btn small"
-                      disabled={busy}
-                      onClick={() =>
-                        run(async () => {
-                          await openProject(p.id);
-                          setOpen(false);
-                        })
-                      }
-                    >
-                      Abrir
-                    </button>
-                  )}
-                  <button
-                    className="icon-btn"
-                    title="Borrar proyecto"
-                    onClick={() => {
-                      void askConfirm({ title: `¿Borrar «${p.name}»?`, message: 'No se puede deshacer. Tus vídeos y fotos originales no se borran.', ok: 'Borrar', danger: true }).then((ok) => void (ok && run(async () => {
-                        await deleteProject(p.id);
-                        await refresh();
-                      })));
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <button className="link" style={{ marginBottom: 8, color: 'var(--muted)' }} onClick={() => { setOpen(false); openLicenses(); }}>
-              Licencias y créditos
+                };
+                input.click();
+              }}
+            >
+              <ImagePlus size={14} /> Nueva foto
             </button>
-            <p className="hint mb0">
-              Se guarda solo, en este equipo. La música, los efectos, las fotos y los clips pequeños van dentro del proyecto; los vídeos grandes de la cámara se quedan en tu carpeta y Leo los busca al abrir.
-            </p>
+            <button className="btn small" onClick={() => run(exportProjectFile)} disabled={!cur} title="Descarga el proyecto como archivo (sin los vídeos) para guardarlo o llevarlo a otro ordenador">
+              <FileDown size={14} /> Guardar como archivo
+            </button>
+            <button className="btn small" onClick={() => fileRef.current?.click()}>
+              <FileUp size={14} /> Abrir archivo
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,.orion"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f)
+                  run(async () => {
+                    await importProjectFile(f);
+                    setOpen(false);
+                  });
+              }}
+            />
           </div>
-        </div>
+          <div className="project-list">
+            {list.length === 0 && <p className="hint">Todavía no hay proyectos guardados.</p>}
+            {list.map((p) => (
+              <div key={p.id} className={`project-item ${p.id === cur?.id ? 'current' : ''}`}>
+                <div className="cover">{p.cover ? <img src={p.cover} alt="" /> : null}</div>
+                <div className="info">
+                  <b translate="no">{p.name}</b>
+                  <span className="hint">
+                    {p.photo ? <span className="photo-badge">Foto</span> : null} {p.photo ? '' : `${p.clips} clips · `}
+                    {ago(p.updatedAt)}
+                    {p.id === cur?.id ? ' · abierto' : ''}
+                  </span>
+                </div>
+                {p.id !== cur?.id && (
+                  <button
+                    className="btn small"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await openProject(p.id);
+                        setOpen(false);
+                      })
+                    }
+                  >
+                    Abrir
+                  </button>
+                )}
+                <button
+                  className="icon-btn"
+                  title="Borrar proyecto"
+                  onClick={() => {
+                    void askConfirm({ title: `¿Borrar «${p.name}»?`, message: 'No se puede deshacer. Tus vídeos y fotos originales no se borran.', ok: 'Borrar', danger: true }).then((ok) => void (ok && run(async () => {
+                      await deleteProject(p.id);
+                      await refresh();
+                    })));
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <button className="link" style={{ marginBottom: 8, color: 'var(--muted)' }} onClick={() => { setOpen(false); openLicenses(); }}>
+            Licencias y créditos
+          </button>
+          <p className="hint mb0">
+            Se guarda solo, en este equipo. La música, los efectos, las fotos y los clips pequeños van dentro del proyecto; los vídeos grandes de la cámara se quedan en tu carpeta y Leo los busca al abrir.
+          </p>
+        </Modal>
       )}
     </>
   );

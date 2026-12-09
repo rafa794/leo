@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
 import Range from './Range';
 import { COLLAGE_RATIOS, layoutsFor, makeCollage, type Layout } from '../lib/collage';
 import { useEditor } from '../store/editor';
+import Modal from './Modal';
 
 let openFn: ((files: File[], done?: () => void) => void) | null = null;
 
@@ -78,48 +78,38 @@ function CollageMaker({ files, onClose, onDone }: { files: File[]; onClose: () =
   );
 
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal collage-modal" data-testid="collage">
-        <div className="row mb6">
-          <h3 className="m0">{`Collage de ${files.length} fotos`}</h3>
-          <div className="flex-none">
-            <button className="icon-btn" onClick={onClose} title="Cerrar" disabled={busy}>
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-        {preview(layout, true)}
-        <div className="collage-layouts">
-          {layouts.map((l) => (
-            <button key={l.id} className={l.id === layout.id ? 'on' : ''} data-layout={l.id} onClick={() => setLayout(l)}>
-              {preview(l, false)}
-            </button>
-          ))}
-        </div>
-        <div className="chips">
-          {COLLAGE_RATIOS.map(([label], i) => (
-            <button key={label} className={`chip ${i === ratio ? 'active' : ''}`} onClick={() => setRatio(i)}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <label className="erase-size mt8">
-          <span>Separación</span>
-          <Range min={0} max={100} value={gap} onChange={(e) => setGap(Number(e.target.value))} />
-        </label>
-        <div className="canvas-bg-swatches mt8">
-          {COLORS.map((c) => (
-            <button key={c} className={`te-swatch sm ${color === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => setColor(c)} />
-          ))}
-          <label className="te-swatch sm canvas-bg-pick" title="Otro color">
-            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-          </label>
-        </div>
-        <p className="hint">Luego puedes mover, ampliar o retocar cada foto como una capa.</p>
-        <button className="btn primary block" data-testid="collage-create" disabled={busy} onClick={() => void create()}>
-          {busy ? 'Creando…' : 'Crear collage'}
-        </button>
+    <Modal onClose={onClose} canClose={!busy} className="collage-modal" testId="collage" title={`Collage de ${files.length} fotos`}>
+      {preview(layout, true)}
+      <div className="collage-layouts">
+        {layouts.map((l) => (
+          <button key={l.id} className={l.id === layout.id ? 'on' : ''} data-layout={l.id} onClick={() => setLayout(l)}>
+            {preview(l, false)}
+          </button>
+        ))}
       </div>
-    </div>
+      <div className="chips">
+        {COLLAGE_RATIOS.map(([label], i) => (
+          <button key={label} className={`chip ${i === ratio ? 'active' : ''}`} onClick={() => setRatio(i)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <label className="erase-size mt8">
+        <span>Separación</span>
+        <Range min={0} max={100} value={gap} onChange={(e) => setGap(Number(e.target.value))} />
+      </label>
+      <div className="canvas-bg-swatches mt8">
+        {COLORS.map((c) => (
+          <button key={c} className={`te-swatch sm ${color === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => setColor(c)} />
+        ))}
+        <label className="te-swatch sm canvas-bg-pick" title="Otro color">
+          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+        </label>
+      </div>
+      <p className="hint">Luego puedes mover, ampliar o retocar cada foto como una capa.</p>
+      <button className="btn primary block" data-testid="collage-create" disabled={busy} onClick={() => void create()}>
+        {busy ? 'Creando…' : 'Crear collage'}
+      </button>
+    </Modal>
   );
 }

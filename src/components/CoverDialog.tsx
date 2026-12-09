@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { X } from 'lucide-react';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import { exportImage } from '../lib/exporter';
@@ -8,6 +7,7 @@ import { player } from '../lib/player';
 import { newPhotoProject } from '../lib/photoMode';
 import { saveNow } from '../lib/project';
 import { TEXT_TEMPLATES } from '../lib/textStyles';
+import Modal from './Modal';
 
 /**
  * «Portada» (a cover / thumbnail): pick the moment of a video (or take the frame under the playhead), the shape of the
@@ -144,54 +144,44 @@ function Cover({ src }: { src: CoverSrc }) {
   };
 
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && close()}>
-      <div className="modal cover-modal" data-testid="cover">
-        <div className="row" style={{ marginBottom: 2 }}>
-          <h3 className="m0">Portada</h3>
-          <div className="flex-none">
-            <button className="icon-btn" onClick={close} title="Cerrar" disabled={busy}>
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-        {src.video ? (
-          <video
-            ref={vid}
-            src={url}
-            muted
-            playsInline
-            preload="auto"
-            hidden
-            onLoadedMetadata={(e) => {
-              const d = e.currentTarget.duration || 0;
-              setDur(d);
-              seek(Math.min(d * 0.3, 3));
-            }}
-            onSeeked={redraw}
-            onLoadedData={redraw}
-          />
-        ) : (
-          <img ref={img} src={url} alt="" hidden onLoad={redraw} />
-        )}
-        <canvas ref={canvas} className="cover-prev" title="Arrastra para encuadrar" onPointerDown={drag} />
-        {src.video && dur > 0 && (
-          <label className="erase-size">
-            <span>Momento</span>
-            <Range min={0} max={dur} step={0.04} value={t} onChange={(e) => seek(Number(e.target.value))} />
-          </label>
-        )}
-        <div className="chips">
-          {FORMATS.map((f) => (
-            <button key={f.id} className={`chip ${fmt.id === f.id ? 'active' : ''}`} onClick={() => (setFmt(f), setOff({ x: 0, y: 0 }))}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <p className="hint">Arrastra la imagen para encuadrarla. Después añade el título, stickers o recorta a una persona.</p>
-        <button className="btn primary block" data-testid="cover-create" disabled={busy} onClick={() => void make()}>
-          {busy ? 'Creando…' : 'Crear portada'}
-        </button>
+    <Modal onClose={close} canClose={!busy} className="cover-modal" testId="cover" title="Portada">
+      {src.video ? (
+        <video
+          ref={vid}
+          src={url}
+          muted
+          playsInline
+          preload="auto"
+          hidden
+          onLoadedMetadata={(e) => {
+            const d = e.currentTarget.duration || 0;
+            setDur(d);
+            seek(Math.min(d * 0.3, 3));
+          }}
+          onSeeked={redraw}
+          onLoadedData={redraw}
+        />
+      ) : (
+        <img ref={img} src={url} alt="" hidden onLoad={redraw} />
+      )}
+      <canvas ref={canvas} className="cover-prev" title="Arrastra para encuadrar" onPointerDown={drag} />
+      {src.video && dur > 0 && (
+        <label className="erase-size">
+          <span>Momento</span>
+          <Range min={0} max={dur} step={0.04} value={t} onChange={(e) => seek(Number(e.target.value))} />
+        </label>
+      )}
+      <div className="chips">
+        {FORMATS.map((f) => (
+          <button key={f.id} className={`chip ${fmt.id === f.id ? 'active' : ''}`} onClick={() => (setFmt(f), setOff({ x: 0, y: 0 }))}>
+            {f.label}
+          </button>
+        ))}
       </div>
-    </div>
+      <p className="hint">Arrastra la imagen para encuadrarla. Después añade el título, stickers o recorta a una persona.</p>
+      <button className="btn primary block" data-testid="cover-create" disabled={busy} onClick={() => void make()}>
+        {busy ? 'Creando…' : 'Crear portada'}
+      </button>
+    </Modal>
   );
 }

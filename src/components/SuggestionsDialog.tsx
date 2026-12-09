@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, Loader2, Send, X } from 'lucide-react';
+import { Check, Loader2, Send } from 'lucide-react';
 import { AUTHOR } from '../config/author';
+import Modal from './Modal';
 
 let openFn: (() => void) | null = null;
 /** Opens "Enviar una sugerencia" (also from the Mac app's Help menu). */
@@ -80,54 +81,45 @@ export default function SuggestionsDialog() {
   };
 
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && setOpen(false)}>
-      <div className="modal" style={{ width: 'min(480px, 100%)' }}>
-        <div className="modal-head">
-          <b>Enviar una sugerencia</b>
-          <span className="spacer" />
-          <button className="icon-btn" onClick={() => setOpen(false)}>
-            <X size={16} />
+    <Modal onClose={() => setOpen(false)} style={{ width: 'min(480px, 100%)' }} title="Enviar una sugerencia">
+      {state === 'sent' ? (
+        <div style={{ textAlign: 'center', padding: '12px 0' }}>
+          <Check size={28} style={{ color: '#4ade80' }} />
+          <p>
+            <b>¡Gracias!</b> {AUTHOR.web3formsKey ? 'Tu mensaje me ha llegado.' : 'Se ha abierto tu programa de correo con el mensaje listo: solo tienes que enviarlo.'}
+          </p>
+          <button className="btn small" onClick={() => setOpen(false)}>
+            Cerrar
           </button>
         </div>
-        {state === 'sent' ? (
-          <div style={{ textAlign: 'center', padding: '12px 0' }}>
-            <Check size={28} style={{ color: '#4ade80' }} />
-            <p>
-              <b>¡Gracias!</b> {AUTHOR.web3formsKey ? 'Tu mensaje me ha llegado.' : 'Se ha abierto tu programa de correo con el mensaje listo: solo tienes que enviarlo.'}
-            </p>
-            <button className="btn small" onClick={() => setOpen(false)}>
-              Cerrar
-            </button>
+      ) : (
+        <>
+          <p className="hint mt0">
+            ¿Qué te gustaría que tuviera la próxima versión? ¿Algo no funciona bien? Lo leo todo.
+          </p>
+          <div className="chips mb10">
+            {KINDS.map(([id, l]) => (
+              <button key={id} className={`chip ${kind === id ? 'active' : ''}`} onClick={() => setKind(id)}>
+                {l}
+              </button>
+            ))}
           </div>
-        ) : (
-          <>
-            <p className="hint mt0">
-              ¿Qué te gustaría que tuviera la próxima versión? ¿Algo no funciona bien? Lo leo todo.
-            </p>
-            <div className="chips mb10">
-              {KINDS.map(([id, l]) => (
-                <button key={id} className={`chip ${kind === id ? 'active' : ''}`} onClick={() => setKind(id)}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <textarea
-              className="input"
-              rows={6}
-              placeholder={kind === 'bug' ? 'Qué estabas haciendo y qué pasó…' : 'Me encantaría que Leo pudiera…'}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <input className="input wfull mt8" type="email" placeholder="Tu email (opcional, por si quieres respuesta)" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <p className="hint">Se adjunta la versión de Leo y el sistema ({info}). Nada más.</p>
-            {state === 'error' && <p className="text-danger">No se pudo enviar. ¿Tienes conexión? Inténtalo de nuevo.</p>}
-            {!AUTHOR.web3formsKey && !AUTHOR.suggestionsEmail && <p className="hint" style={{ color: '#fbbf24' }}>(Falta configurar el correo de sugerencias en src/config/author.ts)</p>}
-            <button className="btn primary block" disabled={!canSend || state === 'sending'} onClick={send}>
-              {state === 'sending' ? <Loader2 size={15} className="spin" /> : <Send size={15} />} Enviar
-            </button>
-          </>
-        )}
-      </div>
-    </div>
+          <textarea
+            className="input"
+            rows={6}
+            placeholder={kind === 'bug' ? 'Qué estabas haciendo y qué pasó…' : 'Me encantaría que Leo pudiera…'}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <input className="input wfull mt8" type="email" placeholder="Tu email (opcional, por si quieres respuesta)" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <p className="hint">Se adjunta la versión de Leo y el sistema ({info}). Nada más.</p>
+          {state === 'error' && <p className="text-danger">No se pudo enviar. ¿Tienes conexión? Inténtalo de nuevo.</p>}
+          {!AUTHOR.web3formsKey && !AUTHOR.suggestionsEmail && <p className="hint" style={{ color: '#fbbf24' }}>(Falta configurar el correo de sugerencias en src/config/author.ts)</p>}
+          <button className="btn primary block" disabled={!canSend || state === 'sending'} onClick={send}>
+            {state === 'sending' ? <Loader2 size={15} className="spin" /> : <Send size={15} />} Enviar
+          </button>
+        </>
+      )}
+    </Modal>
   );
 }
