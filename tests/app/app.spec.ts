@@ -372,7 +372,7 @@ test('voice isolation shows real progress and finishes', async () => {
   expect(seen.every((v, i) => i === 0 || v >= seen[i - 1])).toBe(true);
   await expect(audioClip.locator('.fx')).toContainText('Voz aislada');
   await expect(audioClip.locator('.clip-fx-progress')).toHaveCount(0);
-  await page.locator('.panel.right').getByRole('button', { name: 'Original', exact: true }).click();
+  await page.locator('.panel.right [data-voice="none"]').click();
 });
 
 test('switching language translates the editor and back', async () => {
