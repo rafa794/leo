@@ -59,7 +59,7 @@ import CanvasPanel from './CanvasPanel';
 import { MobileCropBar } from '../components/photo/Crop';
 import './mobile.css';
 import CoverPicker from './CoverPicker';
-import CompoundPicker from './CompoundPicker';
+import CompoundPicker, { useCompoundPicker } from './CompoundPicker';
 import { useCoverPicker } from '../lib/cover';
 import { finishCover } from '../lib/cover';
 import { t as tr } from '../i18n';
@@ -116,7 +116,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         return null;
       }
     };
-    return { dock: read('orion.mobileDockH'), float: read('orion.mobileSheetH') };
+    return { dock: read('orion.mobileDockH2'), float: read('orion.mobileSheetH') };
   });
   const sheetLimits = (docked: boolean) => ({ min: 140, max: Math.round(window.innerHeight * (docked ? 0.62 : 0.9)) });
   const startSheetResize = (e: React.PointerEvent, docked: boolean) => {
@@ -143,7 +143,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       const v = clamp(raw);
       setSheetH((s) => ({ ...s, [key]: v }));
       try {
-        localStorage.setItem(docked ? 'orion.mobileDockH' : 'orion.mobileSheetH', String(Math.round(v)));
+        localStorage.setItem(docked ? 'orion.mobileDockH2' : 'orion.mobileSheetH', String(Math.round(v)));
       } catch {
         /* this session only */
       }
@@ -395,6 +395,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   ];
   // the cover screen's Texto / Stickers / Añadir foto: open that tool once the cover is in the photo editor
   const coverAfter = useCoverPicker((s) => s.after);
+  const compound = useCompoundPicker((s) => s.open);
   useEffect(() => {
     if (!photo || !coverAfter) return;
     const id = setTimeout(() => {
@@ -590,11 +591,11 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     setSheet({ kind: 'text', title: 'Texto', tab: 'templates' });
   };
   // a docked panel with a dragged height takes the timeline + tools rows (the preview gets the rest)
-  const dockH = dock && sheetH.dock ? Math.max(sheetLimits(true).min, Math.min(sheetLimits(true).max, sheetH.dock)) : null;
-  const rowsH = dockH && !photo ? `calc(${dockH}px - 68px - env(safe-area-inset-bottom))` : `${mtH}px`;
+  // video editor: panels float over the timeline, so the preview never shrinks when they open or are resized
+  const rowsH = `${mtH}px`;
 
   return (
-    <div className={`m-app ${full ? 'full' : ''} ${photo ? 'photo' : ''}`} style={{ ['--mt-h' as string]: rowsH }}>
+    <div className={`m-app ${full ? 'full' : ''} ${photo ? 'photo' : ''} ${compound ? 'compound' : ''}`} style={{ ['--mt-h' as string]: rowsH }}>
       <header className="m-top">
         <button
           className="icon-btn"

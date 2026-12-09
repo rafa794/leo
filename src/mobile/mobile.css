@@ -375,10 +375,13 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .cvp-bar button.active span { border-bottom: 2px solid var(--hi); padding-bottom: 2px; }
 .cvp-gallery { position: fixed; inset: 0; z-index: 60; background: var(--bg); }
 /* «Crear clip combinado» picker (CompoundPicker.tsx) */
-.ccp-strip { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 16px; overflow-x: auto; }
-.ccp-clip { position: relative; flex: none; width: 84px; height: 84px; padding: 0; border: 2px solid transparent; border-radius: 10px; overflow: hidden; background: var(--panel); }
-.ccp-clip img, .ccp-empty { display: block; width: 100%; height: 100%; object-fit: cover; }
-.ccp-clip.in { border-color: var(--line); }
-.ccp-clip.on { border-color: var(--hi); }
-.ccp-clip small { position: absolute; left: 4px; bottom: 3px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; }
-.ccp-check { position: absolute; right: 4px; top: 4px; padding: 2px; border-radius: 50%; background: var(--hi); color: var(--on-accent); }
+/* «Crear clip combinado»: the editor without its tools, a ✕ / ✓ bar on top */
+.ccp-bar { justify-content: space-between; }
+.ccp-title { font-size: 15px; color: var(--muted, inherit); }
+.m-app.compound > .m-top:not(.ccp-bar), .m-app.compound .m-tools, .m-app.compound .m-sheet,
+.m-app.compound .mt-plus, .m-app.compound .mt-side, .m-app.compound .mt-empty, .m-app.compound .mt-lane,
+.m-app.compound .mt-lane-icon { display: none !important; }
+.ccp-ok:disabled { opacity: .35; }
+/* video editor: docked panels (texts, stickers, clip tools…) float over the timeline at about half the screen; the
+   preview behind keeps its size (the photo editor keeps them under the picture) */
+.m-app:not(.photo) .m-sheet.dock { position: fixed; left: 0; right: 0; bottom: 0; height: 50vh; max-height: none; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }

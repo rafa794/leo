@@ -223,6 +223,7 @@ horizontal ni vertical, en la app de móvil.
       Arriba **✕** (cancelar) y **✓** (crear), como en el resto de Leo.
     - Regla general nueva para el móvil: **«Listo» / «Hecho» = icono ✓** y cancelar = ✕; nada de botones azules con
       texto largo. Revisar los demás sitios donde haya botones así.
+- ✅ 32 v2 (9 dic 2026, Rafa): the picker is now the real editor (preview + every row: overlays, texts, stickers, audio) with its tools, sheet and «+» buttons hidden (`.m-app.compound` in mobile.css) and a ✕ / «N seleccionados» / ✓ bar on top; `multi` in MobileTimeline = `useCompoundPicker.open`. Installed on the S22, not tried yet.
 - ✅ 32 (9 dic 2026): el menú 🔗 dice «Crear clip combinado» y abre una pantalla propia (`mobile/CompoundPicker.tsx`,
   mismo marco que la de Portada): tira de los clips de la pista principal (miniatura + número, ✓ al tocar; los clips
   que quedan en medio se marcan con borde suave porque entran también), arriba ✕ y ✓ (desactivado hasta 2). Crea con

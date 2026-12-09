@@ -3,7 +3,7 @@ import { partnersOf, setLinkMode } from '../lib/links';
 import { beatTimes } from '../lib/videoTools';
 import { BeatDots, Waveform } from '../components/Timeline';
 import { openCoverPicker } from '../lib/cover';
-import { openCompoundPicker } from './CompoundPicker';
+import { openCompoundPicker, useCompoundPicker } from "./CompoundPicker";
 import { compoundThumbAt } from '../lib/timeline';
 import TimeReadout from '../components/TimeReadout';
 import { prefs, setPrefs, usePrefs } from '../store/prefs';
@@ -60,7 +60,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     setLinkMode({ audio: audioLink, attach });
   });
   // selection mode: taps add / remove clips (holding a clip still drags it) → «Crear clip combinado»
-  const [multi, setMulti] = useState(false);
+  const multi = useCompoundPicker((s) => s.open);
   const links = useLinkSheet((s) => s.open);
   const setLinks = (open: boolean) => useLinkSheet.setState({ open });
   const scroller = useRef<HTMLDivElement>(null);
