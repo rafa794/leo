@@ -1,4 +1,5 @@
 :root {
+  --sheet-h: 40vh; /* phones: the one height of every tool panel (bottom sheet) a feature opens — Rafa, 9 dic 2026 */
   /* behind text previews (tiles of effects, templates, animations…): like the video they'll sit on, in every theme */
   --text-stage: color-mix(in srgb, var(--accent) 14%, #1e1e24); /* dark themes: their panel, a hint of their colour */
   --bg: #0e0e10;
@@ -339,11 +340,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .vol-tip { position: fixed; z-index: 120; pointer-events: none; background: #000; color: #fde047; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; border: 1px solid #3a3a40; font-variant-numeric: tabular-nums; }
 
 /* ---------- music / sound / sticker library ---------- */
-.segmented { display: flex; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 3px; margin-bottom: 10px; }
-/* Tab strips: one look for .segmented, .subtabs and .set-tabs */
-.segmented button, .subtabs button, .set-tabs button { flex: 1; border: none; background: none; color: var(--muted); padding: 6px 4px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
-.segmented button:hover, .subtabs button:hover, .set-tabs button:hover { color: var(--text); }
-.segmented button.active, .subtabs button.active, .set-tabs button.active { background: var(--panel-3); color: var(--text); font-weight: 600; }
+.segmented { margin-bottom: 10px; } /* tab look: the "Section tabs" block at the end */
 .search-box { position: relative; margin-bottom: 10px; }
 .search-box svg { position: absolute; left: 9px; top: 8px; color: var(--muted); }
 .search-box input { width: 100%; padding-left: 28px; user-select: text; }
@@ -396,8 +393,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .insp-name { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .link { margin-left: auto; flex: none; background: none; border: none; color: var(--key); cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; padding: 0; }
 .link:hover { text-decoration: underline; }
-.subtabs { display: flex; background: var(--panel-2); border-radius: 8px; padding: 3px; gap: 2px; margin-bottom: 12px; }
-.subtabs button { padding: 5px 4px; white-space: nowrap; }
+.subtabs { margin-bottom: 12px; }
 .group { border-top: 1px solid var(--border); padding: 10px 0 6px; }
 .group:first-of-type { border-top: none; padding-top: 0; }
 .group-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; min-height: 24px; }
@@ -682,8 +678,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 /* ---------- Configuración ---------- */
 .modal.settings { width: 640px; max-width: calc(100vw - 32px); max-height: min(720px, calc(100vh - 48px)); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .modal.settings > .modal-head { padding: 16px 18px 10px; margin: 0; }
-.set-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 18px; padding: 4px; background: var(--panel-2); border-radius: 10px; }
-.set-tabs button { padding: 8px 4px; border-radius: 7px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-tabs { margin: 0 18px; border-bottom: 1px solid var(--border); }
 .set-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 18px 18px; scrollbar-width: thin; }
 .set-row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--border); }
 .set-row:last-child { border-bottom: none; }
@@ -707,7 +702,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
   .settings-back { place-items: stretch; padding: 0 !important; }
   .modal.settings { width: 100vw; max-width: 100vw; height: 100%; max-height: 100%; border-radius: 0; border: none; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   .set-tabs { margin: 0 12px; }
-  .set-tabs button { font-size: 12px; }
   .set-body { padding: 4px 16px 24px; }
   .set-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .set-label { padding-top: 0; font-weight: 600; }
@@ -727,7 +721,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .tp-dur .range { flex: 1; min-width: 0; }
 .tp-dur b { color: var(--text); font-weight: 600; min-width: 36px; text-align: right; }
 @media (max-width: 820px) {
-  .tp { width: 100vw; border-radius: 16px 16px 0 0; max-height: 62vh; }
+  .tp { width: 100vw; border-radius: 16px 16px 0 0; height: var(--sheet-h); max-height: none; }
   /* like CapCut: no dimming veil and a shorter sheet, so the video stays visible above while picking */
   .tp-back { background: transparent; }
   .tp-body { padding: 4px 12px 10px; }
@@ -842,9 +836,9 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .text-panel.wide { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 12px; align-items: start; }
 .tp-nav { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; }
 .tp-nav-group { display: flex; flex-direction: column; gap: 1px; }
-.tp-nav-item { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 10px; border-radius: 8px; border: none; background: var(--panel-2); color: var(--text); font-weight: 600; font-size: 12.5px; cursor: pointer; text-align: left; }
-.tp-nav-item:hover { background: var(--panel-3); }
-.tp-nav-item.active { color: var(--accent); }
+.tp-nav-item { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 10px; border-radius: 0; border: none; border-left: 2px solid transparent; background: none; color: var(--muted); font-weight: 600; font-size: 12.5px; cursor: pointer; text-align: left; }
+.tp-nav-item:hover { color: var(--text); }
+.tp-nav-item.active { color: var(--accent); border-left-color: var(--accent); } /* vertical section tabs: an accent line, no box */
 .tp-nav-sub { border: none; background: none; color: var(--muted); font-size: 12.5px; text-align: left; padding: 6px 10px; cursor: pointer; border-radius: 6px; }
 .tp-nav-sub:hover { color: var(--text); }
 .tp-nav-sub.active { color: var(--accent); font-weight: 600; }
@@ -1143,8 +1137,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .portrait { display: flex; flex-direction: column; gap: 8px; }
 .portrait-sections, .portrait-parts { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; justify-content: center; }
 .portrait-sections::-webkit-scrollbar, .portrait-parts::-webkit-scrollbar { display: none; }
-.portrait-sections button, .portrait-parts button { flex: none; border: none; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 10px; border-radius: 99px; cursor: pointer; }
-.portrait-sections button.active { background: var(--text); color: var(--bg); }
+.portrait-parts button { flex: none; border: none; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 10px; border-radius: 99px; cursor: pointer; }
 .portrait-parts button { font-size: 13px; font-weight: 500; position: relative; }
 .portrait-parts button.active { color: var(--text); }
 .portrait-parts button.active::after { content: ''; position: absolute; left: 35%; right: 35%; bottom: 0; height: 3px; border-radius: 3px; background: var(--text); }
@@ -1505,8 +1498,8 @@ canvas.mk-paint { cursor: none; touch-action: none; }
   .modal.portrait .retouch-colors { flex-wrap: wrap; padding: 4px 0; }
 }
 @media (min-width: 821px) {
-  .modal.portrait .portrait-sections { flex-wrap: nowrap; justify-content: space-between; gap: 2px; background: var(--panel-2); border-radius: 99px; padding: 3px; }
-  .modal.portrait .portrait-sections button { flex: 1 1 auto; min-width: 0; padding: 6px 4px; font-size: 11.5px; white-space: nowrap; }
+  .modal.portrait .portrait-sections { flex-wrap: nowrap; justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .modal.portrait .portrait-sections button { flex: 1 1 auto; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: 11.5px; }
 }
 @media (min-width: 821px) {
   .modal.portrait .portrait-parts { flex-wrap: nowrap; justify-content: space-between; gap: 0; }
@@ -1570,9 +1563,7 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .mk-tiles:is(.mk-styles-foundation, .mk-styles-contour, .mk-styles-highlight, .mk-styles-blush) .mk-tile-ph { aspect-ratio: 1; height: auto; object-fit: cover; }
 .mk-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 8px 8px 0; }
 .mk-fams button { padding: 4px 9px; font-size: 12px; border-radius: 8px; }
-.mk-seg { display: flex; gap: 2px; padding: 3px; margin: 2px 8px 4px; background: var(--panel-2); border-radius: 10px; }
-.mk-seg button { flex: 1; border: none; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px; border-radius: 8px; cursor: pointer; }
-.mk-seg button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.mk-seg { margin: 2px 8px 4px; }
 .mk-intensity > span { font-size: 12.5px; font-weight: 600; min-width: 70px; }
 .mk-colour-name { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; }
 .mk-colour-name b { color: var(--text); font-weight: 600; }
@@ -1654,7 +1645,7 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .portrait-float .retouch-status { bottom: calc(var(--dock, 0px) + 60px) !important; } /* over the generic 66px !important: above the floating dock */
 .portrait-dock { position: absolute; z-index: 7; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 2px; max-height: 72%; padding: 6px 0 calc(4px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 93%, transparent); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .25); }
 .portrait-dock .portrait-sections { justify-content: flex-start; padding: 0 8px; flex: none; }
-.portrait-dock .portrait-sections button { font-size: 12px; padding: 3px 9px; }
+.portrait-dock .portrait-sections button { font-size: 12.5px; }
 .portrait-dock .portrait-parts { flex: none; }
 .portrait-dock .portrait-parts button { font-size: 12px; padding: 3px 8px; }
 .portrait-dock .portrait-slider { padding: 0 14px; flex: none; }
@@ -1773,10 +1764,9 @@ canvas.mk-paint { cursor: none; touch-action: none; }
   .mk-studio-tools .fs-cat-back { display: flex; color: var(--accent); }
   .mk-studio-tools .mk-kind { min-width: 56px; padding: 4px 2px; gap: 1px; border: 1px solid transparent; }
   .mk-studio-tools .mk-kind.active { border-color: var(--accent); }
-  /* one segmented control like Retrato's section tabs: a soft track, the open one a light pill */
-  .fs-tabs { display: flex; gap: 2px; order: 2; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
-  .fs-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 4px; border-radius: 999px; border: none; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .2s, color .2s; }
-  .fs-tabs button.active { background: var(--text); color: var(--bg); box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+  /* sections of the studio: underlined text tabs (the "Section tabs" block at the end) */
+  .fs-tabs { display: flex; order: 2; }
+  .fs-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: color .2s, border-color .2s; }
   .fs-tabs .mk-chip { width: 14px; height: 14px; flex: none; }
   .fs-sec:not([data-open]) { display: none; }
   .fs-sec { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); max-height: 32vh; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--border) 50%, transparent); background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: var(--text); text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
@@ -1965,18 +1955,29 @@ button:has(> .gift-bow) { position: relative; }
 .te-default { font-weight: 700; font-size: 13px; color: #fff; }
 .te-grid.sq .te-default { font-size: 11px; text-align: center; line-height: 1.15; padding: 0 4px; }
 
-/* ---- phone standard for every tab row (Rafa, 10 dic 2026; the Texto panel is the model) ----
-   1st level (.main-tabs): one row of words, the active one underlined in the accent colour.
-   2nd level (categories .look-cats, .subtabs, .fs-tabs, .gp-tabs): plain words, the active one bright on a soft
-   background — no outlined pills. */
+/* ---- Section tabs (Rafa, 9 dic 2026): every row that switches sections / categories inside a panel, on phones and
+   computers. Plain words, the open one in the accent colour with an accent underline — never a box or a pill.
+   1st level .main-tabs (+ a thin baseline), 2nd level the rest. Pills (.chip) are only for choosing options / filters.
+   :is() takes its most specific selector (0,2,0), so this wins over the older per-panel rules. */
+:is(.segmented, .subtabs, .set-tabs, .look-cats, .gp-tabs, .fs-tabs, .portrait-sections, .mk-seg, .mk-chips.mk-cats, .mk-chips.fs-cats) {
+  gap: 2px; align-items: stretch; overflow-x: auto; background: none; border-radius: 0; box-shadow: none; scrollbar-width: none;
+}
+.segmented, .subtabs, .set-tabs, .mk-seg { display: flex; }
+:is(.segmented, .subtabs, .set-tabs, .look-cats, .gp-tabs, .fs-tabs, .portrait-sections, .mk-seg, .mk-chips.mk-cats, .mk-chips.fs-cats)::-webkit-scrollbar { display: none; }
+:is(.segmented, .subtabs, .set-tabs, .look-cats, .gp-tabs, .fs-tabs, .portrait-sections, .mk-seg, .mk-chips.mk-cats, .mk-chips.fs-cats) > button {
+  flex: none; min-height: 32px; padding: 6px 9px 4px; border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; text-shadow: none;
+  color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+:is(.segmented, .subtabs, .set-tabs, .look-cats, .gp-tabs, .fs-tabs, .portrait-sections, .mk-seg, .mk-chips.mk-cats, .mk-chips.fs-cats) > button:hover { color: var(--text); }
+:is(.segmented, .subtabs, .set-tabs, .look-cats, .gp-tabs, .fs-tabs, .portrait-sections, .mk-seg, .mk-chips.mk-cats, .mk-chips.fs-cats) > button.active {
+  color: var(--accent); border-bottom-color: var(--accent); background: none; box-shadow: none;
+}
+/* a few fixed sections fill the width like a tab bar; long category rows scroll */
+:is(.segmented.segmented, .set-tabs.set-tabs, .mk-seg.mk-seg, .fs-tabs.fs-tabs) > button { flex: 1 0 auto; }
 @media (max-width: 760px) {
-  .main-tabs, .fs-tabs, .gp-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .main-tabs, .subtabs, .gp-tabs, .fs-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .main-tabs button { flex: none; font-size: 13.5px; padding: 10px 7px 8px; }
-  .look-cats, .subtabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 2px; margin-bottom: 8px; align-items: center; background: none; padding: 0; border-radius: 0; }
-  .look-cats .chip, .subtabs button, .fs-tabs button, .gp-tabs button {
-    flex: none; background: none; border: none; box-shadow: none; padding: 5px 9px; font-size: 13px; font-weight: 600; color: var(--muted); border-radius: 6px; white-space: nowrap;
-  }
-  .look-cats .chip.active, .subtabs button.active, .fs-tabs button.active, .gp-tabs button.active { color: var(--text); background: var(--panel-2); border-color: transparent; box-shadow: none; }
+  :is(.look-cats, .subtabs) { margin-bottom: 8px; }
 }
 
 /* Subtítulos: templates, word by word, keywords */

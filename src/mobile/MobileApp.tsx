@@ -104,20 +104,17 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     }
   }, []);
   const mtH = Math.max(110, Math.min(mtNatural, window.innerHeight * 0.42));
-  // every panel (sheet) can be resized by dragging its grip; dragging it far down closes it. Remembered per layout
-  // (docked under the preview / floating over it).
+  // every panel (sheet) opens at the shared --sheet-h (about 40 % of the screen, Rafa 9 dic 2026) so the video stays
+  // visible the same way; its grip still resizes it while it is open, and dragging it far down closes it.
   const sheetEl = useRef<HTMLDivElement>(null);
-  const [sheetH, setSheetH] = useState<{ dock: number | null; float: number | null }>(() => {
-    const read = (k: string) => {
-      try {
-        const v = Number(localStorage.getItem(k));
-        return v > 0 ? v : null;
-      } catch {
-        return null;
-      }
-    };
-    return { dock: read('orion.mobileDockH2'), float: read('orion.mobileSheetH') };
-  });
+  const [sheetH, setSheetH] = useState<number | null>(null);
+  const sheetOpen = !!sheet;
+  const [wasOpen, setWasOpen] = useState(sheetOpen);
+  if (sheetOpen !== wasOpen) {
+    // closed: the next panel opens at the shared height again
+    setWasOpen(sheetOpen);
+    if (!sheetOpen) setSheetH(null);
+  }
   const sheetLimits = (docked: boolean) => ({ min: 140, max: Math.round(window.innerHeight * (docked ? 0.62 : 0.9)) });
   const startSheetResize = (e: React.PointerEvent, docked: boolean) => {
     const el = sheetEl.current;
@@ -126,24 +123,16 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     const y0 = e.clientY;
     const h0 = el.getBoundingClientRect().height;
     const { min, max } = sheetLimits(docked);
-    const key = docked ? 'dock' : 'float';
     const clamp = (v: number) => Math.max(min, Math.min(max, v));
-    const move = (ev: PointerEvent) => setSheetH((s) => ({ ...s, [key]: clamp(h0 + (y0 - ev.clientY)) }));
+    const move = (ev: PointerEvent) => setSheetH(clamp(h0 + (y0 - ev.clientY)));
     const up = (ev: PointerEvent) => {
       const raw = h0 + (y0 - ev.clientY);
       if (raw < min - 60) {
-        // pulled well below its smallest size: close it (keep the last good height)
-        setSheetH((s) => ({ ...s, [key]: h0 }));
+        // pulled well below its smallest size: close it
         setSheet(null);
         return;
       }
-      const v = clamp(raw);
-      setSheetH((s) => ({ ...s, [key]: v }));
-      try {
-        localStorage.setItem(docked ? 'orion.mobileDockH2' : 'orion.mobileSheetH', String(Math.round(v)));
-      } catch {
-        /* this session only */
-      }
+      setSheetH(clamp(raw));
     };
     followPointer(move, up, { cancel: true });
   };
@@ -735,7 +724,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           className={`m-sheet ${dock ? 'dock' : ''}`}
           data-sheet={sheet.kind === 'clip' ? sheet.only : sheet.kind}
           style={(() => {
-            const h = dock ? sheetH.dock : sheetH.float;
+            const h = sheetH;
             if (!h) return undefined;
             const { min, max } = sheetLimits(dock);
             return { height: `${Math.max(min, Math.min(max, h))}px`, maxHeight: 'none' };

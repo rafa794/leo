@@ -57,8 +57,8 @@ Each phase: own commit(s), all checks above, note here what was done.
   `:disabled` (panel-2 / muted). `.cta.sm` = compact. Replaced `erase-go`, `vt-go`, `integrate-go`, `lasso-ok`,
   `cp-ok`, `mk-studio-done`, `mk-byhand-open` (all `data-testid`s kept). `ccp-ok` (an icon button) became
   `icon-btn active`. `.mk-studio-top button` rules now skip `.cta` (they used to win on hover).
-- **Tab strips**: `.segmented`, `.subtabs`, `.set-tabs` share one rule for buttons, `:hover` and `.active`; each keeps
-  only its own padding / font-size.
+- **Tab strips**: superseded on 9 Dec 2026 by the "Section tabs" rule (underlined words, end of `styles.css`), which
+  covers `.segmented`, `.subtabs`, `.set-tabs` and every other section / category row — see `phone-and-donations.md`.
 - **Utility classes** (top of `styles.css`): `.ellipsis`, `.hrow` (flex row, centred, gap 8), `.fit-cover` (block
   img 100 % cover), `.overlay-fill` (absolute full-size, no pointer events), and spacing / text helpers that replaced
   75 static inline styles: `.m0 .mt0 .mb0 .mt8 .mt10 .mb6 .mb10 .wfull .flex-none .text-danger` (these use

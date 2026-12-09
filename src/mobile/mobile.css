@@ -135,7 +135,7 @@
 .m-back { flex: none; width: 46px; margin: 8px 6px 8px 0; border: none; border-radius: 10px; background: var(--panel-2); color: var(--text); display: grid; place-items: center; cursor: pointer; }
 
 /* sheets (tool panels) */
-.m-sheet { position: fixed; left: 0; right: 0; bottom: 0; height: min(58%, calc(100% - 200px)); z-index: 30; background: var(--panel); border-radius: 16px 16px 0 0; border-top: 1px solid var(--border); box-shadow: 0 -12px 40px rgba(0, 0, 0, .55); display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); animation: m-up .18s ease-out; }
+.m-sheet { position: fixed; left: 0; right: 0; bottom: 0; height: var(--sheet-h); z-index: 30; background: var(--panel); border-radius: 16px 16px 0 0; border-top: 1px solid var(--border); box-shadow: 0 -12px 40px rgba(0, 0, 0, .55); display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); animation: m-up .18s ease-out; }
 @keyframes m-up { from { transform: translateY(30px); opacity: .4; } to { transform: none; opacity: 1; } }
 .m-sheet-head { display: flex; align-items: center; padding: 8px 8px 6px 16px; border-bottom: 1px solid var(--border); }
 .m-sheet-head b { font-size: 15px; }
@@ -186,9 +186,7 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .gp-top { display: flex; align-items: center; justify-content: space-between; height: 52px; padding: 0 8px; flex: none; }
 .gp-album { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 600; max-width: 60vw; }
 .gp-album span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gp-tabs { display: flex; gap: 22px; padding: 0 16px 8px; flex: none; }
-.gp-tabs button { background: none; border: none; color: var(--muted); font: inherit; font-size: 14.5px; padding: 6px 0; border-bottom: 2px solid transparent; }
-.gp-tabs button.active { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
+.gp-tabs { display: flex; padding: 0 12px 8px; flex: none; } /* tab look: "Section tabs" in styles.css */
 .gp-albums { position: absolute; top: calc(52px + env(safe-area-inset-top)); left: 0; right: 0; bottom: 0; z-index: 2; background: var(--bg); overflow-y: auto; padding: 4px 0; }
 .gp-albums button { display: flex; justify-content: space-between; width: 100%; padding: 14px 18px; background: none; border: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; }
 .gp-albums button span:last-child { color: var(--muted); }
@@ -257,7 +255,7 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-crop-row { display: flex; align-items: center; gap: 6px; }
 
 /* photo editor: tool panels docked under the picture (it shrinks but stays visible), title in the middle + ✓ */
-.m-app .m-sheet.dock { position: static; grid-row: 4 / 6; height: auto; max-height: 46vh; border-radius: 0; box-shadow: none; animation: none; border-top: 1px solid var(--border); }
+.m-app .m-sheet.dock { position: static; grid-row: 4 / 6; height: var(--sheet-h); max-height: none; border-radius: 0; box-shadow: none; animation: none; border-top: 1px solid var(--border); }
 .m-sheet.dock .m-sheet-head { border-bottom: none; padding: 8px 6px 2px 50px; }
 .m-sheet.dock .m-sheet-head b { flex: 1; text-align: center; }
 .m-sheet.dock .m-sheet-head .spacer { display: none; }
@@ -382,9 +380,9 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-app.compound .mt-plus, .m-app.compound .mt-side, .m-app.compound .mt-empty, .m-app.compound .mt-lane,
 .m-app.compound .mt-lane-icon { display: none !important; }
 .ccp-ok:disabled { opacity: .35; }
-/* video editor: docked panels (texts, stickers, clip tools…) float over the timeline at about half the screen; the
+/* video editor: docked panels (texts, stickers, clip tools…) float over the timeline at the shared --sheet-h; the
    preview behind keeps its size (the photo editor keeps them under the picture) */
-.m-app:not(.photo) .m-sheet.dock { position: fixed; left: 0; right: 0; bottom: 0; height: 50vh; max-height: none; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }
+.m-app:not(.photo) .m-sheet.dock { position: fixed; left: 0; right: 0; bottom: 0; height: var(--sheet-h); max-height: none; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }
 /* «Crear clip combinado» hides the tools bar: the timeline takes its place */
 .m-app.compound { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 46px calc(var(--mt-h, 190px) + 68px) env(safe-area-inset-bottom); }
 

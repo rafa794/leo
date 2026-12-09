@@ -42,4 +42,18 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
 - **Confirm / cancel on phones (Rafa, Dec 2026)**: «Listo» / «Hecho» / «Crear» = a ✓ icon button, cancel = ✕. No big blue
   buttons with long labels, and as little text as possible on phone screens.
 
-- **Tab rows (Rafa, 10 dic 2026)**: every phone tab row looks like the Texto panel — 1st level `.main-tabs` (words, active underlined), categories `.chips.look-cats` / `.subtabs` / `.fs-tabs` / `.gp-tabs` as plain words with the active one on a soft background (no outlined pills). One CSS block at the end of `styles.css` (`@media (max-width: 760px)`). Use these classes for new tab rows; `.chips` without `look-cats` is for option choices (speeds, formats), not tabs.
+- **Panel height (Rafa, 9 dic 2026)**: every tool panel a feature opens on the phone (`.m-sheet`, docked or floating, in
+  the video and photo editors, plus the transition picker `.tp`) opens at **one height, `--sheet-h` (40vh) in
+  `styles.css :root`**, so the video / photo stays visible the same way. Never give a sheet its own height; short panels
+  just leave space. The grip still resizes the open panel (`sheetH` in `MobileApp.tsx`, 140 px … 62 % docked / 90 %
+  floating; far down closes it); closing it resets, so the next panel opens at `--sheet-h` again (the old per-layout
+  memory `orion.mobileDockH2` / `orion.mobileSheetH` is no longer read). Full-screen tools (Retrato, Maquillaje, Borrar,
+  Quitar fondo, Pincel, Remodelar) keep their compact docks over the photo: they are screens, not sheets.
+- **Section tabs (Rafa, 9 dic 2026; phones AND computers)**: every row that switches sections / categories inside a
+  panel is plain words with the open one in the accent colour and an **accent underline — never a box or a pill**.
+  One rule, "Section tabs" at the end of `styles.css`, covers `.main-tabs` (1st level, thin baseline) and the 2nd level
+  `.segmented`, `.subtabs`, `.set-tabs`, `.look-cats`, `.gp-tabs`, `.fs-tabs`, `.portrait-sections`, `.mk-seg`,
+  `.mk-chips.mk-cats`, `.mk-chips.fs-cats`; the desktop side nav `.tp-nav-item` uses an accent line on the left.
+  Use one of these classes for a new tab row and don't style its buttons yourself. **Pills (`.chip`, `.mk-chips`) are
+  only for choosing options / filters** (speeds, formats, colours); `.te-seg`, `.set-seg`, `.seg`, `.cap-seg`,
+  `.cap-scope` are option switches, not navigation, and keep their segmented look.
