@@ -1,4 +1,4 @@
-# Code refactor (Dec 2026, in progress)
+# Code refactor (Dec 2026, three phases done)
 
 Read this before working on the refactor. Goal from the maintainer: less and more uniform code (shared styles,
 buttons, panels, dialogs, helpers), written like a team of developers would, **without losing any logic and without
@@ -106,3 +106,53 @@ Each phase: own commit(s), all checks above, note here what was done.
 - Savings: `src/` +335 / −402 lines ignoring whitespace (the shell markup of 15 dialogs → 2 small files of 160 lines);
   e.g. EraseDialog 1 069 → 981, LiquifyDialog 257 → 236, RetouchDialog 1 263 → 1 240. `styles.css` 1 972 → 1 968
   lines (5 head/separator rules replaced by `.tool-bar`, `.tool-bar-title`, `.tile-sep`).
+
+### Phase 3 — logic in `lib/` and `store/` (9 Dec 2026, local commits `c5a8566`, `0d44c0d`)
+- **Shared helpers — use these instead of new copies:**
+  - `lib/canvas.ts`: `newCanvas(w, h)` (replaced 80 copies of createElement + width + height, and the local
+    `canvas()` helpers of aiEffects / aiUpscale / integrate / textures / render / textDraw), `copyCanvas(src, readBack)`
+    (`readBack = true` = `willReadFrequently`, for pictures read back many times: makeup passes, Retrato's Luz copy),
+    `canvasBlob(c, type, quality)` (toBlob as a promise, null when it can't encode).
+  - `lib/util.ts`: `clamp01`, `smoothstep` (were copied in makeup, faceRetouch, faceArt, gl, textStyles) and `sleep(ms)`.
+    `textDraw.ts` keeps its own `clamp` on purpose (different result when min > max) and `autoAdjust.ts` its rounding one.
+  - `lib/pointer.ts`: `followPointer(move, end?, { on?, cancel? })` = one drag after a pointerdown (listeners on
+    `window`, or on `on` = the element holding the pointer capture; `cancel: true` also ends on pointercancel; returns
+    `stop()` that ends without `end`). `unitPos(el, ev)` = pointer as 0…1 of an element, clamped. Used by the panel
+    resizers (App), media marquee, track box, viewer (middle-button pan, rotate handle, move / corner drag with
+    `cancelDrag`, cinema scrub), ZoomStage pan, Portada, Quitar fondo «Mover», Pincel's colour bar, both colour pickers.
+    Each call keeps the events it listened to before (pointercancel only where it was handled).
+- **Dead code**: 25 exports nothing used (checked against src, tests, electron, scripts) deleted with what only they
+  used (`applyMakeup`, `eraseInImage`, `hairMask`, `coverFromProject`, `brokenGlTransitions`, `transitionName`…), plus
+  unused imports / locals. 194 exports only used inside their own file are plain declarations now. Left on purpose:
+  `MediaInspector`'s `media` subscription (dropping it changes when the panel re-renders), `gl.ts` `prog` and
+  `scrub.worker.ts` `track` fields (they keep a reference alive). `CompoundLevel` / `CompoundContent` stay exported
+  (the compound-clip work may need them).
+- Not changed: algorithms, GL shaders, data tables, `whenFree()` / `busy` / timeout fallbacks. `store/editor.ts` only
+  lost `export` on local types (its clip updates already go through `updateClip`).
+- Checked: tsc clean, unit 166/166 and e2e 38/38 after each commit (one e2e run before the commits failed once on
+  «fonts that ship with the app»: `document.fonts.check('Pacifico')` timed out, passed on the next two runs — flaky,
+  not related). Speed on the emulator (`Medium_Phone_API_35`, debuggable builds of `8fccad8` vs `0d44c0d`, full
+  `scripts/perf.mjs` run each + a second `--only video` run each): photo sliders identical (16.7 ms frames, p95 19–22),
+  tool opening within noise; video scrub / play numbers vary 2–7× between two runs of the SAME build on the emulator
+  (scrub avg 23 / 177 ms base, 36 / 82 ms after), so no regression is visible there. Raw JSON was kept out of git.
+  Normal «Leo» APK reinstalled on the emulator afterwards (only `app.orion.editor` installed). Not tried on a phone.
+- Savings: `src/` +467 / −729 lines ignoring whitespace (112 files).
+
+### Pending (for a later pass)
+Another session («Clip combinado móvil») was editing these files during phase 3, so they were left alone. Same
+`followPointer` pattern to move there:
+- `components/Timeline.tsx`: drags at lines ~292 (fade / volume handle), ~475 (ruler scrub), ~525 (marquee), ~556
+  (volume line), ~729 (clip move / trim).
+- `mobile/MobileTimeline.tsx` ~305, ~348, ~392, ~503; `mobile/MobileApp.tsx` ~151 (sheet height drag, uses the
+  pointerup event); `mobile/CoverPicker.tsx` ~199 (same pan as `CoverDialog`, could share one function).
+- `src/mobile/*` was not scanned for `newCanvas` / dead exports (`MobileApp`: unused `FlipHorizontal2`,
+  `clipUnderPlayhead`; `MobileTimeline`: unused `Combine`, as of 9 Dec).
+- The viewer's two-finger pinch (`Preview.tsx` ~350) keeps its own listeners: its end only stops when fewer than two
+  fingers are left.
+
+### Total of the three phases
+`src/` +964 / −1 404 lines (−440 net, ignoring whitespace), `styles.css` 2 055 → 1 968 lines (194 → 186 KB),
+`mobile.css` 409 → 384. `src/` is ~120 000 lines with the data tables and catalogs, so the net cut is well under the
+10–20 % first hoped for: most of the size is content (stickers, looks, textures, text styles, catalogs) and code that
+is already specific. The gain is uniformity: one dialog shell, one tool head, one CTA, one drag helper, one set of
+canvas / maths helpers.

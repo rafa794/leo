@@ -55,6 +55,9 @@ the MP4 lands in Documents/Leo on the phone, ask first), `--save file.json`, `--
   → `.modal .btn.primary.block` → `.export-jobs .ok`.
 - Explore helpers used to map the DOM on the emulator (`emulator-5554`, also gets the debuggable build): dump visible
   ranges / buttons of a tool, then adapt the selectors. The emulator has no real GPU: its numbers aren't useful.
+- Emulator runs (Dec 2026): `--only video` needs Leo already open (`am start -n app.orion.editor/.MainActivity`);
+  photo sliders are steady there (16.7 ms), but video scrub / play vary 2–7× between runs of the same build, so compare
+  two runs per build, never one.
 
 ## Known problems found (fix or work around)
 
