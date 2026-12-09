@@ -95,10 +95,10 @@ export default function CaptionsPanel() {
   // phones (item 20, like CapCut): compact rows, looks in a row with a preview, advanced options folded
   if (phone)
     return (
-      <div className="panel-body cp-phone">
-        <div className="cp-row">
+      <div className="panel-body cap-phone">
+        <div className="cap-row">
           <span>Generar desde</span>
-          <div className="cp-seg">
+          <div className="cap-seg">
             <button className={source === 'all' ? 'active' : ''} onClick={() => setSource('all')}>
               Todo el audio
             </button>
@@ -107,7 +107,7 @@ export default function CaptionsPanel() {
             </button>
           </div>
         </div>
-        <div className="cp-row">
+        <div className="cap-row">
           <span>Idioma</span>
           <select className="input" value={language} onChange={(e) => setLanguage(e.target.value)}>
             {LANGUAGES.map((l) => (
@@ -117,17 +117,17 @@ export default function CaptionsPanel() {
             ))}
           </select>
         </div>
-        <div className="cp-looks">
+        <div className="cap-looks">
           {CAPTION_LOOKS.map((l, i) => (
-            <button key={l.name} className={`cp-look ${look === i ? 'active' : ''}`} title={l.name} onClick={() => setLook(i)}>
+            <button key={l.name} className={`cap-look ${look === i ? 'active' : ''}`} title={l.name} onClick={() => setLook(i)}>
               <img src={textThumb('Hola', { ...DEFAULT_TEXT_STYLE, ...l.style }, 120, 64)} alt="" draggable={false} />
               <span>{l.name}</span>
             </button>
           ))}
         </div>
-        <details className="cp-adv">
+        <details className="cap-adv">
           <summary>Opciones avanzadas</summary>
-          <div className="cp-row">
+          <div className="cap-row">
             <span>Modelo</span>
             <select className="input" value={model} onChange={(e) => (setModel(e.target.value), saveWhisperModel(e.target.value))}>
               {WHISPER_MODELS.map((m) => (
@@ -137,7 +137,7 @@ export default function CaptionsPanel() {
               ))}
             </select>
           </div>
-          <div className="cp-row">
+          <div className="cap-row">
             <span>
               Palabras <b>{maxWords}</b>
             </span>

@@ -213,19 +213,19 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .text-editor.phone .te-input { min-height: 40px; height: 40px; resize: none; padding-top: 9px; padding-bottom: 9px; } /* one line, the options below it (item 17) */
 .tp-empty { margin: 18px 0; text-align: center; color: var(--muted); font-size: 13px; }
 /* Subtítulos on the phone (item 20): compact rows */
-.cp-phone { display: flex; flex-direction: column; gap: 10px; }
-.cp-row { display: flex; align-items: center; gap: 10px; min-height: 40px; }
-.cp-row > span { flex: none; min-width: 96px; font-size: 13px; color: var(--muted); }
-.cp-row > select, .cp-row > .range, .cp-row > input { flex: 1; min-width: 0; }
-.cp-seg { flex: 1; display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel-2); }
-.cp-seg button { flex: 1; height: 32px; border: none; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
-.cp-seg button.active { background: var(--panel-3); font-weight: 600; }
-.cp-looks { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
-.cp-look { flex: 0 0 84px; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 0; border: none; background: none; color: var(--text); font-size: 11px; cursor: pointer; }
-.cp-look img { width: 84px; height: 46px; object-fit: cover; border-radius: 8px; background: var(--panel-2); outline: 2px solid transparent; outline-offset: 1px; }
-.cp-look.active img { outline-color: var(--hi); }
-.cp-adv summary { font-size: 13px; color: var(--muted); padding: 6px 0; cursor: pointer; }
-.cp-adv[open] { display: flex; flex-direction: column; gap: 6px; }
+.cap-phone { display: flex; flex-direction: column; gap: 10px; }
+.cap-row { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.cap-row > span { flex: none; min-width: 96px; font-size: 13px; color: var(--muted); }
+.cap-row > select, .cap-row > .range, .cap-row > input { flex: 1; min-width: 0; }
+.cap-seg { flex: 1; display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel-2); }
+.cap-seg button { flex: 1; height: 32px; border: none; border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
+.cap-seg button.active { background: var(--panel-3); font-weight: 600; }
+.cap-looks { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.cap-look { flex: 0 0 84px; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 0; border: none; background: none; color: var(--text); font-size: 11px; cursor: pointer; }
+.cap-look img { width: 84px; height: 46px; object-fit: cover; border-radius: 8px; background: var(--panel-2); outline: 2px solid transparent; outline-offset: 1px; }
+.cap-look.active img { outline-color: var(--hi); }
+.cap-adv summary { font-size: 13px; color: var(--muted); padding: 6px 0; cursor: pointer; }
+.cap-adv[open] { display: flex; flex-direction: column; gap: 6px; }
 .m-sheet-body .te-foot { background: var(--panel); }
 
 /* home: "Editar vídeo" / "Editar foto" side by side */
@@ -327,7 +327,7 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-more-quality { display: grid; gap: 6px; padding: 8px 4px 0; }
 .m-more-quality-btn { margin: 8px auto 0; display: block; }
 .m-sheet[data-sheet=ptool] .m-sheet-body, .m-sheet[data-sheet=textures] .m-sheet-body { padding-left: 12px; padding-right: 12px; }
-.tp-captions .cp-phone { padding: 0; }
+.tp-captions .cap-phone { padding: 0; }
 /* Multimedia on the phone (item 24): a gallery grid, tap to pick, «Añadir» bar */
 .mm-phone { display: flex; flex-direction: column; min-height: 100%; padding: 8px 8px 0 !important; }
 .mm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; }
