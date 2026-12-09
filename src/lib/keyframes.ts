@@ -34,7 +34,7 @@ export const timelineTime = (c: KClip, src: number) => c.start + (src - (c.trimS
 /* ---------- generic paths ---------- */
 
 /** Colour properties ('style.color'…) are keyframed too: as 0xRRGGBB numbers, each channel moving on its own. */
-export const isColorPath = (path: string) => /(^|\.)(color|strokeColor|background|glowColor|shadowColor|bubbleColor|effectColor)$/.test(path);
+const isColorPath = (path: string) => /(^|\.)(color|strokeColor|background|glowColor|shadowColor|bubbleColor|effectColor)$/.test(path);
 const hexToNum = (h: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(h.trim());
   return m ? parseInt(m[1], 16) : 0;
@@ -98,7 +98,7 @@ export function ease(u: number, e?: Ease): number {
   return u;
 }
 /** The same movement played backwards (reversed clips): speeding up becomes slowing down. */
-export const flipEase = (e?: Ease): Ease | undefined => (e === 'in' ? 'out' : e === 'out' ? 'in' : e);
+const flipEase = (e?: Ease): Ease | undefined => (e === 'in' ? 'out' : e === 'out' ? 'in' : e);
 
 export function interp(keys: Key[], s: number, path = ''): number {
   if (s <= keys[0].t) return keys[0].v;
@@ -143,8 +143,6 @@ export function pruneKeys<C extends KClip>(c: C): C {
   }
   return out;
 }
-
-export const hasKeys = (c: KClip, paths?: string[]) => tracksOf(c).some(([p]) => !paths || paths.includes(p));
 
 /** Value of a property at timeline time t (keyframed or not). */
 export function valueAt(c: KClip, path: string, t: number) {

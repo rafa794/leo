@@ -6,11 +6,11 @@
  *  2. fine: the real waveforms at 8 kHz around that offset (±10 ms), to the sample.
  */
 
-export const ENV_RATE = 200;
-export const FINE_RATE = 8000;
+const ENV_RATE = 200;
+const FINE_RATE = 8000;
 
 /** Averages blocks of samples down to `rate` (a cheap low-pass + decimation). */
-export function decimate(x: Float32Array, sr: number, rate: number): Float32Array {
+function decimate(x: Float32Array, sr: number, rate: number): Float32Array {
   const f = sr / rate;
   const n = Math.floor(x.length / f);
   const out = new Float32Array(n);
@@ -25,7 +25,7 @@ export function decimate(x: Float32Array, sr: number, rate: number): Float32Arra
 }
 
 /** Onset envelope at ENV_RATE: log RMS per window, minus its local (0.5 s) mean, zero-mean overall. */
-export function onsetEnvelope(x: Float32Array, sr: number): Float32Array {
+function onsetEnvelope(x: Float32Array, sr: number): Float32Array {
   const win = sr / ENV_RATE;
   const n = Math.floor(x.length / win);
   const e = new Float32Array(n);
@@ -54,7 +54,7 @@ export function onsetEnvelope(x: Float32Array, sr: number): Float32Array {
 }
 
 /** In-place iterative radix-2 FFT (re / im arrays of the same power-of-two length). */
-export function fft(re: Float64Array, im: Float64Array, inverse = false) {
+function fft(re: Float64Array, im: Float64Array, inverse = false) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -133,7 +133,7 @@ export function bestLag(r: Float32Array, o: Float32Array): { lag: number; score:
 }
 
 /** Refines a lag (FINE_RATE samples) within ±radius by direct correlation of the waveforms. */
-export function refineLag(r: Float32Array, o: Float32Array, lag: number, radius: number, span = FINE_RATE * 12): number {
+function refineLag(r: Float32Array, o: Float32Array, lag: number, radius: number, span = FINE_RATE * 12): number {
   // a window of o that overlaps r around the coarse lag
   const i0 = Math.max(0, -lag + radius);
   const i1 = Math.min(o.length, r.length - lag - radius, i0 + span);

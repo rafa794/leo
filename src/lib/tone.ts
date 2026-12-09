@@ -9,9 +9,9 @@ import type { Adjustments, Curves, Levels } from '../types';
 export const DEFAULT_LEVELS: Levels = { inB: 0, inW: 1, gamma: 1, outB: 0, outW: 1 };
 export const DEFAULT_CURVE = [0, 0, 1, 1];
 
-export const levelsActive = (l?: Levels) => !!l && (l.inB !== 0 || l.inW !== 1 || l.gamma !== 1 || l.outB !== 0 || l.outW !== 1);
+const levelsActive = (l?: Levels) => !!l && (l.inB !== 0 || l.inW !== 1 || l.gamma !== 1 || l.outB !== 0 || l.outW !== 1);
 const curveActive = (pts?: number[]) => !!pts && pts.length >= 4 && !(pts.length === 4 && pts[0] === 0 && pts[1] === 0 && pts[2] === 1 && pts[3] === 1);
-export const curvesActive = (c?: Curves) => !!c && (curveActive(c.m) || curveActive(c.r) || curveActive(c.g) || curveActive(c.b));
+const curvesActive = (c?: Curves) => !!c && (curveActive(c.m) || curveActive(c.r) || curveActive(c.g) || curveActive(c.b));
 export const toneActive = (a: Adjustments) => levelsActive(a.levels) || curvesActive(a.curves);
 
 /** Levels on one value 0…1. */

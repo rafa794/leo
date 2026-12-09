@@ -44,13 +44,6 @@ export const closePhotoTool = (): Promise<void> => {
 /** The base picture of the photo project (main track). */
 export const baseClip = (clips: Clip[] = useEditor.getState().clips) => clips.find((c) => c.trackId === MAIN_TRACK && isMediaClip(c)) as MediaClip | undefined;
 
-/** The picture the tools work on: the selected photo / sticker layer, else the base photo. */
-export function photoTarget(): MediaClip | undefined {
-  const s = useEditor.getState();
-  const sel = s.selectedIds.length === 1 ? s.clips.find((c) => c.id === s.selectedIds[0]) : undefined;
-  if (sel && isMediaClip(sel) && sel.type === 'image') return sel;
-  return baseClip(s.clips);
-}
 /** React: the target's id (re-renders when the selection changes). */
 export const usePhotoTargetId = () =>
   useEditor((s) => {

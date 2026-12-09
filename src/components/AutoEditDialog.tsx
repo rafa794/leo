@@ -11,7 +11,7 @@ import Modal from './Modal';
  * «Montaje automático»: your clips (already picked) → a song (a mood of the free library, yours, or none) → shape,
  * pace and length → a new project cut on the beats. Minimal: the clips as a strip on top, a few chips, one button.
  */
-export const useAutoEdit = create<{ files: File[] | null; done?: () => void }>(() => ({ files: null }));
+const useAutoEdit = create<{ files: File[] | null; done?: () => void }>(() => ({ files: null }));
 export const openAutoEdit = (files: File[], done?: () => void) => {
   const ok = files.filter((f) => f.type.startsWith('video/') || f.type.startsWith('image/'));
   if (ok.length) useAutoEdit.setState({ files: ok, done });

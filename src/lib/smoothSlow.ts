@@ -5,6 +5,7 @@ import { beginTask, endTask, updateTask } from './busy';
 import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { mb } from './modelCache';
 import type { InterpReply, InterpRequest } from '../ai/interp.worker';
+import { newCanvas } from './canvas';
 
 /**
  * "Cámara lenta fluida" (like CapCut's "Flujo óptico"): when a video clip is slowed down, its frames are shown several
@@ -16,9 +17,9 @@ import type { InterpReply, InterpRequest } from '../ai/interp.worker';
  */
 
 /** RIFE v4 (MIT), ONNX with the time step as an input. Pinned to a commit: the cached copy is keyed by the URL. */
-export const RIFE_URL = 'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/ee09066f9822f8b28b8477a1b4cc30f19d607590/RIFE_fp32_timestep.onnx';
+const RIFE_URL = 'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/ee09066f9822f8b28b8477a1b4cc30f19d607590/RIFE_fp32_timestep.onnx';
 /** Longest side of the picture the model works on (see the speed table in interp.worker.ts). */
-export const INFER_SIDE = 640;
+const INFER_SIDE = 640;
 /** No frames are invented across gaps longer than this (seconds): it's not one movement any more. */
 const MAX_GAP = 0.5;
 
@@ -67,7 +68,7 @@ export function interpWorkers(cores: number, memoryGB: number, isolated: boolean
 
 /* ---------------- jobs (bottom-right card) ---------------- */
 
-export interface SmoothJob {
+interface SmoothJob {
   clipId: string;
   progress: number;
   label: string;
@@ -268,9 +269,7 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
     await pool.start();
     if (job.ctrl.signal.aborted) throw aborted();
 
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
+    const canvas = newCanvas(W, H);
     const ctx = canvas.getContext('2d', { alpha: false })!;
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
     const vsrc = new CanvasSource(canvas, { codec: vcodec, quality });

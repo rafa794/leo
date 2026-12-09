@@ -6,8 +6,8 @@ import { stretchBuffer } from './timeStretch';
  * Pitch shifts = the sound played faster / slower (resampled) and then stretched back to its length with the
  * pitch-keeping time-stretch Leo already uses for speed changes.
  */
-export const VOICE_CHANGERS = ['robot', 'chipmunk', 'deep', 'monster', 'echo', 'cave', 'radio', 'phone'] as const;
-export type VoiceChanger = (typeof VOICE_CHANGERS)[number];
+const VOICE_CHANGERS = ['robot', 'chipmunk', 'deep', 'monster', 'echo', 'cave', 'radio', 'phone'] as const;
+type VoiceChanger = (typeof VOICE_CHANGERS)[number];
 export const isVoiceChanger = (fx: string): fx is VoiceChanger => (VOICE_CHANGERS as readonly string[]).includes(fx);
 
 const make = (ch: number, len: number, sr: number) => new AudioBuffer({ numberOfChannels: ch, length: Math.max(1, len), sampleRate: sr });

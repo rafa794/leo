@@ -5,7 +5,7 @@ import { openInput } from './media';
 /** Frames per second of each video file (measured once, then remembered). */
 const cache = new Map<string, Promise<number | null>>();
 
-export function videoFps(m: MediaItem): Promise<number | null> {
+function videoFps(m: MediaItem): Promise<number | null> {
   if (m.kind !== 'video' || m.missing) return Promise.resolve(null);
   let p = cache.get(m.id);
   if (!p) {

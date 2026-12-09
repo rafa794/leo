@@ -74,7 +74,7 @@ const HF = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/';
 const modelUrl = (v: Voice) => HF + v.model.split('/').map(encodeURIComponent).join('/') + '.onnx';
 
 /** A short sentence to hear a voice. */
-export const SAMPLE: Record<Voice['lang'], string> = {
+const SAMPLE: Record<Voice['lang'], string> = {
   es: 'Hola, así suena mi voz en tus vídeos.',
   en: 'Hi, this is how my voice sounds in your videos.',
   fr: 'Bonjour, voici ma voix dans tes vidéos.',
@@ -100,7 +100,7 @@ export async function voiceDownloaded(v: Voice) {
 }
 
 /** Text → sound (mono PCM) with this voice; `key` tracks its progress in useTts. */
-export function synthesize(text: string, v: Voice, speed: number, key: string): Promise<{ pcm: Float32Array; sampleRate: number }> {
+function synthesize(text: string, v: Voice, speed: number, key: string): Promise<{ pcm: Float32Array; sampleRate: number }> {
   worker ??= new Worker(new URL('../ai/tts.worker.ts', import.meta.url), { type: 'module' });
   const id = nextId++;
   const set = (s: { stage: 'download' | 'speak'; p: number } | null) =>

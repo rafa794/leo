@@ -2,7 +2,6 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 /** Running as the Android app (Capacitor). */
 export const isNative = Capacitor.isNativePlatform();
-export const isAndroid = Capacitor.getPlatform() === 'android';
 
 const blobToBase64 = (b: Blob) =>
   new Promise<string>((resolve, reject) => {
@@ -12,7 +11,7 @@ const blobToBase64 = (b: Blob) =>
     r.readAsDataURL(b);
   });
 
-export interface SavedFile {
+interface SavedFile {
   /** where the user can find it */
   where: string;
   /** native file uri (Android), used to share it */

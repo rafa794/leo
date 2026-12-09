@@ -44,7 +44,7 @@ export interface FacePad {
 
 type Group = [string, [StudioTool, string, string, React.ReactNode][]];
 /** [tool, short name, full name, icon] by area, in the order makeup is put on */
-export const STUDIO_GROUPS: Group[] = [
+const STUDIO_GROUPS: Group[] = [
   ['Cara', [
     ['sponge', 'Esponja', 'Esponja (base y corrector)', <Droplet size={18} />],
     ['blush', 'Colorete', 'Brocha de colorete (redonda)', <Circle size={18} />],
@@ -941,7 +941,7 @@ export default function FaceStudio({
 }
 
 /** the studio's picture: the rendered canvas copied in as it is (no JPEG encode / decode) */
-export function PadCanvas({ pic }: { pic: HTMLCanvasElement }) {
+function PadCanvas({ pic }: { pic: HTMLCanvasElement }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!;

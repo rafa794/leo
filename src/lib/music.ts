@@ -163,7 +163,6 @@ const SOURCE: Record<string, { name: string; base: string; page?: (t: Track) => 
     credit: (t) => `"${t.t}" de ${t.a} (archive.org/details/${t.p}) — ${t.L === 'cc0' ? 'dominio público' : `CC BY ${t.lv ?? ''}`.trim()}`,
   },
 };
-export const sourceName = (t: Track) => SOURCE[t.s]?.name ?? '';
 
 /** A catalog track as the library's downloadable result (credit included). */
 export function asResult(t: Track): AudioResult {
@@ -267,7 +266,7 @@ function indexOf(t: Track, tr: (s: string) => string): Index {
 }
 
 /** How well a track answers the typed words; -1 = one of the words isn't there at all (every word must match). */
-export function scoreTrack(t: Track, q: string, tr: (s: string) => string = (s) => s, lead = false): number {
+function scoreTrack(t: Track, q: string, tr: (s: string) => string = (s) => s, lead = false): number {
   const qs = words(q);
   if (!qs.length) return 0;
   const x = indexOf(t, tr);
@@ -364,7 +363,7 @@ export const toEnglish = (q: string) =>
 
 let embedsP: Promise<{ ids: string[]; dim: number; data: Int8Array }> | null = null;
 /** the analysed tracks' audio embeddings (src/lib/musicEmbeds.bin, ~0.5 KB per track), loaded on the first AI search */
-export const loadEmbeds = () =>
+const loadEmbeds = () =>
   (embedsP ??= import('./musicEmbeds.bin?url').then(async (m) => {
     const buf = await (await fetch(m.default)).arrayBuffer();
     const v = new DataView(buf);

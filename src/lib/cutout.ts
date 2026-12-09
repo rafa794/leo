@@ -1,6 +1,7 @@
 import { CUTOUT_MODELS, type CutoutModel } from './aiModels';
 import { hasModel } from './modelCache';
 import { onToolRelease } from './toolMemory';
+import { newCanvas } from './canvas';
 
 /**
  * "Recorte" for photos (like phone editors): the matte of a picture from MODNet (people) or ISNet (anything),
@@ -32,10 +33,9 @@ const coverage = new WeakMap<HTMLCanvasElement, number>();
 export const maskCoverage = (m: HTMLCanvasElement) => coverage.get(m) ?? 1;
 
 /** ISNet's square input */
-export let isnetSize = 1024;
-export const setIsnetSize = (n: number) => (isnetSize = n);
+let isnetSize = 1024;
 /** the model's input size for a picture of w × h */
-export function modelSize(m: CutoutModel, w: number, h: number) {
+function modelSize(m: CutoutModel, w: number, h: number) {
   if (m === 'isnet') return { w: isnetSize, h: isnetSize };
   const k = 512 / Math.min(w, h);
   const r32 = (x: number) => Math.max(32, Math.round((x * k) / 32) * 32);
@@ -47,9 +47,7 @@ export async function autoMask(picture: HTMLCanvasElement, model: CutoutModel, o
   const W = picture.width;
   const H = picture.height;
   const s = modelSize(model, W, H);
-  const small = document.createElement('canvas');
-  small.width = s.w;
-  small.height = s.h;
+  const small = newCanvas(s.w, s.h);
   const g = small.getContext('2d', { willReadFrequently: true })!;
   g.imageSmoothingQuality = 'high';
   g.drawImage(picture, 0, 0, s.w, s.h);
@@ -76,9 +74,7 @@ export async function autoMask(picture: HTMLCanvasElement, model: CutoutModel, o
     id2.data[i * 4 + 3] = Math.round((a < 0.04 ? 0 : a > 0.96 ? 1 : a) * 255);
   }
   g.putImageData(id2, 0, 0);
-  const mask = document.createElement('canvas');
-  mask.width = W;
-  mask.height = H;
+  const mask = newCanvas(W, H);
   const mg = mask.getContext('2d')!;
   mg.imageSmoothingEnabled = true;
   mg.imageSmoothingQuality = 'high';
@@ -91,9 +87,7 @@ export async function autoMask(picture: HTMLCanvasElement, model: CutoutModel, o
 export async function tapMask(picture: HTMLCanvasElement, x: number, y: number): Promise<HTMLCanvasElement> {
   const { selectAt } = await import('../ai/magicTouch');
   const m = await selectAt(picture, x, y);
-  const mask = document.createElement('canvas');
-  mask.width = picture.width;
-  mask.height = picture.height;
+  const mask = newCanvas(picture.width, picture.height);
   const g = mask.getContext('2d')!;
   const id = g.createImageData(mask.width, mask.height);
   for (let i = 0; i < m.length; i++) {
@@ -102,9 +96,7 @@ export async function tapMask(picture: HTMLCanvasElement, x: number, y: number):
   }
   g.putImageData(id, 0, 0);
   // soften the hard edge a little
-  const soft = document.createElement('canvas');
-  soft.width = mask.width;
-  soft.height = mask.height;
+  const soft = newCanvas(mask.width, mask.height);
   const sg = soft.getContext('2d')!;
   sg.filter = `blur(${Math.max(1, Math.round(Math.max(mask.width, mask.height) / 900))}px)`;
   sg.drawImage(mask, 0, 0);
@@ -125,10 +117,8 @@ export interface Backdrop {
 }
 
 /** The person / object alone (picture × mask), the picture's size, transparent around. */
-export function cutPicture(picture: CanvasImageSource & { width: number; height: number }, mask: HTMLCanvasElement) {
-  const c = document.createElement('canvas');
-  c.width = mask.width;
-  c.height = mask.height;
+function cutPicture(picture: CanvasImageSource & { width: number; height: number }, mask: HTMLCanvasElement) {
+  const c = newCanvas(mask.width, mask.height);
   const g = c.getContext('2d')!;
   g.drawImage(picture, 0, 0, c.width, c.height);
   g.globalCompositeOperation = 'destination-in';
@@ -176,9 +166,7 @@ export function composeCutout(
   const cut = cutPicture(picture, mask);
   if (outline && outline.width > 0) {
     const r = Math.max(1, Math.hypot(W, H) * 0.03 * outline.width);
-    const sil = document.createElement('canvas');
-    sil.width = W;
-    sil.height = H;
+    const sil = newCanvas(W, H);
     const sg = sil.getContext('2d')!;
     // grow the shape: the mask drawn all around (a cheap dilation), then filled with the colour
     const n = r < 4 ? 12 : 24;

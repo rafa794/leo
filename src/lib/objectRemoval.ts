@@ -3,9 +3,8 @@ import { useEditor } from '../store/editor';
 import type { Key, KeyTracks, MediaClip, MediaItem } from '../types';
 import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
-import { hasModel } from './modelCache';
-import { LAMA_URL } from './aiModels';
 import { onToolRelease } from './toolMemory';
+import { canvasBlob } from './canvas';
 
 /**
  * "Borrar objetos": the user paints what to remove on a frame of the clip; an inpainting model (src/ai/inpaint.worker.ts)
@@ -58,9 +57,6 @@ const modelOf = (q: EraseQuality): Model => (q === 'high' ? 'lama' : 'migan');
 export const warmupEraser = (quality: EraseQuality = 'fast', progress?: (p: number) => void) =>
   call({ warmup: true, model: modelOf(quality) }, [], progress).then(() => undefined);
 
-/** Is the high-quality model already on this device? */
-export const highQualityReady = () => hasModel(LAMA_URL);
-
 /** Bounding box of the painted area (null if nothing is painted). */
 export function maskBox(mask: Uint8Array, w: number, h: number) {
   let x0 = w,
@@ -101,7 +97,7 @@ export function cropAround(box: { x0: number; y0: number; x1: number; y1: number
 /**
  * Grows the mask by `r` px (a disc, done as two cheap passes of a distance-ish square/diamond mix). 255 = erase.
  */
-export function dilateMask(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+function dilateMask(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
   if (r < 1) return mask;
   // horizontal then vertical running max (square), r/√2 then a second pass: close to a disc for our purpose
   const pass = (src: Uint8Array, rad: number) => {
@@ -138,7 +134,7 @@ export function dilateMask(mask: Uint8Array, w: number, h: number, r: number): U
 }
 
 /** How much to grow a painted area: a little, more for bigger objects (their edges / shadows / motion blur). */
-export const growBy = (box: { x0: number; y0: number; x1: number; y1: number }) =>
+const growBy = (box: { x0: number; y0: number; x1: number; y1: number }) =>
   Math.round(Math.min(36, Math.max(4, Math.max(box.x1 - box.x0, box.y1 - box.y0) * 0.04))); // big objects: their edge / shadow too
 
 /** Fills the painted area of a canvas (in place). `mask` is the canvas size, 255 = erase. */
@@ -212,7 +208,7 @@ export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
  * The photo's own fine grain (measured on a ring just outside the hole) sprinkled over the filled part, so a fill made
  * on a smaller copy doesn't look smoother than the rest of the picture.
  */
-export function addGrain(o: Uint8ClampedArray, m: Uint8Array, soft: Uint8Array, w: number, h: number) {
+function addGrain(o: Uint8ClampedArray, m: Uint8Array, soft: Uint8Array, w: number, h: number) {
   const ring = dilateMask(m, w, h, 10);
   let sum = 0;
   let sum2 = 0;
@@ -244,7 +240,7 @@ export function addGrain(o: Uint8ClampedArray, m: Uint8Array, soft: Uint8Array, 
 }
 
 /** A blurred copy of a 0/255 mask (box blur, two passes), but never below the original inside the hole. */
-export function softMask(m: Uint8Array, w: number, h: number, r: number): Uint8Array {
+function softMask(m: Uint8Array, w: number, h: number, r: number): Uint8Array {
   const grown = dilateMask(m, w, h, Math.ceil(r / 2));
   const blur = (src: Float32Array, horiz: boolean) => {
     const out = new Float32Array(src.length);
@@ -270,7 +266,7 @@ export function softMask(m: Uint8Array, w: number, h: number, r: number): Uint8A
 
 /* ---------------- jobs (progress shown in the dialog) ---------------- */
 
-export interface EraseJob {
+interface EraseJob {
   clipId: string;
   progress: number;
   label: string;
@@ -319,17 +315,6 @@ export async function sourceFrame(clip: MediaClip, media: MediaItem, time: numbe
   return canvas;
 }
 
-/** Photo: erase and switch the clip to the new picture. `mask` is the photo's size. */
-export async function eraseInImage(clipId: string, mask: Uint8Array, quality: EraseQuality = 'high', progress?: (p: number) => void) {
-  const st = useEditor.getState();
-  const clip = find(clipId);
-  const media = clip && st.media.find((m) => m.id === clip.mediaId);
-  if (!clip || !media) return;
-  const canvas = await sourceFrame(clip, media, st.time);
-  await eraseOnCanvas(canvas, mask, quality, progress);
-  await replacePicture(clipId, media, canvas, 'sin objetos', 'Objeto borrado');
-}
-
 /**
  * Photo tools that bake their result (erase, clone, mosaic, face retouch, upscale…): the new picture becomes new media
  * inside the project and the clip switches to it, as one undo step.
@@ -339,7 +324,7 @@ export async function eraseInImage(clipId: string, mask: Uint8Array, quality: Er
  * 28 MP picture back on the main thread (part of the freeze after Retrato's save). Same encoder, same settings.
  */
 async function encodePicture(canvas: HTMLCanvasElement, type: string, q: number, free: boolean): Promise<Blob> {
-  const viaCanvas = () => new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), type, q));
+  const viaCanvas = () => canvasBlob(canvas, type, q) as Promise<Blob>;
   if (!free || canvas.width * canvas.height < 4_000_000 || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return viaCanvas();
   let bmp: ImageBitmap;
   try {

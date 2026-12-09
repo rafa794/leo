@@ -63,7 +63,7 @@ function hash(s: string) {
 }
 
 /** A name for this video's cache: changes if the file changes. */
-export function cacheKey(file: File) {
+function cacheKey(file: File) {
   let k = keys.get(file);
   if (!k) {
     k = `${hash(file.name)}-${file.size.toString(36)}-${Math.round(file.lastModified / 1000).toString(36)}`;
@@ -269,7 +269,7 @@ function decode(key: string, idx: Index, i: number, onReady: () => void) {
  * read: onReady is called when it's there). Also gets the next ones ready in the direction you're going.
  */
 /** How many videos have their scrub cache ready (tests wait for it). */
-export const cacheStats = { ready: 0 };
+const cacheStats = { ready: 0 };
 (globalThis as unknown as { __orionScrubCache?: typeof cacheStats }).__orionScrubCache = cacheStats;
 
 let lastFocus = 0;

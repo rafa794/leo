@@ -127,7 +127,7 @@ function FavStar({ id }: { id: string }) {
 }
 
 /** A text look drawn live on the tile (phones, item 31): square, animated while on screen. */
-export type LiveLook = { text: string; style: Partial<TextStyle>; anim?: TextClip['anim'] };
+type LiveLook = { text: string; style: Partial<TextStyle>; anim?: TextClip['anim'] };
 
 export function Tile({ img, lazy, anim, live, label, active, onClick, id, fav, children, wide }: { img?: string; /** drawn only on screen (long galleries) */ lazy?: () => string; /** animated while on screen */ anim?: { make: () => string[]; drop: () => void }; live?: LiveLook; label?: string; active?: boolean; onClick: () => void; id?: string; fav?: string; children?: ReactNode; wide?: boolean }) {
   return (
@@ -534,7 +534,7 @@ function Basic({ clip, phone = false }: { clip: TextClip; phone?: boolean }) {
 
 const SHAPE_TRANSFORM = ['style.shape.w', 'style.shape.h', 'style.scale', 'style.x', 'style.y', 'style.rotation'];
 /** "Forma": a vector shape's own panel (size, fill, outline with dashes and line ends, corners, shadow); every number can take keyframes. */
-export function ShapePanel({ clip }: { clip: TextClip }) {
+function ShapePanel({ clip }: { clip: TextClip }) {
   const set = useSetStyle(clip);
   const store = useEditor.getState();
   const s = clip.style;
@@ -666,7 +666,7 @@ const keepKeys = (c: TextClip, paths: string[]) => {
 /** shapes drawn as an outline only: the text keeps its colour */
 const OUTLINE_ONLY = ['frame', 'stamp'];
 
-export function applyBubble(clip: TextClip, id: string | undefined) {
+function applyBubble(clip: TextClip, id: string | undefined) {
   const s = clip.style;
   const st = useEditor.getState();
   if (!id) return st.updateClip(clip.id, { style: { ...s, bubble: undefined } });
@@ -712,7 +712,7 @@ function BubblePanel({ clip }: { clip: TextClip }) {
 /** The look an effect gives: drawn on a neutral style, in the text's own font. */
 export const effectThumb = (id: string, font = 'Montserrat') => textThumb('Abc', { ...DEFAULT_TEXT_STYLE, ...effectInfo(id)?.patch, fontFamily: font, effect: id });
 
-export function EffectPanel({ clip, phone = false }: { clip: TextClip; phone?: boolean }) {
+function EffectPanel({ clip, phone = false }: { clip: TextClip; phone?: boolean }) {
   const set = useSetStyle(clip);
   const s = clip.style;
   const [cat, setCat0] = useState(lastEffectCat);
@@ -754,7 +754,7 @@ export const templateAnim = (t: TextTemplate) =>
   t.anim?.in || t.anim?.loop ? { make: () => textFrames(tr(t.text), t.style, t.anim, 180, 96), drop: () => dropTextFrames(tr(t.text), t.style, t.anim, 180, 96) } : undefined;
 
 /** A template on an existing text: its whole look and animations; the words and the place stay. */
-export function applyTemplate(clip: TextClip, t: TextTemplate) {
+function applyTemplate(clip: TextClip, t: TextTemplate) {
   const style: TextStyle = { ...DEFAULT_TEXT_STYLE, ...t.style, x: clip.style.x, y: t.style.y ?? clip.style.y };
   useEditor.getState().updateClip(clip.id, { style, anim: t.anim ?? {}, animation: 'none' }, true);
   if (t.anim?.in) previewAnim(clip, 'in', t.anim.in.dur);
@@ -920,7 +920,7 @@ function Anims({ clip }: { clip: TextClip }) {
 }
 
 /** The animation, playing in its tile while the pointer is over it (or while it's the chosen one). */
-export function AnimPic({ kind, id, font, playing }: { kind: AnimKind; id: string; font: string; playing: boolean }) {
+function AnimPic({ kind, id, font, playing }: { kind: AnimKind; id: string; font: string; playing: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState(false);
   const on = hover || playing;

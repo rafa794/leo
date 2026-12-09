@@ -5,6 +5,7 @@ import { exportImage } from './exporter';
 import { newPhotoProject } from './photoMode';
 import { currentProject, deleteProject, loadCoverBlob, openProject, patchProjectSettings, saveCoverBlob, saveNow } from './project';
 import { saveFile } from './platform';
+import { newCanvas } from './canvas';
 
 /**
  * «Portada» of a video (like CapCut, Dec 2026): pick any frame of the main track — or a photo of the device — at any
@@ -29,9 +30,7 @@ export const closeCoverPicker = () => useCoverPicker.setState({ open: false });
 async function small(blob: Blob, side = 360): Promise<string> {
   const bmp = await createImageBitmap(blob);
   const k = side / Math.max(bmp.width, bmp.height);
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(bmp.width * k));
-  c.height = Math.max(1, Math.round(bmp.height * k));
+  const c = newCanvas(Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close();
   return c.toDataURL('image/jpeg', 0.82);

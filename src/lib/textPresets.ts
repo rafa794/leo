@@ -6,7 +6,7 @@ import type { TextClip, TextStyle } from '../types';
  * predefinido"). Kept on this device (localStorage), like the app settings.
  */
 
-export interface TextPreset {
+interface TextPreset {
   id: string;
   name: string;
   style: Partial<TextStyle>;
@@ -38,7 +38,6 @@ useTextFavs.subscribe((s) => {
   }
 });
 
-export const isFav = (id: string) => useTextFavs.getState().favs.includes(id);
 export const toggleFav = (id: string) => useTextFavs.setState((s) => ({ favs: s.favs.includes(id) ? s.favs.filter((f) => f !== id) : [...s.favs, id] }));
 
 /** The look of a text, without where it is (position belongs to each text). */

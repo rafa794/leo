@@ -76,7 +76,7 @@ export function KeyBtns({ clip, paths }: { clip: KeyClip; paths: string[] }) {
 }
 
 /** Value of a (possibly keyframed) property, re-rendering while the playhead moves only if needed. */
-export function useValue(clip: KeyClip, path: string) {
+function useValue(clip: KeyClip, path: string) {
   const time = useEditor((s) => (clip.keyframes?.[path]?.length ? s.time : 0));
   return valueAt(clip, path, time);
 }

@@ -5,7 +5,7 @@ import { applyVoiceChanger, isVoiceChanger } from '../lib/voiceChanger';
 
 const SR = 48000;
 const PREROLL = 1; // seconds of audio fed before the range so the model is "warmed up"
-export const MAX_FX_SECONDS = 30 * 60;
+const MAX_FX_SECONDS = 30 * 60;
 
 let worker: Worker | null = null;
 let nextId = 1;
@@ -37,7 +37,7 @@ async function resample(buf: AudioBuffer, sr: number) {
 }
 
 /** Applies a voice effect to an AudioBuffer (returns a new 48 kHz buffer). */
-export async function applyVoiceFx(buf: AudioBuffer, fx: 'isolate' | 'remove-voice', onProgress?: (p: number) => void): Promise<AudioBuffer> {
+async function applyVoiceFx(buf: AudioBuffer, fx: 'isolate' | 'remove-voice', onProgress?: (p: number) => void): Promise<AudioBuffer> {
   const b = await resample(buf, SR);
   const channels = Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i).slice());
   const id = nextId++;
@@ -85,7 +85,6 @@ export const onFxReady = (fn: () => void) => {
     listeners.delete(fn);
   };
 };
-export const fxProcessingCount = () => [...cache.values()].filter((e) => e.status === 'processing').length;
 
 /**
  * Returns the processed audio for a source range if it's ready; otherwise starts processing it
@@ -130,7 +129,7 @@ export function getPreviewFx(media: MediaItem, from: number, to: number, fx: Exc
  * State of a voice effect for one video / audio file, for the progress bars:
  * null = not started yet, otherwise 'processing' (with 0..1 progress), 'ready' or 'error'.
  */
-export function fxStatus(mediaId: string, fx: AudioFx): { status: Entry['status']; progress: number } | null {
+function fxStatus(mediaId: string, fx: AudioFx): { status: Entry['status']; progress: number } | null {
   if (fx === 'none') return null;
   const prefix = `${mediaId}|${fx}|`;
   const list = [...cache].filter(([k]) => k.startsWith(prefix)).map(([, e]) => e);

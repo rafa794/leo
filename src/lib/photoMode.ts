@@ -15,7 +15,6 @@ import { player } from './player';
  * new photo project that remembers the video (`settings.from`) so "Volver al vídeo" goes back to it.
  */
 
-export const isPhotoMode = () => useEditor.getState().settings.mode === 'photo';
 export const usePhotoMode = () => useEditor((s) => s.settings.mode === 'photo');
 
 const PHOTO_LEN = 10; // seconds: only so the renderer has something to draw; nobody sees time here

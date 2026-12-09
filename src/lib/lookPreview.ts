@@ -3,6 +3,7 @@ import { defaultAdjust } from '../store/editor';
 import { colorPass } from './gl';
 import { effectDef } from './effects';
 import { drawFxOverlay } from './fxOverlay';
+import { newCanvas } from './canvas';
 
 /**
  * Small previews for the "Filtros" and "Efectos" galleries: a frame of the clip run through the same WebGL
@@ -15,9 +16,7 @@ const H = 150;
 
 /** A neutral picture (sky, sun, grass) for when the clip has no thumbnail. */
 function sample(): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  const c = newCanvas(W, H);
   const g = c.getContext('2d')!;
   const sky = g.createLinearGradient(0, 0, 0, H * 0.6);
   sky.addColorStop(0, '#3b82c4');
@@ -41,9 +40,7 @@ function sample(): HTMLCanvasElement {
 
 /** Draws a picture (image / video element) cropped to the tile shape. */
 function cropToTile(src: CanvasImageSource, w: number, h: number) {
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  const c = newCanvas(W, H);
   const k = Math.max(W / w, H / h);
   c.getContext('2d')!.drawImage(src, (W - w * k) / 2, (H - h * k) / 2, w * k, h * k);
   return c;
@@ -88,7 +85,7 @@ export function loadSharpBase(url: string | undefined, kind: 'video' | 'image' |
 }
 
 /** The base picture of the tiles, cropped to the tile shape. */
-export function loadBase(src: string | undefined): Promise<HTMLCanvasElement> {
+function loadBase(src: string | undefined): Promise<HTMLCanvasElement> {
   if (!src) return Promise.resolve(sample());
   return new Promise((resolve) => {
     const img = new Image();
@@ -115,9 +112,7 @@ export function lookThumb(base: HTMLCanvasElement, baseKey: string, look: { lut?
   const ov = look.effect && effectDef(look.effect.id)?.overlay;
   if (out && ov) {
     // the tile also shows the decoration drawn on top (REC, film strip…)
-    const c = document.createElement('canvas');
-    c.width = base.width;
-    c.height = base.height;
+    const c = newCanvas(base.width, base.height);
     const g = c.getContext('2d')!;
     g.drawImage(out, 0, 0);
     g.translate(c.width / 2, c.height / 2);
@@ -146,9 +141,7 @@ export function lookFrames(base: HTMLCanvasElement, baseKey: string, look: { eff
     const res = colorPass.run(fake, base, base.width, base.height, base.width, base.height, t);
     if (!res) return [];
     if (ov) {
-      const c = document.createElement('canvas');
-      c.width = base.width;
-      c.height = base.height;
+      const c = newCanvas(base.width, base.height);
       const g = c.getContext('2d')!;
       g.drawImage(res, 0, 0);
       g.translate(c.width / 2, c.height / 2);

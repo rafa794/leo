@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Feather, Sparkles, Zap, Scissors, Activity, AudioWaveform, Bot, Cloud, Mic, Mountain, Phone, Radio, Rat, Repeat, Square, Trash2, Ban, Ghost, Waves } from 'lucide-react';
+import { Feather, Sparkles, Zap, Activity, AudioWaveform, Bot, Cloud, Mic, Mountain, Phone, Radio, Rat, Repeat, Square, Trash2, Ban, Ghost, Waves } from 'lucide-react';
 import Range from './Range';
 import AiLoader from './AiLoader';
 import { MAIN_TRACK, useEditor } from '../store/editor';

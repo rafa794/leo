@@ -8,6 +8,7 @@ import { closePhotoTool, loadPicture } from '../../lib/photoEdit';
 import { replacePicture } from '../../lib/objectRemoval';
 import { Slider } from './Crop';
 import { ToolFooter } from './PhotoRail';
+import { newCanvas } from '../../lib/canvas';
 
 /**
  * "Pincel de ajustes": paint where the picture should get lighter, darker, warmer, more colourful… (a local
@@ -30,7 +31,7 @@ interface BrushState {
   v: number;
   painted: boolean;
 }
-export const useBrush = create<BrushState>(() => ({ clipId: null, adj: { ...NO_LOCAL, exposure: 45 }, preset: 'lighten', size: 8, hardness: 30, erase: false, showMask: false, v: 0, painted: false }));
+const useBrush = create<BrushState>(() => ({ clipId: null, adj: { ...NO_LOCAL, exposure: 45 }, preset: 'lighten', size: 8, hardness: 30, erase: false, showMask: false, v: 0, painted: false }));
 
 // the mask (alpha = strength) and the picture at preview size, shared by the panel and the viewer
 let mask: HTMLCanvasElement | null = null;
@@ -41,9 +42,7 @@ async function prepare(clip: MediaClip) {
   if (!media) return;
   const img = await loadPicture(media.url);
   const k = Math.min(1, PREVIEW_MAX / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(img.naturalWidth * k));
-  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const c = newCanvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0, c.width, c.height);
   base = { url: media.url, canvas: c, data: ctx.getImageData(0, 0, c.width, c.height).data };
@@ -65,16 +64,12 @@ async function applyBrush(clipId: string) {
   const media = clip && st.media.find((m) => m.id === clip.mediaId);
   if (!clip || !media || !mask || !useBrush.getState().painted) return;
   const img = await loadPicture(media.url);
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth;
-  c.height = img.naturalHeight;
+  const c = newCanvas(img.naturalWidth, img.naturalHeight);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0);
   const src = ctx.getImageData(0, 0, c.width, c.height);
   // the painted mask, enlarged smoothly to the picture's size
-  const m = document.createElement('canvas');
-  m.width = c.width;
-  m.height = c.height;
+  const m = newCanvas(c.width, c.height);
   const mctx = m.getContext('2d', { willReadFrequently: true })!;
   mctx.imageSmoothingQuality = 'high';
   mctx.drawImage(mask, 0, 0, c.width, c.height);
@@ -185,9 +180,7 @@ export function BrushOverlay() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, size.w, size.h);
       if (!out.current || out.current.canvas.width !== bw || out.current.canvas.height !== bh) {
-        const oc = document.createElement('canvas');
-        oc.width = bw;
-        oc.height = bh;
+        const oc = newCanvas(bw, bh);
         out.current = { canvas: oc, img: new ImageData(bw, bh) };
       }
       const md = mask.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, bw, bh).data;
@@ -198,9 +191,7 @@ export function BrushOverlay() {
       if (useBrush.getState().showMask) {
         ctx.save();
         ctx.globalAlpha = 0.55;
-        const tint = document.createElement('canvas');
-        tint.width = bw;
-        tint.height = bh;
+        const tint = newCanvas(bw, bh);
         const tctx = tint.getContext('2d')!;
         tctx.drawImage(mask, 0, 0);
         tctx.globalCompositeOperation = 'source-in';

@@ -23,7 +23,7 @@ import {
 import { useToolMemory } from '../lib/toolMemory';
 
 /** What the dialog does: AI erase, or (photos) clone stamp / mosaic / blur painted by hand. */
-export type EraseMode = "erase" | "clone" | "mosaic" | "blur";
+type EraseMode = "erase" | "clone" | "mosaic" | "blur";
 
 let openFn: ((clipId: string, mode: EraseMode) => void) | null = null;
 /** Opens "Borrar objetos" (or, for photos, Clonar / Mosaico / Desenfoque) for a photo or video clip. */

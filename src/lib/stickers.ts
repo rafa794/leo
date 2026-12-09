@@ -8,14 +8,7 @@ export interface Sticker {
   cat: StickerCategory;
 }
 
-export type StickerCategory = 'futbol' | 'reacciones' | 'caras' | 'manos';
-
-export const STICKER_CATEGORIES: { id: StickerCategory; label: string }[] = [
-  { id: 'futbol', label: 'Fútbol' },
-  { id: 'reacciones', label: 'Reacciones' },
-  { id: 'caras', label: 'Caras' },
-  { id: 'manos', label: 'Manos' },
-];
+type StickerCategory = 'futbol' | 'reacciones' | 'caras' | 'manos';
 
 export const STICKERS: Sticker[] = [
   { file: 'soccer-ball.png', name: 'Balón', cat: 'futbol' },

@@ -28,7 +28,7 @@ const MEMORY = (PHONE ? 200 : 450) * 1e6;
 // The quality setting decides; "Automática" only lowers it on PHONES that measured themselves slow (deviceTier.ts).
 // (Computers used to inherit a "low" measurement stored by the browser and dragged at 640 px even on "Alta".)
 const CAP = { high: Infinity, medium: 1280, low: 640 } as const;
-export const scrubWidth = (previewWidth: number) => {
+const scrubWidth = (previewWidth: number) => {
   const w = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round((previewWidth || 960) / 32) * 32));
   const q = prefs().previewQuality;
   const tier = q === 'auto' ? (PHONE ? (deviceTier() ?? 'high') : 'high') : q;
@@ -39,7 +39,7 @@ export const scrubWidth = (previewWidth: number) => {
  * What the preview showed while dragging: exact / nearby decoded frames ("live", as wide as the preview) or the
  * scrub cache's smaller pictures. Counted here so a test can check that computers keep full quality while dragging.
  */
-export const scrubStats = { live: 0, cache: 0, liveWidth: 0, distinct: 0 };
+const scrubStats = { live: 0, cache: 0, liveWidth: 0, distinct: 0 };
 let lastShown: ImageBitmap | null = null;
 /** counts pictures that differ from the previous one shown (what the eye sees as motion) */
 const shown = (b: ImageBitmap) => (b !== lastShown && ((lastShown = b), scrubStats.distinct++), b);
@@ -198,7 +198,7 @@ let lastPreviewWidth = 0;
  * Opens the scrub decoder of a video just added, before the first drag: opening a long phone video (reading its
  * index from a 5 GB gallery file) took a second or two, and the first fast drag right after importing showed nothing.
  */
-export function warmScrub(media: MediaItem) {
+function warmScrub(media: MediaItem) {
   if (media.missing || media.kind !== 'video' || sources.has(media.id) || typeof Worker === 'undefined') return;
   const s = new ScrubSource(previewFile(media), scrubWidth(lastPreviewWidth || (PHONE ? Math.min(innerWidth, 600) : 0)));
   sources.set(media.id, s);

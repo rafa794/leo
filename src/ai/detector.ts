@@ -46,7 +46,7 @@ export function detect(d: ObjectDetector, image: HTMLCanvasElement): Detection[]
   });
 }
 
-export function iou(a: { cx: number; cy: number; w: number; h: number }, b: { cx: number; cy: number; w: number; h: number }) {
+function iou(a: { cx: number; cy: number; w: number; h: number }, b: { cx: number; cy: number; w: number; h: number }) {
   const x0 = Math.max(a.cx - a.w / 2, b.cx - b.w / 2);
   const x1 = Math.min(a.cx + a.w / 2, b.cx + b.w / 2);
   const y0 = Math.max(a.cy - a.h / 2, b.cy - b.h / 2);

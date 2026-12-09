@@ -7,6 +7,7 @@ import { getLang } from '../i18n';
 import type { AddMediaOptions } from '../store/editor';
 import type { MediaClip } from '../types';
 import { designById, designReady, renderDesign, stickerOutline, type DesignParams } from './stickerDesigns';
+import { copyCanvas, newCanvas } from './canvas';
 
 /**
  * The sticker "store": ~4,500 free stickers in a catalog (src/lib/stickerCatalog.json, made by scripts/stickers.mjs),
@@ -144,7 +145,7 @@ export function thumbUrl(i: CatItem) {
   }
 }
 /** what goes into the project: the 3D PNG, the animated WebP, the SVGs turned into PNGs, the bigger Humaaans */
-export const fileUrl = (i: CatItem) => (i.s === 'n' ? `https://fonts.gstatic.com/s/e/notoemoji/latest/${i.p}/512.webp` : i.s === 'h' ? `${HUMAAANS}${i.p}@2x.png` : thumbUrl(i));
+const fileUrl = (i: CatItem) => (i.s === 'n' ? `https://fonts.gstatic.com/s/e/notoemoji/latest/${i.p}/512.webp` : i.s === 'h' ? `${HUMAAANS}${i.p}@2x.png` : thumbUrl(i));
 export const animatedPreview = (i: CatItem) => (i.s === 'n' ? fileUrl(i) : null);
 /** game-icons are black squares with a white picture: the tile shows them light on the panel */
 export const isIcon = (i: CatItem) => i.s === 'g';
@@ -180,9 +181,7 @@ async function svgToPng(svg: Blob, size = 512): Promise<Blob> {
     const iw = img.naturalWidth || size;
     const ih = img.naturalHeight || size;
     const k = size / Math.max(iw, ih);
-    const c = document.createElement('canvas');
-    c.width = Math.round(iw * k);
-    c.height = Math.round(ih * k);
+    const c = newCanvas(Math.round(iw * k), Math.round(ih * k));
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
     return await toPng(c);
   } finally {
@@ -196,20 +195,7 @@ async function iconToPng(svg: Blob): Promise<Blob> {
   const src = (await svg.text()).replace(/<path d="M0 0h512v512H0z"\s*\/>/, '').replace(/fill="#fff"/g, 'fill="#ffffff"');
   const png = await svgToPng(new Blob([src], { type: 'image/svg+xml' }), 448);
   const img = await createImageBitmap(png);
-  const c = document.createElement('canvas');
-  c.width = img.width;
-  c.height = img.height;
-  c.getContext('2d')!.drawImage(img, 0, 0);
-  return toPng(stickerOutline(c, '#111111', 12));
-}
-
-/** Is this sticker already downloaded (works offline)? */
-export async function isDownloaded(i: CatItem) {
-  try {
-    return !!(await (await caches.open(CACHE)).match(fileUrl(i)));
-  } catch {
-    return false;
-  }
+  return toPng(stickerOutline(copyCanvas(img), '#111111', 12));
 }
 
 export const useStickerBusy = create<{ busy: Record<string, boolean> }>(() => ({ busy: {} }));

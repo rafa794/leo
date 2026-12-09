@@ -1,4 +1,5 @@
 import type { Geo } from '../types';
+import { newCanvas } from './canvas';
 
 /**
  * "Recortar y enderezar" for photos: flips, quarter turns, straighten (any angle), perspective (keystone) and a crop
@@ -32,7 +33,7 @@ const rot = (p: Pt, deg: number): Pt => {
   return { x: p.x * c - p.y * s, y: p.x * s + p.y * c };
 };
 
-export const rectCorners = (r: Rect): Pt[] => [
+const rectCorners = (r: Rect): Pt[] => [
   { x: r.cx - r.w / 2, y: r.cy - r.h / 2 },
   { x: r.cx + r.w / 2, y: r.cy - r.h / 2 },
   { x: r.cx + r.w / 2, y: r.cy + r.h / 2 },
@@ -118,7 +119,7 @@ export function fitInside(r: Rect, angle: number, bw: number, bh: number): Rect 
 /* ---------- perspective ---------- */
 
 /** 3×3 homography (row-major, h[8] = 1) taking the four `from` points to the four `to` points. */
-export function homography(from: Pt[], to: Pt[]): number[] {
+function homography(from: Pt[], to: Pt[]): number[] {
   // solve A·h = b for the 8 unknowns
   const A: number[][] = [];
   const b: number[] = [];
@@ -217,9 +218,7 @@ type Drawable = CanvasImageSource & { width: number; height: number };
 /** The picture flipped and turned by quarters, at `scale` (1 = its own pixels). */
 export function orientedCanvas(img: CanvasImageSource, sw: number, sh: number, g: Pick<Geo, 'rot90' | 'flipX' | 'flipY'>, scale = 1): HTMLCanvasElement {
   const o = orientedSize(sw, sh, g.rot90);
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(o.w * scale));
-  c.height = Math.max(1, Math.round(o.h * scale));
+  const c = newCanvas(Math.max(1, Math.round(o.w * scale)), Math.max(1, Math.round(o.h * scale)));
   const ctx = c.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
   ctx.translate(c.width / 2, c.height / 2);
@@ -236,9 +235,7 @@ export function warpCanvas(src: HTMLCanvasElement, pv: number, ph: number): HTML
   const w = src.width;
   const h = src.height;
   const sd = src.getContext('2d')!.getImageData(0, 0, w, h).data;
-  const out = document.createElement('canvas');
-  out.width = w;
-  out.height = h;
+  const out = newCanvas(w, h);
   const octx = out.getContext('2d')!;
   const img = octx.createImageData(w, h);
   const od = img.data;
@@ -275,9 +272,7 @@ export function warpCanvas(src: HTMLCanvasElement, pv: number, ph: number): HTML
 export function bakeGeometry(img: Drawable | CanvasImageSource, sw: number, sh: number, g: Geo, scale = 1): HTMLCanvasElement {
   const o = orientedSize(sw, sh, g.rot90);
   const oriented = warpCanvas(orientedCanvas(img, sw, sh, g, scale), g.pv, g.ph);
-  const out = document.createElement('canvas');
-  out.width = Math.max(1, Math.round(g.rect.w * scale));
-  out.height = Math.max(1, Math.round(g.rect.h * scale));
+  const out = newCanvas(Math.max(1, Math.round(g.rect.w * scale)), Math.max(1, Math.round(g.rect.h * scale)));
   const ctx = out.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
   ctx.translate(out.width / 2 - g.rect.cx * scale, out.height / 2 - g.rect.cy * scale);

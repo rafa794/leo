@@ -5,7 +5,7 @@ import { create } from 'zustand';
  * measuring camera shake…). They show in the bottom-right card with their progress, and an export started while one
  * is running waits for it ("exportaremos cuando termine"), so the video includes its result.
  */
-export interface BusyTask {
+interface BusyTask {
   id: string;
   label: string;
   progress: number;

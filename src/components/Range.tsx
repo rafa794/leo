@@ -6,7 +6,7 @@ import type { CSSProperties, InputHTMLAttributes } from 'react';
  *  - bipolar sliders (min < 0 < max) fill from the center, like color adjustments in pro editors
  *  - `tone` paints the track with what it changes (temperature, tint, saturation)
  */
-export type RangeTone = 'temp' | 'tint' | 'saturation';
+type RangeTone = 'temp' | 'tint' | 'saturation';
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'min' | 'max' | 'value'> & {
   min: number;

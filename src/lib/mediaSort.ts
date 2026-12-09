@@ -77,7 +77,7 @@ export function useSortedMedia(media: MediaItem[], key: MediaSortKey, desc: bool
 }
 
 /** Sort value of each media for this key (recording dates read first). For ordering timeline clips. */
-export async function mediaSortValues(media: MediaItem[], key: MediaSortKey): Promise<Map<string, number | string>> {
+async function mediaSortValues(media: MediaItem[], key: MediaSortKey): Promise<Map<string, number | string>> {
   if (key === 'recorded') await Promise.all(media.map(readRecorded));
   const out = new Map<string, number | string>();
   media.forEach((m, i) => {
@@ -94,7 +94,7 @@ export async function mediaSortValues(media: MediaItem[], key: MediaSortKey): Pr
   return out;
 }
 
-export const compareSortValues = (x: number | string | undefined, y: number | string | undefined) =>
+const compareSortValues = (x: number | string | undefined, y: number | string | undefined) =>
   typeof x === 'string' || typeof y === 'string' ? collator.compare(String(x ?? ''), String(y ?? '')) : (x ?? 0) - (y ?? 0);
 
 /**

@@ -1,4 +1,5 @@
 import type { TextureSettings } from '../types';
+import { newCanvas } from './canvas';
 
 /**
  * "Texturas" / ambiences for photos: light leaks, sun rays, bokeh, dust, paper, rain, snow, patterns… all made by
@@ -8,7 +9,7 @@ import type { TextureSettings } from '../types';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-export interface TextureDef {
+interface TextureDef {
   id: string;
   name: string;
   group: 'Luz' | 'Clima' | 'Vintage' | 'Superposiciones';
@@ -104,12 +105,7 @@ function rng(seed: number) {
   };
 }
 
-const canvas = (w: number, h: number) => {
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(w));
-  c.height = Math.max(1, Math.round(h));
-  return c;
-};
+const canvas = (w: number, h: number) => newCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
 
 /** Smooth noise at low resolution (scaled up by the caller): value noise, a few octaves. */
 function noiseCanvas(w: number, h: number, r: () => number, octaves = 4, base = 6): HTMLCanvasElement {
@@ -1217,7 +1213,7 @@ function makeMore(id: string, ctx: Ctx, W: number, H: number, r: () => number, m
 const cache = new Map<string, HTMLCanvasElement>();
 
 /** The texture's layer for this size (made once, kept for the last few sizes). */
-export function textureLayer(t: TextureSettings, W: number, H: number) {
+function textureLayer(t: TextureSettings, W: number, H: number) {
   const key = `${t.id}|${t.seed}|${t.angle ?? 0}|${Math.round(W)}|${Math.round(H)}`;
   let c = cache.get(key);
   if (!c) {

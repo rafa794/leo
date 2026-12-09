@@ -23,7 +23,8 @@ import { withTimeout } from './util';
 import { renderFrame, type FrameSource } from './render';
 import { audibleLeaves, mixTimelineAudio } from './audioMix';
 import { flattenLeaves } from './timeline';
-import { MAIN_TRACK, projectDuration } from '../store/editor';
+import { MAIN_TRACK } from '../store/editor';
+import { canvasBlob, newCanvas } from './canvas';
 
 export interface ExportOptions {
   width: number;
@@ -249,9 +250,7 @@ export async function exportVideo(
   await textAssetsReady(clips); // texts: their fonts must be loaded before the first frame is drawn
   await glAssetsReady(clips);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = newCanvas(width, height);
   const ctx = canvas.getContext('2d', { alpha: false })!;
 
   // written straight to disk; 'reserve' still puts the index at the start (good for uploading to social networks)
@@ -350,7 +349,7 @@ export async function exportVideo(
   return new Blob([(output.target as BufferTarget).buffer!], { type: 'video/mp4' });
 }
 
-export interface ImageExportOptions {
+interface ImageExportOptions {
   width: number;
   height: number;
   /** timeline second to capture (the playhead) */
@@ -382,12 +381,10 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
       pullers.push(p);
       current.set(l.key, await p.next());
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    const canvas = newCanvas(width, height);
     const ctx = canvas.getContext('2d', { alpha: format === 'png' })!;
     renderFrame(ctx, width, height, { time, tracks, clips, settings: job.settings, getSource: (_c, key) => current.get(key) ?? null, pool: new Map() });
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, `image/${format}`, 0.92));
+    const blob = await canvasBlob(canvas, `image/${format}`, 0.92);
     if (!blob) throw new Error('No se pudo crear la imagen');
     return blob;
   } finally {
@@ -415,9 +412,7 @@ export async function renderFrames(
   if (lost.length) throw new Error(`Faltan ${lost.length} vídeo(s): recupéralos antes (${lost.map((m) => m.name).join(', ')})`);
   const pullers = new Map<string, { p: FramePuller; a: number; b: number }>();
   const current = new Map<string, FrameSource | null>();
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = newCanvas(width, height);
   const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!;
   try {
     for (const l of leaves) {

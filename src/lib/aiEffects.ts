@@ -1,4 +1,5 @@
 import type { ClipAiFx } from '../types';
+import { newCanvas } from './canvas';
 
 /**
  * "Efectos IA": effects that know where the PERSON is (like the "AI effects" of phone editors), made only with the
@@ -11,8 +12,8 @@ import type { ClipAiFx } from '../types';
  * the person on top is always drawn at full resolution.
  */
 
-export type AiFxGroup = 'Contorno' | 'Clones' | 'Brillos' | 'Fondo';
-export interface AiFxDef {
+type AiFxGroup = 'Contorno' | 'Clones' | 'Brillos' | 'Fondo';
+interface AiFxDef {
   id: string;
   name: string;
   group: AiFxGroup;
@@ -74,12 +75,6 @@ export const AI_FX_COLORS = ['#ffffff', '#ffe27a', '#ffd23f', '#ff8a3d', '#ff4f7
 const LAYER = 960;
 
 type C2D = CanvasRenderingContext2D;
-function canvas(w = 1, h = 1) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-}
 function size(c: HTMLCanvasElement, w: number, h: number) {
   if (c.width !== w || c.height !== h) {
     c.width = w;
@@ -96,7 +91,7 @@ let tmp: HTMLCanvasElement;
 let edgeC: HTMLCanvasElement;
 function canvases() {
   if (out) return;
-  [out, small, sil, layer, tmp, edgeC] = [canvas(), canvas(), canvas(), canvas(), canvas(), canvas()];
+  [out, small, sil, layer, tmp, edgeC] = [newCanvas(), newCanvas(), newCanvas(), newCanvas(), newCanvas(), newCanvas()];
 }
 
 const rnd = (n: number) => {
@@ -644,7 +639,7 @@ function sampleScene() {
   if (sample) return sample;
   const W = 120;
   const H = 150;
-  const src = canvas(W, H);
+  const src = newCanvas(W, H);
   const g = src.getContext('2d')!;
   const sky = g.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, '#5a8fd0');
@@ -655,7 +650,7 @@ function sampleScene() {
   g.fillRect(0, H * 0.72, W, H * 0.28);
   g.fillStyle = '#d9d2c3';
   g.fillRect(W * 0.05, H * 0.35, W * 0.22, H * 0.37);
-  const cut = canvas(W, H);
+  const cut = newCanvas(W, H);
   const c = cut.getContext('2d')!;
   // a person: head, neck, shoulders and body
   c.fillStyle = '#f0c7a0';

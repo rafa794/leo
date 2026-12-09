@@ -82,7 +82,7 @@ type Family = { id: string; name: string; cat: string; pal: Palette[]; trending?
 const BLACK = '#111111';
 const WHITE = '#ffffff';
 
-export const FAMILIES: Family[] = [
+const FAMILIES: Family[] = [
   /* ---------- 3D ---------- */
   { id: 'blk', name: 'Bloque 3D', cat: '3D', pal: VIVID, trending: [0, 3], make: (p) => ({ patch: { color: p.a, effectColor: p.b, strokeColor: BLACK, strokeWidth: 0.05 }, layers: [{ k: 'extrude', dx: 0.1, dy: 0.1, c: '$e', w: 0.05 }, { k: 'stroke', c: '$s', w: 0.05 }, { k: 'fill', c: '$c' }] }) },
   { id: 'blkg', name: '3D degradado', cat: '3D', pal: DUO, make: (p) => ({ patch: { color: p.a, effectColor: p.b, strokeWidth: 0 }, layers: [{ k: 'extrude', dx: 0.08, dy: 0.12, c: '$e', c2: p.c }, { k: 'fill', grad: ['$c+0.4', '$c'] }] }) },
@@ -165,7 +165,7 @@ export const FAMILIES: Family[] = [
   { id: 'dts', name: 'Confeti', cat: 'Elegante', pal: VIVID, make: (p) => ({ patch: { color: WHITE, effectColor: p.a, strokeColor: p.d, strokeWidth: 0.06 }, layers: [{ k: 'stroke', c: '$s', w: 0.06 }, { k: 'fill', c: '$c' }, { k: 'deco', kind: 'dot', c: '$e' }] }) },
 ];
 
-export interface RecipeEffect {
+interface RecipeEffect {
   id: string;
   /** family + palette names (Spanish keys, translated one by one) */
   parts: [string, string];

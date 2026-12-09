@@ -2,6 +2,7 @@ import { useEditor } from '../store/editor';
 import { importFile } from './media';
 import { newPhotoProject } from './photoMode';
 import { saveNow } from './project';
+import { canvasBlob, newCanvas } from './canvas';
 
 /**
  * "Collage": several photos in a grid on one canvas, as a normal photo project — the background is a plain picture of
@@ -95,13 +96,11 @@ export function fillCell(cell: Cell, W: number, H: number, gap: number, pw: numb
 
 /** A plain picture of one colour (the collage's background layer). */
 async function plainPicture(W: number, H: number, color: string) {
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  const c = newCanvas(W, H);
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, W, H);
-  const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'));
+  const blob = (await canvasBlob(c))!;
   return new File([blob], 'Fondo del collage.png', { type: 'image/png' });
 }
 

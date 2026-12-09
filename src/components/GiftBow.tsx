@@ -1,7 +1,7 @@
 import { usePrefs } from '../store/prefs';
 
 /** How much work a feature that other editors charge for took: silver < pink (AI) < gold (makeup). */
-export type GiftTier = 'silver' | 'pink' | 'gold';
+type GiftTier = 'silver' | 'pink' | 'gold';
 
 /** Tools that are paid / «Pro» in other editors, by tool id (the ids the toolbars already use). */
 const GIFTS: Record<string, GiftTier> = {
@@ -16,7 +16,6 @@ const GIFTS: Record<string, GiftTier> = {
   textures: 'silver', stickers: 'silver', anim: 'silver', freeze: 'silver', reverse: 'silver', voiceover: 'silver',
   mosaic: 'silver', frames: 'silver',
 };
-export const giftOf = (id: string): GiftTier | undefined => GIFTS[id];
 
 const TEXT: Record<GiftTier, string> = {
   silver: 'Regalo: en otros editores esto es de pago',

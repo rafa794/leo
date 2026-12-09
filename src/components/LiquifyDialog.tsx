@@ -9,6 +9,7 @@ import type { MediaClip } from '../types';
 import { replacePicture, sourceFrame } from '../lib/objectRemoval';
 import { Liquify, type LiquifyTool } from '../lib/liquify';
 import { useToolMemory } from '../lib/toolMemory';
+import { newCanvas } from '../lib/canvas';
 
 let openFn: ((clipId: string) => void) | null = null;
 /** "Remodelar" (liquify): push / twirl / shrink / enlarge parts of a photo with the finger. */
@@ -65,9 +66,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       if (!alive) return;
       fullRef.current = full;
       const k = Math.min(1, 1280 / Math.max(full.width, full.height));
-      const small = document.createElement('canvas');
-      small.width = Math.round(full.width * k);
-      small.height = Math.round(full.height * k);
+      const small = newCanvas(Math.round(full.width * k), Math.round(full.height * k));
       small.getContext('2d')!.drawImage(full, 0, 0, small.width, small.height);
       smallRef.current = small;
       liq.current = new Liquify(full.width, full.height);

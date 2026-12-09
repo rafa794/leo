@@ -124,7 +124,7 @@ export interface ReplaceColor {
   soft: number;
 }
 
-export interface ChromaKey {
+interface ChromaKey {
   on: boolean;
   color: string; // #rrggbb
   intensity: number; // 0..100 how close a color must be

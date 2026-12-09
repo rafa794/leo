@@ -18,7 +18,7 @@ interface Snapshot {
   settings: ProjectSettings;
 }
 
-export interface ExportRequest {
+interface ExportRequest {
   /** a single clip (normal or compound) */
   clipId?: string;
   /** several selected clips, exported together */
@@ -73,7 +73,7 @@ export function getRootTimeline(): { tracks: Track[]; clips: Clip[] } {
   return cur;
 }
 
-export interface EditorState extends Snapshot {
+interface EditorState extends Snapshot {
   media: MediaItem[];
   time: number;
   playing: boolean;
@@ -196,7 +196,7 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   uppercase: false,
 };
 
-export const CAPTION_STYLE: Partial<TextStyle> = {
+const CAPTION_STYLE: Partial<TextStyle> = {
   fontSize: 0.055,
   y: 0.78,
   uppercase: true,

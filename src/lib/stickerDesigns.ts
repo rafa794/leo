@@ -1,4 +1,5 @@
 import { fontWeight, loadFont } from './fonts';
+import { newCanvas } from './canvas';
 
 /**
  * Stickers drawn by code ("Diseños"): sale badges, seasonal pictures, creator buttons, sports, meme captions…
@@ -7,7 +8,7 @@ import { fontWeight, loadFont } from './fonts';
  * Everything is canvas 2D with the fonts that ship with the app.
  */
 
-export type DesignCat = 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas';
+type DesignCat = 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas';
 export interface DesignParams {
   id: string;
   text?: string;
@@ -1920,9 +1921,7 @@ export function renderDesign(p: DesignParams, scale = 1): HTMLCanvasElement {
   const w = d.w ?? 512;
   const h = d.h ?? 512;
   const pad = 24;
-  const art = document.createElement('canvas');
-  art.width = Math.round((w + pad * 2) * scale);
-  art.height = Math.round((h + pad * 2) * scale);
+  const art = newCanvas(Math.round((w + pad * 2) * scale), Math.round((h + pad * 2) * scale));
   const c = art.getContext('2d')!;
   c.scale(scale, scale);
   c.translate(pad, pad);
@@ -1937,13 +1936,9 @@ export function renderDesign(p: DesignParams, scale = 1): HTMLCanvasElement {
 /** A sticker border: the picture's shape grown by `r` pixels in `color`, with a soft shadow under it. */
 export function stickerOutline(art: HTMLCanvasElement, color: string, r: number): HTMLCanvasElement {
   const pad = Math.ceil(r * 2);
-  const out = document.createElement('canvas');
-  out.width = art.width + pad * 2;
-  out.height = art.height + pad * 2;
+  const out = newCanvas(art.width + pad * 2, art.height + pad * 2);
   const o = out.getContext('2d')!;
-  const sil = document.createElement('canvas');
-  sil.width = out.width;
-  sil.height = out.height;
+  const sil = newCanvas(out.width, out.height);
   const s = sil.getContext('2d')!;
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;

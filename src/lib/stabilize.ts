@@ -261,7 +261,7 @@ function limit(u: number, v: number, a: number, zoom: number, aspect: number): [
   return [u * lo, v * lo, a * lo];
 }
 
-export interface StabPath {
+interface StabPath {
   zoom: number;
   /** per sample: u, v (fraction of the frame), angle (rad), log zoom (unused, 0) */
   corr: Float32Array;

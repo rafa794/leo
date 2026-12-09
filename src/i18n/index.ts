@@ -47,7 +47,7 @@ export function systemLang(): Lang {
 }
 
 export const getLang = () => lang;
-export const onLangChange = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
+const onLangChange = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
 /** Current language, re-rendering when it changes. */
 export const useLang = () => useSyncExternalStore(onLangChange, getLang);
 

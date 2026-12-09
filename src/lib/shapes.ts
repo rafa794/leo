@@ -25,7 +25,6 @@ export const SHAPES: ShapeDef[] = [
   { kind: 'hexagon', name: 'Hexágono', shape: base('hexagon', 0.32, 0.3) },
   { kind: 'heart', name: 'Corazón', shape: base('heart', 0.3, 0.28) },
 ];
-export const shapeName = (kind: ShapeKind) => SHAPES.find((s) => s.kind === kind)?.name ?? 'Forma';
 export const isLineKind = (k: ShapeKind) => k === 'line' || k === 'arrow';
 
 /** What a new shape clip starts with: white outline on a transparent inside, in the middle of the frame. */

@@ -1,9 +1,10 @@
 import { AudioBufferSink, AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, Mp4OutputFormat, Output, QUALITY_VERY_HIGH, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec } from 'mediabunny';
 import { MAIN_TRACK, useEditor } from '../store/editor';
-import type { Clip, KeyTracks, MediaClip, MediaItem } from '../types';
+import type { KeyTracks, MediaClip, MediaItem } from '../types';
 import { reverseKeys } from './keyframes';
 import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
+import { canvasBlob, newCanvas } from './canvas';
 
 /**
  * Clip tools: "Congelar" (freeze frame) and "Revertir" (play a clip backwards).
@@ -12,7 +13,7 @@ import { syncTasks } from './busy';
 const find = (id: string) => useEditor.getState().clips.find((c) => c.id === id) as MediaClip | undefined;
 
 /** The video clip to act on: the selected one under the playhead, else the main-track clip there. */
-export function clipAtPlayhead(): MediaClip | null {
+function clipAtPlayhead(): MediaClip | null {
   const s = useEditor.getState();
   const t = s.time;
   const under = s.clips.filter((c): c is MediaClip => c.type === 'video' && t >= c.start && t < c.start + c.duration);
@@ -45,7 +46,7 @@ export async function freezeFrame(seconds = 3) {
     return;
   }
   const c = frame.canvas;
-  const blob = 'convertToBlob' in c ? await (c as OffscreenCanvas).convertToBlob({ type: 'image/jpeg', quality: 0.95 }) : await new Promise<Blob>((r) => (c as HTMLCanvasElement).toBlob((b) => r(b!), 'image/jpeg', 0.95));
+  const blob = 'convertToBlob' in c ? await (c as OffscreenCanvas).convertToBlob({ type: 'image/jpeg', quality: 0.95 }) : (await canvasBlob(c as HTMLCanvasElement, 'image/jpeg', 0.95))!;
   const base = media.name.replace(/\.[^.]+$/, '');
   const still = await importFile(new File([blob], `${base} congelado ${t.toFixed(1)}s.jpg`, { type: 'image/jpeg' }));
   still.generated = true;
@@ -81,7 +82,7 @@ export async function freezeFrame(seconds = 3) {
 
 /* ---------------- Revertir ---------------- */
 
-export interface ReverseJob {
+interface ReverseJob {
   clipId: string;
   progress: number;
   label: string;
@@ -98,7 +99,7 @@ export const reverseJob = (clipId: string) => jobs.get(clipId);
 export const cancelReverse = (clipId: string) => jobs.get(clipId)?.ctrl.abort();
 
 /** Undo "Revertir": back to the original video. */
-export function unreverse(clipId: string) {
+function unreverse(clipId: string) {
   const c = find(clipId);
   if (!c?.reversedFrom) return;
   useEditor.getState().updateClip(c.id, { mediaId: c.reversedFrom.mediaId, trimStart: c.reversedFrom.trimStart, reversedFrom: undefined, keyframes: c.keyframes && flipKeys(c.keyframes, c.trimStart, c.trimStart + c.duration * c.speed, c.reversedFrom.trimStart), stab: undefined });
@@ -180,9 +181,7 @@ async function makeReversed(media: MediaItem, a: number, b: number, job: Reverse
   if (!vcodec) throw new Error('Este equipo no puede codificar vídeo de este tamaño');
   const acodec = atrack ? await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000, quality }) : null;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  const canvas = newCanvas(W, H);
   const ctx = canvas.getContext('2d', { alpha: false })!;
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const vsrc = new CanvasSource(canvas, { codec: vcodec, quality });
@@ -245,5 +244,3 @@ async function makeReversed(media: MediaItem, a: number, b: number, job: Reverse
   const base = media.name.replace(/\.[^.]+$/, '');
   return new File([output.target.buffer!], `${base} (revertido).mp4`, { type: 'video/mp4' });
 }
-
-export const isReversible = (c: Clip | undefined): c is MediaClip => !!c && c.type === 'video';

@@ -202,25 +202,6 @@ export function cutout(source: TexImageSource, width: number, height: number): H
   return outCanvas;
 }
 
-/**
- * The hair of the people in a picture ("Brillo del pelo"): the selfie model's hair class as a small confidence map
- * (0…1, mask size, usually 256 × 256 stretched over the picture). Null while the model loads / without people.
- */
-export async function hairMask(source: TexImageSource): Promise<{ data: Float32Array; w: number; h: number } | null> {
-  const s = await ensureSegmenter().catch(() => null);
-  if (!s) return null;
-  lastTs = Math.max(lastTs + 1, Math.round(performance.now()));
-  try {
-    const r = s.segmentForVideo(source, lastTs);
-    const m = r.confidenceMasks?.[1];
-    const out = m ? { data: new Float32Array(m.getAsFloat32Array()), w: m.width, h: m.height } : null;
-    r.close();
-    return out;
-  } catch {
-    return null;
-  }
-}
-
 /** Hair and person maps of one picture in a single pass (Luz: "Contraluz" lifts only the person, "Brillo del pelo"). */
 export async function portraitMasks(source: TexImageSource): Promise<{ hair: Mask; person: Mask } | null> {
   const s = await ensureSegmenter().catch(() => null);

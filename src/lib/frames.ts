@@ -8,7 +8,7 @@ import type { HitBox } from './render';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-export interface FrameDef {
+interface FrameDef {
   id: string;
   name: string;
   group: 'Básicos' | 'Fotografía' | 'Decorativos' | 'Formas';
@@ -436,7 +436,7 @@ export function frameFront(ctx: Ctx, W: number, H: number, f: FrameSettings, i: 
 
 /** Shapes the picture (and its layers) can be cut to; the canvas background shows around them. */
 export const FRAME_SHAPES = ['square', 'circle', 'rounded', 'heart', 'diamond', 'star', 'triangle', 'hexagon', 'triangle-down', 'wide', 'tall'] as const;
-export type FrameShape = (typeof FRAME_SHAPES)[number];
+type FrameShape = (typeof FRAME_SHAPES)[number];
 
 function poly(ctx: Ctx, cx: number, cy: number, pts: [number, number][]) {
   ctx.beginPath();

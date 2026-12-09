@@ -8,6 +8,7 @@ import { newProject, saveNow } from './project';
 import { importFiles } from './importFiles';
 import { player } from './player';
 import { asResult, filterMusic, loadMusic, type Track } from './music';
+import { sleep } from './util';
 
 /**
  * «Montaje automático» (an auto-cut, all on the device): your clips + a song → a new video project cut on the beats,
@@ -40,7 +41,7 @@ export async function moodTracks(mood: string, n = 6): Promise<Track[]> {
 }
 
 export type MontageMusic = { kind: 'track'; track: Track } | { kind: 'file'; file: File } | { kind: 'none' };
-export interface MontageOptions {
+interface MontageOptions {
   music: MontageMusic;
   format: string;
   pace: number;
@@ -136,7 +137,7 @@ export async function buildMontage(files: File[], o: MontageOptions, onProgress?
     });
   }
   // last: the first clip sets the project to the footage's own size (autoFormat, a microtask later): override after it
-  await new Promise((r) => setTimeout(r, 0));
+  await sleep(0);
   useEditor.setState({ settings: { ...useEditor.getState().settings, width: fmt.w, height: fmt.h, fps: 30 }, past: [], future: [], selectedIds: [], time: 0 });
   player.seek(0);
   onProgress?.(1, 'Listo');

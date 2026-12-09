@@ -14,6 +14,7 @@ import { UPSCALE_FROM, upscalePass } from './upscale';
 import { prefs } from '../store/prefs';
 import { enterInner, frameBack, frameFront, innerPath, mapHits, shapeFramePath } from './frames';
 import { drawTexture } from './textures';
+import { newCanvas } from './canvas';
 
 export interface FrameSource {
   image: CanvasImageSource;
@@ -30,7 +31,7 @@ export interface HitBox {
   rotation: number;
 }
 
-export interface RenderInput {
+interface RenderInput {
   time: number;
   tracks: Track[];
   clips: Clip[];
@@ -41,7 +42,7 @@ export interface RenderInput {
   pool: Map<string, HTMLCanvasElement>;
 }
 
-export const isActive = (c: Clip, t: number) => t >= c.start && t < c.start + c.duration;
+const isActive = (c: Clip, t: number) => t >= c.start && t < c.start + c.duration;
 
 /**
  * "Fondo → Desenfocado": the main-track picture under the playhead, filling the whole canvas, blurred and a bit
@@ -62,7 +63,7 @@ function drawBlurredBackground(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
   if (!small || small.key !== key) {
     const sw = Math.max(8, Math.round(W / 8));
     const sh = Math.max(8, Math.round(H / 8));
-    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sw, sh) : Object.assign(document.createElement('canvas'), { width: sw, height: sh });
+    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sw, sh) : newCanvas(sw, sh);
     const g = c.getContext('2d') as CanvasRenderingContext2D;
     g.filter = `blur(${Math.max(1, Math.round((Math.max(W, H) * (0.01 + 0.05 * amount)) / 8))}px) brightness(0.85)`;
     g.drawImage(src.image, (sw - w / 8) / 2, (sh - h / 8) / 2, w / 8, h / 8);

@@ -173,7 +173,7 @@ const PRESET_CHANGES: Record<'premiere' | 'davinci', Map> = {
   },
 };
 
-export type Preset = 'leo' | 'premiere' | 'davinci';
+type Preset = 'leo' | 'premiere' | 'davinci';
 export const PRESETS: [Preset, string][] = [
   ['leo', 'Leo (como CapCut)'],
   ['premiere', 'Premiere Pro'],

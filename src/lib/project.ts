@@ -14,9 +14,9 @@ import { getLang, t } from '../i18n';
  *   size, and when you open it again you pick the folder once ("Vincular carpeta") to find them.
  */
 
-export const STORE_LIMIT = 300 * 1024 * 1024; // files up to 300 MB are saved inside the project
+const STORE_LIMIT = 300 * 1024 * 1024; // files up to 300 MB are saved inside the project
 
-export interface MediaRecord {
+interface MediaRecord {
   id: string;
   name: string;
   kind: MediaItem['kind'];
@@ -42,7 +42,7 @@ export interface MediaRecord {
   stored: boolean;
 }
 
-export interface ProjectDoc {
+interface ProjectDoc {
   id: string;
   name: string;
   createdAt: number;

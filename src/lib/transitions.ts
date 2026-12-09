@@ -14,7 +14,7 @@ const MAIN_TRACK = 'main'; // (store/editor's MAIN_TRACK; not imported to keep t
  * the two pictures in one small WebGL pass; render.ts draws both sides into their own canvases for them.
  */
 
-export interface Transition {
+interface Transition {
   id: string;
   duration: number;
 }
@@ -66,7 +66,7 @@ export const DEFAULT_TRANSITION: Transition = { id: 'fade', duration: 0.6 };
 export const MIN_TRANSITION = 0.1;
 export const MAX_TRANSITION = 3;
 
-export interface Side {
+interface Side {
   id: string;
   /** half the transition, in seconds */
   h: number;

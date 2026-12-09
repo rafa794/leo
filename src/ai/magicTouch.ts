@@ -5,6 +5,7 @@
 import { FilesetResolver, InteractiveSegmenterLegacy as InteractiveSegmenter } from '@mediapipe/tasks-vision';
 import { fetchModel } from '../lib/modelCache';
 import { MAGIC_TOUCH_URL } from '../lib/aiModels';
+import { newCanvas } from '../lib/canvas';
 
 let seg: Promise<InteractiveSegmenter> | null = null;
 let onGpu = false;
@@ -61,9 +62,7 @@ async function selectOnce(picture: HTMLCanvasElement, x: number, y: number): Pro
   const W = picture.width;
   const H = picture.height;
   const k = Math.min(1, 1024 / Math.max(W, H));
-  const small = document.createElement('canvas');
-  small.width = Math.max(1, Math.round(W * k));
-  small.height = Math.max(1, Math.round(H * k));
+  const small = newCanvas(Math.max(1, Math.round(W * k)), Math.max(1, Math.round(H * k)));
   small.getContext('2d')!.drawImage(picture, 0, 0, small.width, small.height);
   const res = s.segment(small, { keypoint: { x: x / W, y: y / H } });
   const conf = res.confidenceMasks?.[0];

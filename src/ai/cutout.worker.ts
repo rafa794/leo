@@ -59,7 +59,7 @@ function fromHalf(h: Uint16Array): Float32Array {
   return out;
 }
 
-export interface CutoutRequest {
+interface CutoutRequest {
   id: number;
   model: CutoutModel;
   width: number;

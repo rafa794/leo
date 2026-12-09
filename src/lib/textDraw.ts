@@ -3,6 +3,7 @@ import { fontsReady, fontWeight, notifyLoaded, requestFont } from './fonts';
 import { animState, effectAlgo, isLight, type AnimState } from './textStyles';
 import { recipeOf, type BgShape, type Col, type Layer } from './textRecipes';
 import { capBack, drawCap, isLineKind, shapePath } from './shapes';
+import { newCanvas } from './canvas';
 
 /**
  * Draws a text clip: font, colours, stroke, glow, shadow, background, curve, the "Efectos", the "Burbujas" and the
@@ -12,7 +13,7 @@ import { capBack, drawCap, isLineKind, shapePath } from './shapes';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-export interface TextHit {
+interface TextHit {
   clipId: string;
   cx: number;
   cy: number;
@@ -514,7 +515,7 @@ function decoEntry(file: string) {
   return e;
 }
 /** Loads the stickers these texts use (the export waits for them, like for fonts). */
-export async function decosReady(clips: TextClip[]) {
+async function decosReady(clips: TextClip[]) {
   await Promise.all(clips.flatMap((c) => (c.style.deco ?? []).map((d) => decoEntry(d.file).ready)));
 }
 /** Everything the texts need before drawing them for the export: fonts and stickers. */
@@ -549,7 +550,7 @@ function patternTile(kind: string, a: string, b: string, size: number): CanvasIm
   const hit = patternCache.get(key);
   if (hit) return hit;
   const n = Math.max(4, Math.round(size));
-  const cv: OffscreenCanvas | HTMLCanvasElement = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(n, n) : Object.assign(document.createElement('canvas'), { width: n, height: n });
+  const cv: OffscreenCanvas | HTMLCanvasElement = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(n, n) : newCanvas(n, n);
   const g = cv.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   g.fillStyle = a;
   g.fillRect(0, 0, n, n);

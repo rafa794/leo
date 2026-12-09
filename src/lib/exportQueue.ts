@@ -11,7 +11,7 @@ import { blockingTasks, busyLabels, useBusy, whenIdle } from './busy';
  * so later edits don't change a video that is already being made.
  */
 
-export interface ExportTask {
+interface ExportTask {
   id: number;
   name: string; // file name without extension
   opts: ExportOptions;
@@ -63,8 +63,6 @@ export function dismissExport(id: number) {
   }
   useExports.setState((s) => ({ tasks: s.tasks.filter((x) => x.id !== id) }));
 }
-
-export const exportsRunning = () => useExports.getState().tasks.some((t) => t.state === 'running' || t.state === 'queued' || t.state === 'saving');
 
 // export files left from earlier sessions (already saved for you) are cleaned up
 void cleanupExportFiles();

@@ -3,7 +3,7 @@ import GiftBow from '../GiftBow';
 import { leaveTools } from '../../lib/leaveTool';
 import {
   Aperture, Brush, Check, ChevronLeft, ChevronRight, CircleDashed, Crop, Droplets, Eraser, Frame, Grid3x3, Hand, ImagePlus, ImageUpscale, Loader2, Paintbrush,
-  Palette, PanelLeftClose, PanelLeftOpen, Pipette, RotateCcw, RotateCw, ScanFace, Scaling, Scissors, SlidersHorizontal, Smile, Sparkles, Stamp, Sticker, SunMedium, Type, Wand2, X, Combine, Layout, 
+  Palette, PanelLeftClose, PanelLeftOpen, Pipette, RotateCcw, RotateCw, ScanFace, Scaling, Scissors, SlidersHorizontal, Smile, Sparkles, Stamp, Sticker, SunMedium, Type, Wand2, Combine, Layout, 
   FlipHorizontal2, Spline, BarChart3, PaintBucket, Search,
   Ruler,
   Zap,

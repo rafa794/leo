@@ -96,7 +96,7 @@ export async function importAudio(item: AudioResult, onProgress?: (p: number) =>
 }
 
 /** Imports a sticker PNG into the media bin (or reuses it). */
-export async function importSticker(sticker: Sticker): Promise<string> {
+async function importSticker(sticker: Sticker): Promise<string> {
   const url = stickerUrl(sticker);
   const existing = fromOrigin(url);
   if (existing) return existing.id;

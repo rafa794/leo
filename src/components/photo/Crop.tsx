@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { Check, FlipHorizontal2, FlipVertical2, Maximize2, Pencil, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
+import { Check, FlipHorizontal2, FlipVertical2, Maximize2, Pencil, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import { useEditor, MAIN_TRACK } from '../../store/editor';
 import type { Geo, MediaClip } from '../../types';
 import { fitInside, maxRect, orientedCanvas, orientedSize, towards, warpCanvas, type Rect } from '../../lib/geometry';
@@ -29,7 +29,7 @@ interface CropState {
   manual: boolean;
 }
 
-export const useCrop = create<CropState>(() => ({
+const useCrop = create<CropState>(() => ({
   clipId: null,
   url: '',
   sw: 1,
@@ -40,7 +40,7 @@ export const useCrop = create<CropState>(() => ({
   manual: false,
 }));
 
-export const RATIOS: [string, string, number | null][] = [
+const RATIOS: [string, string, number | null][] = [
   ['free', 'Libre', null],
   ['orig', 'Original', -1],
   ['1:1', '1:1', 1],
@@ -58,8 +58,8 @@ const osize = (s: CropState) => orientedSize(s.sw, s.sh, s.geo.rot90);
 
 let startKey = '';
 /** the box / angle / turn differ from how the tool opened */
-export const cropChanged = () => JSON.stringify(useCrop.getState().geo) !== startKey;
-export function startCrop(clip: MediaClip) {
+const cropChanged = () => JSON.stringify(useCrop.getState().geo) !== startKey;
+function startCrop(clip: MediaClip) {
   const start = cropStart(clip);
   if (!start) return false;
   useCrop.setState({ clipId: clip.id, url: start.media.url, sw: start.media.width, sh: start.media.height, geo: start.geo, aspect: null, ratio: 'free', manual: !!clip.cropFrom });
@@ -75,7 +75,7 @@ const setGeo = (patch: Partial<Geo>, keepRect = false) =>
     return { geo };
   });
 
-export function chooseRatio(id: string, value: number | null) {
+function chooseRatio(id: string, value: number | null) {
   const s = useCrop.getState();
   const o = osize(s);
   const aspect = value === -1 ? o.w / o.h : value;
@@ -111,7 +111,7 @@ export function reset() {
 }
 
 /** Bakes the crop box into the picture and closes the tool. */
-export async function applyCrop(clipId: string) {
+async function applyCrop(clipId: string) {
   await applyGeometry(clipId, useCrop.getState().geo);
   closePhotoTool();
 }
@@ -531,7 +531,7 @@ function SizeLabel({ x, y }: { x: number; y: number }) {
 }
 
 /** An exact crop size in the picture's pixels (kept inside the picture, centred where the box is). */
-export function setExactSize(w: number, h: number) {
+function setExactSize(w: number, h: number) {
   const s = useCrop.getState();
   const o = osize(s);
   const rect = fitInside({ ...s.geo.rect, w: Math.min(w, o.w), h: Math.min(h, o.h) }, s.geo.angle, o.w, o.h);

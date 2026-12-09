@@ -1,6 +1,6 @@
 // CapCut-size themes for the sticker store (item 19): no new assets, every theme is a keyword filter over the free
 // catalog (CLDR names / keywords, English + Spanish) plus our own drawn designs. Animated (Noto, `s === 'n'`) first.
-export type Topic = [id: string, label: string, re: RegExp];
+type Topic = [id: string, label: string, re: RegExp];
 const w = (s: string) => new RegExp(`\\b(${s})`, 'i');
 export const TOPICS: Topic[] = [
   ['tendencias', 'Tendencias', w('fire|sparkl|hundred|skull|melting|salute|eyes|rocket|exploding|party|crying with laughter|rolling')],

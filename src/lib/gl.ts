@@ -3,6 +3,7 @@ import { registerProjectExtra } from './project';
 import { effectDef } from './effects';
 import { FX2, FX2_PROTOS } from './effectsGlsl';
 import { toneActive, toneKey, toneTable } from './tone';
+import { clamp01 } from './util';
 
 /**
  * GPU "color pass" for one clip (WebGL2, built into the browser — free).
@@ -693,7 +694,6 @@ type Recipe = {
   /** monochrome, toned with this colour */ mono?: V3;
   /** midtones (< 1 = brighter) */ gamma?: number;
 };
-const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const recipe = (p: Recipe) => (r: number, g: number, b: number): V3 => {
   const e = 1 + (p.exp ?? 0);
   const t = p.temp ?? 0;
@@ -855,7 +855,7 @@ function hexRgb(hex: string): [number, number, number] {
 }
 
 /** rgb (0…1) → hsv (0…1), like the shader's rgb2hsv. */
-export function rgbHsv([r, g, b]: [number, number, number]): [number, number, number] {
+function rgbHsv([r, g, b]: [number, number, number]): [number, number, number] {
   const mx = Math.max(r, g, b);
   const mn = Math.min(r, g, b);
   const d = mx - mn;

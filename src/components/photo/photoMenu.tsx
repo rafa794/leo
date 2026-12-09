@@ -16,6 +16,7 @@ import { openEraser } from '../EraseDialog';
 import { openRetouch } from '../RetouchLazy';
 import { openCutout } from '../CutoutDialog';
 import { ATTR_GROUPS } from '../../lib/attributes';
+import { newCanvas } from '../../lib/canvas';
 
 /** The composed photo as a PNG on the clipboard (to paste it in a chat or a document). */
 async function copyImage() {
@@ -37,9 +38,7 @@ export async function autoFix(clipId: string) {
   if (!clip || !media) return;
   const img = await loadPicture(media.url);
   const k = Math.min(1, 256 / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(img.naturalWidth * k));
-  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const c = newCanvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0, c.width, c.height);
   const stats = pictureStats(ctx.getImageData(0, 0, c.width, c.height).data);

@@ -1,3 +1,4 @@
+import { newCanvas } from './canvas';
 /**
  * "Remodelar" (liquify) for the photo editor: Deformar, Girar hacia la izquierda / derecha, Reducir, Aumentar, Restaurar.
  *
@@ -19,13 +20,13 @@
 export type LiquifyTool = 'push' | 'twirlL' | 'twirlR' | 'pinch' | 'bloat' | 'restore';
 
 /** Max rotation of one twirl dab (radians, at strength 1, at the brush centre). */
-export const TWIRL_STEP = 0.12;
+const TWIRL_STEP = 0.12;
 /** Max shrink / grow of one pinch / bloat dab (fraction of the distance to the centre, at strength 1). */
-export const PINCH_STEP = 0.07;
+const PINCH_STEP = 0.07;
 /** How much of the deformation one restore dab removes (at strength 1, at the brush centre). */
-export const RESTORE_STEP = 0.35;
+const RESTORE_STEP = 0.35;
 
-export const brushFalloff = (t: number) => (t >= 1 ? 0 : (1 - t * t) * (1 - t * t));
+const brushFalloff = (t: number) => (t >= 1 ? 0 : (1 - t * t) * (1 - t * t));
 
 export class Liquify {
   readonly w: number;
@@ -240,9 +241,7 @@ export class Liquify {
     }
     // CPU: read the source at its own size, warp into the output
     const [sw, sh] = sourceSize(src);
-    const sc = document.createElement('canvas');
-    sc.width = sw;
-    sc.height = sh;
+    const sc = newCanvas(sw, sh);
     const sctx = sc.getContext('2d', { willReadFrequently: true })!;
     sctx.drawImage(src, 0, 0);
     const sd = sctx.getImageData(0, 0, sw, sh);
@@ -254,7 +253,7 @@ export class Liquify {
 }
 
 /** Bilinear read of a dx, dy grid (nodes every `cell` px), clamped to the grid. */
-export function sampleGrid(d: Float32Array, gw: number, gh: number, cell: number, x: number, y: number, o: { x: number; y: number }) {
+function sampleGrid(d: Float32Array, gw: number, gh: number, cell: number, x: number, y: number, o: { x: number; y: number }) {
   let gx = x / cell, gy = y / cell;
   gx = gx < 0 ? 0 : gx > gw - 1 ? gw - 1 : gx;
   gy = gy < 0 ? 0 : gy > gh - 1 ? gh - 1 : gy;

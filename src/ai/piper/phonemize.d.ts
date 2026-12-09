@@ -1,4 +1,4 @@
-export interface PiperPhonemizeModule {
+interface PiperPhonemizeModule {
   callMain(args: string[]): number;
 }
 export function createPiperPhonemize(opts: {

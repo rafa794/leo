@@ -141,7 +141,7 @@ let pumping = false;
 let stopped = false;
 
 /** Finds the proxies already made and makes the missing ones, one by one, while the project has proxies on. */
-export async function syncProxies() {
+async function syncProxies() {
   if (pumping) return;
   pumping = true;
   stopped = false;

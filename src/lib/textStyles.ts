@@ -1,5 +1,6 @@
 import type { TextAnim, TextClip, TextDeco, TextStyle } from '../types';
 import { RECIPE_EFFECTS } from './textRecipes';
+import { clamp01 } from './util';
 
 /**
  * Catalog of the text looks: "Estilos" (quick colour sets), "Efectos", "Burbujas", "Animaciones" and "Plantillas"
@@ -7,7 +8,7 @@ import { RECIPE_EFFECTS } from './textRecipes';
  * the same in the preview and the export.
  */
 
-export interface TextEffect {
+interface TextEffect {
   id: string;
   name: string;
   /** group in the lists ("Tendencias" shows the `trending` ones of every group) */
@@ -94,7 +95,7 @@ export const effectInfo = (id?: string) => (id ? effectById.get(id) : undefined)
 export const effectAlgo = (id?: string) => (id ? (effectById.get(id)?.algo ?? id) : '');
 export const effectsIn = (cat: string) => TEXT_EFFECTS.filter((e) => (cat === 'Tendencias' ? e.trending : e.cat === cat));
 
-export interface Bubble {
+interface Bubble {
   id: string;
   name: string;
   /** default colour of the shape (text turns dark on light shapes) */
@@ -166,9 +167,8 @@ export interface AnimState {
   chars: ((i: number, n: number, w: number, nw: number) => Partial<Pick<AnimState, 'alpha' | 'scale' | 'dx' | 'dy' | 'rot'>>)[];
 }
 
-export const restState = (): AnimState => ({ alpha: 1, scale: 1, sx: 1, sy: 1, dx: 0, dy: 0, rot: 0, blur: 0, wipe: 1, reveal: 1, hue: 0, glow: 0, chars: [] });
+const restState = (): AnimState => ({ alpha: 1, scale: 1, sx: 1, sy: 1, dx: 0, dy: 0, rot: 0, blur: 0, wipe: 1, reveal: 1, hue: 0, glow: 0, chars: [] });
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const outCubic = (p: number) => 1 - Math.pow(1 - p, 3);
 const outBack = (p: number) => {
   const c = 1.70158;
@@ -192,7 +192,7 @@ const noise = (x: number) => {
 /** An entrance / exit: p goes 0 → 1 as the text arrives (exits get it reversed: 1 → 0 while leaving). */
 type Shape = (p: number, st: AnimState) => void;
 
-export interface AnimDef {
+interface AnimDef {
   id: string;
   name: string;
   fn: Shape;
@@ -263,7 +263,7 @@ const OUT: AnimDef[] = [
 
 /** Loops: t = cycles since the text started (0…∞). */
 type LoopFn = (t: number, s: AnimState) => void;
-export interface LoopDef {
+interface LoopDef {
   id: string;
   name: string;
   fn: LoopFn;

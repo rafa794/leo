@@ -10,7 +10,7 @@ export const LOADING_STEPS = [
   'Casi listo…',
 ];
 
-export const LOADING_TIPS = [
+const LOADING_TIPS = [
   'Pausa un vídeo en el fotograma que quieras y edítalo como una foto.',
   'Quita el fondo de una foto o un vídeo con IA, sin pantalla verde.',
   'Con «Borrar» la IA rellena lo que quites de la foto.',
@@ -34,14 +34,14 @@ export const LOADING_TIPS = [
 ];
 
 /** only on phones and tablets (touch) */
-export const LOADING_TIPS_PHONE = [
+const LOADING_TIPS_PHONE = [
   'Pellizca con dos dedos para hacer zoom en la foto mientras editas.',
   'Al recortar un clip, el móvil vibra un poco cuando se pega al cursor.',
   'Gira la foto con dos dedos: se queda pegada a 0° y 90°.',
 ];
 
 /** only on computers (keyboard and mouse) */
-export const LOADING_TIPS_DESKTOP = [
+const LOADING_TIPS_DESKTOP = [
   '⌘Z / Ctrl+Z deshace paso a paso dentro de cada herramienta.',
   'Arrastra el cursor de la línea de tiempo: se pega al inicio y al final de cada clip.',
   'Haz zoom en la foto con ⌘ / Ctrl + la rueda del ratón.',

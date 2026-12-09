@@ -6,6 +6,7 @@ import { DEFAULT_CURVE, DEFAULT_LEVELS, applyLevels, curveFn } from '../../lib/t
 import { loadPicture } from '../../lib/photoEdit';
 import { isPickingColor, onColorPickChange, startColorPick } from '../Preview';
 import { Slider } from './Crop';
+import { newCanvas } from '../../lib/canvas';
 
 /** Live clip value (re-renders on change). */
 const useClip = (id: string) => useEditor((s) => s.clips.find((c) => c.id === id) as MediaClip | undefined);
@@ -20,9 +21,7 @@ function useHistogram(clip: MediaClip) {
     loadPicture(media.url)
       .then((img) => {
         const k = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(img.naturalWidth * k));
-        c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        const c = newCanvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
         const ctx = c.getContext('2d', { willReadFrequently: true })!;
         ctx.drawImage(img, 0, 0, c.width, c.height);
         const d = ctx.getImageData(0, 0, c.width, c.height).data;

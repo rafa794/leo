@@ -198,13 +198,6 @@ export function glMix(from: TexImageSource, to: TexImageSource, W: number, H: nu
   return canvas;
 }
 
-/** Ids whose program doesn't compile here (for the tests / the catalog script). */
-export async function brokenGlTransitions(): Promise<string[]> {
-  const all = await loadGlTransitions();
-  if (!context()) return all.map((t) => t.id);
-  return all.filter((t) => !program(t.id)).map((t) => t.id);
-}
-
 /** The export waits for the catalog when the project uses one of these (the preview redraws when it arrives). */
 export async function glAssetsReady(clips: readonly object[]) {
   if (clips.some((c) => isGl((c as { transition?: { id: string } }).transition?.id ?? ''))) await loadGlTransitions();

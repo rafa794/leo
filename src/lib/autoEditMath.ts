@@ -4,11 +4,11 @@
  * the order picked; a video gives a different stretch each time it comes back (spread over its length), and a slot too
  * long for a video goes to the next item that fits (photos always fit).
  */
-export interface MontageItem {
+interface MontageItem {
   kind: 'video' | 'image';
   duration: number; // seconds of footage (images: ignored)
 }
-export interface Shot {
+interface Shot {
   item: number; // index into the items
   start: number; // timeline second
   duration: number;

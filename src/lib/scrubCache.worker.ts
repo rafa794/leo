@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, type EncodedPacket } from 'mediabunny';
+import { sleep } from './util';
 
 /**
  * Builds the scrub cache of one video (see scrubCache.ts): small JPEG pictures at regular steps (10 a second, fewer for
@@ -105,7 +106,7 @@ async function build(key: string, file: File, width: number, perSecond: number, 
       if (failed) throw failed;
       await waitIfPaused();
       if (cancelled.has(key)) throw new Error('cancelled');
-      while (decoder.decodeQueueSize > 6) await new Promise((r) => setTimeout(r, 2));
+      while (decoder.decodeQueueSize > 6) await sleep(2);
       decoder.decode(p.toEncodedVideoChunk());
       if (performance.now() - lastProgress > 500) {
         lastProgress = performance.now();
@@ -292,7 +293,7 @@ async function quickPass(
       const r = read();
       if (r) reads.push(r);
       if (!p) continue;
-      while (decoder.decodeQueueSize > 16) await new Promise((r) => setTimeout(r, 2));
+      while (decoder.decodeQueueSize > 16) await sleep(2);
       decoder.decode(p.toEncodedVideoChunk());
       count++;
       // usable as soon as possible, then about once a second (each time with the pictures around the playhead)

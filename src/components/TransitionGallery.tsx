@@ -4,6 +4,7 @@ import { ChevronRight, Search, Star } from 'lucide-react';
 import { beginSide, ease, endSide, TRANSITION_CATS, TRANSITIONS, TRENDING } from '../lib/transitions';
 import { glById, glMix, glCompiled, glName, glTransitionsNow, isGl, loadGlTransitions, type GlTr } from '../lib/glTransition';
 import { getLang, t } from '../i18n';
+import { newCanvas } from '../lib/canvas';
 
 /**
  * The transitions to pick from, in groups like other mobile editors (Tendencias · Favoritas · Básico · Deslizar ·
@@ -20,7 +21,7 @@ interface Item {
 }
 
 const FAVS = 'orion.transitions.favs';
-export const useTransitionFavs = create<{ ids: string[] }>(() => {
+const useTransitionFavs = create<{ ids: string[] }>(() => {
   try {
     return { ids: JSON.parse(localStorage.getItem(FAVS) ?? '[]') };
   } catch {
@@ -37,14 +38,6 @@ const toggleFav = (id: string) => {
     /* fine */
   }
 };
-
-/** A transition's name in the current language. */
-export function transitionName(id: string) {
-  const b = TRANSITIONS.find((x) => x.id === id);
-  if (b) return t(b.name);
-  const g = glById(id);
-  return g ? glName(g, getLang()) : id.replace(/^gl:/, '');
-}
 
 /* ---------- tiles ---------- */
 
@@ -81,9 +74,7 @@ const scene = (x: CanvasRenderingContext2D, w: number, h: number, which: 'A' | '
   }
 };
 function face(which: 'A' | 'B') {
-  const c = document.createElement('canvas');
-  c.width = TW;
-  c.height = TH;
+  const c = newCanvas(TW, TH);
   scene(c.getContext('2d')!, TW, TH, which); // the same scenes as scripts/transitions.mjs (the stills sprite)
   return c;
 }
@@ -174,9 +165,7 @@ function renderStrips(ids: string[]) {
   if (gl) c.getContext('2d')!.drawImage(gl, 0, 0); // the one read back
   ids.forEach((id, k) => {
     if (!ok[k] || !gl) return void strips.set(id, null);
-    const st = document.createElement('canvas');
-    st.width = cw;
-    st.height = TH;
+    const st = newCanvas(cw, TH);
     st.getContext('2d')!.drawImage(c, 0, k * TH, cw, TH, 0, 0, cw, TH);
     strips.set(id, st);
   });

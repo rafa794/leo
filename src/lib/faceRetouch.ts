@@ -18,7 +18,7 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { fetchModel, hasModel, type Progress } from './modelCache';
 import { dropWarpGL, Liquify, releaseWarpGL, sourceSize, warpPixels } from './liquify';
-import { applyMakeup, applyMakeupSteps, runSteps, forgetMakeupMemos, hasMakeup, type MakeupParams } from './makeup';
+import { applyMakeupSteps, runSteps, forgetMakeupMemos, hasMakeup, type MakeupParams } from './makeup';
 import { dropMakeupGL, releaseMakeupGL } from './makeupGL';
 import type { SkinHint } from './faceArt';
 import {
@@ -58,6 +58,8 @@ import {
   type Vec,
 } from './faceMesh';
 import { onToolRelease } from './toolMemory';
+import { copyCanvas, newCanvas } from './canvas';
+import { clamp01, smoothstep } from './util';
 
 export type { Face } from './faceMesh';
 export { scaleFace } from './faceMesh';
@@ -65,7 +67,7 @@ export { scaleFace } from './faceMesh';
 // ───────────────────────────── detection ─────────────────────────────
 
 /** Pinned (versioned) model path: the cached copy is keyed by this URL. */
-export const FACE_MODEL_URL =
+const FACE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 export const isFaceModelCached = () => hasModel(FACE_MODEL_URL);
 
@@ -114,7 +116,7 @@ async function createLandmarker(onProgress?: Progress, forceCPU = false) {
 }
 
 /** Downloads (once) and starts the face detector. onProgress gets the model download bytes. */
-export function loadFaceDetector(onProgress?: Progress) {
+function loadFaceDetector(onProgress?: Progress) {
   if (!landmarker) {
     landmarker = createLandmarker(onProgress);
     landmarker.catch(() => (landmarker = null));
@@ -126,9 +128,7 @@ type Img = HTMLCanvasElement | HTMLImageElement | ImageBitmap;
 
 /** Draws part of a picture (sx, sy, sw × sh) into a new canvas of dw × dh. */
 function crop(img: Img, sx: number, sy: number, sw: number, sh: number, dw: number, dh: number) {
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(dw));
-  c.height = Math.max(1, Math.round(dh));
+  const c = newCanvas(Math.max(1, Math.round(dw)), Math.max(1, Math.round(dh)));
   const ctx = c.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
@@ -283,16 +283,15 @@ export const RETOUCH_PRESET_AUTO: RetouchParams = {
   brows: 0.1,
 };
 
-export const DEFAULT_LIPS_COLOR = '#c25563';
-export const DEFAULT_BLUSH_COLOR = '#e8767c';
+const DEFAULT_BLUSH_COLOR = '#e8767c';
 
 const GEOMETRY = ['slimFace', 'chin', 'forehead', 'eyes', 'nose', 'mouth', 'smile', 'doubleChin', 'head', 'faceSize', 'faceWidth', 'cheekbones', 'temples', 'jaw', 'browHeight', 'browTilt', 'browDistance', 'eyeDistance', 'eyeHeight', 'eyeTilt', 'noseSize', 'noseLength', 'noseBridge', 'noseTip', 'lipThick', 'lipWidth', 'lipHeight'] as const;
 const COLOUR = ['smooth', 'wrinkles', 'darkCircles', 'whiten', 'brighten', 'blush', 'brows', 'acne'] as const;
 const v = (p: RetouchParams, k: keyof RetouchParams, lo = 0) => Math.max(lo, Math.min(1, Number(p[k]) || 0));
-export const hasGeometry = (p: RetouchParams) => GEOMETRY.some((k) => v(p, k, -1) !== 0);
-export const hasColour = (p: RetouchParams) => COLOUR.some((k) => v(p, k, -1) !== 0);
+const hasGeometry = (p: RetouchParams) => GEOMETRY.some((k) => v(p, k, -1) !== 0);
+const hasColour = (p: RetouchParams) => COLOUR.some((k) => v(p, k, -1) !== 0);
 
-export function hexToRgb(hex: string | undefined, fallback: string): [number, number, number] {
+function hexToRgb(hex: string | undefined, fallback: string): [number, number, number] {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '') ?? /^#?([0-9a-f]{6})$/i.exec(fallback)!;
   const n = parseInt(m[1], 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
@@ -304,7 +303,7 @@ export function hexToRgb(hex: string | undefined, fallback: string): [number, nu
  * Feathered masks for all faces, in the faces' own picture pixels (so any render size can use them).
  * a = skin, lips, teeth, under-eyes; b = wrinkle zones, blush, brows, face size (√(face width / picture width)).
  */
-export interface FaceMasks {
+interface FaceMasks {
   x0: number;
   y0: number;
   s: number;
@@ -322,7 +321,7 @@ export interface FaceMasks {
 const maskCache = new WeakMap<readonly Face[], FaceMasks>();
 
 /** Polygon of the band under an eye: from just under the lower lid down to the top of the cheek. */
-export function underEyeBand(f: Face, lid: readonly number[], fr: FaceFrame, top: number, bottom: number): number[] {
+function underEyeBand(f: Face, lid: readonly number[], fr: FaceFrame, top: number, bottom: number): number[] {
   const pts = lid.map((i) => pt(f, i));
   const ew = dist(pts[0], pts[pts.length - 1]);
   const c = lerp(pts[0], pts[pts.length - 1], 0.5);
@@ -336,7 +335,7 @@ export function underEyeBand(f: Face, lid: readonly number[], fr: FaceFrame, top
 }
 
 /** Cheek centre for blush: under the eye, a bit more than halfway down to the mouth corner, slightly outwards. */
-export function cheekCenter(f: Face, fr: FaceFrame, side: 'right' | 'left'): Vec {
+function cheekCenter(f: Face, fr: FaceFrame, side: 'right' | 'left'): Vec {
   const e = pt(f, side === 'right' ? LM.rightEyeBottom : LM.leftEyeBottom);
   const m = pt(f, side === 'right' ? LM.mouthRight : LM.mouthLeft);
   const along = ((m.x - e.x) * fr.down.x + (m.y - e.y) * fr.down.y) * 0.5;
@@ -659,11 +658,6 @@ function setLum(c: number[], l: number, o: number[]) {
   o[1] = g;
   o[2] = b;
 }
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 interface Shade {
   smooth: number;
@@ -750,7 +744,7 @@ export function shadePixel(col: number[], a: number[], b: number[], base: number
 }
 
 /** Width of the smoothing copy relative to the output: the widest face becomes ~320 px (never upscaled). */
-export const smallScaleFor = (maxFace: number, outW: number) => Math.min(1, 320 / Math.max(1, maxFace * outW));
+const smallScaleFor = (maxFace: number, outW: number) => Math.min(1, 320 / Math.max(1, maxFace * outW));
 
 // ───────────────────────────── CPU path ─────────────────────────────
 
@@ -1168,9 +1162,7 @@ function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): H
   const kx = w / masks.picW, ky = h / masks.picH;
   const rx = Math.max(0, Math.floor(masks.x0 * kx) - 2), ry = Math.max(0, Math.floor(masks.y0 * ky) - 2);
   const rw = Math.min(w, Math.ceil((masks.x0 + masks.w / masks.s) * kx) + 2) - rx, rh = Math.min(h, Math.ceil((masks.y0 + masks.h / masks.s) * ky) + 2) - ry;
-  const out = document.createElement('canvas');
-  out.width = w;
-  out.height = h;
+  const out = newCanvas(w, h);
   const octx = out.getContext('2d', { willReadFrequently: true })!;
   octx.drawImage(src, 0, 0);
   if (rw <= 0 || rh <= 0) return out;
@@ -1197,9 +1189,7 @@ function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): H
 
 function colourCPU(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement {
   const w = src.width, h = src.height;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  const c = newCanvas(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(src, 0, 0);
   const img = ctx.getImageData(0, 0, w, h);
@@ -1283,7 +1273,7 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
   // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
   if (!lean && faces.length && hasMakeup(p)) {
     // once: no `pixSrc` (its memos are two more face-size copies, useless for a one-off save)
-    const made = yield* applyMakeupSteps(copyCanvas(pic), faces, p, hint, src, once ? undefined : pic);
+    const made = yield* applyMakeupSteps(copyCanvas(pic, true), faces, p, hint, src, once ? undefined : pic);
     drop(pic);
     pic = made;
     if (once) {
@@ -1291,7 +1281,7 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
       forgetMakeupMemos();
     }
   }
-  if (noWarp) return pic === src ? copyCanvas(src) : pic;
+  if (noWarp) return pic === src ? copyCanvas(src, true) : pic;
   // the output is only allocated now: one full-size buffer less during the steps above
   const o = out ?? document.createElement('canvas');
   if (o.width !== w) o.width = w;
@@ -1301,7 +1291,7 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
   if (field && !field.isIdentity()) {
     if (retouchDebug.forceCPU) {
       // warp on the CPU too
-      const sc = pic === src ? copyCanvas(src) : pic;
+      const sc = pic === src ? copyCanvas(src, true) : pic;
       const sctx = sc.getContext('2d', { willReadFrequently: true })!;
       const sd = sctx.getImageData(0, 0, w, h);
       drop(sc);
@@ -1377,9 +1367,7 @@ function* bakeRetouchSteps(full: HTMLCanvasElement, faces: Face[], p: RetouchPar
     });
     const field = geometryField(cf, p, cw, ch);
     if (field && !field.isIdentity() && !stillAtEdges(field, [x0 > 0, y0 > 0, x1 < W, y1 < H])) continue;
-    const crop = document.createElement('canvas');
-    crop.width = cw;
-    crop.height = ch;
+    const crop = newCanvas(cw, ch);
     crop.getContext('2d', { willReadFrequently: true })!.drawImage(full, x0, y0, cw, ch, 0, 0, cw, ch);
     // the painted strokes in the crop's own fractions
     const cp: RetouchParams = paint.length
@@ -1388,9 +1376,7 @@ function* bakeRetouchSteps(full: HTMLCanvasElement, faces: Face[], p: RetouchPar
     const res = yield* renderRetouchSteps(crop, cf, cp, undefined, hintFor({ x: x0 / W, y: y0 / H, w: cw / W, h: ch / H }), 0, true);
     yield;
     crop.width = crop.height = 0;
-    const out = document.createElement('canvas');
-    out.width = W;
-    out.height = H;
+    const out = newCanvas(W, H);
     const ctx = out.getContext('2d')!;
     ctx.drawImage(full, 0, 0);
     ctx.drawImage(res, x0, y0);
@@ -1430,20 +1416,11 @@ function releaseColourGL() {
  * Frees what the preview may hold before a full-size pass: the GPU textures of the colour / makeup / warp passes and
  * the makeup's cached maps (they are rebuilt on the next preview frame if the tool stays open).
  */
-export function releaseRetouchMemory() {
+function releaseRetouchMemory() {
   releaseColourGL();
   releaseMakeupGL();
   releaseWarpGL();
   forgetMakeupMemos();
-}
-
-function copyCanvas(src: HTMLCanvasElement) {
-  const c = document.createElement('canvas');
-  c.width = src.width;
-  c.height = src.height;
-  // CPU-backed: the makeup passes read it back many times (on Android a GPU canvas makes every getImageData a slow readback)
-  c.getContext('2d', { willReadFrequently: true })!.drawImage(src, 0, 0);
-  return c;
 }
 
 // a closed tool: the preview's GPU textures and makeup maps (rebuilt on next use)
@@ -1531,9 +1508,7 @@ function* smallChangeSteps(src: HTMLCanvasElement, maxPx: number, run: SmallRun,
   const W = src.width, H = src.height;
   const k = Math.sqrt(maxPx / (W * H));
   const sw = Math.max(1, Math.round(W * k)), sh = Math.max(1, Math.round(H * k));
-  const small = document.createElement('canvas');
-  small.width = sw;
-  small.height = sh;
+  const small = newCanvas(sw, sh);
   const sx = small.getContext('2d', { willReadFrequently: true })!;
   sx.imageSmoothingQuality = 'high';
   sx.drawImage(src, 0, 0, sw, sh);

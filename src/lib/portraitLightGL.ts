@@ -3,7 +3,7 @@
  * moves (the CPU loop was ~8 redraws/s on a Galaxy S22). Returns false when it can't run (no WebGL2, too big, more
  * than 4 faces…): the caller then does the CPU loop, which stays the reference.
  */
-export interface LightFace {
+interface LightFace {
   cx: number;
   cy: number;
   r: number;
@@ -20,7 +20,7 @@ export interface Map1 {
   w: number;
   h: number;
 }
-export interface LightInputs {
+interface LightInputs {
   flash: number;
   back: number;
   glow: number;

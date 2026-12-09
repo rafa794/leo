@@ -5,6 +5,8 @@ import { importFile } from './media';
 import { mb } from './modelCache';
 import { sourceFrame } from './objectRemoval';
 import { onToolRelease } from './toolMemory';
+import { canvasBlob, newCanvas } from './canvas';
+import { sleep } from './util';
 
 /**
  * "Mejorar calidad" / "Ampliar con IA" for photos (×2 / ×4): Real-ESRGAN general v3 (xinntao, BSD-3-Clause) run on
@@ -17,13 +19,13 @@ import { onToolRelease } from './toolMemory';
  */
 
 /** realesr-general-x4v3 (official weights, byte-identical) exported to ONNX, fp32, 4.9 MB, pinned to a commit. */
-export const UPSCALE_MODEL_URL =
+const UPSCALE_MODEL_URL =
   'https://huggingface.co/vlad-grig/realesr-general-x4v3-onnx/resolve/0e95d93e454cf6b5de9bdf5a1c9e7ec340d38231/onnx/model.onnx';
 
 /** What the model does by itself. */
 const MODEL_SCALE = 4;
 export const TILE = 256;
-export const TILE_PAD = 24;
+const TILE_PAD = 24;
 /** Biggest result: long side and pixel count (a 40 MP canvas is 160 MB of RGBA). */
 export const MAX_SIDE = 8192;
 export const MAX_PIXELS = 40e6;
@@ -128,12 +130,6 @@ function call(msg: Record<string, unknown>, signal?: AbortSignal, progress?: (l:
 
 /* ---------------- canvas work ---------------- */
 
-const canvas = (w: number, h: number) => {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-};
 
 /** True when some pixel isn't fully opaque (read in strips, so a big photo isn't copied whole). */
 function hasAlpha(c: HTMLCanvasElement) {
@@ -150,7 +146,7 @@ function hasAlpha(c: HTMLCanvasElement) {
  * this, a dark halo of the "invisible" black pixels appears along the edges once the alpha is put back).
  */
 function bleed(src: HTMLCanvasElement) {
-  const c = canvas(src.width, src.height);
+  const c = newCanvas(src.width, src.height);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   for (const r of [24, 8, 2]) {
     ctx.filter = `blur(${r}px)`;
@@ -165,7 +161,7 @@ function bleed(src: HTMLCanvasElement) {
  * Enlarges a picture with the AI model. `factor` 2 or 4 (lowered if the result would be bigger than 8192 px /
  * 40 MP). Progress: 0..1 with a label ("Descargando modelo… 3 / 5 MB", "Mejorando calidad… 40 %").
  */
-export async function upscaleCanvas(
+async function upscaleCanvas(
   src: HTMLCanvasElement | ImageBitmap,
   factor: 2 | 4,
   opts: { onProgress?: (p: number, label: string) => void; signal?: AbortSignal; budgetMs?: number; tile?: number; pad?: number } = {},
@@ -177,7 +173,7 @@ export async function upscaleCanvas(
   let source: HTMLCanvasElement;
   if (src instanceof HTMLCanvasElement) source = src;
   else {
-    source = canvas(w, h);
+    source = newCanvas(w, h);
     source.getContext('2d')!.drawImage(src, 0, 0);
   }
   const alpha = hasAlpha(source);
@@ -186,7 +182,7 @@ export async function upscaleCanvas(
 
   const size = upscaleSize(w, h, factor, MAX_SIDE, maxPixels());
   const s = size.scale;
-  const out = canvas(size.width, size.height);
+  const out = newCanvas(size.width, size.height);
   const octx = out.getContext('2d')!;
   octx.imageSmoothingEnabled = true;
   octx.imageSmoothingQuality = 'high';
@@ -196,7 +192,7 @@ export async function upscaleCanvas(
 
   // bigger tiles waste less on their overlapping borders (24 px of 256 = 41 % extra work; 12 of 400 = 12 %)
   const tiles = tileGrid(w, h, opts.tile ?? TILE, opts.pad ?? TILE_PAD);
-  const tmp = canvas(1, 1);
+  const tmp = newCanvas(1, 1);
   const tctx = tmp.getContext('2d')!;
   onProgress?.(0, 'Mejorando calidad… 0 %');
   const times: number[] = [];
@@ -241,7 +237,7 @@ export async function upscaleCanvas(
 }
 
 /** Thrown by upscaleCanvas when the job would take longer than its budget: `k` = how much to shrink the picture. */
-export class TooSlow extends Error {
+class TooSlow extends Error {
   constructor(public k: number) {
     super('too slow');
   }
@@ -249,7 +245,7 @@ export class TooSlow extends Error {
 
 /* ---------------- jobs (bottom-right card) ---------------- */
 
-export interface UpscaleJob {
+interface UpscaleJob {
   clipId: string;
   /** phone "Mejorar": shown over the picture (AiLoader), not in the background card */
   quiet?: boolean;
@@ -275,7 +271,7 @@ const find = (id: string) => useEditor.getState().clips.find((c) => c.id === id)
  * switches the clip to it (one undo step). Keeps transparency (PNG) when the photo has it, JPEG 0.95 otherwise.
  */
 /** Long side of the copy the quick "Mejorar" works on: the model makes it ×4, so big photos cost far fewer tiles. */
-export const QUICK_INPUT = 1280;
+const QUICK_INPUT = 1280;
 
 export async function upscalePhotoClip(clipId: string, factor: 2 | 4, quick = false) {
   const st0 = useEditor.getState();
@@ -294,9 +290,7 @@ export async function upscalePhotoClip(clipId: string, factor: 2 | 4, quick = fa
     const shrink = (c: HTMLCanvasElement, long: number) => {
       if (Math.max(c.width, c.height) <= long) return c;
       const k = long / Math.max(c.width, c.height);
-      const small = document.createElement('canvas');
-      small.width = Math.round(c.width * k);
-      small.height = Math.round(c.height * k);
+      const small = newCanvas(Math.round(c.width * k), Math.round(c.height * k));
       const g = small.getContext('2d')!;
       g.imageSmoothingQuality = 'high';
       g.drawImage(c, 0, 0, small.width, small.height);
@@ -330,7 +324,7 @@ export async function upscalePhotoClip(clipId: string, factor: 2 | 4, quick = fa
     emit();
     const png = hasAlpha(src);
     const type = png ? 'image/png' : 'image/jpeg';
-    const blob = await new Promise<Blob | null>((r) => out.toBlob(r, type, 0.95));
+    const blob = await canvasBlob(out, type, 0.95);
     if (!blob) throw new Error('La imagen es demasiado grande para este dispositivo');
     const name = `${media.name.replace(/\.[^.]+$/, '')} (mejorada ×${factor}).${png ? 'png' : 'jpg'}`;
     const item = await importFile(new File([blob], name, { type }));
@@ -369,7 +363,7 @@ export async function quickEnhanceClip(clipId: string) {
   const step = async (p: number) => {
     job.progress = p;
     emit();
-    await new Promise((r) => setTimeout(r, 0));
+    await sleep(0);
   };
   try {
     const src = await sourceFrame(clip, media, st0.time);
@@ -382,7 +376,7 @@ export async function quickEnhanceClip(clipId: string) {
     const oh = Math.round(h * k);
     await step(0.2);
     const { upscalePass } = await import('./upscale');
-    const out = canvas(ow, oh);
+    const out = newCanvas(ow, oh);
     const octx = out.getContext('2d', { willReadFrequently: true })!;
     const sharp = upscalePass.run(src, 0, 0, w, h, ow, oh);
     if (sharp) octx.drawImage(sharp, 0, 0);
@@ -392,11 +386,11 @@ export async function quickEnhanceClip(clipId: string) {
     }
     await step(0.5);
     // clarity: the picture minus a soft copy of itself, a little; then a gentle levels stretch
-    const soft = canvas(Math.max(8, Math.round(ow / 6)), Math.max(8, Math.round(oh / 6)));
+    const soft = newCanvas(Math.max(8, Math.round(ow / 6)), Math.max(8, Math.round(oh / 6)));
     const sctx = soft.getContext('2d', { willReadFrequently: true })!;
     sctx.filter = 'blur(2px)';
     sctx.drawImage(out, 0, 0, soft.width, soft.height);
-    const big = canvas(ow, oh);
+    const big = newCanvas(ow, oh);
     const bctx = big.getContext('2d', { willReadFrequently: true })!;
     bctx.imageSmoothingQuality = 'high';
     bctx.drawImage(soft, 0, 0, ow, oh);
@@ -428,7 +422,7 @@ export async function quickEnhanceClip(clipId: string) {
     await step(0.85);
     const png = hasAlpha(src);
     const type = png ? 'image/png' : 'image/jpeg';
-    const blob = await new Promise<Blob | null>((r) => out.toBlob(r, type, 0.95));
+    const blob = await canvasBlob(out, type, 0.95);
     if (!blob) throw new Error('La imagen es demasiado grande para este dispositivo');
     const item = await importFile(new File([blob], `${media.name.replace(/\.[^.]+$/, '')} (mejorada).${png ? 'png' : 'jpg'}`, { type }));
     item.generated = true;

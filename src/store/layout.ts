@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /** Size and visibility of the editor panels. Remembered between sessions. */
-export interface LayoutState {
+interface LayoutState {
   leftW: number; // width of the left panel content (without the 64 px tab rail)
   rightW: number;
   timelineH: number;
@@ -14,7 +14,7 @@ export interface LayoutState {
 
 export type LeftTab = 'media' | 'audio' | 'text' | 'stickers' | 'captions' | 'transitions';
 /** On narrow screens (phones, small windows) panels open as sheets from the bottom. */
-export const COMPACT_QUERY = '(max-width: 820px)';
+const COMPACT_QUERY = '(max-width: 820px)';
 
 export const RAIL_W = 64;
 export const LEFT_MIN = 220;

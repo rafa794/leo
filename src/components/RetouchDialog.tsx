@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useToolSteps } from '../lib/leaveTool';
 import {
-  ArrowUpDown, Check, ChevronDown, ChevronUp, ChevronsUp, Circle, CircleDot, Diamond, Droplet, Expand, Eye, Lightbulb, Maximize2, Minimize2, MoveHorizontal, MoveVertical,
+  ArrowUpDown, ChevronDown, ChevronUp, ChevronsUp, Circle, CircleDot, Diamond, Droplet, Expand, Eye, Lightbulb, Maximize2, Minimize2, MoveHorizontal, MoveVertical,
   RotateCw, ScanFace, Shrink, Smile, Sparkle, Sparkles, Sun, Triangle, UserRound, Users, Waves, WandSparkles, Zap, type LucideIcon,
   Brush, Feather, Gem, Hand, Palette, PenLine, ScanEye, SunMedium,
 } from 'lucide-react';
@@ -21,12 +21,14 @@ import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
 import { replacePicture, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, renderRetouchAsync, detectFaces, isFaceModelCached, releaseRetouchMemory, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
 import { portraitMasks } from '../ai/segmenter';
 import { useToolMemory } from '../lib/toolMemory';
 import { onToolRelease, releaseToolMemory } from '../lib/toolMemory';
+import { copyCanvas, newCanvas } from '../lib/canvas';
+import { sleep } from '../lib/util';
 
 /** ms per pixel of the last full-size save (Retrato / Maquillaje), to move the loader's percentage; ~0.3 µs/px on a Galaxy S22 */
 function saveRate(set?: number): number {
@@ -64,7 +66,7 @@ let wanted = false; // Retrato / Maquillaje is waiting for the faces: no more st
 // a tool sheet open (Filtros, Ajustar…) counts as busy too: its own tiles / redraws come first
 const quietUntil = () => (wanted ? 0 : document.querySelector('.m-sheet') ? performance.now() + 150 : lastInput + 2000);
 const whenQuiet = async () => {
-  while (performance.now() < quietUntil()) await new Promise((r) => setTimeout(r, 150));
+  while (performance.now() < quietUntil()) await sleep(150);
 };
 const faceKey = (clip: MediaClip, media: { id: string }) => `${clip.id}|${media.id}`;
 export async function prefetchFaces(clipId: string) {
@@ -85,9 +87,7 @@ export async function prefetchFaces(clipId: string) {
       // one face: her look tiles too (same canvas size and keys as the dialog), so Maquillaje opens with them
       if (faces.length !== 1) return;
       const sc = Math.min(1, 1280 / Math.max(full.width, full.height));
-      const small = document.createElement('canvas');
-      small.width = Math.round(full.width * sc);
-      small.height = Math.round(full.height * sc);
+      const small = newCanvas(Math.round(full.width * sc), Math.round(full.height * sc));
       const sctx = small.getContext('2d', { willReadFrequently: true })!;
       sctx.imageSmoothingQuality = 'high';
       sctx.drawImage(full, 0, 0, small.width, small.height);
@@ -95,9 +95,7 @@ export async function prefetchFaces(clipId: string) {
         await whenQuiet();
         // and the makeup's photo-only data (masks, skin / lips / lash maps) at the dialog's two preview sizes: those
         // caches are keyed by region + face + pixels, so the dialog's first frames find them ready
-        const half = document.createElement('canvas');
-        half.width = Math.round(small.width / 2);
-        half.height = Math.round(small.height / 2);
+        const half = newCanvas(Math.round(small.width / 2), Math.round(small.height / 2));
         half.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, half.width, half.height);
         renderRetouch(half, oneFace(faces[0]), WARM_ALL);
         await tick();
@@ -116,7 +114,7 @@ const oneFace = (f: Face) => {
   if (!l) faceLists.set(f, (l = [f]));
   return l;
 };
-const tick = () => new Promise((r) => setTimeout(r, 0));
+const tick = () => sleep(0);
 /**
  * Style / look tiles, one by one, without stealing frames from the finger (phones): it waits while the photo is being
  * edited (`busyUntil`), takes tiles already made for the same face from `cache`, and shows new ones in batches
@@ -173,7 +171,7 @@ async function renderTiles(jobs: { key: string; cache: string; make: () => strin
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   let last = performance.now();
   for (const j of todo) {
-    while (alive() && performance.now() < busyUntil()) await new Promise((r) => setTimeout(r, 80));
+    while (alive() && performance.now() < busyUntil()) await sleep(80);
     if (!alive()) return;
     if (cache.size > 600) (cache.forEach((u) => u.startsWith('blob:') && URL.revokeObjectURL(u)), cache.clear());
     const url = await j.make();
@@ -373,9 +371,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const t = window.setTimeout(() => {
       warmed.current = key;
       if (!halfRef.current || halfRef.current.src !== small) {
-        const c = document.createElement('canvas');
-        c.width = Math.round(small.width / 2);
-        c.height = Math.round(small.height / 2);
+        const c = newCanvas(Math.round(small.width / 2), Math.round(small.height / 2));
         c.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, c.width, c.height);
         halfRef.current = { src: small, c };
       }
@@ -432,9 +428,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         if (!alive) return;
         fullRef.current = full;
         const k = Math.min(1, 1280 / Math.max(full.width, full.height));
-        const small = document.createElement('canvas');
-        small.width = Math.round(full.width * k);
-        small.height = Math.round(full.height * k);
+        const small = newCanvas(Math.round(full.width * k), Math.round(full.height * k));
         const sctx = small.getContext('2d', { willReadFrequently: true })!;
         sctx.imageSmoothingQuality = 'high';
         sctx.drawImage(full, 0, 0, small.width, small.height);
@@ -502,9 +496,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // a single tap (a look, a colour) also answers at once from the quick copy; full quality follows
       if (!dragging && small.width * small.height < 400_000) return draw(small);
       if (!halfRef.current || halfRef.current.src !== small) {
-        const c = document.createElement('canvas');
-        c.width = Math.round(small.width / 2);
-        c.height = Math.round(small.height / 2);
+        const c = newCanvas(Math.round(small.width / 2), Math.round(small.height / 2));
         c.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, c.width, c.height);
         halfRef.current = { src: small, c };
       }
@@ -589,9 +581,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         y0 = (g.I.y + g.O.y) / 2 - ch * 0.58;
       }
       const TW = 240, TH = Math.round((TW * ch) / cw), k = TW / cw;
-      const crop = document.createElement('canvas');
-      crop.width = TW;
-      crop.height = TH;
+      const crop = newCanvas(TW, TH);
       const cctx = crop.getContext('2d', { willReadFrequently: true })!;
       cctx.imageSmoothingQuality = 'high';
       cctx.drawImage(small, x0, y0, cw, ch, 0, 0, TW, TH);
@@ -661,9 +651,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const cw = Math.max(b.w * 1.45, b.h * 1.3 * 0.8), ch = cw * 1.25;
       const x0 = b.x + b.w / 2 - cw / 2, y0 = b.y + b.h * 0.47 - ch / 2;
       const TW = Math.round(Math.min(1100, Math.max(560, cw))), TH = Math.round(TW * 1.25), k = TW / cw;
-      const crop = document.createElement('canvas');
-      crop.width = TW;
-      crop.height = TH;
+      const crop = newCanvas(TW, TH);
       const cctx = crop.getContext('2d', { willReadFrequently: true })!;
       cctx.imageSmoothingQuality = 'high';
       cctx.drawImage(src, x0, y0, cw, ch, 0, 0, TW, TH);
@@ -766,9 +754,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const hl = handLight();
     if (!hl) return null;
     const W = L.pic.width, H = L.pic.height;
-    const out = document.createElement('canvas');
-    out.width = W;
-    out.height = H;
+    const out = newCanvas(W, H);
     const ox = out.getContext('2d', { willReadFrequently: true })!;
     ox.drawImage(L.pic, 0, 0);
     const work = (padWork.current ??= document.createElement('canvas'));
@@ -921,7 +907,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     onClose();
     let out: HTMLCanvasElement = full;
     try {
-      await new Promise((r) => setTimeout(r, 120)); // the editor paints without Retrato first
+      await sleep(120); // the editor paints without Retrato first
       // full size, one go, as little memory as possible (several full-size copies at once made Android kill the
       // WebView on a 28 MP photo): the preview's caches go first, then only the faces' area is redone (bakeRetouch)
       releaseToolMemory(); // also the preview's GPU contexts, the prefetched photo and idle AI models
@@ -946,10 +932,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       if (hasLight(p0) && !light.used) {
         if (out === full) {
           // the photo itself is never changed: Luz on a copy
-          out = document.createElement('canvas');
-          out.width = full.width;
-          out.height = full.height;
-          out.getContext('2d', { willReadFrequently: true })!.drawImage(full, 0, 0);
+          out = copyCanvas(full, true);
         }
         out = out.width * out.height > 4_000_000 ? await addSmallChangeAsync(out, 3_900_000, lit, true) : lit(out); // in place
       }
@@ -1025,7 +1008,6 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       setLook={(id) => (remember(), applyLook(id, lookAmt || 70))}
     />
   );
-  const canApply = !!faces && (faces.length > 0 || hasLight(p)) && !busy;
   return (
     <Modal onClose={onClose} canClose={!busy} className={`erase-modal retouch-modal portrait ${compact ? 'portrait-float' : ''}`} testId="retouch" style={compact ? ({ '--dock': `${insets.bottom}px` } as CSSProperties) : undefined}>
       <ToolHead ref={headRef} onClose={() => void finish()} closeId="retouch-close" closeDisabled={busy} onUndo={undoStep} canUndo={hist.current.length > 0} onRedo={redoStep} canRedo={future.current.length > 0} title="Retrato">

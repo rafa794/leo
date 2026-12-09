@@ -104,7 +104,7 @@ export function initFileAccess() {
 
 /* ---------- bring missing videos back by themselves ---------- */
 
-export interface AutoRelink {
+interface AutoRelink {
   found: number;
   /** videos we can bring back with one click (the browser wants you to confirm) */
   needClick: number;

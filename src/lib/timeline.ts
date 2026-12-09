@@ -4,7 +4,7 @@ import { isMediaClip } from '../types';
 import { valueAt } from './keyframes';
 
 /** Volume envelope of one clip level, expressed in outer (timeline) time. */
-export interface Envelope {
+interface Envelope {
   start: number;
   end: number;
   volume: number;

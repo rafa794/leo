@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import GiftBow from './GiftBow';
-import { Ban, Brush, Eraser, GraduationCap, Hand, PenTool, Trash2, Undo2 } from 'lucide-react';
-import { PadCanvas, type FacePad } from './FaceStudio';
+import { Ban, Brush, Eraser, GraduationCap, Hand, Trash2, Undo2 } from 'lucide-react';
+import type { FacePad } from './FaceStudio';
 import type { StudioTool } from '../lib/faceArt';
 import CustomColours from './ColourPicker';
 import {
@@ -27,6 +27,7 @@ import {
 import type { RetouchParams } from '../lib/faceRetouch';
 import Range from './Range';
 import { colorName } from '../lib/colorNames';
+import { newCanvas } from '../lib/canvas';
 
 /** The products of the «Maquillaje» section, in the order makeup is put on. */
 export type MakeupItem =
@@ -34,7 +35,7 @@ export type MakeupItem =
   | 'lips' | 'lipLiner' | 'lenses' | 'shimmer' | 'browMakeup' | 'brows' | 'paint';
 
 /** The studio tool each product is painted with by hand («A mano» on its page). */
-export const ITEM_TOOL: Partial<Record<MakeupItem, StudioTool>> = {
+const ITEM_TOOL: Partial<Record<MakeupItem, StudioTool>> = {
   foundation: 'sponge', concealer: 'sponge', contour: 'angled', highlight: 'fan', blush: 'blush', shadow: 'shadow', liner: 'liquid',
   browMakeup: 'browPencil', lips: 'lipstick', lipLiner: 'lipLiner',
 };
@@ -52,7 +53,7 @@ const FOUNDATION = ['', '#f3d9c8', '#ecc8b0', '#e0b393', '#d4a17e', '#c48a65', '
 const CONTOUR = ['#b39a8c', '#a88b7a', '#9a7b6a', '#8f7468', '#8b6a58', '#7d5a4b', '#7a6158', '#6e4b3a', '#5c3d30', '#4a3128', '#3d2a22', '#b08a70'];
 // highlighters: champagne, pearl, gold, rose gold, pink, lilac, icy, peach, bronze, copper, opal, moonstone
 const HIGHLIGHT = ['#f7e7ce', '#fff8f0', '#ffd98a', '#f4c2b0', '#ffd1dc', '#e9d5ff', '#eaf4ff', '#ffd3b0', '#e0a96d', '#d98c5f', '#f0e6ff', '#e8e4dc'];
-export const BLUSH = ['#e8767c', '#f19a9a', '#f9a8d4', '#f472b6', '#fda4af', '#fb923c', '#fdba74', '#e11d48', '#c084fc', '#d97757', '#b9785f', '#ff8fab'];
+const BLUSH = ['#e8767c', '#f19a9a', '#f9a8d4', '#f472b6', '#fda4af', '#fb923c', '#fdba74', '#e11d48', '#c084fc', '#d97757', '#b9785f', '#ff8fab'];
 const SHADOW = [
   '#8b5e83', '#b08470', '#a57a64', '#7a4a3a', '#9a5a2a', '#c9a48f', '#e7a9a0', '#c45b8a', '#5b2a4a', '#6d28d9', '#3b5bdb', '#1e3a8a',
   '#0f766e', '#4d7c0f', '#b8860b', '#d4af37', '#3f3f46', '#111111',
@@ -60,7 +61,7 @@ const SHADOW = [
 const LINER = ['#141414', '#3b2416', '#5a3a2a', '#1e3a8a', '#2563eb', '#0ea5e9', '#0f766e', '#16a34a', '#7c3aed', '#db2777', '#dc2626', '#f59e0b', '#d4af37', '#ffffff'];
 const LASH = ['#121212', '#3b2416', '#1e3a8a', '#4c1d95'];
 /** Lipstick shades by family (like a brand's range): nudes, pinks, reds, berries / plums, corals, browns, bold. */
-export const LIP_FAMILIES: [string, string, string[]][] = [
+const LIP_FAMILIES: [string, string, string[]][] = [
   ['nude', 'Nude', ['#e3b5a4', '#d6a38c', '#c99383', '#c08a77', '#b8746a', '#a8705f', '#c98478', '#d4a08a', '#b98b82']],
   ['pink', 'Rosa', ['#f9a8d4', '#f4a6c0', '#f472b6', '#e8949a', '#f4a6a0', '#d9737a', '#e0356a', '#db2777', '#c25563', '#fb7185']],
   ['red', 'Rojo', ['#e11d48', '#dc2626', '#be123c', '#b0122f', '#9f1239', '#c81e3a', '#a3162b', '#7f1d1d']],
@@ -69,14 +70,14 @@ export const LIP_FAMILIES: [string, string, string[]][] = [
   ['brown', 'Marrón', ['#9a5a45', '#8e5a4a', '#7c2d12', '#9a3412', '#6e3b2a', '#5a2e22', '#a16207', '#b45309']],
   ['bold', 'Atrevidos', ['#111111', '#2a1a1f', '#6b21a8', '#4c1d95', '#1e3a8a', '#0f766e', '#7c3aed', '#9ca3af', '#c0c0c8']],
 ];
-export const LIPS = LIP_FAMILIES.flatMap(([, , c]) => c);
+const LIPS = LIP_FAMILIES.flatMap(([, , c]) => c);
 const LIP_LINER = ['', '#111111', '#2a1a1f', '#8b4a3c', '#6b2f2a', '#a0522d', '#5c1a1b', '#7a3b4a', '#9c5a5a', '#c27c6b', '#4a1c24', '#b0485a', '#d08a7a', '#3b1a14'];
 export const LIP_LINER_STYLES: [LipLinerStyle, string][] = [['defined', 'Perfilado'], ['overline', 'Por fuera'], ['ombre', 'Degradado'], ['korean', 'Coreano'], ['soft', 'Difuminado']];
 export const LENS = ['#4f86c6', '#6fa8dc', '#3d8b6d', '#7fb069', '#8a6a4a', '#b08850', '#9b7fc8', '#9aa5b1', '#c25b5b'];
 const SHIMMER = ['#fff4d6', '#ffd27a', '#e5e7eb', '#ffd1e8', '#e9d5ff', '#bfdbfe'];
 // brows: blonde, light / dark brown, black, grey, taupe, auburn
-export const BROW = ['#b8925a', '#8a6240', '#4a3020', '#1c1714', '#8a8580', '#6b5a4c', '#7a3b22'];
-export const BROW_STYLES: [BrowStyle, string][] = [
+const BROW = ['#b8925a', '#8a6240', '#4a3020', '#1c1714', '#8a8580', '#6b5a4c', '#7a3b22'];
+const BROW_STYLES: [BrowStyle, string][] = [
   ['natural', 'Natural'], ['arched', 'Arqueada'], ['straight', 'Recta'], ['thick', 'Gruesa'], ['thin', 'Fina'], ['laminated', 'Laminada'], ['soft', 'Degradada'], ['defined', 'Definida'],
 ];
 const PAINT = ['#c25563', '#9f1239', '#e8767c', '#f472b6', '#8b5e83', '#7a4a3a', '#d4af37', '#6d28d9', '#1e3a8a', '#0f766e', '#141414', '#ffffff'];
@@ -142,9 +143,7 @@ function EyeSwatch({ iris, thumb }: { iris: string; thumb?: string }) {
     const c = ref.current!;
     const W = (c.width = 128), H = (c.height = 128);
     const ctx = c.getContext('2d')!;
-    const big = document.createElement('canvas');
-    big.width = 300;
-    big.height = 170;
+    const big = newCanvas(300, 170);
     const bctx = big.getContext('2d')!;
     const g = templateEye(300, 170);
     drawTemplateEye(bctx, g, 300, 170, { iris });

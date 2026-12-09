@@ -54,6 +54,8 @@ import {
   type FaceTool,
   type MakeupParams,
 } from './makeup';
+import { newCanvas } from './canvas';
+import { clamp01, smoothstep } from './util';
 
 /** The selfie model's hair map for the picture being drawn (`rect` = the part of the photo this canvas shows, 0…1). */
 export interface SkinHint {
@@ -63,7 +65,7 @@ export interface SkinHint {
 
 // ───────────────────────────── face space ─────────────────────────────
 
-export interface FaceSpace {
+interface FaceSpace {
   to: (P: Vec) => [number, number];
   from: (a: number, b: number) => Vec;
   /** face width / height in pixels */
@@ -139,11 +141,6 @@ interface Pass {
   seed?: number;
 }
 
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
 const num = (x: unknown) => clamp01(Number(x) || 0);
 
 /** A line of varying width: a disc at every point, joined by quads. */
@@ -692,9 +689,7 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
         return c;
       }
     }
-    const c = document.createElement('canvas');
-    c.width = LW;
-    c.height = LH;
+    const c = newCanvas(LW, LH);
     if (memo) {
       c.getContext('2d', { willReadFrequently: true }); // a software canvas: read back for free
       if (pooled) used.push(c);
@@ -953,9 +948,7 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
   const d = id.data, full = memo ? memo.d! : d; // `full`: the whole picture, for the maps
   const read = (c: HTMLCanvasElement) => {
     if (memo && c.width === bw && c.height === bh) return c.getContext('2d')!.getImageData(rx, ry, rw, rh).data;
-    const t = document.createElement('canvas');
-    t.width = bw;
-    t.height = bh;
+    const t = newCanvas(bw, bh);
     const x = t.getContext('2d', { willReadFrequently: true })!;
     x.imageSmoothingQuality = 'high';
     x.drawImage(c, 0, 0, bw, bh);
@@ -1119,7 +1112,7 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
 // … 1 at the chin): a rounded head, the nose ridge rising to its tip, cheekbones, eye sockets, lips and chin. Its
 // normals light the products like the photo is lit, so a stroke across the nose bends over it instead of lying flat.
 const g2 = (x: number, y: number, sx: number, sy: number) => Math.exp(-(x * x) / (sx * sx) - (y * y) / (sy * sy));
-export function faceDepth(a: number, b: number) {
+function faceDepth(a: number, b: number) {
   const A = Math.abs(a);
   let z = 0.55 * Math.sqrt(Math.max(0, 1 - 0.85 * a * a)) - 0.12 * Math.max(0, b - 0.75) ** 2; // head, jaw falling away
   const ridge = smoothstep(-0.05, 0.45, b) * (1 - smoothstep(0.45, 0.56, b));
@@ -1136,7 +1129,7 @@ export function faceDepth(a: number, b: number) {
   return z;
 }
 /** The face's normal at (a, b), in face widths (a unit = half a width, b unit ≈ 0.8 widths), z towards the camera. */
-export function faceNormal(a: number, b: number, out: number[]) {
+function faceNormal(a: number, b: number, out: number[]) {
   const e = 0.02;
   const dx = ((faceDepth(a + e, b) - faceDepth(a - e, b)) / (2 * e)) * 2; // per face width
   const dy = (faceDepth(a, b + e) - faceDepth(a, b - e)) / (2 * e) / 0.8;
@@ -1262,10 +1255,10 @@ export function zonePaths(f: Face, z: Zone): Vec[][] {
 
 // ───────────────────────────── face art in looks (paint, splatter, gems) ─────────────────────────────
 
-export type ArtTool = 'paint' | 'splatter' | 'gems';
+type ArtTool = 'paint' | 'splatter' | 'gems';
 /** One piece of a look's face art: a tool, its colour(s) and where it goes on HER face (polylines in the face's
  *  pixels, both sides). The same strokes are drawn by the look and painted by the tutorial's «Hazlo por mí». */
-export interface ArtPart {
+interface ArtPart {
   tool: ArtTool;
   c: string;
   /** brush width in face widths */

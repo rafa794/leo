@@ -38,7 +38,7 @@ let weights: {
   d: Float32Array;
 }[] = []; // the 2 sizes in use (drag / rest)
 /** Forgets them (a closed tool: up to 2 × 16 MB). */
-export function forgetLightWeights() {
+function forgetLightWeights() {
   weights = [];
   softCache = null;
   dropLightGL();

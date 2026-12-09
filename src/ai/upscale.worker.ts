@@ -24,7 +24,7 @@ function load(url: string, id: number) {
   return session;
 }
 
-export type UpscaleRequest =
+type UpscaleRequest =
   | { id: number; url: string; load: true }
   | { id: number; url: string; width: number; height: number; rgba: Uint8ClampedArray };
 

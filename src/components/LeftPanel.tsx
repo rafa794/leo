@@ -17,8 +17,6 @@ const TABS = [
   { id: 'transitions', label: 'Transiciones', icon: Blend },
 ] as const;
 
-export const LEFT_TABS = TABS;
-
 /** what a photo can use: pictures to put on it, texts, stickers (no audio, captions or transitions) */
 const PHOTO_TABS = new Set(['media', 'text', 'stickers']);
 

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { EncodedPacketSink } from 'mediabunny';
 import { useEditor } from '../store/editor';
 import { openInput } from './media';
+import { sleep } from './util';
 
 /**
  * How much this device can take, measured on itself (Configuración → Calidad de la vista previa → Automática).
@@ -15,7 +16,7 @@ import { openInput } from './media';
  * Computers always use full resolution.
  */
 
-export type Tier = 'high' | 'medium' | 'low';
+type Tier = 'high' | 'medium' | 'low';
 type SizeClass = 'hd' | 'qhd' | 'uhd'; // ≤1080p, ≤1440p, bigger
 
 interface Measure {
@@ -67,11 +68,11 @@ async function measureFile(file: File): Promise<number> {
     let p = (await packets.getKeyPacket(Math.min(1, (await track.computeDuration()) / 2))) ?? (await packets.getFirstPacket());
     const t0 = performance.now();
     for (let i = 0; i < 60 && p; i++) {
-      while (dec.decodeQueueSize > 6) await new Promise((r) => setTimeout(r, 1));
+      while (dec.decodeQueueSize > 6) await sleep(1);
       dec.decode(p.toEncodedVideoChunk());
       p = await packets.getNextPacket(p);
     }
-    await Promise.race([dec.flush(), new Promise((r) => setTimeout(r, 8000))]);
+    await Promise.race([dec.flush(), sleep(8000)]);
     const secs = (performance.now() - t0) / 1000;
     return out / Math.max(0.05, secs);
   } finally {
@@ -96,7 +97,7 @@ export function ensureMeasured(file: File, width: number, height: number): Promi
       for (let i = 0; i < 60; i++) {
         const s = useEditor.getState();
         if (!s.playing && !scrubbingNow) break;
-        await new Promise((r) => setTimeout(r, 500));
+        await sleep(500);
       }
       const fps = await measureFile(file).catch(() => 0);
       if (!fps) return;

@@ -47,6 +47,8 @@ import {
 } from './faceMesh';
 import { drawFaceArtSteps, type SkinHint } from './faceArt';
 import { makeupPixelsGL } from './makeupGL';
+import { newCanvas } from './canvas';
+import { clamp01, smoothstep } from './util';
 
 // ───────────────────────────── settings ─────────────────────────────
 
@@ -57,7 +59,7 @@ export type LipFinish = 'matte' | 'satin' | 'gloss';
 export type LipLinerStyle = 'defined' | 'overline' | 'ombre' | 'korean' | 'soft';
 
 /** A stroke painted by hand on the photo: points 0…1 of the picture, radius as a fraction of its width. */
-export interface PaintStroke {
+interface PaintStroke {
   c: string;
   r: number;
   o: number;
@@ -65,7 +67,7 @@ export interface PaintStroke {
   /** eraser: brings back the picture without makeup */
   e?: boolean;
 }
-export type EyeArtKind = 'liquid' | 'pencil' | 'smoky' | 'gel' | 'glitter' | 'smudge' | 'erase';
+type EyeArtKind = 'liquid' | 'pencil' | 'smoky' | 'gel' | 'glitter' | 'smudge' | 'erase';
 /** «Dibujar labios» products (drawn by the same engine as the liner): lipstick, liquid matte, gloss, lip pencil,
  *  tint (soft stain), glitter, smudge, eraser */
 export type LipArtKind = 'lipstick' | 'matte' | 'gloss' | 'liner' | 'tint' | 'glitter' | 'smudge' | 'erase';
@@ -94,7 +96,7 @@ export interface LipStroke {
   k?: 'fill' | 'line' | LipArtKind;
   ws?: number[];
 }
-export const isLipArt = (s: LipStroke) => !!s.k && s.k !== 'fill' && s.k !== 'line';
+const isLipArt = (s: LipStroke) => !!s.k && s.k !== 'fill' && s.k !== 'line';
 
 /** The full-face studio's face tools (`lib/faceArt.ts`): sponge (base / concealer), round blush brush, angled brush
  *  (contour), fan brush (highlighter), eyeshadow brush, brow pencil (hair by hair), brow pomade (soft fill), finger
@@ -184,7 +186,7 @@ export interface MakeupParams {
   brows?: number;
 }
 
-export const MAKEUP_DEFAULTS = {
+const MAKEUP_DEFAULTS = {
   contourColor: '#7d5a4b',
   highlightColor: '#fff0d9',
   shadowColor: '#8b5e83',
@@ -214,11 +216,6 @@ export function rgbOf(hex: string | undefined, fallback: string): [number, numbe
 // ───────────────────────────── colour maths (pure, unit-tested) ─────────────────────────────
 
 export const lum = (c: ArrayLike<number>) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
 /** The colour c with lightness l (hue / saturation kept as far as the gamut allows), into o. */
 export function setLum(c: ArrayLike<number>, l: number, o: number[]) {
   const d = l - lum(c);
@@ -426,7 +423,7 @@ export function eyeSpace(g: EyeGeo, P: Vec): [number, number] {
 }
 
 /** The mouth's frame: its middle, the corner-to-corner axis and the mouth width (for the drawn lips). */
-export function mouthFrame(f: Face) {
+function mouthFrame(f: Face) {
   const a = pt(f, LM.mouthRight), b = pt(f, LM.mouthLeft);
   const mw = Math.max(1e-3, Math.hypot(b.x - a.x, b.y - a.y));
   const ax = { x: (b.x - a.x) / mw, y: (b.y - a.y) / mw };
@@ -957,7 +954,7 @@ const hash = (x: number, y: number) => {
 type PixelMemo = { lr?: Float32Array; lg?: Float32Array; lb?: Float32Array; skinMean?: number[]; light?: [number, number, number]; skinMap?: Float32Array; minL?: Float32Array };
 const pixelMemo = new Map<string, PixelMemo>();
 /** Forces the CPU makeup pass (tests / GPU comparisons). */
-export const makeupDebug = { forceCPU: false };
+const makeupDebug = { forceCPU: false };
 const upMemo = new WeakMap<Raster, Map<string, Float32Array>>();
 /** Drops the cached masks and photo maps (after a full-size pass they can weigh hundreds of MB). */
 export function forgetMakeupMemos() {
@@ -984,7 +981,7 @@ export function runSteps<T>(g: Generator<void, T>): T {
  * makeupFacePixels in steps: it yields between its maps and every few rows of the pixel loop, so a full-size save can
  * pause (one 4.8 s freeze on a Galaxy S22 with every product on, Dec 2026). Same pixels as the sync form.
  */
-export function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [number, number, number], ref?: Uint8ClampedArray): Generator<void, { fm: FaceMakeup; light: [number, number, number]; skin: number[] }> {
+function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [number, number, number], ref?: Uint8ClampedArray): Generator<void, { fm: FaceMakeup; light: [number, number, number]; skin: number[] }> {
   const s0 = ref && ref.length === img.d.length ? ref : img.d;
   let fp = 0;
   for (let i = 0; i < s0.length; i += 4 * 61) fp = (Math.imul(fp, 31) + s0[i] * 7 + s0[i + 1] * 3 + s0[i + 2]) | 0;
@@ -1313,9 +1310,7 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
     const pad = g.ew * 0.9;
     const x0 = Math.floor(Math.min(...pts.map((q) => q.x)) - pad), y0 = Math.floor(Math.min(...pts.map((q) => q.y)) - pad);
     const x1 = Math.ceil(Math.max(...pts.map((q) => q.x)) + pad), y1 = Math.ceil(Math.max(...pts.map((q) => q.y)) + pad);
-    const layer = document.createElement('canvas');
-    layer.width = Math.max(1, x1 - x0);
-    layer.height = Math.max(1, y1 - y0);
+    const layer = newCanvas(Math.max(1, x1 - x0), Math.max(1, y1 - y0));
     const dst = ctx;
     ctx = layer.getContext('2d')!;
     ctx.fillStyle = '#fff';
@@ -1381,7 +1376,7 @@ function grainTile() {
 }
 
 /** Width factor of point i: what the hand gave (ws; lifting the pen fast already thins the end) × a taper at the start. */
-export function strokeWidths(pts: Vec[], ws: number[] | undefined, taper: number): number[] {
+function strokeWidths(pts: Vec[], ws: number[] | undefined, taper: number): number[] {
   const n = pts.length, len = [0];
   for (let i = 1; i < n; i++) len.push(len[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const t = taper; // not tied to the whole length: the live preview doesn't know it
@@ -1414,7 +1409,7 @@ function fillVarStroke(ctx: Ctx, pts: Vec[], r: number[]) {
 const shade = (rgb: string, k: number) =>
   rgb.replace(/\d+/g, (v) => String(Math.round(k > 0 ? +v + (255 - +v) * k : +v * (1 + k))));
 
-/** The light the makeup is lit with on this face of this picture (what applyMakeup computes): live strokes use it. */
+/** The light the makeup is lit with on this face of this picture (what applyMakeupSteps computes): live strokes use it. */
 export function faceLightOn(canvas: HTMLCanvasElement, face: Face): [number, number, number] {
   const W = canvas.width, H = canvas.height;
   const f = scaleFace(face, W, H);
@@ -1429,22 +1424,22 @@ export function faceLightOn(canvas: HTMLCanvasElement, face: Face): [number, num
 export const litCss = (hex: string, L: [number, number, number]) => css(rgbOf(hex, MAKEUP_DEFAULTS.linerColor).map((v, c) => clamp01(v * L[c])));
 
 /** Top-left of the layer the drawn liner is painted on (the pencil grain starts there). */
-export function artLayerOrigin(g: EyeGeo): [number, number] {
+function artLayerOrigin(g: EyeGeo): [number, number] {
   const corners = [eyePoint(g, -0.9, -1.4), eyePoint(g, 1.9, -1.4), eyePoint(g, -0.9, 1.6), eyePoint(g, 1.9, 1.6)];
   return [Math.floor(Math.min(...corners.map((c) => c.x))), Math.floor(Math.min(...corners.map((c) => c.y)))];
 }
 /** The glitter's random seed: from where the stroke starts (the same sparkles live and on the photo). */
-export const glitterSeed = (s: EyeStroke) => 9301 + (Math.abs(Math.round(s.pts[0] * 7919 + s.pts[1] * 104729)) % 100000) * 49297;
+const glitterSeed = (s: EyeStroke) => 9301 + (Math.abs(Math.round(s.pts[0] * 7919 + s.pts[1] * 104729)) % 100000) * 49297;
 /** Constants shared by the engine and the live preview of a stroke. */
 export const ART_ALPHA: Record<ArtKind, number> = { liquid: 0.95, gel: 1, pencil: 0.75, glitter: 0.45, smoky: 0.5, smudge: 1, erase: 1, lipstick: 0.72, matte: 0.9, gloss: 0.5, liner: 0.85, tint: 0.38 };
 export const ART_BLUR: Record<ArtKind, number> = { liquid: 0.0025, gel: 0.0025, pencil: 0.006, glitter: 0.004, smoky: 0.03, smudge: 0, erase: 0, lipstick: 0.006, matte: 0.004, gloss: 0.008, liner: 0.004, tint: 0.03 };
 export const ART_WIDTH: Record<ArtKind, number> = { liquid: 1, gel: 1.15, pencil: 1, glitter: 1, smoky: 1.6, smudge: 2.2, erase: 1.4, lipstick: 1, matte: 1, gloss: 1.05, liner: 1, tint: 1.4 };
 /** start taper (eye / mouth widths), grainy (pencil), and the wet shine's strength (0 = none) */
-export const ART_TAPER: Record<ArtKind, number> = { liquid: 0.12, gel: 0.12, pencil: 0.04, liner: 0.04, glitter: 0, smoky: 0, smudge: 0, erase: 0, lipstick: 0, matte: 0, gloss: 0, tint: 0 };
-export const artGrain = (k: ArtKind) => k === 'pencil' || k === 'liner';
-export const ART_SHINE: Partial<Record<ArtKind, number>> = { gel: 0.35, gloss: 0.7 };
+const ART_TAPER: Record<ArtKind, number> = { liquid: 0.12, gel: 0.12, pencil: 0.04, liner: 0.04, glitter: 0, smoky: 0, smudge: 0, erase: 0, lipstick: 0, matte: 0, gloss: 0, tint: 0 };
+const artGrain = (k: ArtKind) => k === 'pencil' || k === 'liner';
+const ART_SHINE: Partial<Record<ArtKind, number>> = { gel: 0.35, gloss: 0.7 };
 /** Shine colour: the line's colour lightened (gloss: nearly white). */
-export const artShineColour = (k: ArtKind, c: string) => shade(c, k === 'gloss' ? 0.8 : 0.55);
+const artShineColour = (k: ArtKind, c: string) => shade(c, k === 'gloss' ? 0.8 : 0.55);
 
 /** The mouth as an «eye» for the drawing engine: a straight frame (eyePoint is plain affine on it), u 0…1 corner to
  *  corner, y up in mouth widths. */
@@ -1463,20 +1458,16 @@ export function mouthGeo(f: Face): EyeGeo {
 
 /** Draws the user's liner strokes on a layer round the eye (smudge / erase work on what was drawn before them), then
  *  puts the layer on the picture, never inside the open eye. */
-export function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colour: (hex: string) => string) {
+function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colour: (hex: string) => string) {
   const list = strokes.filter((s) => !(s.side && g.side && s.side !== g.side) && s.pts.length >= 2);
   if (!list.length) return;
   // the layer: a box round the eye in picture pixels (cheap even on a 4K photo)
   const corners = [eyePoint(g, -0.9, -1.4), eyePoint(g, 1.9, -1.4), eyePoint(g, -0.9, 1.6), eyePoint(g, 1.9, 1.6)];
   const [x0, y0] = artLayerOrigin(g);
   const W = Math.max(2, Math.ceil(Math.max(...corners.map((c) => c.x)) - x0)), H = Math.max(2, Math.ceil(Math.max(...corners.map((c) => c.y)) - y0));
-  const layer = document.createElement('canvas');
-  layer.width = W;
-  layer.height = H;
+  const layer = newCanvas(W, H);
   const lx = layer.getContext('2d')!;
-  const one = document.createElement('canvas');
-  one.width = W;
-  one.height = H;
+  const one = newCanvas(W, H);
   const ox = one.getContext('2d')!;
   list.forEach((s) => {
     const kind = s.k ?? 'liquid';
@@ -1507,17 +1498,13 @@ export function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: numbe
     }
     if (kind === 'smudge') {
       // what is under the bud, blurred, replaces what was there (soft edges both ways)
-      const blurred = document.createElement('canvas');
-      blurred.width = W;
-      blurred.height = H;
+      const blurred = newCanvas(W, H);
       const bx = blurred.getContext('2d')!;
       bx.filter = `blur(${Math.max(1, base * 0.7)}px)`;
       bx.drawImage(layer, 0, 0);
       bx.filter = 'none';
       // the bud's soft mask: sharp shape → blurred once (into `mask`)
-      const mask = document.createElement('canvas');
-      mask.width = W;
-      mask.height = H;
+      const mask = newCanvas(W, H);
       soft(mask.getContext('2d')!, '#000', pts, r, Math.max(0.6, base * 0.4), 'source-over');
       ox.clearRect(0, 0, W, H);
       ox.drawImage(mask, 0, 0);
@@ -1588,9 +1575,7 @@ export function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: numbe
  * offset gives the same pixels as drawing on the full picture. Returns the box's pixels; the layer is freed at once.
  */
 function paintLayer(W: number, H: number, strokes: PaintStroke[], erase: boolean, box: { x: number; y: number; w: number; h: number }) {
-  const c = document.createElement('canvas');
-  c.width = box.w;
-  c.height = box.h;
+  const c = newCanvas(box.w, box.h);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.translate(-box.x, -box.y);
   ctx.lineCap = 'round';
@@ -1657,7 +1642,7 @@ function regionOf(c: HTMLCanvasElement, x: number, y: number, w: number, h: numb
 let handLightMemo: { light: [number, number, number]; skin: number[] } | null = null;
 export const handLight = () => handLightMemo;
 /** works out handLight before any makeup render (the studio's first stroke took the full render without it: ~0.9 s on
- *  a Galaxy S22). Same light / skin as applyMakeup finds on this face, from the same region. */
+ *  a Galaxy S22). Same light / skin as applyMakeupSteps finds on this face, from the same region. */
 export function primeHandLight(canvas: HTMLCanvasElement, face: Face) {
   if (handLightMemo) return;
   const W = canvas.width, H = canvas.height, f = scaleFace(face, W, H);
@@ -1678,11 +1663,8 @@ function pixKey(p: MakeupParams, f: Face, src: HTMLCanvasElement, x: number, y: 
   return `${src.width}x${src.height}|${x},${y},${w},${h}|${f.points[0]},${f.points[1]},${f.points[60]}|${JSON.stringify(q)}`;
 }
 
-/** `pixSrc`: an unchanging canvas with the same pixels as `canvas` (its region is then read once, not per frame). */
-export function applyMakeup(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, hint?: SkinHint | null, base?: HTMLCanvasElement, pixSrc?: HTMLCanvasElement): HTMLCanvasElement {
-  return runSteps(applyMakeupSteps(canvas, facesIn, p, hint, base, pixSrc));
-}
-/** applyMakeup in steps (yields between its passes, see makeupFacePixelsSteps); same pixels */
+/** The makeup on `canvas`, in steps (yields between its passes, see makeupFacePixelsSteps; `runSteps` runs it in one go).
+ *  `pixSrc`: an unchanging canvas with the same pixels as `canvas` (its region is then read once, not per frame). */
 export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, hint?: SkinHint | null, base?: HTMLCanvasElement, pixSrc?: HTMLCanvasElement): Generator<void, HTMLCanvasElement> {
   if (!hasMakeup(p)) return canvas;
   const W = canvas.width, H = canvas.height;
@@ -1942,7 +1924,7 @@ export function drawTemplateEye(ctx: Ctx, g: EyeGeo, W: number, H: number, opts:
 export type LookCategory = 'day' | 'glam' | 'trend' | 'night' | 'bold' | 'art';
 export const LOOK_CATEGORIES: [LookCategory, string][] = [['day', 'Diario'], ['glam', 'Glam'], ['trend', 'Tendencias'], ['night', 'Noche'], ['bold', 'Atrevidos'], ['art', 'Artísticos']];
 
-export interface MakeupLook {
+interface MakeupLook {
   id: string;
   label: string;
   cat: LookCategory;
@@ -2021,7 +2003,7 @@ export const MAKEUP_LOOKS: MakeupLook[] = [
 ];
 
 /** Ready-made lip styles (colour + texture + liner + edge), shown on her own lips in Labios › Estilos. */
-export const LIP_STYLES: { id: string; label: string; p: MakeupParams }[] = [
+const LIP_STYLES: { id: string; label: string; p: MakeupParams }[] = [
   { id: 'classic-red', label: 'Rojo clásico', p: { lips: 0.9, lipsColor: '#be123c', lipFinish: 'satin', lipLiner: 0.4, lipLinerStyle: 'defined' } },
   { id: 'matte-red', label: 'Rojo mate', p: { lips: 0.9, lipsColor: '#9f1239', lipFinish: 'matte', lipLiner: 0.5, lipLinerStyle: 'defined' } },
   { id: 'everyday-nude', label: 'Nude diario', p: { lips: 0.6, lipsColor: '#c08a77', lipFinish: 'satin' } },
@@ -2061,14 +2043,14 @@ export const LIP_STYLES: { id: string; label: string; p: MakeupParams }[] = [
   { id: 'goth', label: 'Gótico', p: { lips: 0.9, lipsColor: '#111111', lipFinish: 'matte', lipLiner: 0.5, lipLinerStyle: 'defined' } },
 ];
 /** What a lip style sets (cleared first, so styles don't mix). */
-export const LIP_KEYS = ['lips', 'lipsColor', 'lipFinish', 'lipLiner', 'lipLinerStyle', 'lipLinerColor', 'lipLinerWidth', 'lipSpread'] as const;
+const LIP_KEYS = ['lips', 'lipsColor', 'lipFinish', 'lipLiner', 'lipLinerStyle', 'lipLinerColor', 'lipLinerWidth', 'lipSpread'] as const;
 
-export interface ProductStyle {
+interface ProductStyle {
   id: string;
   label: string;
   p: MakeupParams;
 }
-export interface ProductStyles {
+interface ProductStyles {
   /** the product's amount key (the «Intensidad» slider) */
   amount: keyof MakeupParams;
   /** what a style sets (cleared first, so styles don't mix) */

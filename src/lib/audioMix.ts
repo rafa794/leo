@@ -4,7 +4,7 @@ import { flattenLeaves, leafGain, type Leaf } from './timeline';
 import { projectDuration } from '../store/editor';
 import { stretchBuffer } from './timeStretch';
 
-export interface MixJob {
+interface MixJob {
   clips: Clip[];
   tracks: Track[];
   media: MediaItem[];

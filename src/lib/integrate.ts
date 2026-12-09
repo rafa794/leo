@@ -5,6 +5,7 @@ import { exportImage } from './exporter';
 import { replacePicture, sourceFrame } from './objectRemoval';
 import type { Face } from './faceMesh';
 import { pushPull, similarity } from './integrateMath';
+import { newCanvas } from './canvas';
 export { pushPull, similarity };
 
 /**
@@ -41,7 +42,7 @@ const keyPoints = (f: Face): Vec[] =>
     return { x, y };
   });
 
-const canvas = (w: number, h: number) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
+const canvas = (w: number, h: number) => newCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
 const largest = (fs: Face[]) => fs.slice().sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h)[0];
 
 export async function integrateLayer(clipId: string, o: IntegrateOptions, onProgress?: (p: number) => void) {

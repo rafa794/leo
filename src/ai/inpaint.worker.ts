@@ -17,7 +17,7 @@ import { fetchModel } from '../lib/modelCache';
 import { LAMA_URL } from '../lib/aiModels';
 const MIGAN_PARTS = ['migan-512.onnx.partaa', 'migan-512.onnx.partab'];
 
-export type InpaintModel = 'lama' | 'migan';
+type InpaintModel = 'lama' | 'migan';
 
 const sessions: Partial<Record<InpaintModel, Promise<ort.InferenceSession>>> = {};
 
@@ -49,7 +49,7 @@ function load(model: InpaintModel, base: string, progress: (p: number) => void) 
   return sessions[model]!;
 }
 
-export interface InpaintRequest {
+interface InpaintRequest {
   id: number;
   base: string;
   model: InpaintModel;

@@ -111,7 +111,7 @@ function blurMap(map: Float32Array, W: number, b: Box, r: number) {
 }
 
 /** Otsu's threshold over the map's values inside the loop. */
-export function otsu(map: Float32Array): number {
+function otsu(map: Float32Array): number {
   const bins = 64;
   let max = 0;
   for (const v of map) if (v > max) max = v;

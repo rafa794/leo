@@ -6,7 +6,7 @@
  * Leo's own. Every colour the UI uses is a CSS variable (styles.css :root); a theme just sets them.
  */
 
-export interface Theme {
+interface Theme {
   id: string;
   name: string;
   light: boolean;
@@ -156,8 +156,7 @@ export const THEMES: Theme[] = [
   },
 ];
 
-export const DEFAULT_THEME = 'dark';
-export const themeById = (id: string) => THEMES.find((t) => t.id === id) ?? THEMES[0];
+const themeById = (id: string) => THEMES.find((t) => t.id === id) ?? THEMES[0];
 
 const applied = new Set<string>();
 /** Puts a theme on the whole page (and the phone's browser bar colour). */

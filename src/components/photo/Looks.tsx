@@ -7,6 +7,7 @@ import { useCompact } from '../../store/layout';
 import { TEXTURES, drawTexture, textureDef } from '../../lib/textures';
 import { baseClip, loadPicture, resizePhoto } from '../../lib/photoEdit';
 import { Slider } from './Crop';
+import { newCanvas } from '../../lib/canvas';
 
 /** The base photo, small, for the tiles (null until loaded). */
 function useBaseThumb(w = 120, h = 90) {
@@ -21,9 +22,7 @@ function useBaseThumb(w = 120, h = 90) {
     if (!url) return;
     loadPicture(url)
       .then((i) => {
-        const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
+        const c = newCanvas(w, h);
         const ctx = c.getContext('2d')!;
         const k = Math.max(w / i.naturalWidth, h / i.naturalHeight);
         ctx.drawImage(i, (w - i.naturalWidth * k) / 2, (h - i.naturalHeight * k) / 2, i.naturalWidth * k, i.naturalHeight * k);
@@ -74,9 +73,7 @@ export function FramesPanel() {
     if (!thumb) return new Map<string, string>();
     const out = new Map<string, string>();
     for (const f of FRAMES) {
-      const c = document.createElement('canvas');
-      c.width = thumb.width;
-      c.height = thumb.height;
+      const c = newCanvas(thumb.width, thumb.height);
       const ctx = c.getContext('2d')!;
       const fs: FrameSettings = { id: f.id, color: f.color, size: f.size };
       const inner = frameBack(ctx, c.width, c.height, fs);
@@ -158,9 +155,7 @@ export function TexturesPanel() {
     if (!thumb) return new Map<string, string>();
     const out = new Map<string, string>();
     for (const t of TEXTURES) {
-      const c = document.createElement('canvas');
-      c.width = thumb.width;
-      c.height = thumb.height;
+      const c = newCanvas(thumb.width, thumb.height);
       const ctx = c.getContext('2d')!;
       ctx.drawImage(thumb, 0, 0);
       // tiles are tiny: draw the texture at a bigger size so its details show like on the photo

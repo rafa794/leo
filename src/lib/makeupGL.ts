@@ -3,7 +3,7 @@
 // masks are float textures uploaded only when their arrays change (they are memoised objects); per frame only the
 // region's pixels go up, the uniforms change and the face rect is read back with one readPixels (no getError).
 
-export type MakeupGLInput = {
+type MakeupGLInput = {
   d: Uint8ClampedArray;
   w: number;
   h: number;

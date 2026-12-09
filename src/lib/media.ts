@@ -10,7 +10,7 @@ import { isAnimated } from './animatedImage';
 const THUMB_COUNT = 12;
 const WAVE_POINTS = 1500;
 
-export function detectKind(file: File): MediaKind | null {
+function detectKind(file: File): MediaKind | null {
   if (file.type.startsWith('video/')) return 'video';
   if (file.type.startsWith('audio/')) return 'audio';
   if (file.type.startsWith('image/')) return 'image';
@@ -77,13 +77,13 @@ async function imageThumb(file: File, img: HTMLImageElement) {
  * are made big enough to cover it, so they are 1:1 with the screen (a Galaxy S22, DPR 2.625: 236×147). 120 px tall
  * ones were upscaled ~1.2× (landscape) to ~3× (portrait, cropped) and looked blurry next to CapCut.
  */
-export function thumbTarget() {
+function thumbTarget() {
   const dpr = Math.min(3, Math.max(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 2));
   return { tw: Math.ceil(56 * 1.6 * dpr), th: Math.ceil(56 * dpr) };
 }
 
 /** True when a stored filmstrip picture is smaller than a tile on this screen (old projects): worth remaking. */
-export async function thumbTooSmall(url: string, w: number, h: number): Promise<boolean> {
+async function thumbTooSmall(url: string, w: number, h: number): Promise<boolean> {
   const img = new Image();
   img.src = url;
   await img.decode().catch(() => undefined);

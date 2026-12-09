@@ -6,7 +6,7 @@ import type { Adjustments } from '../types';
  * "Automático" measures the picture (exposure, contrast spread, colour cast); the others are fixed recipes.
  */
 
-export interface PictureStats {
+interface PictureStats {
   /** mean luminance 0…1 */
   mean: number;
   /** 2 % and 98 % luminance percentiles */

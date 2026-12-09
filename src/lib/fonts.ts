@@ -8,7 +8,7 @@ import type { Clip, TextClip } from '../types';
  * when one arrives (onFontLoaded), and the export waits for all of them first (fontsReady).
  */
 
-export interface FontInfo {
+interface FontInfo {
   id: string;
   family: string;
   cat: string;
@@ -20,7 +20,6 @@ export interface FontInfo {
 export const FONTS: FontInfo[] = catalog as FontInfo[];
 export const FONT_CATS = [...new Set(FONTS.map((f) => f.cat))];
 const byFamily = new Map(FONTS.map((f) => [f.family, f]));
-export const fontInfo = (family: string) => byFamily.get(family);
 
 /** Weight used for normal / bold text in this family (the font's own bold if it has one). */
 export function fontWeight(family: string, bold: boolean) {
