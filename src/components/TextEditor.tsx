@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal,
-  AlignStartVertical, Ban, Bold, ChevronDown, Italic, Pipette, Search, Star, Underline,
+  AlignStartVertical, Ban, Bold, ChevronDown, Italic, Check, Pipette, Search, Star, Trash2, Underline,
 } from 'lucide-react';
 import { DEFAULT_TEXT_STYLE, useEditor } from '../store/editor';
 import { usePrefs } from '../store/prefs';
@@ -9,14 +9,15 @@ import { player } from '../lib/player';
 import { FONT_CATS, FONTS, loadFont } from '../lib/fonts';
 import { TEXT_TRANSFORM_KEYS, valueAt } from '../lib/keyframes';
 import {
-  ANIM_DEFAULT_DUR, ANIMS, BUBBLES, EFFECT_CATS, effectInfo, effectLabel, effectsIn, isLight, QUICK_STYLES, SWATCHES, TEMPLATE_CATS, templatesIn, textAnims, type AnimKind,
+  ANIM_DEFAULT_DUR, ANIMS, BUBBLES, EFFECT_CATS, TEXT_EFFECTS, TEXT_TEMPLATES, effectInfo, effectLabel, effectsIn, isLight, QUICK_STYLES, SWATCHES, TEMPLATE_CATS, templatesIn, textAnims, type AnimKind,
   type TextTemplate,
 } from '../lib/textStyles';
 import { drawText, sampleClip, textBox } from '../lib/textDraw';
-import { toggleFav, useTextFavs, savePreset } from '../lib/textPresets';
+import { deletePreset, toggleFav, useTextFavs, savePreset } from '../lib/textPresets';
 import type { TextClip, TextStyle } from '../types';
 import { dropTextFrames, textFrames, textThumb, useFontTick } from './textThumbs';
 import AnimatedThumb from './AnimatedThumb';
+import LiveTextThumb from './LiveTextThumb';
 import { Group, KeyBtns, Prop } from './MediaInspector';
 import Range from './Range';
 import TrackPanel from './TrackPanel';
@@ -35,7 +36,7 @@ import type { ShapeCap, ShapeStyle } from '../types';
 
 type Main = 'text' | 'anim' | 'track' | 'tts';
 type Sub = 'basic' | 'bubble' | 'effects';
-export type TextTab = 'templates' | 'fonts' | 'style' | 'effects' | 'anim' | 'bubbles' | 'track' | 'tts';
+export type TextTab = 'templates' | 'mine' | 'fonts' | 'style' | 'effects' | 'anim' | 'bubbles' | 'track' | 'tts';
 let lastMain: Main = 'text';
 let lastSub: Sub = 'basic';
 let lastPhone: TextTab = 'style';
@@ -125,11 +126,14 @@ function FavStar({ id }: { id: string }) {
   );
 }
 
-export function Tile({ img, lazy, anim, label, active, onClick, id, fav, children, wide }: { img?: string; /** drawn only on screen (long galleries) */ lazy?: () => string; /** animated while on screen */ anim?: { make: () => string[]; drop: () => void }; label?: string; active?: boolean; onClick: () => void; id?: string; fav?: string; children?: ReactNode; wide?: boolean }) {
+/** A text look drawn live on the tile (phones, item 31): square, animated while on screen. */
+export type LiveLook = { text: string; style: Partial<TextStyle>; anim?: TextClip['anim'] };
+
+export function Tile({ img, lazy, anim, live, label, active, onClick, id, fav, children, wide }: { img?: string; /** drawn only on screen (long galleries) */ lazy?: () => string; /** animated while on screen */ anim?: { make: () => string[]; drop: () => void }; live?: LiveLook; label?: string; active?: boolean; onClick: () => void; id?: string; fav?: string; children?: ReactNode; wide?: boolean }) {
   return (
     <button className={`te-tile ${active ? 'active' : ''} ${wide ? 'wide' : ''}`} data-tile={id} onClick={onClick} title={label}>
       <span className="te-tile-pic">
-        {lazy || anim ? <AnimatedThumb still={img ?? lazy} make={anim?.make} drop={anim?.drop} className="te-at" /> : img ? <img src={img} alt="" draggable={false} /> : children}
+        {live ? <LiveTextThumb {...live} /> : lazy || anim ? <AnimatedThumb still={img ?? lazy} make={anim?.make} drop={anim?.drop} className="te-at" /> : img ? <img src={img} alt="" draggable={false} /> : children}
         {fav && <FavStar id={fav} />}
       </span>
       {label && <span className="te-tile-name">{label}</span>}
@@ -138,12 +142,12 @@ export function Tile({ img, lazy, anim, label, active, onClick, id, fav, childre
 }
 
 /** The text itself. A text just added shows its sample selected: typing replaces it. */
-function TextBox({ clip, rows = 3 }: { clip: TextClip; rows?: number }) {
+function TextBox({ clip, rows = 3, focus = true }: { clip: TextClip; rows?: number; /** phones: no keyboard over the templates until you tap the box */ focus?: boolean }) {
   const updateClip = useEditor((s) => s.updateClip);
   const checkpoint = useEditor((s) => s.checkpoint);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (!clip.placeholder) return;
+    if (!clip.placeholder || !focus) return;
     const el = ref.current;
     if (!el) return;
     el.focus({ preventScroll: true });
@@ -708,7 +712,7 @@ function BubblePanel({ clip }: { clip: TextClip }) {
 /** The look an effect gives: drawn on a neutral style, in the text's own font. */
 export const effectThumb = (id: string, font = 'Montserrat') => textThumb('Abc', { ...DEFAULT_TEXT_STYLE, ...effectInfo(id)?.patch, fontFamily: font, effect: id });
 
-export function EffectPanel({ clip }: { clip: TextClip }) {
+export function EffectPanel({ clip, phone = false }: { clip: TextClip; phone?: boolean }) {
   const set = useSetStyle(clip);
   const s = clip.style;
   const [cat, setCat0] = useState(lastEffectCat);
@@ -722,12 +726,12 @@ export function EffectPanel({ clip }: { clip: TextClip }) {
           </button>
         ))}
       </div>
-      <div className="te-grid">
+      <div className={`te-grid ${phone ? 'sq' : ''}`}>
         <Tile id="none" label="Ninguno" active={!s.effect} onClick={() => set({ effect: undefined }, true)}>
           <Ban size={22} />
         </Tile>
         {effectsIn(cat).map((e) => (
-          <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={effectLabel(e, tr)} img={effectThumb(e.id, s.fontFamily)} active={s.effect === e.id} onClick={() => set({ ...e.patch, effect: e.id }, true)} />
+          <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} label={effectLabel(e, tr)} {...(phone ? { live: effectLook(e.id, s.fontFamily) } : { img: effectThumb(e.id, s.fontFamily) })} active={s.effect === e.id} onClick={() => set({ ...e.patch, effect: e.id }, true)} />
         ))}
       </div>
       {effectInfo(s.effect)?.color && (
@@ -739,6 +743,10 @@ export function EffectPanel({ clip }: { clip: TextClip }) {
     </>
   );
 }
+
+/** Live looks for phone tiles (item 31). */
+const effectLook = (id: string, font = 'Montserrat'): LiveLook => ({ text: 'Abc', style: { ...DEFAULT_TEXT_STYLE, ...effectInfo(id)?.patch, fontFamily: font, effect: id } });
+const templateLook = (t: TextTemplate): LiveLook => ({ text: tr(t.text), style: t.style, anim: t.anim });
 
 export const templateThumb = (t: TextTemplate) => textThumb(tr(t.text), t.style, 180, 96);
 /** A template tile moves (its own entrance / loop) while it's on screen (item 18). */
@@ -752,24 +760,80 @@ export function applyTemplate(clip: TextClip, t: TextTemplate) {
   if (t.anim?.in) previewAnim(clip, 'in', t.anim.in.dur);
 }
 
-function TemplatePanel({ clip }: { clip: TextClip }) {
+function TemplatePanel({ clip, phone = false }: { clip: TextClip; phone?: boolean }) {
   const [cat, setCat0] = useState(lastTemplateCat);
   const setCat = (c: string) => setCat0((lastTemplateCat = c));
+  const [q, setQ] = useState<string | null>(null);
+  const list = q ? TEXT_TEMPLATES.filter((p) => (tr(p.label ?? p.name) + ' ' + tr(p.text)).toLowerCase().includes(q.toLowerCase())) : templatesIn(cat);
+  const plain = !clip.style.effect && !clip.style.bubble && !Object.keys(clip.anim ?? {}).length && clip.style.fontFamily === DEFAULT_TEXT_STYLE.fontFamily;
   return (
     <>
       <div className="chips look-cats">
+        {phone && (
+          <button className={`chip te-cat-search ${q !== null ? 'active' : ''}`} title="Buscar plantillas" onClick={() => setQ(q === null ? '' : null)}>
+            <Search size={15} />
+          </button>
+        )}
         {TEMPLATE_CATS.map((c) => (
-          <button key={c} className={`chip ${c === cat ? 'active' : ''}`} onClick={() => setCat(c)}>
+          <button key={c} className={`chip ${q === null && c === cat ? 'active' : ''}`} onClick={() => (setQ(null), setCat(c))}>
             {c}
           </button>
         ))}
       </div>
-      <div className="te-grid wide">
-        {templatesIn(cat).map((t) => (
-          <Tile key={t.name} id={t.name} fav={`template:${t.name}`} lazy={() => templateThumb(t)} anim={templateAnim(t)} label={t.label ?? t.name} wide onClick={() => applyTemplate(clip, t)} />
-        ))}
+      {q !== null && (
+        <div className="te-search">
+          <Search size={14} />
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Buscar plantillas')} />
+        </div>
+      )}
+      <div className={`te-grid ${phone ? 'sq' : 'wide'}`}>
+        {phone && !q && (
+          <Tile id="default" label="Por defecto" active={plain} onClick={() => applyTemplate(clip, { name: 'default', text: '', style: {} } as unknown as TextTemplate)}>
+            <span className="te-default">Por defecto</span>
+          </Tile>
+        )}
+        {list.map((t) =>
+          phone ? (
+            <Tile key={t.name} id={t.name} fav={`template:${t.name}`} live={templateLook(t)} label={t.label ?? t.name} onClick={() => applyTemplate(clip, t)} />
+          ) : (
+            <Tile key={t.name} id={t.name} fav={`template:${t.name}`} lazy={() => templateThumb(t)} anim={templateAnim(t)} label={t.label ?? t.name} wide onClick={() => applyTemplate(clip, t)} />
+          ),
+        )}
       </div>
     </>
+  );
+}
+
+/** Phones: «Tuyos» on the selected text — your saved looks and what you starred, in one grid (item 27 / 31). */
+function MinePanel({ clip }: { clip: TextClip }) {
+  const favs = useTextFavs((s) => s.favs);
+  const presets = useTextFavs((s) => s.presets);
+  const set = useSetStyle(clip);
+  const effects = TEXT_EFFECTS.filter((e) => favs.includes(`effect:${e.id}`));
+  const templates = TEXT_TEMPLATES.filter((p) => favs.includes(`template:${p.name}`));
+  if (!presets.length && !effects.length && !templates.length) return <p className="tp-empty">☆ Aún nada tuyo</p>;
+  return (
+    <div className="te-grid sq">
+      {presets.map((p) => (
+        <div key={p.id} className="tp-preset">
+          <Tile
+            id={p.id}
+            label={p.name}
+            live={{ text: p.name, style: { ...DEFAULT_TEXT_STYLE, ...p.style }, anim: p.anim }}
+            onClick={() => applyTemplate(clip, { name: p.id, text: p.name, style: p.style, anim: p.anim } as unknown as TextTemplate)}
+          />
+          <button className="icon-btn sm tp-del" title="Borrar este estilo" onClick={() => deletePreset(p.id)}>
+            <Trash2 size={13} />
+          </button>
+        </div>
+      ))}
+      {templates.map((t) => (
+        <Tile key={t.name} id={t.name} fav={`template:${t.name}`} live={templateLook(t)} label={t.label ?? t.name} onClick={() => applyTemplate(clip, t)} />
+      ))}
+      {effects.map((e) => (
+        <Tile key={e.id} id={e.id} fav={`effect:${e.id}`} live={effectLook(e.id, clip.style.fontFamily)} label={effectLabel(e, tr)} active={clip.style.effect === e.id} onClick={() => set({ ...e.patch, effect: e.id }, true)} />
+      ))}
+    </div>
   );
 }
 
@@ -989,7 +1053,7 @@ function ShapeInspector({ clip, photo, phone = false, initialTab }: { clip: Text
 }
 
 /** Phones: the text on top, then every option in tabs. */
-export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: TextTab }) {
+export function TextSheet({ clip, initialTab, onDone }: { clip: TextClip; initialTab?: TextTab; onDone?: () => void }) {
   useFontTick();
   const [tab, setTab0] = useState<TextTab>(initialTab ?? lastPhone);
   const setTab = (t: TextTab) => setTab0((lastPhone = t));
@@ -997,10 +1061,11 @@ export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: T
   const tabs = useMemo<[TextTab, string][]>(
     () => [
       ['templates', 'Plantillas'],
+      ['mine', 'Tuyos'],
       ['fonts', 'Fuentes'],
       ['style', 'Estilos'],
       ['effects', 'Efectos'],
-      ['anim', 'Animaciones'],
+      ['anim', 'Animación'],
       ['bubbles', 'Burbujas'],
       ['track', 'Seguimiento'],
       ['tts', 'Voz'],
@@ -1011,7 +1076,14 @@ export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: T
   return (
     <div className="text-editor phone">
       {clip.caption && <p className="hint">Subtítulo automático: los cambios de estilo se aplican a todos los subtítulos.</p>}
-      <TextBox clip={clip} rows={1} />
+      <div className="te-top">
+        <TextBox clip={clip} rows={1} focus={false} />
+        {onDone && (
+          <button className="icon-btn" title="Hecho" data-testid="text-done" onClick={onDone}>
+            <Check size={24} />
+          </button>
+        )}
+      </div>
       <div className="main-tabs te-tabs">
         {tabs.map(([id, label]) => (
           <button key={id} className={tab === id ? 'active' : ''} data-text-tab={id} onClick={() => setTab(id)}>
@@ -1020,7 +1092,8 @@ export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: T
         ))}
       </div>
       <div className="te-body">
-        {tab === 'templates' && <TemplatePanel clip={clip} />}
+        {tab === 'templates' && <TemplatePanel clip={clip} phone />}
+        {tab === 'mine' && <MinePanel clip={clip} />}
         {tab === 'fonts' && (
           <>
             <Row label="Diseño">
@@ -1030,7 +1103,7 @@ export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: T
           </>
         )}
         {tab === 'style' && <Basic clip={clip} phone />}
-        {tab === 'effects' && <EffectPanel clip={clip} />}
+        {tab === 'effects' && <EffectPanel clip={clip} phone />}
         {tab === 'anim' && <Anims clip={clip} />}
         {tab === 'bubbles' && <BubblePanel clip={clip} />}
         {tab === 'track' && <TrackPanel clip={clip} />}

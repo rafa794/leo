@@ -3,6 +3,7 @@ import { partnersOf, setLinkMode } from '../lib/links';
 import { beatTimes } from '../lib/videoTools';
 import { BeatDots, Waveform } from '../components/Timeline';
 import { openCoverPicker } from '../lib/cover';
+import { openCompoundPicker } from './CompoundPicker';
 import { compoundThumbAt } from '../lib/timeline';
 import TimeReadout from '../components/TimeReadout';
 import { prefs, setPrefs, usePrefs } from '../store/prefs';
@@ -628,36 +629,17 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
               className="mt-sheet-row"
               onClick={() => {
                 setLinks(false);
-                setMulti(true);
-                useEditor.getState().select([]);
+                openCompoundPicker();
               }}
             >
               <ListChecks size={18} />
               <span>
-                <b>Seleccionar varios</b>
-                <small>Para crear un clip combinado</small>
+                <b>Crear clip combinado</b>
+                <small>Junta varios clips en uno</small>
               </span>
             </button>
           </div>
         </>
-      )}
-      {multi && (
-        <div className="mt-multibar">
-          <span>{selectedIds.length ? `${selectedIds.length} seleccionado(s)` : 'Toca los clips'}</span>
-          <button
-            className="btn primary"
-            disabled={selectedIds.length < 2}
-            onClick={() => {
-              useEditor.getState().createCompound();
-              setMulti(false);
-            }}
-          >
-            <Combine size={15} /> Crear clip combinado
-          </button>
-          <button className="btn" onClick={() => (setMulti(false), useEditor.getState().select([]))}>
-            Listo
-          </button>
-        </div>
       )}
       <div
         className="mt"

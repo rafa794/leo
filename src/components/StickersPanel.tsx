@@ -7,6 +7,7 @@ import {
   addCatalogSticker, addDesignSticker, addMine, addMineToTimeline, animatedPreview, CATS, isIcon, loadCatalog, MEMES, mineUrl, nameOf, PACKS, removeMine, thumbUrl,
   useMine, useRecent, useStickerBusy, type CatItem, type Mine,
 } from '../lib/stickerStore';
+import { TOPICS } from '../lib/stickerTopics';
 import { DESIGN_SUBS, DESIGNS, designReady, renderDesign, type Design } from '../lib/stickerDesigns';
 import { t } from '../i18n';
 import { useEditor } from '../store/editor';
@@ -20,7 +21,7 @@ import { isLineKind, newShapeStyle, SHAPES, shapePath, type ShapeDef } from '../
  * (lib/stickerStore.ts). Click = at the playhead; drag = onto the timeline.
  */
 
-type Section = 'gatos' | 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
+type Section = 'temas' | 'gatos' | 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
 const DESIGN_SECTIONS = new Set<Section>(['tienda', 'fechas', 'redes', 'deportes', 'formas']);
 let lastSection: Section | null = null; // first open: Populares on phones (item 19), the shop on computers
 let lastCat = '';
@@ -196,16 +197,21 @@ export default function StickersPanel() {
   const pack = PACKS.find((p) => p.id === section);
   const catsOf = (s: Section): [string, string][] => {
     if (s === 'fechas') return DESIGN_SUBS;
+    if (s === 'temas') return TOPICS.map(([id, l]) => [id, l]);
     const p = PACKS.find((x) => x.id === s);
     return p ? CATS.filter(([c]) => catalog?.some((i) => p.s.includes(i.s) && i.c === c)) : [];
   };
-  const hasCats = (s: Section) => s === 'fechas' || PACKS.some((p) => p.id === s);
+  const hasCats = (s: Section) => s === 'fechas' || s === 'temas' || PACKS.some((p) => p.id === s);
 
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const designs = useMemo((): Design[] => {
     if (words.length) return DESIGNS.filter((d) => words.every((w) => `${t(d.name)} ${d.name} ${d.text ?? ''} ${designText(d) ?? ''}`.toLowerCase().includes(w)));
     if (section === 'recent') return recentIds.filter((id) => id.startsWith('d:')).map((id) => DESIGNS.find((d) => `d:${d.id}` === id)).filter((x): x is Design => !!x);
     if (section === 'memes') return DESIGNS.filter((d) => d.cat === 'memes');
+    if (section === 'temas') {
+      const re = TOPICS.find(([id]) => id === cat)?.[2];
+      return re ? DESIGNS.filter((d) => re.test(`${d.name} ${d.text ?? ''} ${d.cat} ${d.sub ?? ''}`)) : [];
+    }
     if (section === 'fechas') return DESIGNS.filter((d) => d.cat === 'fechas' && (!cat || d.sub === cat || !DESIGN_SUBS.some(([s]) => s === cat)));
     if (DESIGN_SECTIONS.has(section)) return DESIGNS.filter((d) => d.cat === section);
     return [];
@@ -216,19 +222,31 @@ export default function StickersPanel() {
     if (words.length) return catalog.filter((i) => words.every((w) => (nameOf(i) + ' ' + i.k + ' ' + i.g).toLowerCase().includes(w))).slice(0, 400);
     if (section === 'recent') return recentIds.map((id) => byId.get(id)).filter((x): x is CatItem => !!x);
     if (section === 'memes') return [...new Set(MEMES)].map((c) => byId.get(`n:${c}`) ?? byId.get(`f:${c}`)).filter((x): x is CatItem => !!x);
-    if (section === 'popular') return catalog.filter((i) => i.s === 'n').sort((a, b) => (a.pop ?? 1e9) - (b.pop ?? 1e9)).slice(0, 120);
+    if (section === 'popular') return catalog.filter((i) => i.s === 'n').sort((a, b) => (b.pop ?? 0) - (a.pop ?? 0)).slice(0, 120) // Noto 'popularity': higher = used more;
     // kittens: every cat in the catalog, the animated ones first
     if (section === 'gatos')
       return catalog
         .filter((i) => /\b(cat|cats|kitten|gato|gatito)\b/i.test(`${i.k} ${i.g} ${nameOf(i)}`))
         .sort((a, b) => (a.s === 'n' ? 0 : 1) - (b.s === 'n' ? 0 : 1))
         .slice(0, 200);
+    if (section === 'temas') {
+      const re = TOPICS.find(([id]) => id === cat)?.[2];
+      if (!re) return [];
+      // one entry per drawn emoji (Fluent / Blob variants repeat it), animated first
+      const seen = new Set<string>();
+      return catalog
+        .filter((i) => re.test(`${i.k} ${i.g} ${nameOf(i)}`) && !/skin tone|tono de piel/i.test(`${i.k} ${i.n?.en ?? ''}`))
+        .sort((a, b) => (a.s === 'n' ? 0 : 1) - (b.s === 'n' ? 0 : 1) || (b.pop ?? 0) - (a.pop ?? 0))
+        .filter((i) => { const k = nameOf(i).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+        .slice(0, 300);
+    }
     if (pack) return catalog.filter((i) => pack.s.includes(i.s) && i.c === cat);
     return [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, q, section, cat, recentIds, byId, pack]);
 
   const all: [Section, string][] = [
+    ['temas', 'Temas'],
     ['mine', 'Mis stickers'],
     ['recent', 'Recientes'],
     ['tienda', 'Rebajas y tienda'],
@@ -246,6 +264,7 @@ export default function StickersPanel() {
     ['popular', 'Populares'],
     ['memes', 'Memes y reacciones'],
     ['gatos', 'Gatitos'],
+    ['temas', 'Temas'],
     ['recent', 'Recientes'],
     ['mine', 'Mis stickers'],
   ];
@@ -327,7 +346,7 @@ export default function StickersPanel() {
                 type="file"
                 multiple
                 hidden
-                accept="image/png,image/gif,image/webp,image/jpeg"
+                accept="image/png,image/apng,image/gif,image/webp,image/jpeg,image/svg+xml"
                 onChange={(e) => {
                   void addMine(Array.from(e.target.files ?? []));
                   e.target.value = '';

@@ -4,6 +4,8 @@ Texts, shapes, tracking, stickers, music library, text-to-speech / voice-over. R
 
 - **Stickers 0.1.11**: + Fluent "Color" / "Flat" styles (derived from the 3D entries at load time, no catalog growth)
   and Blobmoji (`blobCatalog.json`, `scripts/stickers-blob.mjs`, entries point `r` to the emoji they draw): ~13,700.
+- **Temas** (`lib/stickerTopics.ts`): ~47 CapCut-like themes, each a keyword RegExp over the catalog (`k`, `g`, name) and
+  the drawn designs; no assets of their own. Noto `pop` is higher = more used (sort descending).
 - **Stickers** (left panel): a store of ~4,500 free stickers in `stickerCatalog.json` (names / search words in 4
   languages from Unicode CLDR), each downloaded the first time it's used into Cache Storage `orion-stickers-v1` and
   then stored INSIDE the project. Noto (CC BY) and OpenMoji (CC BY-SA) set `media.credit` (listed with the project credits to copy into the description). "Mis

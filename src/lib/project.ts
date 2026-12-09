@@ -397,6 +397,11 @@ export async function openProject(id: string) {
   rememberCurrent(p.id);
   status = { state: 'saved', at: p.updatedAt };
   emit();
+  // filmstrips saved by older versions are low-res: remake them quietly
+  const opened = p.id;
+  void import('./media').then(({ refreshLowResThumbnails }) =>
+    refreshLowResThumbnails(media, (id, thumbnails) => current?.id === opened && useEditor.getState().updateMedia(id, { thumbnails })),
+  );
 }
 
 function fromRecord(r: MediaRecord, file: File, url: string, missing: boolean): MediaItem {

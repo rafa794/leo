@@ -45,7 +45,8 @@ export default function TextPanel() {
     setWide(el.clientWidth >= 420);
     return () => ro.disconnect();
   }, []);
-  const [section, setSection0] = useState<Section>(lastSection);
+  const [section0, setSection0] = useState<Section>(lastSection);
+  const section: Section = !wide && section0 === 'add' ? 'templates' : section0;
   const setSection = (s: Section) => setSection0((lastSection = s));
   const [effectCat, setEffectCat0] = useState(lastEffectCat);
   const setEffectCat = (c: string) => setEffectCat0((lastEffectCat = c));
@@ -57,7 +58,8 @@ export default function TextPanel() {
   const photo = useEditor((s) => s.settings.mode === 'photo');
 
   const sections: [Section, string, string[] | null][] = [
-    ['add', 'Agregar texto', null],
+    // phones: no «Agregar texto» (the Texto tool already put a text on the timeline, item 31)
+    ...(wide ? ([['add', 'Agregar texto', null]] as [Section, string, string[] | null][]) : []),
     // phones: "Tuyos" is one list (favourites + your styles), no tabs inside tabs
     ['mine', 'Tuyos', wide ? ['favs', 'presets'] : null],
     ['effects', 'Efectos de texto', EFFECT_CATS],

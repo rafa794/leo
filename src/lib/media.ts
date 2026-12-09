@@ -72,13 +72,37 @@ async function imageThumb(file: File, img: HTMLImageElement) {
   }
 }
 
+/**
+ * Device-pixel size of a phone timeline tile (main row 56 CSS px tall, tiles 16:10, `object-fit: cover`): thumbnails
+ * are made big enough to cover it, so they are 1:1 with the screen (a Galaxy S22, DPR 2.625: 236×147). 120 px tall
+ * ones were upscaled ~1.2× (landscape) to ~3× (portrait, cropped) and looked blurry next to CapCut.
+ */
+export function thumbTarget() {
+  const dpr = Math.min(3, Math.max(2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 2));
+  return { tw: Math.ceil(56 * 1.6 * dpr), th: Math.ceil(56 * dpr) };
+}
+
+/** True when a stored filmstrip picture is smaller than a tile on this screen (old projects): worth remaking. */
+export async function thumbTooSmall(url: string, w: number, h: number): Promise<boolean> {
+  const img = new Image();
+  img.src = url;
+  await img.decode().catch(() => undefined);
+  if (!img.naturalWidth) return false;
+  const { tw, th } = thumbTarget();
+  const k = Math.min(1, Math.max(tw / w, th / h)); // what a fresh one would be
+  return img.naturalHeight < Math.round(h * k) * 0.9;
+}
+
 function canvasToDataUrl(src: CanvasImageSource, w: number, h: number, type: 'image/jpeg' | 'image/png' = 'image/jpeg') {
   const c = document.createElement('canvas');
-  const th = 120; // sharp on 3× phone screens (60 px looked blurry in the phone timeline)
-  c.height = th;
-  c.width = Math.max(1, Math.round((w / h) * th));
-  c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL(type, 0.82);
+  const { tw, th } = thumbTarget();
+  const k = Math.min(1, Math.max(tw / w, th / h));
+  c.width = Math.max(1, Math.round(w * k));
+  c.height = Math.max(1, Math.round(h * k));
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL(type, 0.88);
 }
 
 /** Thumbnails made in a worker (thumbs.worker.ts), one at a time between drags; null if the worker can't. */
@@ -99,7 +123,7 @@ async function workerThumbnails(file: File, times: number[], onFrame?: (sofar: s
       6000,
     );
   try {
-    if ((await ask({ type: 'open', file })).type !== 'ready') return null;
+    if ((await ask({ type: 'open', file, ...thumbTarget() })).type !== 'ready') return null;
     const out: string[] = [];
     for (const t of times) {
       await whenFree(); // never in the way of the preview
@@ -127,7 +151,7 @@ async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT
     const input = openInput(file);
     const track = await input.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode())) throw new Error('no decode');
-    const sink = new CanvasSink(track, { height: 60, poolSize: 1 });
+    const sink = new CanvasSink(track, { height: Math.min(track.displayHeight, thumbTarget().th * 2), poolSize: 1 });
     const times = Array.from({ length: count }, (_, i) => (duration * (i + 0.5)) / count);
     const out: string[] = [];
     // One picture at a time, at the key frame nearest each time (a single frame to decode, not a whole GOP), and
@@ -276,6 +300,20 @@ export async function loadMoreThumbnails(item: MediaItem) {
     return await videoThumbnails(item.file, item.duration, count);
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Old projects keep the low-res filmstrips they were saved with: remake them in the background (one video at a time,
+ * the worker waits for the preview with whenFree), keeping the same number of pictures.
+ */
+export async function refreshLowResThumbnails(items: MediaItem[], set: (id: string, thumbnails: string[]) => void) {
+  for (const item of items) {
+    if (item.kind !== 'video' || item.missing || !item.file?.size || !item.thumbnails[0]) continue;
+    if (!(await thumbTooSmall(item.thumbnails[0], item.width || 16, item.height || 9))) continue;
+    await whenFree();
+    const t = await videoThumbnails(item.file, item.duration, Math.max(THUMB_COUNT, item.thumbnails.length)).catch(() => undefined);
+    if (t?.length) set(item.id, t);
   }
 }
 

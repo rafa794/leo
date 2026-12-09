@@ -139,6 +139,14 @@ horizontal ni vertical, en la app de móvil.
   Memes · **Gatitos** (nuevo, todos los gatos del catálogo, animados primero) · Recientes · Mis stickers · resto; en
   pantalla se animan solos, fuera vuelven a la imagen fija; sin textos largos. Pendiente: más variedad propia
   (memes / gatitos generados) — hoy sale del catálogo libre existente.
+- ✅ 19 bis (9 dic 2026, Claude): decisión del maintainer «solo reorganizar» (sin fuentes nuevas, todo bajo demanda;
+  memes = gatos/animales libres + diseños propios, nada con copyright, sin Giphy/Tenor). Nueva sección **Temas** con
+  ~47 categorías tipo CapCut (Tendencias, Memes de animales, Gatos, Perros, Navidad, Cumpleaños, Fútbol, Gaming,
+  Comida, Brillos, Neón/retro, Cuenta atrás, Alfabeto…) = filtros por palabras sobre el catálogo libre + diseños
+  propios (`lib/stickerTopics.ts`), animados primero, sin variantes de tono de piel. «Populares» arreglado (ordenaba
+  al revés y salían banderas). «Mis stickers» acepta también APNG y SVG. Probado en el emulador (Temas abre y anima);
+  el 2º APK (orden de Populares) instalado en el emulador pero no mirado: otra sesión estaba usando el emulador.
+  No probado en el S22 (el maintainer se llevó el móvil).
 - ✅ 28 (9 dic 2026, GitHub Copilot): Portada como CapCut (`lib/cover.ts`, `mobile/CoverPicker.tsx`, ver
   `docs/agents/video-editor.md`). Decisiones del maintainer: se guarda en el proyecto (miniatura en la lista y en la
   timeline) + «Guardar portada»; se edita con el editor de fotos entero; elegir como CapCut; formas = la del vídeo + 8.
@@ -188,7 +196,12 @@ horizontal ni vertical, en la app de móvil.
 
 ## Nuevo (9 dic 2026, tarde)
 
-31. **Panel de Texto como CapCut** (capturas `shots/31-texto-3…6.webp`: 3 y 5 = CapCut, 4 y 6 = Leo). Pendiente.
+31. **Panel de Texto como CapCut** (capturas `shots/31-texto-3…6.webp`: 3 y 5 = CapCut, 4 y 6 = Leo). ✅ (9 dic 2026, Claude):
+    la herramienta Texto pone el texto en la aguja y abre `TextSheet` en Plantillas; arriba caja + ✓ (sin cabecera);
+    una fila de pestañas (Plantillas · Tuyos · Fuentes · Estilos · Efectos · Animación…), categorías como texto plano;
+    rejilla 4 columnas cuadrada sin nombres (`.te-grid.sq`), «Por defecto» primero; miniaturas en vivo en canvas
+    (`LiveTextThumb`: un reloj rAF a ~30 fps, todas las visibles a la vez, canvas liberado al salir). «Tuyos» = una
+    rejilla (estilos + favoritos) aplicada al texto. Sin «Agregar texto» en el móvil. Probado: typecheck + emulador.
     - Al pulsar Texto: el texto **se pone ya en la timeline** y se abre el panel directamente en **Plantillas →
       Tendencias** (lo primero que se ve), con la caja «Escribe aquí» + ✓ arriba, como CapCut.
     - Hoy en Leo el panel sube a media pantalla y en «Agregar texto» solo hay «Texto predeterminado» y mucho espacio
@@ -201,7 +214,7 @@ horizontal ni vertical, en la app de móvil.
     - Animación de las plantillas **fluida** (hoy a pocos fps) y **sin cascada**: las ~12 visibles aparecen ya todas a la
       vez; al hacer scroll se cargan las que entran y se liberan las que salen (memoria).
     - «Tuyos» y «Efectos de texto»: mismos criterios (Rafa no está contento con cómo se ven).
-32. **Clip combinado en el móvil: rehacer la entrada y la pantalla** (Rafa, 9 dic 2026). Pendiente. Se queda (CapCut no
+32. **Clip combinado en el móvil: rehacer la entrada y la pantalla** (Rafa, 9 dic 2026). ✅ (ver Estado). Se queda (CapCut no
     lo tiene, pero a Rafa le parece útil).
     - En el menú de vínculos (🔗) la opción se llama **«Crear clip combinado»**, no «Seleccionar varios».
     - Al entrar, una **pantalla / panel propio y aislado** con su propia tira de la pista principal para elegir los
@@ -210,3 +223,19 @@ horizontal ni vertical, en la app de móvil.
       Arriba **✕** (cancelar) y **✓** (crear), como en el resto de Leo.
     - Regla general nueva para el móvil: **«Listo» / «Hecho» = icono ✓** y cancelar = ✕; nada de botones azules con
       texto largo. Revisar los demás sitios donde haya botones así.
+- ✅ 32 (9 dic 2026): el menú 🔗 dice «Crear clip combinado» y abre una pantalla propia (`mobile/CompoundPicker.tsx`,
+  mismo marco que la de Portada): tira de los clips de la pista principal (miniatura + número, ✓ al tocar; los clips
+  que quedan en medio se marcan con borde suave porque entran también), arriba ✕ y ✓ (desactivado hasta 2). Crea con
+  `createCompound()`. Quitada la barra «N seleccionado(s) · Crear clip combinado · Listo». Probado en el emulador: el
+  menú, la pantalla, ✕ / ✓ y las marcas al tocar funcionan; **no probado**: pulsar ✓ para crear (el emulador se
+  colgó), ni las miniaturas de la tira tras el arreglo (`thumbnails[0]` venía vacío; ahora coge la del medio del clip),
+  ni el S22. En «Proyecto 9 dic 13:03» del emulador quedó el clip dividido en 2 para la prueba. Pantallas del móvil que aún usan botones azules con texto (sin cambiar):
+  Portada «Siguiente» (`CoverPicker.tsx`), galería «✓ Añadir» (`GalleryPicker.tsx`), editor «✓ Hecho» de portada y
+  «Exportar» de arriba (`MobileApp.tsx`; Exportar probablemente se queda).
+- ✅ 4 (9 dic 2026, sesión «Vídeo · Miniaturas nítidas»): las miniaturas de la timeline se generan al tamaño real en
+  píxeles de una casilla (fila principal 56 px CSS, 16:10, `cover`) × DPR, cubriendo la casilla también en vídeos
+  verticales: en el S22 / emulador (DPR 2,625) 261×147 en horizontal (antes 213×120, y los verticales se ampliaban
+  ~3×), JPEG 0,88, suavizado alto (`thumbTarget()` en `lib/media.ts`, `thumbs.worker.ts`). Los proyectos antiguos
+  rehacen en segundo plano sus miniaturas pequeñas al abrirse (`refreshLowResThumbnails`, con `whenFree`). Probado en
+  el emulador (nítidas: jugadores y líneas del campo definidos); **no visto en el S22** (estaba bloqueado) ni medida
+  la fluidez del scrub mientras se rehacen.

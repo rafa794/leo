@@ -59,6 +59,7 @@ import CanvasPanel from './CanvasPanel';
 import { MobileCropBar } from '../components/photo/Crop';
 import './mobile.css';
 import CoverPicker from './CoverPicker';
+import CompoundPicker from './CompoundPicker';
 import { useCoverPicker } from '../lib/cover';
 import { finishCover } from '../lib/cover';
 import { t as tr } from '../i18n';
@@ -328,7 +329,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'record', label: 'Grabar', icon: <Disc size={22} />, run: () => setSheet({ kind: 'record', title: 'Grabar voz' }) },
     { id: 'filters', label: 'Filtros', icon: <Aperture size={22} />, run: () => onClipUnder('filters', 'Filtros') },
     { id: 'effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: () => onClipUnder('effects', 'Efectos') },
-    { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => openLeft('text', 'Texto') },
+    { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => quickText() },
     { id: 'overlay', label: 'Superposición', icon: <Layers size={22} />, run: () => add('overlay') },
     { id: 'stickers', label: 'Stickers', icon: <Sticker size={22} />, run: () => openLeft('stickers', 'Stickers') },
     { id: 'captions', label: 'Subtítulos', icon: <Captions size={22} />, run: () => openLeft('captions', 'Subtítulos') },
@@ -387,7 +388,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'frames', label: 'Marco', icon: <Frame size={22} />, run: () => setSheet({ kind: 'frames', title: 'Marco' }), sep: true },
     { id: 'mask', label: 'Máscara', icon: <CircleDashed size={22} />, run: onBase('video', 'Máscara', 'mask') },
     { id: 'bgfill', label: 'Fondo', icon: <PaintBucket size={22} />, run: () => setSheet({ kind: 'format', title: 'Fondo', part: 'bg' }) },
-    { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => openLeft('text', 'Texto'), sep: true },
+    { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => quickText(), sep: true },
     { id: 'stickers', label: 'Stickers', icon: <Smile size={22} />, run: () => openLeft('stickers', 'Stickers') },
     { id: 'draw', label: 'Pincel', icon: <PenLine size={22} />, run: () => openDraw() },
     { id: 'overlay', label: 'Añadir foto', icon: <ImagePlus size={22} />, run: () => add('overlay') },
@@ -747,7 +748,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <div className="m-sheet-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={(e) => startSheetResize(e, dock)}>
             <span />
           </div>
-          <div className="m-sheet-head">
+          <div className="m-sheet-head" hidden={sheet.kind === 'text' && sel?.type === 'text' && !sel.style.shape}>
             <b>{sheet.title}</b>
             <span className="spacer" />
             <button className="icon-btn" title={dock ? 'Hecho' : 'Cerrar'} onClick={() => (sheet.kind === 'ptool' && closePhotoTool(), setSheet(null))}>
@@ -757,7 +758,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <div className="m-sheet-body">
             {sheet.kind === 'left' && <LeftPanel sheet />}
             {sheet.kind === 'clip' && (media ? <MediaInspector key={`${media.id}-${sheet.only}-${sheet.sub}`} clip={media} only={sheet.only} videoSub={sheet.sub} /> : <p className="hint">Selecciona un clip.</p>)}
-            {sheet.kind === 'text' && (sel?.type === 'text' ? <TextSheet key={`${sel.id}-${sheet.tab}`} clip={sel} initialTab={sheet.tab} /> : <p className="hint">Selecciona un texto.</p>)}
+            {sheet.kind === 'text' && (sel?.type === 'text' ? <TextSheet key={`${sel.id}-${sheet.tab}`} clip={sel} initialTab={sheet.tab} onDone={() => setSheet(null)} /> : <p className="hint">Selecciona un texto.</p>)}
             {sheet.kind === 'frames' && <FramesPanel />}
             {sheet.kind === 'textures' && <TexturesPanel />}
             {sheet.kind === 'design' && (media ? <DesignEditor clip={media} /> : <p className="hint">Selecciona un sticker.</p>)}
@@ -807,6 +808,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       <input ref={fileInput} type="file" multiple accept="video/*,image/*,audio/*" hidden onChange={(e) => void onFiles(Array.from(e.target.files ?? []))} />
         {galleryView}
       <CoverPicker />
+      <CompoundPicker />
       {dialogs}
     </div>
   );

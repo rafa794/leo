@@ -89,3 +89,13 @@ export function useFontTick() {
   const [, set] = useState(0);
   useEffect(() => onFontLoaded(() => set((n) => n + 1)), []);
 }
+
+/**
+ * A text look ready to be drawn live on a tile's own canvas (item 31): sized to fit a w×h tile (CSS px; the canvas
+ * is w·dpr × h·dpr). `ready` = its font was loaded (otherwise build it again when the font arrives).
+ */
+export function textScene(text: string, style: Partial<TextStyle>, anim: TextClip['anim'] | undefined, w: number, h: number, maxFs = 0.3) {
+  const { clip, st, ready } = prepare(text, style, w, h, maxFs);
+  clip.anim = anim ?? {};
+  return { clip, ready: ready && decosLoaded(st) };
+}

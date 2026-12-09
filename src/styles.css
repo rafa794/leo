@@ -2033,3 +2033,23 @@ button:has(> .gift-bow) { position: relative; }
 .te-at > img { object-fit: contain; }
 .at-wrap.loading { background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text) 8%, transparent) 50%, transparent 70%) var(--panel-2); background-size: 200% 100%; animation: at-shimmer 1.1s linear infinite; }
 @keyframes at-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+
+/* ---- phone text sheet (item 31): text box + ✓ on top, one row of tabs, plain-text sub-tabs, 4 square tiles ---- */
+.text-editor.phone .te-top { display: flex; align-items: center; gap: 8px; }
+.text-editor.phone .te-top .te-input { flex: 1; min-width: 0; margin: 0; }
+.text-editor.phone .te-tabs button { font-size: 13.5px; padding: 10px 7px 8px; }
+.text-editor.phone .look-cats { gap: 2px; margin-bottom: 8px; align-items: center; }
+.text-editor.phone .look-cats .chip { background: none; border: none; padding: 4px 8px; font-size: 13px; color: var(--muted); font-weight: 600; border-radius: 6px; }
+.text-editor.phone .look-cats .chip.active { color: var(--text); background: var(--panel-2); }
+.text-editor.phone .te-cat-search { display: inline-flex; align-items: center; }
+.te-grid.sq { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.te-grid.sq .te-tile-pic { aspect-ratio: 1; border-radius: 8px; }
+.te-grid.sq .te-tile-name { display: none; }
+.te-grid.sq .te-tile-pic:has(canvas), .te-grid.sq .te-tile-pic:has(.te-default) { background: var(--text-stage); }
+.live-thumb { display: block; width: 100%; height: 100%; }
+.live-thumb canvas { width: 100%; height: 100%; display: block; }
+.te-default { font-weight: 700; font-size: 13px; color: #fff; }
+.text-editor.phone .te-tabs { flex-wrap: nowrap; }
+.text-editor.phone .te-tabs button { flex: none; }
+.te-grid.sq .te-default { font-size: 11px; text-align: center; line-height: 1.15; padding: 0 4px; }
+.te-grid.sq .te-tile-pic { background: var(--text-stage); }

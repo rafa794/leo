@@ -23,3 +23,6 @@ i18n-todo/
 
 # Private stats app (visits, payments)
 tools/leo-stats/
+
+# local perf run logs (npm run perf > perf*.log)
+perf*.log
