@@ -101,7 +101,8 @@ Each phase: own commit(s), all checks above, note here what was done.
   Proyectos (desktop) — covered by the e2e suite.
 - Found, not caused by this phase: on phones, Retrato's hint bubble («No se ha encontrado ninguna cara…») sits behind
   the slider row, because `.retouch-status { bottom: 66px !important; }` (already in `d46c907`) beats
-  `.portrait-float .retouch-status { bottom: calc(var(--dock) + 60px) }`. Only shows when no face is found.
+  `.portrait-float .retouch-status { bottom: calc(var(--dock) + 60px) }`. Only shows when no face is found. **Fixed**
+  afterwards: the `.portrait-float` rule is `!important` too (checked on the emulator: the bubble sits above the dock).
 - Savings: `src/` +335 / −402 lines ignoring whitespace (the shell markup of 15 dialogs → 2 small files of 160 lines);
   e.g. EraseDialog 1 069 → 981, LiquifyDialog 257 → 236, RetouchDialog 1 263 → 1 240. `styles.css` 1 972 → 1 968
   lines (5 head/separator rules replaced by `.tool-bar`, `.tool-bar-title`, `.tile-sep`).

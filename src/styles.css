@@ -1650,7 +1650,7 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 /* no backdrop blur over the live photo on phones: Android re-blurs it on every preview frame (slider lag) */
 .portrait-float .face-pick, .portrait-float .zoom-btns { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .portrait-float .zoom-btns { bottom: calc(var(--dock, 0px) + 10px); }
-.portrait-float .retouch-status { bottom: calc(var(--dock, 0px) + 60px); }
+.portrait-float .retouch-status { bottom: calc(var(--dock, 0px) + 60px) !important; } /* over the generic 66px !important: above the floating dock */
 .portrait-dock { position: absolute; z-index: 7; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 2px; max-height: 72%; padding: 6px 0 calc(4px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 93%, transparent); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(0, 0, 0, .25); }
 .portrait-dock .portrait-sections { justify-content: flex-start; padding: 0 8px; flex: none; }
 .portrait-dock .portrait-sections button { font-size: 12px; padding: 3px 9px; }
