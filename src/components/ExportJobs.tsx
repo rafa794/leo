@@ -103,7 +103,7 @@ export default function ExportJobs() {
                 )}
               </div>
             )}
-            {t.state === 'error' && <div className="hint" style={{ color: 'var(--danger)' }}>{t.error}</div>}
+            {t.state === 'error' && <div className="hint text-danger">{t.error}</div>}
             {t.state === 'done' && t.nudge && !donated && (
               <div className="coffee-nudge">
                 <span>{`☕ ¡Ya llevas ${NUDGE_AT} vídeos hechos con Leo! Si te está sirviendo, puedes invitarme a un café. Solo te lo digo esta vez.`}</span>

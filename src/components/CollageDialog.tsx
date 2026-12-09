@@ -80,9 +80,9 @@ function CollageMaker({ files, onClose, onDone }: { files: File[]; onClose: () =
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="modal collage-modal" data-testid="collage">
-        <div className="row" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>{`Collage de ${files.length} fotos`}</h3>
-          <div style={{ flex: 'none' }}>
+        <div className="row mb6">
+          <h3 className="m0">{`Collage de ${files.length} fotos`}</h3>
+          <div className="flex-none">
             <button className="icon-btn" onClick={onClose} title="Cerrar" disabled={busy}>
               <X size={18} />
             </button>
@@ -103,11 +103,11 @@ function CollageMaker({ files, onClose, onDone }: { files: File[]; onClose: () =
             </button>
           ))}
         </div>
-        <label className="erase-size" style={{ marginTop: 8 }}>
+        <label className="erase-size mt8">
           <span>Separación</span>
           <Range min={0} max={100} value={gap} onChange={(e) => setGap(Number(e.target.value))} />
         </label>
-        <div className="canvas-bg-swatches" style={{ marginTop: 8 }}>
+        <div className="canvas-bg-swatches mt8">
           {COLORS.map((c) => (
             <button key={c} className={`te-swatch sm ${color === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => setColor(c)} />
           ))}

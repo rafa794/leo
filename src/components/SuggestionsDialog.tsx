@@ -101,10 +101,10 @@ export default function SuggestionsDialog() {
           </div>
         ) : (
           <>
-            <p className="hint" style={{ marginTop: 0 }}>
+            <p className="hint mt0">
               ¿Qué te gustaría que tuviera la próxima versión? ¿Algo no funciona bien? Lo leo todo.
             </p>
-            <div className="chips" style={{ marginBottom: 10 }}>
+            <div className="chips mb10">
               {KINDS.map(([id, l]) => (
                 <button key={id} className={`chip ${kind === id ? 'active' : ''}`} onClick={() => setKind(id)}>
                   {l}
@@ -118,9 +118,9 @@ export default function SuggestionsDialog() {
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
-            <input className="input" style={{ width: '100%', marginTop: 8 }} type="email" placeholder="Tu email (opcional, por si quieres respuesta)" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input className="input wfull mt8" type="email" placeholder="Tu email (opcional, por si quieres respuesta)" value={email} onChange={(e) => setEmail(e.target.value)} />
             <p className="hint">Se adjunta la versión de Leo y el sistema ({info}). Nada más.</p>
-            {state === 'error' && <p style={{ color: 'var(--danger)' }}>No se pudo enviar. ¿Tienes conexión? Inténtalo de nuevo.</p>}
+            {state === 'error' && <p className="text-danger">No se pudo enviar. ¿Tienes conexión? Inténtalo de nuevo.</p>}
             {!AUTHOR.web3formsKey && !AUTHOR.suggestionsEmail && <p className="hint" style={{ color: '#fbbf24' }}>(Falta configurar el correo de sugerencias en src/config/author.ts)</p>}
             <button className="btn primary block" disabled={!canSend || state === 'sending'} onClick={send}>
               {state === 'sending' ? <Loader2 size={15} className="spin" /> : <Send size={15} />} Enviar

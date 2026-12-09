@@ -45,7 +45,7 @@ export default function PasteAttributes() {
           <p className="hint">Primero copia los atributos de un clip (clic derecho → Copiar atributos, o {shortcutOf('copyAttrs')}).</p>
         ) : (
           <>
-            <p className="hint" style={{ marginTop: 0 }}>
+            <p className="hint mt0">
               Elige qué copiar a {targets.length} clip{targets.length === 1 ? '' : 's'}. Los fotogramas clave de esos ajustes también se copian.
             </p>
             <div className="attr-list">

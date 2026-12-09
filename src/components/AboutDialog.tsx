@@ -127,7 +127,7 @@ export default function AboutDialog() {
                   {`Con tarjeta, escribe ${thanks.amount} € en la página de pago.`}
                 </p>
               )}
-              <div className="about-links" style={{ marginTop: 0 }}>
+              <div className="about-links mt0">
                 <button className="link" onClick={() => setThanks(null)}>
                   Volver
                 </button>

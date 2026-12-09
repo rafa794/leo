@@ -49,7 +49,7 @@ export default function Inspector() {
   return (
     <aside className="panel right">
       <div className="panel-title">
-        <span className="title-main" title={title} translate={clip && isMediaClip(clip) && !primary && clip.type !== 'compound' ? 'no' : undefined}>
+        <span className="title-main ellipsis" title={title} translate={clip && isMediaClip(clip) && !primary && clip.type !== 'compound' ? 'no' : undefined}>
           {title}
         </span>
         {kind && clip?.type !== 'text' && <span className="title-sub">{kind}</span>}

@@ -55,7 +55,7 @@ export default function PhotoLayers({ compact = false }: { compact?: boolean }) 
           return (
             <div key={c.id} className={`photo-layer ${selected.includes(c.id) ? 'sel' : ''}`} data-layer={base ? 'base' : c.type} onClick={() => st.select([c.id])}>
               <span className="photo-layer-pic">{src ? <img src={src} alt="" /> : isTextClip(c) ? <Type size={16} /> : <ImageIcon size={16} />}</span>
-              <span className="photo-layer-name" translate="no">
+              <span className="photo-layer-name ellipsis" translate="no">
                 {base ? <b>Foto</b> : label(c)}
               </span>
               {!base && (

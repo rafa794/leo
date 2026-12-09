@@ -757,7 +757,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
                   {proposal.useAi ? 'Mi lazo' : 'Ajuste IA'}
                 </button>
               )}
-              <button className="lasso-ok" data-testid="lasso-ok" onClick={acceptLasso}>
+              <button className="cta sm" data-testid="lasso-ok" onClick={acceptLasso}>
                 <Check size={18} /> Aplicar
               </button>
             </div>

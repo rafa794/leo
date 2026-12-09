@@ -49,7 +49,7 @@ function Picker() {
         </button>
         <b>Clip combinado</b>
         <span className="spacer" />
-        <button className="icon-btn ccp-ok" title="Crear" data-testid="compound-ok" disabled={picked.length < 2} onClick={create}>
+        <button className="icon-btn active" title="Crear" data-testid="compound-ok" disabled={picked.length < 2} onClick={create}>
           <Check size={22} />
         </button>
       </header>

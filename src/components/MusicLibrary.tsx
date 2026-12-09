@@ -149,7 +149,7 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
           <span className="mus-play-icon">{playingId === item.id ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}</span>
         </button>
         <div className="lib-info">
-          <div className="lib-title" translate="no">
+          <div className="lib-title ellipsis" translate="no">
             {tr.t}
           </div>
           <div className="lib-sub">
@@ -266,7 +266,7 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
             {ai.progress !== undefined && ai.progress < 1 ? `Descargando el buscador con IA (solo la primera vez)… ${Math.round(ai.progress * 100)} %` : 'Buscando música que suene así…'}
           </p>
         )}
-        {aiKey && ai?.error && <p style={{ color: 'var(--danger)' }}>{ai.error}</p>}
+        {aiKey && ai?.error && <p className="text-danger">{ai.error}</p>}
         <div className="mus-head">
           <b>{aiKey ? `${t('Suena como')} «${q}»` : title}</b>
           {all && <span className="hint">{list.length.toLocaleString()}</span>}
@@ -299,7 +299,7 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
         )}
         <div className="lib-list">{list.slice(0, shown).map(row)}</div>
         {list.length > shown && (
-          <button className="btn small block" style={{ marginTop: 8 }} onClick={() => setShown(shown + PAGE)}>
+          <button className="btn small block mt8" onClick={() => setShown(shown + PAGE)}>
             Ver más
           </button>
         )}
@@ -323,7 +323,7 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
                     <Loader2 size={13} className="spin" /> Buscando en Internet Archive…
                   </p>
                 )}
-                {ia.error && <p style={{ color: 'var(--danger)' }}>{ia.error}</p>}
+                {ia.error && <p className="text-danger">{ia.error}</p>}
                 {!ia.loading && !ia.tracks.length && !ia.error && <p className="hint">Tampoco hay nada ahí. Prueba en inglés.</p>}
                 {!ia.loading && ia.more && (
                   <button className="btn small block" onClick={() => void searchIa(ia.page + 1)}>

@@ -104,8 +104,8 @@ function AutoEdit({ files }: { files: File[] }) {
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && progress === null && close()}>
       <div className="modal autoedit-modal" data-testid="autoedit">
         <div className="row" style={{ marginBottom: 2 }}>
-          <h3 style={{ margin: 0 }}>Montaje automático</h3>
-          <div style={{ flex: 'none' }}>
+          <h3 className="m0">Montaje automático</h3>
+          <div className="flex-none">
             <button className="icon-btn" onClick={close} title="Cerrar" disabled={progress !== null}>
               <X size={18} />
             </button>

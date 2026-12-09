@@ -94,17 +94,17 @@ export default function LicensesDialog() {
         {error && <p className="hint">No se pudo cargar la lista de licencias.</p>}
         {data && (
           <>
-            <p className="hint" style={{ marginTop: 0 }}>
+            <p className="hint mt0">
               {data.app.name} {data.app.version} está hecho con software libre y gratuito. Gracias a sus autores. Pulsa cualquier librería para ver el texto completo de su licencia.
             </p>
-            <div className="chips" style={{ marginBottom: 10 }}>
+            <div className="chips mb10">
               {counts.map(([lic, n]) => (
                 <span key={lic} className="chip" style={{ cursor: 'default' }}>
                   {lic} · {n}
                 </span>
               ))}
             </div>
-            <div className="search-box" style={{ marginBottom: 10 }}>
+            <div className="search-box mb10">
               <Search size={14} />
               <input className="input" placeholder="Buscar librería o licencia…" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>

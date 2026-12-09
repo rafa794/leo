@@ -57,7 +57,7 @@ export function IntegratePanel({ clip }: { clip: MediaClip }) {
   );
   return (
     <div className="integrate" data-testid="integrate-panel">
-      <button className="integrate-go" data-testid="integrate-go" disabled={busy} onClick={() => void runIntegrate(clip.id, { ...o, align: true })}>
+      <button className="cta" data-testid="integrate-go" disabled={busy} onClick={() => void runIntegrate(clip.id, { ...o, align: true })}>
         <Combine size={20} /> {done ? 'Encajar otra vez' : 'Integrar'}
       </button>
       {slider('color', 'Color', <Contrast size={18} />)}

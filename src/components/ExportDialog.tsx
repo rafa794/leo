@@ -133,18 +133,18 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
-        <div className="row" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>
+        <div className="row mb6">
+          <h3 className="m0">
             {clipId ? (clip?.type === 'compound' ? 'Exportar clip combinado' : 'Exportar este clip') : multi ? `Exportar ${clipIds!.length} clips seleccionados` : mode === 'photo' ? 'Exportar foto' : 'Exportar vídeo'}
           </h3>
-          <div style={{ flex: 'none' }}>
+          <div className="flex-none">
             <button className="icon-btn" onClick={onClose}>
               <X size={18} />
             </button>
           </div>
         </div>
         {whole && !photoProject && (
-          <div className="chips" style={{ marginBottom: 10 }}>
+          <div className="chips mb10">
             <button className={`chip ${mode === 'video' ? 'active' : ''}`} data-mode="video" onClick={() => setMode('video')}>
               <Video size={13} /> Vídeo
             </button>
@@ -155,17 +155,17 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
         )}
         {mode === 'photo' ? (
           <>
-            <p className="hint" style={{ marginTop: 0 }}>
+            <p className="hint mt0">
               {photoProject ? 'Guarda tu foto tal como se ve, con filtros, efectos, textos y stickers.' : 'Guarda lo que se ve en el visor en la posición de la aguja, con filtros, efectos, textos y stickers.'}
             </p>
             <div className="field">
               <label>Nombre del archivo</label>
-              <input className="input" style={{ width: '100%' }} value={name} onChange={(e) => setName(e.target.value)} />
+              <input className="input wfull" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="row">
               <div className="field">
                 <label>Tamaño</label>
-                <select className="input" style={{ width: '100%' }} value={photoSize} onChange={(e) => setPhotoSize(Number(e.target.value))}>
+                <select className="input wfull" value={photoSize} onChange={(e) => setPhotoSize(Number(e.target.value))}>
                   <option value={0}>{`Original · ${settings.width}×${settings.height}`}</option>
                   {[1080, 2160].filter((v) => v !== shortSide).map((v) => (
                     <option key={v} value={v}>
@@ -194,7 +194,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
                 {waitNote}
               </p>
             )}
-            <div className="row" style={{ marginTop: 10 }}>
+            <div className="row mt10">
               <button className="btn primary block" data-testid="save-photo" disabled={saving} onClick={() => void savePhoto()}>
                 <Download size={16} /> {saving ? (waitNote ? 'Esperando a que termine…' : 'Guardando…') : waitNote ? 'Guardar foto cuando termine' : 'Guardar foto'}
               </button>
@@ -202,19 +202,19 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
           </>
         ) : (
           <>
-        <p className="hint" style={{ marginTop: 0 }}>
+        <p className="hint mt0">
           {clipId && 'Solo este clip, sin el resto de la línea de tiempo · '}
           {multi && 'Solo los clips seleccionados, juntos · '}Duración {formatTime(duration)} · MP4 · {isNative ? 'se procesa en tu móvil' : 'se procesa en tu ordenador'}
         </p>
 
         <div className="field">
           <label>Nombre del archivo</label>
-          <input className="input" style={{ width: '100%' }} value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="input wfull" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="row">
           <div className="field">
             <label>Resolución</label>
-            <select className="input" style={{ width: '100%' }} value={res} onChange={(e) => setRes(Number(e.target.value))}>
+            <select className="input wfull" value={res} onChange={(e) => setRes(Number(e.target.value))}>
               {RESOLUTIONS.map((r, i) => (
                 <option key={r.label} value={i}>
                   {r.label}
@@ -226,8 +226,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
           <div className="field">
             <label>Fotogramas/s</label>
             <select
-              className="input"
-              style={{ width: '100%' }}
+              className="input wfull"
               value={fps}
               onChange={(e) => {
                 touchedFps.current = true;
@@ -277,7 +276,7 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
             {waitNote}
           </p>
         )}
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row mt10">
           <button className="btn primary block" onClick={start}>
             <Download size={16} /> {waitNote ? 'Exportar cuando termine' : 'Exportar'}
           </button>

@@ -192,7 +192,7 @@ export default function AudioPanel() {
         </div>
         {kind === "voice" && (
           <>
-            <div className="group" style={{ marginBottom: 10 }}>
+            <div className="group mb10">
               <div className="group-head"><b>Grabar tu voz</b></div>
               <RecordPanel />
             </div>
@@ -215,7 +215,7 @@ export default function AudioPanel() {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div className="chips" style={{ marginBottom: 10 }}>
+          <div className="chips mb10">
             {tags.map(([label, q]) => (
               <button
                 key={q}
@@ -230,7 +230,7 @@ export default function AudioPanel() {
             ))}
           </div>
 
-          {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
+          {error && <p className="text-danger">{error}</p>}
           <div className="lib-list">
             {results.map((item) => {
               const p = busy[item.id];
@@ -260,7 +260,7 @@ export default function AudioPanel() {
                     )}
                   </button>
                   <div className="lib-info">
-                    <div className="lib-title">{item.title}</div>
+                    <div className="lib-title ellipsis">{item.title}</div>
                     <div className="lib-sub">
                       <span
                         className={`lic ${item.license}`}
@@ -316,9 +316,8 @@ export default function AudioPanel() {
           )}
           {!loading && page < pages && results.length > 0 && (
             <button
-              className="btn small block"
+              className="btn small block mt8"
               onClick={loadMore}
-              style={{ marginTop: 8 }}
             >
               Cargar más
             </button>
@@ -326,15 +325,14 @@ export default function AudioPanel() {
 
           </div>
           <div className="credits-box">
-            <p className="hint" style={{ margin: 0 }}>
+            <p className="hint m0">
               Todo es gratis y apto para vídeos monetizados. <b>Libre</b>: úsalo
               sin más. <b>Atribución</b>: menciona al autor en la descripción
               del vídeo.
             </p>
             {credits.length > 0 && (
               <button
-                className="btn small block"
-                style={{ marginTop: 8 }}
+                className="btn small block mt8"
                 onClick={async () => {
                   await navigator.clipboard.writeText(credits.join("\n"));
                   setCopied(true);

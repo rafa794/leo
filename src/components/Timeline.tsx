@@ -83,7 +83,7 @@ export const Waveform = memo(function Waveform({ peaks, from, to, width, height,
       ctx.fillRect(x, height - bh, 1, bh);
     }
   }, [peaks, from, to, width, height, gain]);
-  return <canvas ref={ref} className="wave" />;
+  return <canvas ref={ref} className="wave overlay-fill" />;
 });
 
 const ClipView = memo(function ClipView(props: {

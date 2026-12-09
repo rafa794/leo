@@ -638,7 +638,7 @@ export default function FaceStudio({
         <button className={`fs-tut-btn ${picker || tut ? 'active' : ''}`} onClick={() => (tut ? setTut(null) : setPicker(!picker))} title="Tutorial paso a paso: Leo te guía sobre su cara">
           <GraduationCap size={17} /> <span>Tutorial</span>
         </button>
-        <button className="mk-studio-done" onClick={onClose} title="Listo: se queda en la foto">
+        <button className="cta sm" onClick={onClose} title="Listo: se queda en la foto">
           <Check size={17} /> Listo
         </button>
       </header>
@@ -667,8 +667,8 @@ export default function FaceStudio({
             onPointerLeave={() => ringEl.current && (ringEl.current.style.display = 'none')}
           >
             {pad.pic ? <PadCanvas pic={pad.pic} /> : pad.url && <img src={pad.url} alt="" draggable={false} />}
-            <canvas ref={liveCv} className="mk-studio-live" />
-            <svg viewBox={`0 0 ${pad.w} ${pad.h}`} className="mk-studio-svg">
+            <canvas ref={liveCv} className="overlay-fill" />
+            <svg viewBox={`0 0 ${pad.w} ${pad.h}`} className="overlay-fill">
               {zones.length > 0 && (
                 <g className="fs-bp" key={zones.join()} clipPath={pad.inside ? 'url(#fs-bp-clip)' : undefined}>
                   {pad.inside && (

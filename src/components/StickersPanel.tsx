@@ -352,7 +352,7 @@ export default function StickersPanel() {
                   e.target.value = '';
                 }}
               />
-              <div className="sticker-grid" style={{ marginTop: 10 }}>
+              <div className="sticker-grid mt10">
                 {mine.map((m) => (
                   <MineTile key={m.id} m={m} />
                 ))}

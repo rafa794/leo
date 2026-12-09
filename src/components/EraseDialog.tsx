@@ -944,7 +944,7 @@ function EraseEditor({
               <span className="spacer" />
             ) : (
               <button
-                className="erase-go"
+                className="cta"
                 data-testid={isVideo ? "erase-apply" : "erase-go"}
                 disabled={!ready || !painted || !!busy || !!job}
                 onClick={() => void eliminate()}

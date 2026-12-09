@@ -110,7 +110,7 @@ export default function PhotoSidebar() {
         <button className="icon-btn sm" title={folded ? 'Mostrar las capas' : 'Plegar las capas'} onClick={() => setFolded(!folded)}>
           {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
         </button>
-        <span className="title-main">Capas</span>
+        <span className="title-main ellipsis">Capas</span>
         <span className="title-sub">{layers.length + 1}</span>
         <span className="spacer" />
         <button className="icon-btn sm" title="Ocultar el panel (más espacio para la foto)" onClick={() => useLayout.getState().set({ rightOpen: false })}>
@@ -206,7 +206,7 @@ function LayerProps({ clip }: { clip: Clip }) {
           <div className="prop-head">
             <span>Modo de mezcla</span>
           </div>
-          <select className="input" style={{ width: '100%' }} value={c.blend ?? 'source-over'} onChange={(e) => st.updateClip(c.id, { blend: e.target.value as BlendMode })}>
+          <select className="input wfull" value={c.blend ?? 'source-over'} onChange={(e) => st.updateClip(c.id, { blend: e.target.value as BlendMode })}>
             {BLENDS.map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
@@ -249,7 +249,7 @@ function LayerProps({ clip }: { clip: Clip }) {
             <Prop clip={c} path="transform.y" label="Posición Y" min={-1} max={1} step={0.5} scale={100} decimals={1} keys={false} />
           </>
         )}
-        {!pos && <p className="hint" style={{ margin: 0 }}>En la foto: arrastra para mover, esquinas para el tamaño y el círculo para girar.</p>}
+        {!pos && <p className="hint m0">En la foto: arrastra para mover, esquinas para el tamaño y el círculo para girar.</p>}
       </div>
     </div>
   );

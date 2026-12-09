@@ -20,7 +20,7 @@ export default function SmoothSlow({ clip }: { clip: MediaClip }) {
   if (job) {
     const pct = Math.round(job.progress * 100);
     return (
-      <div className="fx-progress-box" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ marginBottom: 10 }}>
+      <div className="fx-progress-box mb10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div className="fx-progress-head">
           <Loader2 size={13} className="spin" />
           <span>{job.label}</span>
@@ -30,7 +30,7 @@ export default function SmoothSlow({ clip }: { clip: MediaClip }) {
           </button>
         </div>
         <AiLoader progress={Math.max(2, pct) / 100} onCancel={() => cancelSmooth(clip.id)} />
-        <p className="hint" style={{ margin: 0 }}>
+        <p className="hint m0">
           Puedes seguir editando mientras tanto.
         </p>
       </div>
@@ -58,7 +58,7 @@ export default function SmoothSlow({ clip }: { clip: MediaClip }) {
         <div className="switch" />
       </div>
       {applied && (
-        <div className="btn-row" style={{ marginBottom: 10 }}>
+        <div className="btn-row mb10">
           {redo && (
             <button className="btn small primary" onClick={() => void smoothSlowMotion(clip.id)}>
               {`Rehacer para ${smoothFactor(clip.speed)}× fotogramas`}

@@ -69,7 +69,7 @@ export function SilencePanel({ clip }: { clip: MediaClip }) {
       {slider('minPause', 'Pausa mínima', 0.2, 2, 0.1, fmt)}
       {slider('pad', 'Margen', 0, 0.4, 0.02, fmt)}
       {err && <p className="vt-note">{err}</p>}
-      <button className="vt-go" data-testid="vt-silence-go" disabled={busy || !found?.length} onClick={() => found && (removeRanges(clip.id, found), setFound([]))}>
+      <button className="cta" data-testid="vt-silence-go" disabled={busy || !found?.length} onClick={() => found && (removeRanges(clip.id, found), setFound([]))}>
         {busy ? 'Buscando…' : found?.length === 1 ? `Quitar 1 pausa · ${fmt(total)}` : found?.length ? `Quitar ${found.length} pausas · ${fmt(total)}` : 'Sin pausas'}
       </button>
     </div>
@@ -159,7 +159,7 @@ export function TranscriptPanel({ clip }: { clip: MediaClip }) {
       )}
       {!phrases ? (
         <>
-          <button className="vt-go" data-testid="vt-transcript-go" disabled={p !== null} onClick={() => void go()}>
+          <button className="cta" data-testid="vt-transcript-go" disabled={p !== null} onClick={() => void go()}>
             Transcribir
           </button>
           <p className="vt-note">Toca las frases que sobran y se cortan del vídeo.</p>
@@ -173,7 +173,7 @@ export function TranscriptPanel({ clip }: { clip: MediaClip }) {
               </button>
             ))}
           </div>
-          <button className="vt-go" disabled={!cut.size} onClick={apply}>
+          <button className="cta" disabled={!cut.size} onClick={apply}>
             <Trash2 size={16} /> {cut.size ? `Quitar ${cut.size}` : 'Toca frases para quitarlas'}
           </button>
         </>

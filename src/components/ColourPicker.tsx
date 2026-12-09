@@ -90,7 +90,7 @@ function Picker({ start, onChange, onDone, onClose }: { start: string; onChange:
               }
             }}
           />
-          <button className="cp-ok" onClick={() => /^#[0-9a-f]{6}$/i.test(hex) && onDone(hex.toLowerCase())}>
+          <button className="cta sm" onClick={() => /^#[0-9a-f]{6}$/i.test(hex) && onDone(hex.toLowerCase())}>
             Usar
           </button>
         </div>

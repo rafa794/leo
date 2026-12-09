@@ -294,7 +294,7 @@ export default function PhotoRail() {
     content = (
       <>
         <div className="panel-title">
-          <span className="title-main">{g.title}</span>
+          <span className="title-main ellipsis">{g.title}</span>
           {clip && list && ui.group !== 'search' && (
             <span className="tool-target" translate="no" title="Las herramientas se aplican a esta capa (elige otra en Capas)">
               {isBase ? <span>Foto</span> : name}

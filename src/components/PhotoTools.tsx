@@ -82,7 +82,7 @@ export function UpscaleBox({ clip }: { clip: MediaClip }) {
             <ImageUpscale size={14} /> Mejorar calidad con IA
           </b>
         </div>
-        <p className="hint" style={{ marginTop: 0 }}>
+        <p className="hint mt0">
           {w && h
             ? `Agranda la foto y recupera detalle (Real-ESRGAN, en tu dispositivo). Ahora: ${w}×${h}. Puede tardar unos ${minutes} min: se hace en segundo plano.`
             : 'Agranda la foto y recupera detalle (Real-ESRGAN, en tu dispositivo).'}

@@ -72,7 +72,7 @@ export default function CaptionsPanel() {
   );
   const list = captions.length > 0 && (
     <div className="section" style={{ marginTop: 14 }}>
-      <div className="row" style={{ marginBottom: 6 }}>
+      <div className="row mb6">
         <button className="btn small" onClick={downloadSrt}>
           <Download size={14} /> Descargar .srt
         </button>
@@ -146,7 +146,7 @@ export default function CaptionsPanel() {
         </details>
         {generate}
         {!hasAudio && <p className="hint">Añade primero un vídeo o audio.</p>}
-        {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
+        {error && <p className="text-danger">{error}</p>}
         {list}
       </div>
     );
@@ -157,12 +157,12 @@ export default function CaptionsPanel() {
         Subtítulos automáticos <span className="badge">IA</span>
       </div>
       <div className="panel-body">
-        <p className="hint" style={{ marginTop: 0 }}>
+        <p className="hint mt0">
           Usa Whisper (IA de código abierto) dentro de tu navegador: gratis, sin cuentas y tu vídeo no se sube a ningún sitio.
         </p>
         <div className="field">
           <label>Idioma</label>
-          <select className="input" style={{ width: '100%' }} value={language} onChange={(e) => setLanguage(e.target.value)}>
+          <select className="input wfull" value={language} onChange={(e) => setLanguage(e.target.value)}>
             {LANGUAGES.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.label}
@@ -172,7 +172,7 @@ export default function CaptionsPanel() {
         </div>
         <div className="field">
           <label>Modelo</label>
-          <select className="input" style={{ width: '100%' }} value={model} onChange={(e) => (setModel(e.target.value), saveWhisperModel(e.target.value))}>
+          <select className="input wfull" value={model} onChange={(e) => (setModel(e.target.value), saveWhisperModel(e.target.value))}>
             {WHISPER_MODELS.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -203,7 +203,7 @@ export default function CaptionsPanel() {
 
         {generate}
         {!hasAudio && <p className="hint">Añade primero un vídeo o audio a la línea de tiempo.</p>}
-        {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
+        {error && <p className="text-danger">{error}</p>}
         {list}
       </div>
     </>

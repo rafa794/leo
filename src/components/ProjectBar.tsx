@@ -316,7 +316,7 @@ export default function ProjectBar() {
             <button className="link" style={{ marginBottom: 8, color: 'var(--muted)' }} onClick={() => { setOpen(false); openLicenses(); }}>
               Licencias y créditos
             </button>
-            <p className="hint" style={{ marginBottom: 0 }}>
+            <p className="hint mb0">
               Se guarda solo, en este equipo. La música, los efectos, las fotos y los clips pequeños van dentro del proyecto; los vídeos grandes de la cámara se quedan en tu carpeta y Leo los busca al abrir.
             </p>
           </div>

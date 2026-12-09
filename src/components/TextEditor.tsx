@@ -136,7 +136,7 @@ export function Tile({ img, lazy, anim, live, label, active, onClick, id, fav, c
         {live ? <LiveTextThumb {...live} /> : lazy || anim ? <AnimatedThumb still={img ?? lazy} make={anim?.make} drop={anim?.drop} className="te-at" /> : img ? <img src={img} alt="" draggable={false} /> : children}
         {fav && <FavStar id={fav} />}
       </span>
-      {label && <span className="te-tile-name">{label}</span>}
+      {label && <span className="te-tile-name ellipsis">{label}</span>}
     </button>
   );
 }

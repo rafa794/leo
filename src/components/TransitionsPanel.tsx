@@ -30,7 +30,7 @@ export default function TransitionsPanel() {
     <>
       <div className="panel-title">Transiciones</div>
       <div className="panel-body tr-panel">
-        <p className="hint" style={{ marginTop: 0 }}>
+        <p className="hint mt0">
           Arrastra una transición a la unión entre dos clips (o haz clic para ponerla en el corte más cercano a la aguja). Pasa el ratón por encima para verla.
         </p>
         <TransitionGallery

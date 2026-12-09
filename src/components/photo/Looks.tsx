@@ -100,8 +100,8 @@ export function FramesPanel() {
   const groups = [...new Set(FRAMES.map((f) => f.group))];
   const frameTile = (f: (typeof FRAMES)[number]) => (
     <button key={f.id} className={`look ${frame?.id === f.id ? 'active' : ''}`} data-frame={f.id} onClick={() => choose(frame?.id === f.id ? '' : f.id)} title={f.name}>
-      <span className="look-img">{tiles.get(f.id) ? <img src={tiles.get(f.id)} alt="" draggable={false} /> : null}</span>
-      {!compact && <span className="look-name">{f.name}</span>}
+      <span className="look-img">{tiles.get(f.id) ? <img className="fit-cover" src={tiles.get(f.id)} alt="" draggable={false} /> : null}</span>
+      {!compact && <span className="ellipsis">{f.name}</span>}
     </button>
   );
   return (
@@ -180,10 +180,10 @@ export function TexturesPanel() {
   return (
     <div className="tool-body" data-testid="textures-panel">
       <button className={`look ${!tex ? 'active' : ''}`} style={{ width: 'auto' }} onClick={() => choose('')}>
-        <span className="look-name">Sin textura</span>
+        <span className="ellipsis">Sin textura</span>
       </button>
       {tex && def && (
-        <div className="group" style={{ marginTop: 10 }}>
+        <div className="group mt10">
           <div className="group-head">
             <b>{def.name}</b>
             <span className="spacer" />
@@ -204,8 +204,8 @@ export function TexturesPanel() {
           <div className="look-grid">
             {TEXTURES.filter((t) => t.group === g).map((t) => (
               <button key={t.id} className={`look ${tex?.id === t.id ? 'active' : ''}`} data-texture={t.id} onClick={() => choose(t.id)} title={t.name}>
-                <span className="look-img">{tiles.get(t.id) ? <img src={tiles.get(t.id)} alt="" draggable={false} /> : null}</span>
-                <span className="look-name">{t.name}</span>
+                <span className="look-img">{tiles.get(t.id) ? <img className="fit-cover" src={tiles.get(t.id)} alt="" draggable={false} /> : null}</span>
+                <span className="ellipsis">{t.name}</span>
               </button>
             ))}
           </div>

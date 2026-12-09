@@ -486,7 +486,7 @@ function MakeupCustom({
           {pad ? (
             <>
               <div className="mk-art-open">
-                <button className="mk-byhand-open" data-testid="photo-pad" onClick={() => openStudio?.()} title="Su cara en grande: esponja, brochas, delineador, cejas, labios…">
+                <button className="cta sm" data-testid="photo-pad" onClick={() => openStudio?.()} title="Su cara en grande: esponja, brochas, delineador, cejas, labios…">
                   <Brush size={16} /> Maquillar a mano
                 <GiftBow id="byhand" /></button>
                 <button className="mk-tut-open" data-testid="fs-tutorial" onClick={() => openStudio?.(undefined, true)} title="Escoge un look y te guiamos paso a paso sobre su cara">

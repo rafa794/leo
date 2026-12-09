@@ -137,7 +137,7 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
         <span>{label}</span>
         {keys && <KeyBtns clip={clip} paths={[path]} />}
       </div>
-      <div className="prop-body">
+      <div className="prop-body hrow">
         <Range
           tone={path === 'adjust.temp' ? 'temp' : path === 'adjust.tint' ? 'tint' : path === 'adjust.saturation' ? 'saturation' : undefined} min={toSlider(lo)}
           max={toSlider(hi)}
@@ -233,7 +233,7 @@ export function Group({
 
 function Toggle({ id, on, title, hint, onClick, badge }: { id?: string; on: boolean; title: string; hint?: string; onClick: () => void; badge?: string }) {
   return (
-    <div className={`toggle ${on ? 'on' : ''}`} data-toggle={id} style={{ marginBottom: 10 }} onClick={onClick}>
+    <div className={`toggle ${on ? 'on' : ''} mb10`} data-toggle={id} onClick={onClick}>
       <div>
         <div style={{ fontWeight: 600 }}>
           {title} {badge && <span className="badge">{badge}</span>}
@@ -414,7 +414,7 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
           <div className="prop-head">
             <span>Modo</span>
           </div>
-          <select className="input" style={{ width: '100%' }} value={clip.blend ?? 'source-over'} onChange={(e) => store.updateClip(clip.id, { blend: e.target.value as BlendMode })}>
+          <select className="input wfull" value={clip.blend ?? 'source-over'} onChange={(e) => store.updateClip(clip.id, { blend: e.target.value as BlendMode })}>
             {BLENDS.map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
@@ -465,7 +465,7 @@ function CropGroup({ clip }: { clip: MediaClip }) {
   );
   return (
     <Group title="Recortar" onReset={clip.crop ? () => store.updateClip(clip.id, { crop: undefined }) : undefined}>
-      <div className="chips" style={{ marginBottom: 10 }}>
+      <div className="chips mb10">
         {(
           [
             ['16:9', 16, 9],
@@ -578,17 +578,17 @@ function StabilizeGroup({ clip }: { clip: MediaClip }) {
         </>
       ) : !st?.data ? (
         <>
-          {job?.error && <p className="hint" style={{ color: 'var(--danger)', marginTop: 0 }}>{job.error}</p>}
+          {job?.error && <p className="hint text-danger mt0">{job.error}</p>}
           <button className="btn small primary" onClick={start}>
             <Waves size={14} /> {job?.error ? 'Reintentar' : 'Estabilizar'}
           </button>
-          <p className="hint" style={{ marginBottom: 0 }}>
+          <p className="hint mb0">
             Quita el temblor de la cámara (viento, manos, golpes en el soporte). Sigue los puntos del fondo y no se deja engañar por los jugadores ni el balón.
           </p>
         </>
       ) : (
         <>
-          <div className="chips" style={{ marginBottom: 10 }}>
+          <div className="chips mb10">
             {MODES.map(([label, hint, m]) => (
               <button key={label} title={hint} className={`chip ${active(m) ? 'active' : ''}`} onClick={() => set({ ...m, on: true })}>
                 {label}
@@ -621,7 +621,7 @@ function StabilizeGroup({ clip }: { clip: MediaClip }) {
               Has alargado el clip más allá de lo analizado: vuelve a analizarlo.
             </p>
           )}
-          <div className="btn-row" style={{ marginBottom: 0 }}>
+          <div className="btn-row mb0">
             <button className="btn small" onClick={() => void analyzeClip(clip.id)} title="Volver a medir el movimiento (por ejemplo, tras alargar el clip)">
               Volver a analizar
             </button>
@@ -687,7 +687,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
       )}
       {clip.removeBg && segState === 'ready' && <p className="hint">Listo: el fondo se quita en el visor y al exportar.</p>}
       {clip.removeBg && segState === 'error' && (
-        <p className="hint" style={{ color: 'var(--danger)' }}>
+        <p className="hint text-danger">
           No se pudo cargar el modelo (¿sin conexión?).{' '}
           <button className="btn small" onClick={() => ensureSegmenter().catch(() => {})}>
             Reintentar
@@ -705,7 +705,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
           </label>
         }
       >
-        <p className="hint" style={{ marginTop: 0 }}>
+        <p className="hint mt0">
           Quita un color de fondo (pantalla verde o azul) para poner otra cosa debajo.
         </p>
         <div className="btn-row">
@@ -774,7 +774,7 @@ export function VideoMask({ clip }: { clip: MediaClip }) {
           ))}
         </div>
         {m && (
-          <div className="m-mask-opts">
+          <div className="m-mask-opts hrow">
             <button className={`icon-btn ${m.invert ? 'active' : ''}`} title="Invertir" onClick={() => store.updateClip(clip.id, { mask: { ...m, invert: !m.invert } })}>
               <Contrast size={20} />
             </button>
@@ -814,7 +814,7 @@ export function VideoMask({ clip }: { clip: MediaClip }) {
           <Prop clip={clip} path="mask.rotation" label="Girar" min={-180} max={180} unit="°" keys={false} />
           <Prop clip={clip} path="mask.feather" label="Difuminar borde" min={0} max={100} keys={false} />
           {m.shape === 'rect' && <Prop clip={clip} path="mask.round" label="Esquinas redondeadas" min={0} max={100} keys={false} />}
-          <p className="hint" style={{ margin: 0 }}>
+          <p className="hint m0">
             Truco: un círculo con borde difuminado sobre el jugador y ◆ para que le siga.
           </p>
         </Group>
@@ -840,7 +840,7 @@ function VoiceFxStatus({ status, hasAudio, hint }: { status: ReturnType<typeof u
         <Check size={13} /> Listo. {hint}
       </p>
     );
-  if (status?.status === 'error') return <p className="hint" style={{ color: 'var(--danger)' }}>No se pudo procesar el audio (máximo 30 min por clip).</p>;
+  if (status?.status === 'error') return <p className="hint text-danger">No se pudo procesar el audio (máximo 30 min por clip).</p>;
   const pct = status ? Math.round(status.progress * 100) : null;
   return (
     <div className="fx-progress-box" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
@@ -853,7 +853,7 @@ function VoiceFxStatus({ status, hasAudio, hint }: { status: ReturnType<typeof u
       <div className={`progress ${pct === null ? 'indeterminate' : ''}`}>
         <div style={{ width: `${pct ?? 30}%` }} />
       </div>
-      <p className="hint" style={{ margin: 0 }}>
+      <p className="hint m0">
         Mientras tanto suena el audio original.
       </p>
     </div>
@@ -873,7 +873,7 @@ function AudioTab({ clip }: { clip: MediaClip }) {
         <Prop clip={clip} path="volume" label="Volumen" min={0} max={2} scale={100} unit="%" keys={false} />
         <Prop clip={clip} path="fadeIn" label="Aparición progresiva" min={0} max={Math.min(10, clip.duration / 2)} step={0.1} decimals={1} unit="s" keys={false} />
         <Prop clip={clip} path="fadeOut" label="Desaparición progresiva" min={0} max={Math.min(10, clip.duration / 2)} step={0.1} decimals={1} unit="s" keys={false} />
-        <p className="hint" style={{ margin: 0 }}>
+        <p className="hint m0">
           Con ◆ puedes bajar la música en un momento (cuando habla alguien) y volver a subirla.
         </p>
       </Group>
@@ -931,7 +931,7 @@ function SpeedTab({ clip }: { clip: MediaClip }) {
             onChange={(e) => setSpeed(Math.exp(Number(e.target.value)), false)}
           />
         </div>
-        <div className="chips" style={{ marginBottom: 10 }}>
+        <div className="chips mb10">
           {SPEEDS.map((s) => (
             <button key={s} className={`chip ${Math.abs(clip.speed - s) < 0.001 ? 'active' : ''}`} onClick={() => setSpeed(s)}>
               {s}x
@@ -1155,7 +1155,7 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
         {ADJ.map(([k, label, min, max]) => (
           <Prop key={k} clip={clip} path={`adjust.${k}`} label={label} min={min} max={max} />
         ))}
-        <p className="hint" style={{ margin: 0 }}>
+        <p className="hint m0">
           {photoMode ? 'Doble clic en un control lo devuelve a 0.' : 'Doble clic en un control lo devuelve a 0. Cada uno tiene su ◆ para cambiar el color a lo largo del clip (por ejemplo, cuando se pone el sol).'}
         </p>
       </Group>
@@ -1171,7 +1171,7 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
             <button key={id} className={`hsl-dot ${i === band ? 'on' : ''}`} style={{ background: col }} title={name} data-band={id} onClick={() => setBand(i)} />
           ))}
         </div>
-        <p className="hint" style={{ margin: 0 }}>{hslBand[1]}</p>
+        <p className="hint m0">{hslBand[1]}</p>
         <Prop key={`${hslBand[0]}H`} clip={clip} path={`adjust.hsl.${hslBand[0]}H`} label="Tono" min={-100} max={100} />
         <Prop key={`${hslBand[0]}S`} clip={clip} path={`adjust.hsl.${hslBand[0]}S`} label="Saturación" min={-100} max={100} />
         <Prop key={`${hslBand[0]}L`} clip={clip} path={`adjust.hsl.${hslBand[0]}L`} label="Luminosidad" min={-100} max={100} />
@@ -1258,10 +1258,10 @@ function LookTile({ id, name, thumb, active, onClick, badge, anim }: { id: strin
   return (
     <button className={`look ${active ? 'active' : ''}`} data-look={id || 'none'} onClick={onClick} title={name}>
       <span className="look-img">
-        {anim ? <AnimatedThumb still={thumb} make={anim.make} drop={anim.drop} /> : thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="look-none">∅</span>}
+        {anim ? <AnimatedThumb still={thumb} make={anim.make} drop={anim.drop} /> : thumb ? <img className="fit-cover" src={thumb} alt="" draggable={false} /> : <span className="look-none">∅</span>}
         {badge}
       </span>
-      <span className="look-name">{name}</span>
+      <span className="ellipsis">{name}</span>
     </button>
   );
 }
@@ -1505,7 +1505,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
         </p>
       )}
       {fx && segState === 'error' && (
-        <p className="hint" style={{ color: 'var(--danger)' }}>
+        <p className="hint text-danger">
           No se pudo cargar el modelo (¿sin conexión?).{' '}
           <button className="link" onClick={() => ensureSegmenter().catch(() => {})}>
             Reintentar
@@ -1593,7 +1593,7 @@ export default function MediaInspector({ clip, multi, only, videoSub }: { clip: 
         </div>
         )}
         {clip.type === 'compound' && !multi && (
-          <div className="btn-row" style={{ marginBottom: 10 }}>
+          <div className="btn-row mb10">
             <button className="btn small primary" onClick={() => store.enterCompound(clip.id)} title="Abre su propia línea de tiempo (también con doble clic en el clip)">
               <FolderInput size={13} /> Editar contenido
             </button>
