@@ -45,7 +45,8 @@ test.afterAll(async () => {
 const clips = () => page.locator('.tl-clip');
 const tab = (name: string) => page.locator('.main-tabs button', { hasText: new RegExp(`^${name}$`) });
 
-test('first launch asks for the language', async () => {
+test('first launch shows the welcome, then asks for the language', async () => {
+  await page.locator('.wl-skip').click();
   await expect(page.locator('.lang-screen.first')).toBeVisible();
   await expect(page.locator('.lang-opt')).toHaveCount(4);
   await page.locator('.lang-opt', { hasText: 'Español' }).click();
@@ -243,7 +244,7 @@ test('split at the playhead, then undo and redo', async () => {
   // move the playhead into the first clip by clicking on the ruler
   const box = (await clips().first().boundingBox())!;
   await page.locator('.tl-ruler').click({ position: { x: box.x - (await page.locator('.tl-ruler').boundingBox())!.x + box.width / 2, y: 10 } });
-  await page.getByTitle('Cortar en el cursor (S o ⌘B)').click();
+  await page.getByTitle(/^Cortar en el cursor \(/).click();
   await expect(clips()).toHaveCount(3);
   await page.keyboard.press('Meta+z');
   await expect(clips()).toHaveCount(2);
@@ -364,14 +365,14 @@ test('voice isolation shows real progress and finishes', async () => {
       if (v != null && seen[seen.length - 1] !== Number(v)) seen.push(Number(v));
     }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
   });
-  await page.locator('.panel.right .chip', { hasText: 'Aislar voz' }).click();
+  await page.locator('.panel.right').getByRole('button', { name: 'Aislar voz', exact: true }).click();
   await expect(page.locator('.panel.right .fx-done')).toBeVisible({ timeout: 60_000 });
   const seen = await page.evaluate(() => (window as unknown as { __pct: number[] }).__pct);
   // it went up and never back
   expect(seen.every((v, i) => i === 0 || v >= seen[i - 1])).toBe(true);
   await expect(audioClip.locator('.fx')).toContainText('Voz aislada');
   await expect(audioClip.locator('.clip-fx-progress')).toHaveCount(0);
-  await page.locator('.panel.right .chip', { hasText: 'Original' }).click();
+  await page.locator('.panel.right').getByRole('button', { name: 'Original', exact: true }).click();
 });
 
 test('switching language translates the editor and back', async () => {
@@ -509,19 +510,26 @@ test('photo: erase an object with AI (beta), then save the picture', async () =>
   const clip = page.locator('.tl-clip', { hasText: 'photo.jpg' }).first();
   await clip.click({ position: { x: 12, y: 20 } });
   await page.locator('.panel.right [data-tool="erase"]').click();
-  await expect(page.locator('.erase-modal')).toBeVisible();
+  const dialog = page.getByTestId('erase-dialog');
+  await expect(dialog).toBeVisible();
   await expect(page.locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
-  // a box over the red block (x 300–360, y 180–300 of the 640×400 photo)
-  await page.locator('.erase-tools .chip[data-erase="box"]').click();
+  // photos open on «Básico / Avanzado»; «Básico» → the brush, paint over the red block (x 300–360, y 180–300 of the 640×400 photo)
+  await page.locator('.erase-picks [data-quality="fast"]').click();
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   const at = (x: number, y: number) => [b.x + (x * b.width) / 640, b.y + (y * b.height) / 400] as const;
-  await page.mouse.move(...at(290, 170));
-  await page.mouse.down();
-  await page.mouse.move(...at(372, 312), { steps: 6 });
-  await page.mouse.up();
+  for (let y = 172; y <= 308; y += 12) {
+    await page.mouse.move(...at(290, y));
+    await page.mouse.down();
+    await page.mouse.move(...at(372, y), { steps: 6 });
+    await page.mouse.up();
+  }
+  // «Eliminar»: the model runs on this computer; then back (kept) and close (saved)
+  await page.getByTestId('erase-go').click();
+  await expect(page.getByTestId('erase-go')).toBeDisabled();
+  await expect(page.getByTestId('erase-hand-ok')).toBeEnabled({ timeout: 90_000 });
+  await page.getByTestId('erase-hand-ok').click();
   await page.getByTestId('erase-apply').click();
-  // the model runs on this computer; the clip switches to a new picture without the red block
-  await expect(page.locator('.erase-modal')).toHaveCount(0, { timeout: 90_000 });
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 });
   const erased = page.locator('[data-media-id][title^="photo (sin objetos).jpg"]');
   await expect(erased).toHaveCount(1);
   await expect(page.locator('.tl-clip', { hasText: 'photo (sin objetos).jpg' })).toHaveCount(1);
@@ -558,34 +566,26 @@ test('photo: erase an object with AI (beta), then save the picture', async () =>
   }, { timeout: 30_000 }).toBeGreaterThan(5_000);
 });
 
-test('long jobs run in the background and an export waits for them', async () => {
-  const done = await page.locator('.export-jobs .ej-row.done').count();
+test('erasing in a video shows the loader over the editor and can be cancelled', async () => {
   const video = page.locator('.tl-clip', { hasText: 'clip1.mp4' }).first();
   await video.click({ position: { x: 12, y: 20 } });
   await page.locator('.panel.right [data-tool="erase"]').click();
   await expect(page.locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
-  await page.locator('.erase-tools .chip[data-erase="box"]').click();
+  // videos open straight on the brush; «Eliminar» (erase-apply on videos) runs the job outside the dialog
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   await page.mouse.move(b.x + b.width * 0.4, b.y + b.height * 0.4);
   await page.mouse.down();
   await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.55, { steps: 4 });
   await page.mouse.up();
   await page.getByTestId('erase-apply').click();
-  // the window closes at once and the job shows in the bottom-right card: you can keep editing
-  await expect(page.locator('.erase-modal')).toHaveCount(0);
-  const job = page.locator('.export-jobs [data-busy^="erase:"]');
-  await expect(job).toHaveCount(1);
-  // exporting now: the dialog warns, and the export waits in the queue
-  await page.locator('.topbar .btn.primary').click();
-  await expect(page.getByTestId('export-wait')).toBeVisible();
-  await page.locator('.modal .chip[data-mode="video"]').click();
-  await page.locator('.modal input.input').first().fill('espera-test');
-  await page.locator('.modal .btn.primary.block').click();
-  await expect(page.locator('.export-jobs .ej-row.queued')).toHaveCount(1);
-  // when the background job ends (here: cancelled), the export starts by itself
-  await job.locator('.icon-btn').click();
-  await expect(job).toHaveCount(0);
-  await expect(page.locator('.export-jobs .ej-row.done')).toHaveCount(done + 1, { timeout: 90_000 });
+  await expect(page.getByTestId('erase-dialog')).toHaveCount(0);
+  // maintainer's rule (Dec 2026): every wait uses the loader (orb + tips + %) over the editor, with «Cancelar»
+  // (AiLoader draws itself in a portal on <body>, outside .busy-cover)
+  const cover = page.locator('.busy-cover');
+  await expect(cover).toHaveCount(1);
+  await page.locator('.ai-cancel').click();
+  await expect(cover).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.locator('.tl-clip', { hasText: '(sin objetos)' })).toHaveCount(0);
 });
 
 

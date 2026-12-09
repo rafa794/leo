@@ -27,6 +27,7 @@ test.beforeAll(async () => {
   }, downloads);
   page = await app.firstWindow();
   await page.setViewportSize({ width: 412, height: 900 });
+  await page.locator('.wl-skip').click();
   await page.locator('.lang-opt', { hasText: 'Español' }).click();
 });
 
@@ -75,7 +76,8 @@ test('phone «Portada»: pick a frame and a shape, add a text in the photo edito
   // «Texto» in the bottom bar → the photo editor with the same Texto panel as the video editor already open
   await page.locator('.cvp-bar button', { hasText: 'Texto' }).click();
   await expect(page.getByTestId('cover-done')).toBeVisible({ timeout: 20_000 });
-  await page.locator('[data-tile="default-text"]').click({ timeout: 10_000 });
+  // phones: «Texto» already adds a text and opens its editor (no «Agregar texto» tile, item 31)
+  await page.getByPlaceholder('Escribe aquí').fill('Portada', { timeout: 10_000 });
   await page.getByTestId('cover-done').click();
 
   // back in the video: same clip, the cover button shows the new cover
