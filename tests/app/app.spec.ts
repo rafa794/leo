@@ -1109,7 +1109,8 @@ test('voice-over: a voice from a text without any text on screen (Audio › Voz 
   if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
   await expect(page.locator('.mt-playhead')).toBeVisible();
   if (await page.locator('.m-back').isVisible()) await page.locator('.m-back').click(); // the general tools
-  await page.locator('.m-tool[data-tool="voiceover"]').click();
+  await page.locator('.m-tool[data-tool="audio"]').click();
+  await page.locator('.m-sheet [data-audio-kind="voice"]').click();
   await expect(page.locator('.m-sheet [data-testid="voiceover-text"]')).toBeVisible();
   await page.locator('.m-sheet-head .icon-btn').click();
   await page.setViewportSize({ width: 1440, height: 900 });

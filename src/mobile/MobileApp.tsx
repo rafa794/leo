@@ -325,8 +325,6 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     },
     { id: 'audio', label: 'Audio', icon: <Music size={22} />, run: () => openLeft('audio', 'Audio') },
     // a voice from a text, without the text on screen
-    { id: 'voiceover', label: 'Voz en off', icon: <Mic size={22} />, run: () => (showVoiceOver(), openLeft('audio', 'Voz en off')) },
-    { id: 'record', label: 'Grabar', icon: <Disc size={22} />, run: () => setSheet({ kind: 'record', title: 'Grabar voz' }) },
     { id: 'filters', label: 'Filtros', icon: <Aperture size={22} />, run: () => onClipUnder('filters', 'Filtros') },
     { id: 'effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: () => onClipUnder('effects', 'Efectos') },
     { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => quickText() },
