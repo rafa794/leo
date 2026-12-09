@@ -3,6 +3,7 @@ import type { ScrubOut } from './scrub.worker';
 import { cachedFrame } from './scrubCache';
 import { deviceTier } from './deviceTier';
 import { prefs } from '../store/prefs';
+import { useEditor } from '../store/editor';
 
 /**
  * Fast frames while dragging the playhead (like CapCut).
@@ -37,7 +38,10 @@ export const scrubWidth = (previewWidth: number) => {
  * What the preview showed while dragging: exact / nearby decoded frames ("live", as wide as the preview) or the
  * scrub cache's smaller pictures. Counted here so a test can check that computers keep full quality while dragging.
  */
-export const scrubStats = { live: 0, cache: 0, liveWidth: 0 };
+export const scrubStats = { live: 0, cache: 0, liveWidth: 0, distinct: 0 };
+let lastShown: ImageBitmap | null = null;
+/** counts pictures that differ from the previous one shown (what the eye sees as motion) */
+const shown = (b: ImageBitmap) => (b !== lastShown && ((lastShown = b), scrubStats.distinct++), b);
 (globalThis as unknown as { __orionScrubStats?: typeof scrubStats }).__orionScrubStats = scrubStats;
 
 interface Frame {
@@ -120,7 +124,7 @@ class ScrubSource {
       if (!live) return null;
       scrubStats.live++;
       scrubStats.liveWidth = live.bitmap.width;
-      return live.bitmap;
+      return shown(live.bitmap);
     };
     if (live && this.has(t)) return showLive();
     // a fast drag: the scrub cache's picture when the last live frame is far from the finger. Its pictures are
@@ -131,7 +135,7 @@ class ScrubSource {
     const useCache = c && (!live || (PHONE ? far(c.t) < far(live.t) : far(live.t) > CACHE_AFTER && far(c.t) < far(live.t)));
     if (useCache) {
       scrubStats.cache++;
-      return c.image;
+      return shown(c.image);
     }
     return showLive();
   }
@@ -187,12 +191,25 @@ class ScrubSource {
 }
 
 const sources = new Map<string, ScrubSource>();
+let lastPreviewWidth = 0;
+
+/**
+ * Opens the scrub decoder of a video just added, before the first drag: opening a long phone video (reading its
+ * index from a 5 GB gallery file) took a second or two, and the first fast drag right after importing showed nothing.
+ */
+export function warmScrub(media: MediaItem) {
+  if (media.missing || media.kind !== 'video' || sources.has(media.id) || typeof Worker === 'undefined') return;
+  const s = new ScrubSource(media.file, scrubWidth(lastPreviewWidth || (PHONE ? Math.min(innerWidth, 600) : 0)));
+  sources.set(media.id, s);
+}
+
 
 /** A small, fast frame of this video at source time t for scrubbing (null if not available). */
 export function scrubFrame(media: MediaItem, t: number, onFrame: () => void, previewWidth = 0) {
   if (media.missing || media.kind !== 'video') return null;
   const file = media.file;
   let s = sources.get(media.id);
+  if (previewWidth) lastPreviewWidth = previewWidth;
   const width = scrubWidth(previewWidth);
   // another file, or the preview got much bigger / smaller (quality setting, rotating, window size)
   if (s && (s.file !== file || Math.abs(s.width - width) > 96)) {
@@ -213,3 +230,10 @@ export function releaseScrub() {
   sources.forEach((s) => s.dispose());
   sources.clear();
 }
+
+// videos just added: open their scrub decoder in the background
+if (typeof window !== 'undefined')
+  useEditor.subscribe((st, prev) => {
+    if (st.media === prev.media) return;
+    for (const m of st.media) if (!prev.media.includes(m)) setTimeout(() => warmScrub(m), 300);
+  });

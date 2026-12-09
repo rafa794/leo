@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input } from 'mediabunny';
+import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, type EncodedPacket } from 'mediabunny';
 
 /**
  * Builds the scrub cache of one video (see scrubCache.ts): small JPEG pictures at regular steps (10 a second, fewer for
@@ -16,7 +16,8 @@ import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input } from 'mediabunny';
 type In =
   | { type: 'build'; key: string; file: File; width: number; quality?: number; perSecond: number; maxPictures: number; prefix: string }
   | { type: 'pause'; on: boolean }
-  | { type: 'cancel'; key: string };
+  | { type: 'cancel'; key: string }
+  | { type: 'focus'; key: string; t: number };
 
 export type CacheOut =
   | { type: 'progress'; key: string; p: number }
@@ -62,7 +63,7 @@ async function build(key: string, file: File, width: number, perSecond: number, 
   };
   // Quick pass first (a long video takes minutes to decode whole): only key frames, spread over the whole video, so a
   // drag right after importing already has a picture every few seconds. Not paused by scrubbing (it takes seconds).
-  await quickPass(key, track, config, duration, draw, canvas, `${prefix}${key}-q`, dir, w, h).catch(() => {});
+  await quickPass(key, file, track, config, duration, draw, canvas, `${prefix}${key}-q`, dir, w, h, maxPictures).catch(() => {});
 
   const fileHandle = await dir.getFileHandle(binName, { create: true });
   const out = await fileHandle.createSyncAccessHandle();
@@ -141,11 +142,24 @@ async function build(key: string, file: File, width: number, perSecond: number, 
   }
 }
 
-const QUICK = 256; // pictures of the quick pass (a power of two: visited coarse to fine)
-const bitrev = (i: number, bits: number) => { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); return r; };
+const COARSE = 16; // first, spread over the whole video (coarse → fine); then outwards from the playhead
+/** where the playhead is, per cache being made (the main thread sends it while you drag) */
+const focus = new Map<string, number>();
+const bitrev = (i: number, bits: number) => {
+  let r = 0;
+  for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+  return r;
+};
 
+/**
+ * Quick pass: the video's KEY FRAMES only, decoded one after another WITHOUT a flush between them (a flush per
+ * frame made the phone's hardware decoder hand back only ~10 a second; a run of key frames decodes at full speed,
+ * each one stands alone). First 64 spread over the whole video, then all of them from the start; published as a
+ * usable cache after each batch, so a fast drag right after importing already has a picture every second or so.
+ */
 async function quickPass(
   key: string,
+  file: File,
   track: NonNullable<Awaited<ReturnType<Input['getPrimaryVideoTrack']>>>,
   config: VideoDecoderConfig,
   duration: number,
@@ -155,62 +169,140 @@ async function quickPass(
   dir: FileSystemDirectoryHandle,
   w: number,
   h: number,
+  maxPictures: number,
 ) {
   if (duration < 60) return; // short videos: the full pass is quick enough
   const sink = new EncodedPacketSink(track);
-  let got: VideoFrame | null = null;
-  const decoder = new VideoDecoder({ output: (f) => (got?.close(), (got = f)), error: () => {} });
-  decoder.configure(config);
+  // every key frame's time (metadata only: no video data read), thinned to at most maxPictures
+  const keys: number[] = [];
+  const minGap = duration / maxPictures;
+  for (let p = await sink.getFirstPacket({ metadataOnly: true }); p; p = await sink.getNextKeyPacket(p, { metadataOnly: true })) {
+    if (cancelled.has(key)) throw new Error('cancelled');
+    if (!keys.length || p.timestamp - keys[keys.length - 1] >= minGap) keys.push(p.timestamp);
+  }
+  if (keys.length < 2) return;
+  const coarse = new Set<number>();
+  for (let n = 0; n < COARSE; n++) coarse.add(Math.min(keys.length - 1, Math.floor(((bitrev(n, 4) + 0.5) / COARSE) * keys.length)));
+  // which key frame next: the coarse ones, then the nearest not done to the playhead, alternating after / before
+  const done = new Uint8Array(keys.length);
+  const coarseList = [...coarse];
+  let lo = -1;
+  let hi = -1;
+  let at = -1;
+  let flip = false;
+  const nearestKey = (t: number) => {
+    let a = 0;
+    let b = keys.length - 1;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (keys[m] < t) a = m + 1;
+      else b = m;
+    }
+    return a;
+  };
+  const pick = (): number => {
+    while (coarseList.length) {
+      const i = coarseList.shift()!;
+      if (!done[i]) return (done[i] = 1), i;
+    }
+    const f = nearestKey(focus.get(key) ?? 0);
+    if (f !== at) (at = f), (lo = f - 1), (hi = f);
+    for (let k = 0; k < 2 * keys.length; k++) {
+      flip = !flip;
+      if (flip && hi < keys.length) {
+        const i = hi++;
+        if (!done[i]) return (done[i] = 1), i;
+      } else if (!flip && lo >= 0) {
+        const i = lo--;
+        if (!done[i]) return (done[i] = 1), i;
+      }
+      if (hi >= keys.length && lo < 0) break;
+    }
+    return -1;
+  };
+
+  const small = new OffscreenCanvas(Math.max(2, Math.round(w / 4) * 2), Math.max(2, Math.round(h / 4) * 2));
+  const sctx = small.getContext('2d')!;
   const out = await (await dir.getFileHandle(name + '.bin', { create: true })).createSyncAccessHandle();
   out.truncate(0);
   const index: [number, number, number][] = [];
   let offset = 0;
   let mime = '';
-  const small = new OffscreenCanvas(Math.max(2, Math.round(w / 4) * 2), Math.max(2, Math.round(h / 4) * 2));
-  const seen = new Set<number>();
-  // written so far as a usable cache: after 16, 32, 64… pictures, each time spread over the whole video
-  const publish = () => {
-    const sorted = [...index].sort((a, b) => a[0] - b[0]);
-    const j = (dir.getFileHandle(name + '.json', { create: true }) as Promise<FileSystemFileHandle>).then(async (fh) => {
-      const a = await fh.createSyncAccessHandle();
-      const text = new TextEncoder().encode(JSON.stringify({ v: 2, w, h, quick: true, mime, index: sorted }));
-      a.truncate(0);
-      a.write(text, { at: 0 });
-      a.flush();
-      a.close();
-    });
-    return j.then(() => post({ type: 'quick', key }));
-  };
-  try {
-    for (let n = 0; n < QUICK; n++) {
-      if (cancelled.has(key)) throw new Error('cancelled');
-      const i = bitrev(n, 8);
-      const p = await sink.getKeyPacket(((i + 0.5) * duration) / QUICK, { verifyKeyPackets: false });
-      if (!p || seen.has(p.timestamp)) continue;
-      seen.add(p.timestamp);
-      decoder.decode(p.toEncodedVideoChunk());
-      await decoder.flush(); // a key frame needs nothing else; flush also resets for the next jump
-      if (!got) continue;
-      const f: VideoFrame = got;
-      got = null;
+  let writing = Promise.resolve();
+  const decoder = new VideoDecoder({
+    output: (f) => {
+      const t = f.timestamp / 1e6;
       // half size, JPEG: several times faster to make than full-size WebP (fast drags show them small anyway)
       draw(f);
       f.close();
-      small.getContext('2d')!.drawImage(canvas, 0, 0, small.width, small.height);
-      const b = await small.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
-      mime ||= b.type;
-      const bytes = new Uint8Array(await b.arrayBuffer());
-      out.write(bytes, { at: offset });
-      index.push([+p.timestamp.toFixed(4), offset, bytes.length]);
-      offset += bytes.length;
-      if ([16, 32, 64, 128].includes(index.length)) {
-        out.flush();
+      sctx.drawImage(canvas, 0, 0, small.width, small.height);
+      const blob = small.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
+      writing = writing.then(async () => {
+        const b = await blob;
+        mime ||= b.type;
+        const bytes = new Uint8Array(await b.arrayBuffer());
+        out.write(bytes, { at: offset });
+        index.push([+t.toFixed(4), offset, bytes.length]);
+        offset += bytes.length;
+      });
+    },
+    error: () => {},
+  });
+  decoder.configure(config);
+  const publish = async () => {
+    await decoder.flush();
+    await writing;
+    out.flush();
+    const sorted = [...index].sort((a, b) => a[0] - b[0]);
+    const fh = await dir.getFileHandle(name + '.json', { create: true });
+    const a = await fh.createSyncAccessHandle();
+    const text = new TextEncoder().encode(JSON.stringify({ v: 2, w: small.width, h: small.height, quick: true, mime, index: sorted }));
+    a.truncate(0);
+    a.write(text, { at: 0 });
+    a.flush();
+    a.close();
+    post({ type: 'quick', key });
+  };
+  try {
+    // Reading a key frame from a phone's gallery file costs ~60 ms of latency (Galaxy S22, 5.5 GB file), and one
+    // mediabunny Input reads one thing at a time; parallel reads of the same file overlap (20 in 0.3 s instead of
+    // 1.4 s). So several Inputs on the same file, each reading its share, with 8 reads in flight.
+    const AHEAD = 8;
+    const sinks = [sink];
+    for (let i = 1; i < 4; i++) {
+      const t2 = await new Input({ formats: ALL_FORMATS, source: new BlobSource(file) }).getPrimaryVideoTrack().catch(() => null);
+      if (t2) sinks.push(new EncodedPacketSink(t2));
+    }
+    let n = 0;
+    const read = (): Promise<EncodedPacket | null> | null => {
+      const i = pick();
+      if (i < 0) return null;
+      return sinks[n++ % sinks.length].getKeyPacket(keys[i], { verifyKeyPackets: false }).catch(() => null);
+    };
+    const reads: Promise<EncodedPacket | null>[] = [];
+    for (let k = 0; k < AHEAD; k++) {
+      const r = read();
+      if (r) reads.push(r);
+    }
+    let count = 0;
+    let lastPublish = performance.now();
+    while (reads.length) {
+      if (cancelled.has(key)) throw new Error('cancelled');
+      const p = await reads.shift()!;
+      const r = read();
+      if (r) reads.push(r);
+      if (!p) continue;
+      while (decoder.decodeQueueSize > 16) await new Promise((r) => setTimeout(r, 2));
+      decoder.decode(p.toEncodedVideoChunk());
+      count++;
+      // usable as soon as possible, then about once a second (each time with the pictures around the playhead)
+      if (count === COARSE || performance.now() - lastPublish > 1000) {
         await publish();
+        lastPublish = performance.now();
       }
     }
-    out.flush();
+    await publish();
     out.close();
-    if (index.length) await publish();
   } catch (e) {
     try {
       out.close();
@@ -237,6 +329,8 @@ self.onmessage = (e: MessageEvent<In>) => {
       resume?.();
       resume = null;
     }
+  } else if (m.type === 'focus') {
+    focus.set(m.key, m.t);
   } else if (m.type === 'cancel') {
     cancelled.add(m.key);
     resume?.(); // a paused build wakes up just to stop

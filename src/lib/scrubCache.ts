@@ -220,7 +220,7 @@ export function initScrubCache() {
     // a moment after things change (imports first fill in their filmstrips)
     timer = setTimeout(() => {
       for (const m of useEditor.getState().media) if (m.kind === 'video' && !m.missing && m.file) void ensure(m);
-    }, 2500);
+    }, 500); // thumbnails are made in a worker now: no need to wait for them (was 2.5 s)
   };
   check();
   useEditor.subscribe((s, prev) => {
@@ -272,7 +272,19 @@ function decode(key: string, idx: Index, i: number, onReady: () => void) {
 export const cacheStats = { ready: 0 };
 (globalThis as unknown as { __orionScrubCache?: typeof cacheStats }).__orionScrubCache = cacheStats;
 
+let lastFocus = 0;
+/** Tells the worker where the playhead is, so a cache still being made fills in around it first. */
+function sendFocus(file: File, t: number) {
+  const now = performance.now();
+  if (now - lastFocus < 150 || !worker) return;
+  const k = building.get(cacheKey(file));
+  if (!k) return;
+  lastFocus = now;
+  worker.postMessage({ type: 'focus', key: k, t });
+}
+
 export function cachedFrame(file: File, t: number, onReady: () => void): { t: number; image: ImageBitmap } | null {
+  sendFocus(file, t);
   const key = active.get(cacheKey(file));
   if (!key) return null;
   const st = states.get(key);
