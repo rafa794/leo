@@ -1141,8 +1141,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .m-sheet.dock .m-canvas-bg { padding: 2px 10px 8px; }
 /* Retrato (portrait tools, like phone editors): header ✕ · Retrato · compare · ✓, sections, face parts, one slider, items */
 .portrait { display: flex; flex-direction: column; gap: 8px; }
-.portrait-head { display: flex; align-items: center; gap: 6px; }
-.portrait-head b { flex: 1; text-align: center; font-size: 15px; }
 .portrait-sections, .portrait-parts { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; justify-content: center; }
 .portrait-sections::-webkit-scrollbar, .portrait-parts::-webkit-scrollbar { display: none; }
 .portrait-sections button, .portrait-parts button { flex: none; border: none; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 10px; border-radius: 99px; cursor: pointer; }
@@ -1171,8 +1169,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .cutout-sub .seg button.active { background: var(--text); color: var(--bg); border-color: transparent; }
 .cutout-ico { position: relative; display: grid; place-items: center; }
 .cutout-ico .look-dl { right: -12px; bottom: -6px; width: 18px; height: 18px; }
-.portrait-item.sep { margin-left: 10px; }
-.portrait-item.sep::before { content: ''; position: absolute; left: -6px; top: 14px; bottom: 22px; width: 1px; background: var(--border); }
 .cutout .cbg-circle { width: 34px; height: 34px; }
 .enhance { display: flex; justify-content: center; gap: 18px; padding: 10px 0 14px; }
 .enhance .portrait-item:disabled { opacity: .35; }
@@ -1183,8 +1179,9 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .doodle-box { position: relative; box-shadow: 0 0 0 1px var(--line); }
 .doodle-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .doodle-panel { width: 100%; max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 14px; }
-.doodle-head { display: flex; align-items: center; gap: 4px; }
-.doodle-head .icon-btn:disabled { opacity: .35; }
+/* the head of a full-screen photo tool (ToolHead): ✕ · undo · redo · title · its own buttons */
+.tool-bar { display: flex; align-items: center; gap: 4px; }
+.tool-bar-title { flex: 1; text-align: center; font-size: 16px; }
 .doodle-sliders { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; padding: 0 6px; }
 .doodle-sliders label { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .doodle-sliders .range { flex: 1; min-width: 0; }
@@ -1287,13 +1284,12 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .portrait-stage { position: relative; display: flex; flex: 1; min-height: min(56vh, 520px); border-radius: 10px; overflow: hidden; }
 @media (max-width: 820px) { .portrait-stage { min-height: 0; border-radius: 0; } }
 .stage-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
-.doodle-title { flex: 1; text-align: center; font-size: 16px; }
 .doodle-sliders.single { grid-template-columns: minmax(0, 1fr); padding: 0 30px; }
 .erase-hint { margin: -4px 0 0; text-align: center; color: #ffd23f; font-size: 13px; font-weight: 600; }
 .erase-tools-row { align-items: center; }
 .erase-tools-row button { min-width: 64px; height: 60px; justify-content: center; background: var(--panel-2); }
 .erase-tools-row button.active { box-shadow: 0 0 0 2px var(--accent) inset; }
-.erase-sep { width: 1px; height: 36px; background: var(--border); margin: 0 6px; flex: none; }
+.tile-sep { width: 1px; height: 36px; align-self: center; background: var(--border); margin: 0 6px; flex: none; }
 .erase-adv { position: relative; display: inline-grid; }
 .erase-adv svg:last-child { position: absolute; top: -6px; right: -9px; color: var(--accent); }
 .erase-picks button { flex: 1 1 0; min-width: 0; color: var(--text); padding: 8px 2px; }
@@ -1453,11 +1449,11 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
   .modal.portrait .portrait-sections, .modal.portrait .portrait-parts, .modal.portrait .portrait-items { flex-wrap: wrap; justify-content: flex-start; overflow: visible; }
   .modal.portrait .portrait-item { min-width: 84px; }
 }
-.tile-label { display: none; }
+.erase-tools-row button > span { display: none; }
 @media (min-width: 821px) {
   .doodle-panel .erase-tools-row button { flex: 1 1 40%; flex-direction: column; gap: 4px; height: auto; padding: 10px 6px; }
-  .doodle-panel .erase-tools-row .erase-sep { display: none; }
-  .tile-label { display: block; font-size: 12px; }
+  .doodle-panel .erase-tools-row .tile-sep { display: none; }
+  .erase-tools-row button > span { display: block; font-size: 12px; }
 }
 .retouch-status { bottom: 66px !important; }
 .zoom-stage.pan { cursor: grab; } .zoom-stage.grabbing, .zoom-stage.grabbing * { cursor: grabbing !important; }
@@ -1649,7 +1645,7 @@ canvas.mk-paint { cursor: none; touch-action: none; }
    The dock shows the section tabs, one slider, the product row and ONE row of its options; «Más» opens the rest. */
 .modal.portrait.portrait-float { position: relative; display: block; padding: 0; overflow: hidden; background: #000; }
 .portrait-float > .portrait-stage { position: absolute; inset: 0; min-height: 0; border-radius: 0; }
-.portrait-float > .portrait-head { position: absolute; z-index: 7; top: 0; left: 0; right: 0; padding: calc(6px + env(safe-area-inset-top)) 8px 16px; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 88%, transparent) 55%, transparent); }
+.portrait-float > .tool-bar { position: absolute; z-index: 7; top: 0; left: 0; right: 0; padding: calc(6px + env(safe-area-inset-top)) 8px 16px; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 88%, transparent) 55%, transparent); }
 .portrait-float .face-pick { top: calc(56px + env(safe-area-inset-top)); }
 /* no backdrop blur over the live photo on phones: Android re-blurs it on every preview frame (slider lag) */
 .portrait-float .face-pick, .portrait-float .zoom-btns { backdrop-filter: none; -webkit-backdrop-filter: none; }

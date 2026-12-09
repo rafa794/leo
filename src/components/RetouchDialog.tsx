@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { useLeaveTool } from '../lib/leaveTool';
+import { useToolSteps } from '../lib/leaveTool';
 import {
   ArrowUpDown, Check, ChevronDown, ChevronUp, ChevronsUp, Circle, CircleDot, Diamond, Droplet, Expand, Eye, Lightbulb, Maximize2, Minimize2, MoveHorizontal, MoveVertical,
-  RotateCw, ScanFace, Undo2, Redo2, Shrink, Smile, Sparkle, Sparkles, Sun, Triangle, UserRound, Users, Waves, WandSparkles, X, Zap, type LucideIcon,
+  RotateCw, ScanFace, Shrink, Smile, Sparkle, Sparkles, Sun, Triangle, UserRound, Users, Waves, WandSparkles, Zap, type LucideIcon,
   Brush, Feather, Gem, Hand, Palette, PenLine, ScanEye, SunMedium,
 } from 'lucide-react';
 import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
@@ -10,10 +10,11 @@ import FaceStudio, { type FacePad } from './FaceStudio';
 import { drawFaceArt, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
 import Range from './Range';
-import { useBack } from '../lib/backButton';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
 import AiLoader from './AiLoader';
+import Modal from './Modal';
+import { HoldCompare, ToolHead, ToolTiles } from './ToolHead';
 import { beginTask, endTask, updateTask } from '../lib/busy';
 import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
@@ -844,12 +845,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     setLookAmt(f.lookAmt);
     setHistN(hist.current.length);
   };
-  useBack(() => (hist.current.length ? undoStep() : busy ? undefined : void finish()), {
-    can: () => hist.current.length > 0,
-    run: () => undoStep(),
-    canRedo: () => future.current.length > 0,
-    redo: () => redoStep(),
-  });
+  useToolSteps(
+    () => void finish(),
+    { can: () => hist.current.length > 0, run: () => undoStep(), canRedo: () => future.current.length > 0, redo: () => redoStep() },
+    () => busy,
+  );
   // "Automático": every preset value times the amount (other settings stay)
   const setAutoAmt = (amt: number) => {
     setAuto(amt);
@@ -906,7 +906,6 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   };
   // no «Aplicar»: leaving (✕, back, another tool) keeps what was done; ⌘Z in the project takes it back
   const finish = () => (hist.current.length && !busy ? apply() : busy ? undefined : onClose());
-  useLeaveTool(() => void finish());
   const apply = async () => {
     if (!clip || !media || !fullRef.current || !used || (!used.length && !hasLight(p))) return;
     setBusy(true);
@@ -1028,224 +1027,202 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   );
   const canApply = !!faces && (faces.length > 0 || hasLight(p)) && !busy;
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className={`modal erase-modal retouch-modal portrait ${compact ? 'portrait-float' : ''}`} data-testid="retouch" style={compact ? ({ '--dock': `${insets.bottom}px` } as CSSProperties) : undefined}>
-        <div className="portrait-head" ref={headRef}>
-          <button className="icon-btn" onClick={() => void finish()} title="Cerrar (se guarda)" data-testid="retouch-close" disabled={busy}>
-            <X size={20} />
-          </button>
-          <button className="icon-btn" title="Deshacer (⌘Z)" disabled={!hist.current.length} onClick={undoStep}>
-            <Undo2 size={20} />
-          </button>
-          <button className="icon-btn" title="Rehacer (⇧⌘Z)" disabled={!future.current.length} onClick={redoStep}>
-            <Redo2 size={20} />
-          </button>
-          <b>Retrato</b>
-          <button
-            className={`icon-btn ${compare ? 'active' : ''}`}
-            title="Mantén pulsado para ver la foto original"
-            onPointerDown={() => setCompare(true)}
-            onPointerUp={() => setCompare(false)}
-            onPointerLeave={() => setCompare(false)}
-          >
-            <Eye size={20} />
-          </button>
-
-        </div>
-        <div className="portrait-stage" onPointerDown={() => more && setMore(false)}>
-          <ZoomStage
-            insets={compact ? insets : undefined}
-            w={smallRef.current?.width ?? 1}
-            h={smallRef.current?.height ?? 1}
-            pad={0}
-            focus={focusBox}
-            dragPan={!paintMode}
-            extra={
-              <button
-                title="Mantén pulsado para ver la foto original"
-                onPointerDown={() => setCompare(true)}
-                onPointerUp={() => setCompare(false)}
-                onPointerLeave={() => setCompare(false)}
-              >
-                <Eye size={16} />
-              </button>
-            }
-            onPinchStart={() => {
-              // the first finger of a pinch began a stroke: drop it
-              if (painting.current === null) return;
-              painting.current = null;
-              setP((o) => ({ ...o, paintStrokes: (o.paintStrokes ?? []).slice(0, -1) }));
+    <Modal onClose={onClose} canClose={!busy} className={`erase-modal retouch-modal portrait ${compact ? 'portrait-float' : ''}`} testId="retouch" style={compact ? ({ '--dock': `${insets.bottom}px` } as CSSProperties) : undefined}>
+      <ToolHead ref={headRef} onClose={() => void finish()} closeId="retouch-close" closeDisabled={busy} onUndo={undoStep} canUndo={hist.current.length > 0} onRedo={redoStep} canRedo={future.current.length > 0} title="Retrato">
+        <HoldCompare on={compare} set={setCompare} />
+      </ToolHead>
+      <div className="portrait-stage" onPointerDown={() => more && setMore(false)}>
+        <ZoomStage
+          insets={compact ? insets : undefined}
+          w={smallRef.current?.width ?? 1}
+          h={smallRef.current?.height ?? 1}
+          pad={0}
+          focus={focusBox}
+          dragPan={!paintMode}
+          extra={
+            <button
+              title="Mantén pulsado para ver la foto original"
+              onPointerDown={() => setCompare(true)}
+              onPointerUp={() => setCompare(false)}
+              onPointerLeave={() => setCompare(false)}
+            >
+              <Eye size={16} />
+            </button>
+          }
+          onPinchStart={() => {
+            // the first finger of a pinch began a stroke: drop it
+            if (painting.current === null) return;
+            painting.current = null;
+            setP((o) => ({ ...o, paintStrokes: (o.paintStrokes ?? []).slice(0, -1) }));
+          }}
+        >
+          <canvas
+            ref={viewRef}
+            className={paintMode ? 'mk-paint' : ''}
+            data-loupe={paintMode ? '' : 'off'}
+            onPointerDown={(e) => {
+              if (!paintMode || e.button !== 0 || !faces?.length) return;
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              painting.current = e.pointerId;
+              const [x, y] = paintAt(e);
+              change((o) => ({
+                ...o,
+                paint: o.paintStrokes?.length ? o.paint : 1,
+                paintStrokes: [...(o.paintStrokes ?? []), { c: brush.color, r: brushR(), o: 0.55, pts: [x, y], e: brush.erase || undefined }],
+              }));
             }}
-          >
-            <canvas
-              ref={viewRef}
-              className={paintMode ? 'mk-paint' : ''}
-              data-loupe={paintMode ? '' : 'off'}
-              onPointerDown={(e) => {
-                if (!paintMode || e.button !== 0 || !faces?.length) return;
-                e.currentTarget.setPointerCapture?.(e.pointerId);
-                painting.current = e.pointerId;
-                const [x, y] = paintAt(e);
-                change((o) => ({
-                  ...o,
-                  paint: o.paintStrokes?.length ? o.paint : 1,
-                  paintStrokes: [...(o.paintStrokes ?? []), { c: brush.color, r: brushR(), o: 0.55, pts: [x, y], e: brush.erase || undefined }],
-                }));
-              }}
-              onPointerMove={(e) => {
-                if (!paintMode) return;
-                paintRing(e);
-                if (painting.current !== e.pointerId) return;
-                const [x, y] = paintAt(e);
-                setP((o) => {
-                  const all = [...(o.paintStrokes ?? [])];
-                  const last = all[all.length - 1];
-                  if (!last) return o;
-                  const n = last.pts.length;
-                  if (Math.hypot(x - last.pts[n - 2], y - last.pts[n - 1]) < last.r * 0.3) return o;
-                  all[all.length - 1] = { ...last, pts: [...last.pts, x, y] };
-                  return { ...o, paintStrokes: all };
-                });
-              }}
-              onPointerUp={() => (painting.current = null)}
-              onPointerCancel={() => (painting.current = null)}
-              onPointerLeave={() => setRing(null)}
-            />
-          </ZoomStage>
-          {paintMode && ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
-          {faces && faces.length > 0 && !busy && (
-            // the faces found: pick one to retouch it alone and see it up close (or all of them)
-            <div className="face-pick" data-testid="face-pick">
-              {faces.length > 1 && (
-                <button className={only === null ? 'active' : ''} title="Todas las caras, foto entera" onClick={() => (setOnly(null), setZoomed(false))}>
-                  <Users size={16} />
-                </button>
-              )}
-              {faces.map((f, i) => (
-                <button
-                  key={i}
-                  className={only === i ? 'active' : ''}
-                  data-face={i}
-                  title={only === i && zoomed ? 'Ver la foto entera' : faces.length > 1 ? 'Retocar solo esta cara y verla de cerca' : 'Ver la cara de cerca'}
-                  onClick={() => (only === i ? setZoomed(!zoomed) : (setOnly(i), setZoomed(true)))}
-                >
-                  {thumbs[i] ? <img src={thumbs[i]} alt="" draggable={false} /> : i + 1}
-                </button>
-              ))}
-            </div>
-          )}
-          {(!faces || busy || (!!used?.[0] && !looksReady)) && <AiLoader key={busy ? 'apply' : 'faces'} progress={busy ? undefined : dl !== null ? dl * 0.9 : undefined} />}
-          {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
-        </div>
-        {/* phones: everything below floats on the photo, in one compact dock */}
-        <DockOrNot dock={compact} dockRef={dockRef} more={more}>
-        <div className="portrait-sections">
-          {SECTIONS.map(([id, label]) => (
-            <button key={id} className={sec === id ? 'active' : ''} data-retouch-tab={id} onClick={() => (setSec(id), setOpenItem(null))}>
+            onPointerMove={(e) => {
+              if (!paintMode) return;
+              paintRing(e);
+              if (painting.current !== e.pointerId) return;
+              const [x, y] = paintAt(e);
+              setP((o) => {
+                const all = [...(o.paintStrokes ?? [])];
+                const last = all[all.length - 1];
+                if (!last) return o;
+                const n = last.pts.length;
+                if (Math.hypot(x - last.pts[n - 2], y - last.pts[n - 1]) < last.r * 0.3) return o;
+                all[all.length - 1] = { ...last, pts: [...last.pts, x, y] };
+                return { ...o, paintStrokes: all };
+              });
+            }}
+            onPointerUp={() => (painting.current = null)}
+            onPointerCancel={() => (painting.current = null)}
+            onPointerLeave={() => setRing(null)}
+          />
+        </ZoomStage>
+        {paintMode && ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
+        {faces && faces.length > 0 && !busy && (
+          // the faces found: pick one to retouch it alone and see it up close (or all of them)
+          <div className="face-pick" data-testid="face-pick">
+            {faces.length > 1 && (
+              <button className={only === null ? 'active' : ''} title="Todas las caras, foto entera" onClick={() => (setOnly(null), setZoomed(false))}>
+                <Users size={16} />
+              </button>
+            )}
+            {faces.map((f, i) => (
+              <button
+                key={i}
+                className={only === i ? 'active' : ''}
+                data-face={i}
+                title={only === i && zoomed ? 'Ver la foto entera' : faces.length > 1 ? 'Retocar solo esta cara y verla de cerca' : 'Ver la cara de cerca'}
+                onClick={() => (only === i ? setZoomed(!zoomed) : (setOnly(i), setZoomed(true)))}
+              >
+                {thumbs[i] ? <img src={thumbs[i]} alt="" draggable={false} /> : i + 1}
+              </button>
+            ))}
+          </div>
+        )}
+        {(!faces || busy || (!!used?.[0] && !looksReady)) && <AiLoader key={busy ? 'apply' : 'faces'} progress={busy ? undefined : dl !== null ? dl * 0.9 : undefined} />}
+        {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
+      </div>
+      {/* phones: everything below floats on the photo, in one compact dock */}
+      <DockOrNot dock={compact} dockRef={dockRef} more={more}>
+      <div className="portrait-sections">
+        {SECTIONS.map(([id, label]) => (
+          <button key={id} className={sec === id ? 'active' : ''} data-retouch-tab={id} onClick={() => (setSec(id), setOpenItem(null))}>
+            {label}
+          </button>
+        ))}
+        {/* «Remodelar» (body / any shape) is its own tool: what was done here is kept, then it opens */}
+        <button
+          data-retouch-tab="liquify"
+          title="Deforma con el dedo o el ratón: empujar, girar, reducir, aumentar"
+          onClick={() =>
+            void (async () => {
+              if (busy) return;
+              if (hist.current.length) await apply();
+              else onClose();
+              openLiquify(clipId);
+            })()
+          }
+        >
+          Remodelar
+        </button>
+      </div>
+      {sec === 'face' && (
+        <div className="portrait-parts">
+          {PARTS.map(([id, label]) => (
+            <button key={id} className={part === id ? 'active' : ''} onClick={() => setPart(id)}>
               {label}
             </button>
           ))}
-          {/* «Remodelar» (body / any shape) is its own tool: what was done here is kept, then it opens */}
-          <button
-            data-retouch-tab="liquify"
-            title="Deforma con el dedo o el ratón: empujar, girar, reducir, aumentar"
-            onClick={() =>
-              void (async () => {
-                if (busy) return;
-                if (hist.current.length) await apply();
-                else onClose();
-                openLiquify(clipId);
-              })()
-            }
-          >
-            Remodelar
-          </button>
         </div>
-        {sec === 'face' && (
-          <div className="portrait-parts">
-            {PARTS.map(([id, label]) => (
-              <button key={id} className={part === id ? 'active' : ''} onClick={() => setPart(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        {compact ? (
-          <>
-            {/* phones: one slider for the picked item, the items in a row, its options under them */}
-            <label className="portrait-slider">
-              <b className="num">{val}</b>
-              {sliderOf(ck, bi)}
-            </label>
-            <div className="portrait-items">
-              {items.map(([k, label, , Icon]) => (
-                <button key={k} className={`portrait-item ${k === ck ? 'active' : ''} ${valueOf(k) !== 0 ? 'on' : ''}`} data-item={k} onClick={() => (setPick((o) => ({ ...o, [key]: k })), k === 'auto' && auto === 0 && setAutoAmt(100), k === 'faceArt' && setStudio({}))}>
-                  <Icon size={24} />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-            {sec === 'makeup' && (
-              <>
-                <div className="portrait-opts">{makeupOptions}</div>
-                <button className="portrait-more" onClick={() => setMore(!more)} title={more ? 'Menos opciones' : 'Más opciones: estilos, colores, textura…'}>
-                  {more ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {more ? 'Menos' : 'Más'}
-                </button>
-              </>
-            )}
-          </>
-        ) : sec !== 'makeup' ? (
-          // computers: every setting is a row with its own slider
-          <div className="portrait-rows">
-            {items.map(([k, label, b2, Icon]) => (
-              <label key={k} className={`portrait-row ${valueOf(k) !== 0 ? 'on' : ''}`} data-item={k}>
-                <span className="portrait-row-head">
-                  <Icon size={16} />
-                  <span>{label}</span>
-                  <b className="num">{valueOf(k)}</b>
-                </span>
-                {sliderOf(k, b2)}
-              </label>
-            ))}
-          </div>
-        ) : detail ? (
-          // a makeup product's own page
-          <div className="mk-detail" data-testid="mk-detail">
-            <button className="mk-back" onClick={() => (setOpenItem(null), detail[0] === 'paint' && setRing(null))}>
-              <ChevronLeft size={18} /> <span>{detail[1]}</span>
-            </button>
-            <label className="portrait-slider mk-intensity">
-              <span>Intensidad</span>
-              {sliderOf(detail[0], detail[2])}
-              <b className="num">{valueOf(detail[0])}</b>
-            </label>
-            {makeupOptions}
-          </div>
-        ) : (
-          <div className="portrait-grid">
-            {items.map(([k, label, , Icon]) => (
-              <button key={k} className={`portrait-item ${valueOf(k) !== 0 ? 'on' : ''}`} data-item={k} onClick={() => openDetail(k)}>
-                <Icon size={24} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        </DockOrNot>
-      </div>
-      {studio && pad && (
-        <FaceStudio
-          pad={pad}
-          p={p}
-          change={change}
-          onClose={() => setStudio(null)}
-          palettes={{ ...STUDIO_PALETTES, sponge: [...STUDIO_PALETTES.sponge] }}
-          startTool={studio.tool}
-          startTutorial={studio.tutorial}
-          lookThumbs={lookThumbs}
-        />
       )}
-    </div>
+      {compact ? (
+        <>
+          {/* phones: one slider for the picked item, the items in a row, its options under them */}
+          <label className="portrait-slider">
+            <b className="num">{val}</b>
+            {sliderOf(ck, bi)}
+          </label>
+          <ToolTiles
+            items
+            tiles={items.map(([k, label, , Icon]) => ({ id: k, label, icon: <Icon size={24} />, on: valueOf(k) !== 0 }))}
+            active={ck}
+            onPick={(k) => (setPick((o) => ({ ...o, [key]: k })), k === 'auto' && auto === 0 && setAutoAmt(100), k === 'faceArt' && setStudio({}))}
+            attr="data-item"
+          />
+          {sec === 'makeup' && (
+            <>
+              <div className="portrait-opts">{makeupOptions}</div>
+              <button className="portrait-more" onClick={() => setMore(!more)} title={more ? 'Menos opciones' : 'Más opciones: estilos, colores, textura…'}>
+                {more ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {more ? 'Menos' : 'Más'}
+              </button>
+            </>
+          )}
+        </>
+      ) : sec !== 'makeup' ? (
+        // computers: every setting is a row with its own slider
+        <div className="portrait-rows">
+          {items.map(([k, label, b2, Icon]) => (
+            <label key={k} className={`portrait-row ${valueOf(k) !== 0 ? 'on' : ''}`} data-item={k}>
+              <span className="portrait-row-head">
+                <Icon size={16} />
+                <span>{label}</span>
+                <b className="num">{valueOf(k)}</b>
+              </span>
+              {sliderOf(k, b2)}
+            </label>
+          ))}
+        </div>
+      ) : detail ? (
+        // a makeup product's own page
+        <div className="mk-detail" data-testid="mk-detail">
+          <button className="mk-back" onClick={() => (setOpenItem(null), detail[0] === 'paint' && setRing(null))}>
+            <ChevronLeft size={18} /> <span>{detail[1]}</span>
+          </button>
+          <label className="portrait-slider mk-intensity">
+            <span>Intensidad</span>
+            {sliderOf(detail[0], detail[2])}
+            <b className="num">{valueOf(detail[0])}</b>
+          </label>
+          {makeupOptions}
+        </div>
+      ) : (
+        <div className="portrait-grid">
+          {items.map(([k, label, , Icon]) => (
+            <button key={k} className={`portrait-item ${valueOf(k) !== 0 ? 'on' : ''}`} data-item={k} onClick={() => openDetail(k)}>
+              <Icon size={24} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      </DockOrNot>
+    {studio && pad && (
+      <FaceStudio
+        pad={pad}
+        p={p}
+        change={change}
+        onClose={() => setStudio(null)}
+        palettes={{ ...STUDIO_PALETTES, sponge: [...STUDIO_PALETTES.sponge] }}
+        startTool={studio.tool}
+        startTutorial={studio.tutorial}
+        lookThumbs={lookThumbs}
+      />
+    )}
+    </Modal>
   );
 }
 

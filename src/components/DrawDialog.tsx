@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLeaveTool } from '../lib/leaveTool';
-import { useBack } from '../lib/backButton';
-import { Check, Eraser, Redo2, RotateCcw, Type, Undo2, X } from 'lucide-react';
+import { useToolSteps } from '../lib/leaveTool';
+import { Eraser, RotateCcw, Type } from 'lucide-react';
+import { ToolHead } from './ToolHead';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import { importFile } from '../lib/media';
@@ -425,8 +425,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
   const drawn = strokes.length > 0 && strokes[strokes.length - 1].brush !== 'clear';
   // the phone's back button: the last stroke, then out
   const finish = () => (busy ? undefined : apply()); // apply() closes without saving when nothing is drawn
-  useLeaveTool(() => void finish());
-  useBack(() => (strokes.length ? undo() : void finish()), { can: () => strokes.length > 0, run: () => undo(), canRedo: () => redo.length > 0, redo: () => redoOne() });
+  useToolSteps(() => void finish(), { can: () => strokes.length > 0, run: () => undo(), canRedo: () => redo.length > 0, redo: () => redoOne() });
 
   const apply = async () => {
     if (!drawn) return onClose();
@@ -522,22 +521,11 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="doodle-panel">
-        <div className="doodle-head">
-          <button className="icon-btn" title="Cerrar (se guarda)" data-testid="draw-apply" onClick={() => void finish()} disabled={busy}>
-            <X size={22} />
-          </button>
-          <button className="icon-btn" title="Deshacer (⌘Z)" onClick={undo} disabled={!strokes.length}>
-            <Undo2 size={20} />
-          </button>
-          <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={redoOne} disabled={!redo.length}>
-            <Redo2 size={20} />
-          </button>
-          <span className="spacer" />
+        <ToolHead onClose={() => void finish()} closeId="draw-apply" closeDisabled={busy} onUndo={undo} canUndo={strokes.length > 0} onRedo={redoOne} canRedo={redo.length > 0}>
           <button className="icon-btn" title="Borrar todo lo dibujado" onClick={clear} disabled={!drawn}>
             <RotateCcw size={20} />
           </button>
-
-        </div>
+        </ToolHead>
         <div className="doodle-sliders">
           <label title="Tamaño">
             <span className="doodle-ico size" style={{ ['--d' as string]: `${6 + size / 4}px` }} />

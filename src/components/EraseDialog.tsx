@@ -2,20 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useLeaveTool } from '../lib/leaveTool';
 import { contrastMap, isCoherent, regionPick, thresholdPick } from '../lib/lassoPick';
 import { useBack } from '../lib/backButton';
-import {
-  Brush,
-  Check,
-  Droplets,
-  Grid3x3,
-  Redo2,
-  Sparkles,
-  Stamp,
-  Undo2,
-  Wand2,
-  X,
-  Eraser,
-  LassoSelect,
-} from "lucide-react";
+import { Brush, Droplets, Grid3x3, Sparkles, Stamp, Wand2, X, Eraser, LassoSelect } from "lucide-react";
+import { ToolHead, ToolTiles, type Tile } from "./ToolHead";
 import ZoomStage from "./ZoomStage";
 import AiLoader from "./AiLoader";
 import Range from "./Range";
@@ -71,10 +59,29 @@ export default function EraseDialog() {
   );
 }
 
-const MODES: { id: EraseMode; label: string; icon: React.ReactNode }[] = [
-  { id: "clone", label: "Clonar", icon: <Stamp size={26} /> },
-  { id: "mosaic", label: "Mosaico", icon: <Grid3x3 size={26} /> },
-  { id: "blur", label: "Desenfoque", icon: <Droplets size={26} /> },
+/** the first choice: Básico = quick AI, Avanzado = LaMa, then the modes without AI */
+const PICKS: Tile[] = [
+  { id: "fast", label: "Básico", icon: <Eraser size={26} />, data: { "data-quality": "fast" } },
+  {
+    id: "high",
+    label: "Avanzado",
+    icon: (
+      <span className="erase-adv">
+        <Eraser size={26} />
+        <Sparkles size={13} />
+      </span>
+    ),
+    data: { "data-quality": "high" },
+  },
+  { id: "clone", label: "Clonar", icon: <Stamp size={26} />, data: { "data-erase-mode": "clone" } },
+  { id: "mosaic", label: "Mosaico", icon: <Grid3x3 size={26} />, data: { "data-erase-mode": "mosaic" } },
+  { id: "blur", label: "Desenfoque", icon: <Droplets size={26} />, data: { "data-erase-mode": "blur" } },
+];
+const TOOLS: Tile<Tool>[] = [
+  { id: "smart", label: "Tocar objeto", icon: <Wand2 size={26} />, title: "Toca un objeto y se elige solo" },
+  { id: "lasso", label: "Lazo", icon: <LassoSelect size={26} />, title: "Lazo: rodea el objeto y la IA ajusta el borde" },
+  { id: "brush", label: "Pincel", icon: <Brush size={26} />, sep: true },
+  { id: "rub", label: "Goma", icon: <Eraser size={26} />, title: "Goma (quita lo pintado)" },
 ];
 
 /**
@@ -874,72 +881,15 @@ function EraseEditor({
 
       {phase === "pick" ? (
         <div className="doodle-panel">
-          <div className="doodle-head">
-            <button
-              className="icon-btn"
-              title="Cerrar (se guarda)"
-              data-testid="erase-apply"
-              onClick={() => void save()}
-              disabled={!!busy}
-            >
-              <X size={22} />
-            </button>
-            <button
-              className="icon-btn"
-              title="Deshacer (⌘Z)"
-              onClick={undo}
-              disabled={!edited || !!busy}
-            >
-              <Undo2 size={20} />
-            </button>
-            <b className="doodle-title">Eliminar</b>
+          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Eliminar">
             <span className="icon-btn-space" />
-          </div>
-          <div className="tool-tiles erase-picks">
-            <button data-quality="fast" onClick={() => open("erase", "fast")}>
-              <Eraser size={26} />
-              <span>Básico</span>
-            </button>
-            <button data-quality="high" onClick={() => open("erase", "high")}>
-              <span className="erase-adv">
-                <Eraser size={26} />
-                <Sparkles size={13} />
-              </span>
-              <span>Avanzado</span>
-            </button>
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                data-erase-mode={m.id}
-                onClick={() => open(m.id)}
-              >
-                {m.icon}
-                <span>{m.label}</span>
-              </button>
-            ))}
-          </div>
+          </ToolHead>
+          <ToolTiles className="erase-picks" tiles={PICKS} onPick={(id) => (id === "fast" || id === "high" ? open("erase", id) : open(id as EraseMode))} />
           {error && <p className="hint erase-error">{error}</p>}
         </div>
       ) : (
         <div className="doodle-panel">
-          <div className="doodle-head">
-            <button
-              className="icon-btn"
-              title="Deshacer (⌘Z)"
-              onClick={undo}
-              disabled={!!busy || !!job}
-            >
-              <Undo2 size={20} />
-            </button>
-            <button
-              className="icon-btn"
-              title="Rehacer (⇧⌘Z)"
-              onClick={redo}
-              disabled={!!busy || !!job || !redoStack.current.length}
-            >
-              <Redo2 size={20} />
-            </button>
-            <span className="spacer" />
+          <ToolHead onUndo={undo} canUndo={!busy && !job} onRedo={redo} canRedo={!busy && !job && redoStack.current.length > 0}>
             {handMode ? (
               <span className="spacer" />
             ) : (
@@ -962,7 +912,7 @@ function EraseEditor({
             >
               <X size={22} />
             </button>
-          </div>
+          </ToolHead>
           <div
             className={`doodle-sliders ${mode === "mosaic" || mode === "blur" ? "" : "single"}`}
           >
@@ -996,45 +946,7 @@ function EraseEditor({
           </div>
           {hint && <p className="erase-hint">{hint}</p>}
           {!handMode && (
-            <div className="tool-tiles erase-tools-row">
-              <button
-                className={tool === "smart" ? "active" : ""}
-                data-erase="smart"
-                title="Toca un objeto y se elige solo"
-                onClick={() => setTool("smart")}
-              >
-                <Wand2 size={26} />
-                <span className="tile-label">Tocar objeto</span>
-              </button>
-              <button
-                className={tool === "lasso" ? "active" : ""}
-                data-erase="lasso"
-                title="Lazo: rodea el objeto y la IA ajusta el borde"
-                onClick={() => setTool("lasso")}
-              >
-                <LassoSelect size={26} />
-                <span className="tile-label">Lazo</span>
-              </button>
-              <span className="erase-sep" />
-              <button
-                className={tool === "brush" ? "active" : ""}
-                data-erase="brush"
-                title="Pincel"
-                onClick={() => setTool("brush")}
-              >
-                <Brush size={26} />
-                <span className="tile-label">Pincel</span>
-              </button>
-              <button
-                className={tool === "rub" ? "active" : ""}
-                data-erase="rub"
-                title="Goma (quita lo pintado)"
-                onClick={() => setTool("rub")}
-              >
-                <Eraser size={26} />
-                <span className="tile-label">Goma</span>
-              </button>
-            </div>
+            <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={setTool} attr="data-erase" />
           )}
           {mode === "clone" && cloneFrom && (
             <button

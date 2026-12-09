@@ -26,7 +26,7 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
     back to the loop when the AI's answer is just the loop.
   - **No «Aplicar» anywhere in the photo tools (Dec 2026, maintainer's rule)**: what you do is kept when you leave the
     tool — ✕ («Cerrar (se guarda)»), the back button, the rail or another tool (`leaveTools()` / `useLeaveTool(finish)`
-    in `lib/leaveTool.ts`; mode tools register `setModeFinish` through `ToolFooter`, and `closePhotoTool()` runs it).
+    in `lib/leaveTool.ts`, or `useToolSteps(finish, steps, busy)` = that + `useBack` in one call; mode tools register `setModeFinish` through `ToolFooter`, and `closePhotoTool()` runs it).
     Inside a tool ↶ ↷ / ⌘Z ⇧⌘Z go step by step; in the project one ⌘Z undoes the whole tool (`replacePicture` = one
     step). Leaving with nothing changed just closes (no new picture). Retrato opens untouched (no automatic preset).
   - Remodelar (`LiquifyDialog` + `lib/liquify.ts`): push / twirl / pinch / bloat / restore on a displacement field.
@@ -106,7 +106,9 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   on computers and docked under the picture on phones (`sheet.kind === 'ptool'`; its ✓/✗ closes the sheet). Adding a
   photo tool = add it to BOTH lists (and its search words in `lib/toolSearch.ts` WORDS, translated in en/fr/pt.json). The slow AI upscaler is on phones too, folded under «Mejorar» («Más calidad con IA (lento)»).
 - **⌘Z / Ctrl+Z inside a tool (computers)** = that tool's last step, **⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y** = redo (`useBack(fn, { can, run, canRedo, redo })` in `lib/backButton.ts`; every tool also shows ↶ ↷ buttons):
-  never closes the tool and never undoes the project behind it. Borrador on computers has «Mover» (drag = move,
+  never closes the tool and never undoes the project behind it. A full-screen tool's head is `ToolHead`
+  (`components/ToolHead.tsx`: ✕ · ↶ · ↷ · title · its own buttons), its tile rows `ToolTiles`, press-to-compare
+  `HoldCompare`; dialogs use `components/Modal.tsx`. Borrador on computers has «Mover» (drag = move,
   wheel = size, ⇧ + wheel = turn). The photo sidebar's layer panel has Borrador / Quitar fondo / Integrar buttons.
   Text layers in the photo sidebar sit inside `.panel-body` (scroll + margins). Every brush tool (Quitar fondo / Borrador,
   Pincel, Borrar, Remodelar) draws its real size as a ring around the pointer (`.brush-ring.cutout-ring`, cursor hidden).

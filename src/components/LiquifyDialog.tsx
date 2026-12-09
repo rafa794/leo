@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLeaveTool } from '../lib/leaveTool';
-import { useBack } from '../lib/backButton';
-import { Check, Eye, Hand, Minimize2, Maximize2, RotateCcw, RotateCw, Undo2, Redo2, Eraser, X } from 'lucide-react';
+import { useToolSteps } from '../lib/leaveTool';
+import { Hand, Minimize2, Maximize2, RotateCcw, RotateCw, Eraser } from 'lucide-react';
+import { HoldCompare, ToolHead, ToolTiles, type Tile } from './ToolHead';
 import ZoomStage from './ZoomStage';
 import Range from './Range';
 import { useEditor } from '../store/editor';
@@ -16,7 +16,7 @@ export function openLiquify(clipId: string) {
   openFn?.(clipId);
 }
 
-const TOOLS: { id: LiquifyTool; label: string; icon: React.ReactNode }[] = [
+const TOOLS: Tile<LiquifyTool>[] = [
   { id: 'push', label: 'Deformar', icon: <Hand size={24} /> },
   { id: 'twirlL', label: 'Girar ↺', icon: <RotateCcw size={24} /> },
   { id: 'twirlR', label: 'Girar ↻', icon: <RotateCw size={24} /> },
@@ -173,8 +173,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
 
   // the phone's back button: the last dab, then out
   const finish = () => (busy ? undefined : changed ? apply() : onClose());
-  useLeaveTool(() => void finish());
-  useBack(() => (undoStack.current.length ? undo() : void finish()), {
+  useToolSteps(() => void finish(), {
     can: () => undoStack.current.length > 0,
     run: () => undo(),
     canRedo: () => redoStack.current.length > 0,
@@ -217,22 +216,9 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       </ZoomStage>
       {ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
       <div className="doodle-panel">
-        <div className="doodle-head">
-          <button className="icon-btn" title="Cerrar (se guarda)" data-testid="liquify-apply" onClick={() => void finish()} disabled={busy}>
-            <X size={22} />
-          </button>
-          <button className="icon-btn" title="Deshacer (⌘Z)" onClick={undo} disabled={!changed}>
-            <Undo2 size={20} />
-          </button>
-          <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={redo} disabled={!redoStack.current.length}>
-            <Redo2 size={20} />
-          </button>
-          <span className="spacer" />
-          <button className={`icon-btn ${compare ? 'active' : ''}`} title="Mantén pulsado para ver la foto original" onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)} onPointerLeave={() => setCompare(false)}>
-            <Eye size={20} />
-          </button>
-
-        </div>
+        <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={redoStack.current.length > 0}>
+          <HoldCompare on={compare} set={setCompare} />
+        </ToolHead>
         <div className="doodle-sliders">
           <label title="Tamaño">
             <span className="doodle-ico size" style={{ ['--d' as string]: `${4 + size / 8}px` }} />
@@ -243,14 +229,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
             <Range min={5} max={100} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />
           </label>
         </div>
-        <div className="tool-tiles">
-          {TOOLS.map((t) => (
-            <button key={t.id} className={tool === t.id ? 'active' : ''} data-liquify={t.id} title={t.label} onClick={() => setTool(t.id)}>
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </div>
+        <ToolTiles tiles={TOOLS} active={tool} onPick={setTool} attr="data-liquify" />
       </div>
     </div>
   );

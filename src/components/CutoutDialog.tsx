@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as RPE } from 'react';
-import { useLeaveTool } from '../lib/leaveTool';
-import { useBack } from '../lib/backButton';
-import { Ban, Blend, Check, CloudDownload, Eye, EyeOff, Eraser, LassoSelect, Move, Undo2, Redo2, ImagePlus, Paintbrush, Pointer, ScanFace, Sparkles, SquareDashed, UserRound, X, type LucideIcon } from 'lucide-react';
+import { useToolSteps } from '../lib/leaveTool';
+import { Ban, Blend, Check, CloudDownload, Eye, EyeOff, Eraser, LassoSelect, Move, ImagePlus, Paintbrush, Pointer, ScanFace, Sparkles, SquareDashed, UserRound, X, type LucideIcon } from 'lucide-react';
+import Modal from './Modal';
+import { HoldCompare, ToolHead, ToolTiles } from './ToolHead';
 import Range from './Range';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { player } from '../lib/player';
@@ -694,13 +695,16 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
   // no «Aplicar»: leaving keeps the cut / background / outline (⌘Z in the project takes it back)
   const dirty = () => strokes.current.length > 0 || hasCut || bg.kind !== 'none' || outline.width > 0 || outline.shadow || moved.current;
   const finish = () => (busy || job ? undefined : dirty() ? apply() : onClose());
-  useLeaveTool(() => void finish());
-  useBack(() => (proposal ? setProposal(null) : strokes.current.length ? undoStroke() : busy ? undefined : void finish()), {
-    can: () => !!proposal || strokes.current.length > 0,
-    run: () => (proposal ? setProposal(null) : undoStroke()),
-    canRedo: () => !proposal && redoStrokes.current.length > 0,
-    redo: () => redoStroke(),
-  });
+  useToolSteps(
+    () => void finish(),
+    {
+      can: () => !!proposal || strokes.current.length > 0,
+      run: () => (proposal ? setProposal(null) : undoStroke()),
+      canRedo: () => !proposal && redoStrokes.current.length > 0,
+      redo: () => redoStroke(),
+    },
+    () => busy,
+  );
 
   if (!clip || !media) return null;
   const badge = (t: Tool) => {
@@ -712,169 +716,152 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     );
   };
   return (
-    <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal erase-modal portrait cutout" data-testid="cutout">
-        <div className="portrait-head">
-          <button className="icon-btn" onClick={() => void finish()} title="Cerrar (se guarda)" data-testid="cutout-apply" disabled={busy || !!job}>
-            <X size={20} />
-          </button>
-          <button className="icon-btn" title="Deshacer (⌘Z)" disabled={!canUndo} onClick={undoStroke}>
-            <Undo2 size={20} />
-          </button>
-          <button className="icon-btn" title="Rehacer (⇧⌘Z)" disabled={!redoStrokes.current.length} onClick={redoStroke}>
-            <Redo2 size={20} />
-          </button>
-          <b>{eraserOnly ? 'Borrador' : 'Quitar fondo'}</b>
-          <button className={`icon-btn ${compare ? 'active' : ''}`} title="Mantén pulsado para ver la foto original" onPointerDown={() => setCompare(true)} onPointerUp={() => setCompare(false)} onPointerLeave={() => setCompare(false)}>
-            <SquareDashed size={20} />
-          </button>
-
-        </div>
-        <div
-          className="portrait-stage cutout-stage"
-          ref={stageRef}
-          onPointerMove={(e) => {
-            // the brush's real size as a ring around the pointer (Borrar / Restaurar)
-            const r = stageRef.current!.getBoundingClientRect();
-            setRing(e.pointerType === 'touch' && !e.buttons ? null : { x: e.clientX - r.left, y: e.clientY - r.top });
-          }}
-          onPointerLeave={() => setRing(null)}
-        >
-          {ring && tool === 'eraser' && (erase === 'erase' || erase === 'restore') && (
-            <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: brush, height: brush }} />
-          )}
-          <ZoomStage w={dims.w} h={dims.h} pad={0} onPinchStart={cancelStroke} onTwoFingers={backRef.current ? moveLayer : undefined}>
-            <canvas ref={viewRef} data-loupe onWheel={onMoveWheel} style={{ touchAction: 'none', cursor: tool === 'eraser' && erase === 'move' ? 'move' : tool === 'eraser' && erase !== 'lasso' ? 'none' : tool === 'eraser' ? 'crosshair' : tool === 'tap' ? 'pointer' : 'default' }} onPointerDown={(e) => void onDown(e)} onPointerMove={onMove} onPointerUp={() => (lasso.current ? void finishLasso() : (last.current = null))} onPointerCancel={() => ((last.current = null), (lasso.current = null))} />
-            <canvas ref={propRef} className="lasso-prop" style={{ pointerEvents: 'none' }} />
-          </ZoomStage>
-          {proposal && (
-            <div className="lasso-ask">
-              <button className="icon-btn" title="Descartar" onClick={() => (setProposal(null), setStatus(''))}>
-                <X size={20} />
+    <Modal onClose={onClose} canClose={!busy} className="erase-modal portrait cutout" testId="cutout">
+      <ToolHead onClose={() => void finish()} closeId="cutout-apply" closeDisabled={busy || !!job} onUndo={undoStroke} canUndo={canUndo} onRedo={redoStroke} canRedo={redoStrokes.current.length > 0} title={eraserOnly ? 'Borrador' : 'Quitar fondo'}>
+        <HoldCompare on={compare} set={setCompare} />
+      </ToolHead>
+      <div
+        className="portrait-stage cutout-stage"
+        ref={stageRef}
+        onPointerMove={(e) => {
+          // the brush's real size as a ring around the pointer (Borrar / Restaurar)
+          const r = stageRef.current!.getBoundingClientRect();
+          setRing(e.pointerType === 'touch' && !e.buttons ? null : { x: e.clientX - r.left, y: e.clientY - r.top });
+        }}
+        onPointerLeave={() => setRing(null)}
+      >
+        {ring && tool === 'eraser' && (erase === 'erase' || erase === 'restore') && (
+          <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: brush, height: brush }} />
+        )}
+        <ZoomStage w={dims.w} h={dims.h} pad={0} onPinchStart={cancelStroke} onTwoFingers={backRef.current ? moveLayer : undefined}>
+          <canvas ref={viewRef} data-loupe onWheel={onMoveWheel} style={{ touchAction: 'none', cursor: tool === 'eraser' && erase === 'move' ? 'move' : tool === 'eraser' && erase !== 'lasso' ? 'none' : tool === 'eraser' ? 'crosshair' : tool === 'tap' ? 'pointer' : 'default' }} onPointerDown={(e) => void onDown(e)} onPointerMove={onMove} onPointerUp={() => (lasso.current ? void finishLasso() : (last.current = null))} onPointerCancel={() => ((last.current = null), (lasso.current = null))} />
+          <canvas ref={propRef} className="lasso-prop" style={{ pointerEvents: 'none' }} />
+        </ZoomStage>
+        {proposal && (
+          <div className="lasso-ask">
+            <button className="icon-btn" title="Descartar" onClick={() => (setProposal(null), setStatus(''))}>
+              <X size={20} />
+            </button>
+            {proposal.ai && (
+              <button className={`chip ${!proposal.useAi ? 'active' : ''}`} onClick={() => setProposal({ ...proposal, useAi: !proposal.useAi })}>
+                {proposal.useAi ? 'Mi lazo' : 'Ajuste IA'}
               </button>
-              {proposal.ai && (
-                <button className={`chip ${!proposal.useAi ? 'active' : ''}`} onClick={() => setProposal({ ...proposal, useAi: !proposal.useAi })}>
-                  {proposal.useAi ? 'Mi lazo' : 'Ajuste IA'}
-                </button>
-              )}
-              <button className="cta sm" data-testid="lasso-ok" onClick={acceptLasso}>
-                <Check size={18} /> Aplicar
+            )}
+            <button className="cta sm" data-testid="lasso-ok" onClick={acceptLasso}>
+              <Check size={18} /> Aplicar
+            </button>
+          </div>
+        )}
+        {job && <AiLoader key={job.model} progress={job.running || job.p >= 1 ? undefined : job.p * 0.6} />}
+        {finding && !job && <AiLoader key="tap" />}
+        {!job && (status || busy) && <div className="erase-loading retouch-status">{busy ? 'Aplicando…' : status}</div>}
+      </div>
+      {tool === 'eraser' && (
+        <div className="cutout-sub">
+          <div className="seg">
+            <button className={erase === 'erase' ? 'active' : ''} onClick={() => setErase('erase')}>
+              <Eraser size={15} /> Borrar
+            </button>
+            <button className={erase === 'restore' ? 'active' : ''} onClick={() => setErase('restore')}>
+              <Paintbrush size={15} /> Restaurar
+            </button>
+            <button className={erase === 'lasso' ? 'active' : ''} title="Rodea lo que quieres dejar: la IA ajusta el borde" data-erase="lasso" onClick={() => setErase('lasso')}>
+              <LassoSelect size={15} /> Lazo
+            </button>
+            {backRef.current && (
+              <button className={erase === 'move' ? 'active' : ''} title="Arrastra la foto de arriba; rueda: tamaño, ⇧ + rueda: girar" data-erase="move" onClick={() => setErase('move')}>
+                <Move size={15} /> Mover
               </button>
-            </div>
-          )}
-          {job && <AiLoader key={job.model} progress={job.running || job.p >= 1 ? undefined : job.p * 0.6} />}
-          {finding && !job && <AiLoader key="tap" />}
-          {!job && (status || busy) && <div className="erase-loading retouch-status">{busy ? 'Aplicando…' : status}</div>}
-        </div>
-        {tool === 'eraser' && (
-          <div className="cutout-sub">
-            <div className="seg">
-              <button className={erase === 'erase' ? 'active' : ''} onClick={() => setErase('erase')}>
-                <Eraser size={15} /> Borrar
-              </button>
-              <button className={erase === 'restore' ? 'active' : ''} onClick={() => setErase('restore')}>
-                <Paintbrush size={15} /> Restaurar
-              </button>
-              <button className={erase === 'lasso' ? 'active' : ''} title="Rodea lo que quieres dejar: la IA ajusta el borde" data-erase="lasso" onClick={() => setErase('lasso')}>
-                <LassoSelect size={15} /> Lazo
-              </button>
-              {backRef.current && (
-                <button className={erase === 'move' ? 'active' : ''} title="Arrastra la foto de arriba; rueda: tamaño, ⇧ + rueda: girar" data-erase="move" onClick={() => setErase('move')}>
-                  <Move size={15} /> Mover
-                </button>
-              )}
-              {backRef.current && (
-                <button className={ghost ? 'active' : ''} title="Ver en transparente lo que has borrado" onClick={() => setGhost(!ghost)}>
-                  {ghost ? <Eye size={15} /> : <EyeOff size={15} />}
-                </button>
-              )}
-            </div>
-            {erase !== 'lasso' && erase !== 'move' && <Range min={8} max={140} value={brush} onChange={(e) => setBrush(Number(e.target.value))} title="Tamaño del pincel" />}
-            {erase === 'lasso' && (
-              <div className="seg lasso-quality">
-                <button className={!lassoPrecise || !ready.isnet ? (dl === null ? 'active' : '') : ''} onClick={() => setLassoPrecise(false)}>
-                  Rápido
-                </button>
-                <button className={lassoPrecise && ready.isnet ? 'active' : ''} data-testid="lasso-precise" title={ready.isnet ? 'Bordes finos (pelo, dedos…)' : `Se descarga una vez (${CUTOUT_MODELS.isnet.mb} MB)`} onClick={() => void getPrecise()}>
-                  Preciso{' '}
-                  {dl !== null ? <b translate="no">{Math.round(dl * 100)} %</b> : !ready.isnet && <CloudDownload size={14} />}
-                </button>
-              </div>
             )}
             {backRef.current && (
-              <label className="cutout-alpha" title="Transparencia de la foto de arriba mientras borras (no cambia el resultado)">
-                <Blend size={16} />
-                <Range min={15} max={100} value={layerAlpha} onChange={(e) => setLayerAlpha(Number(e.target.value))} />
-              </label>
+              <button className={ghost ? 'active' : ''} title="Ver en transparente lo que has borrado" onClick={() => setGhost(!ghost)}>
+                {ghost ? <Eye size={15} /> : <EyeOff size={15} />}
+              </button>
             )}
-            {backRef.current && <p className="cutout-tip">{erase === 'move' ? 'Arrastra para mover. Rueda: tamaño · ⇧ + rueda: girar.' : 'Dos dedos o «Mover»: mover, girar y cambiar el tamaño de la foto de arriba.'}</p>}
           </div>
-        )}
-        {tool === 'outline' && (
-          <div className="cutout-sub">
-            <div className="cbg-row">
-              <button className={`cbg-circle ${outline.width === 0 ? 'active' : ''}`} title="Sin contorno" onClick={() => setOutline((o) => ({ ...o, width: 0 }))}>
-                <Ban size={18} />
+          {erase !== 'lasso' && erase !== 'move' && <Range min={8} max={140} value={brush} onChange={(e) => setBrush(Number(e.target.value))} title="Tamaño del pincel" />}
+          {erase === 'lasso' && (
+            <div className="seg lasso-quality">
+              <button className={!lassoPrecise || !ready.isnet ? (dl === null ? 'active' : '') : ''} onClick={() => setLassoPrecise(false)}>
+                Rápido
               </button>
-              {OUTLINE_COLORS.map((c) => (
-                <button key={c} className={`cbg-circle ${outline.width > 0 && outline.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => setOutline((o) => ({ ...o, color: c, width: o.width || 0.15 }))} />
-              ))}
-              <button className={`chip ${outline.shadow ? 'active' : ''}`} onClick={() => setOutline((o) => ({ ...o, shadow: !o.shadow }))}>
-                Sombra
+              <button className={lassoPrecise && ready.isnet ? 'active' : ''} data-testid="lasso-precise" title={ready.isnet ? 'Bordes finos (pelo, dedos…)' : `Se descarga una vez (${CUTOUT_MODELS.isnet.mb} MB)`} onClick={() => void getPrecise()}>
+                Preciso{' '}
+                {dl !== null ? <b translate="no">{Math.round(dl * 100)} %</b> : !ready.isnet && <CloudDownload size={14} />}
               </button>
             </div>
-            <Range min={0} max={100} value={Math.round(outline.width * 100)} onChange={(e) => setOutline((o) => ({ ...o, width: Number(e.target.value) / 100 }))} title="Grosor del contorno" />
-          </div>
-        )}
-        {tool === 'bg' && (
-          <div className="cutout-sub">
-            <div className="cbg-row">
-              <button className={`cbg-tool checker ${bg.kind === 'none' ? 'active' : ''}`} title="Transparente" onClick={() => setBg({ kind: 'none' })} />
-              <button className={`cbg-tool ${bg.kind === 'blur' ? 'active' : ''}`} title="Tu foto desenfocada" onClick={() => setBg({ kind: 'blur' })}>
-                {workRef.current && <img src={workRef.current.toDataURL('image/jpeg', 0.5)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(3px)', borderRadius: 7 }} />}
-              </button>
-              <button className={`cbg-tool ${bg.kind === 'image' ? 'active' : ''}`} title="Otra foto" onClick={() => fileRef.current?.click()}>
-                <ImagePlus size={18} />
-              </button>
-              <div className="cbg-strip">
-                {BG_COLORS.map((c) => (
-                  <button key={c} className={bg.kind === 'color' && bg.color === c ? 'active' : ''} style={{ background: c }} onClick={() => setBg({ kind: 'color', color: c })} />
-                ))}
-              </div>
-            </div>
-            <div className="cbg-row cbg-grads">
-              {GRADIENTS.map((gr) => (
-                <button key={gr.join()} className={bg.kind === 'gradient' && bg.gradient?.[0] === gr[0] ? 'active' : ''} style={{ background: `linear-gradient(${gr[0]}, ${gr[1]})` }} onClick={() => setBg({ kind: 'gradient', gradient: gr })} />
-              ))}
-            </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (!f) return;
-                const img = new Image();
-                img.onload = () => setBg({ kind: 'image', image: img });
-                img.src = URL.createObjectURL(f);
-              }}
-            />
-          </div>
-        )}
-        <div className="portrait-items" hidden={eraserOnly}>
-          {TOOLS.map(([id, label, Icon], i) => (
-            <button key={id} className={`portrait-item ${tool === id ? 'active' : ''} ${i === 4 ? 'sep' : ''}`} data-tool={id} onClick={() => pick(id)}>
-              <span className="cutout-ico">
-                <Icon size={24} />
-                {badge(id)}
-              </span>
-              <span>{label}</span>
-            </button>
-          ))}
+          )}
+          {backRef.current && (
+            <label className="cutout-alpha" title="Transparencia de la foto de arriba mientras borras (no cambia el resultado)">
+              <Blend size={16} />
+              <Range min={15} max={100} value={layerAlpha} onChange={(e) => setLayerAlpha(Number(e.target.value))} />
+            </label>
+          )}
+          {backRef.current && <p className="cutout-tip">{erase === 'move' ? 'Arrastra para mover. Rueda: tamaño · ⇧ + rueda: girar.' : 'Dos dedos o «Mover»: mover, girar y cambiar el tamaño de la foto de arriba.'}</p>}
         </div>
-      </div>
-    </div>
+      )}
+      {tool === 'outline' && (
+        <div className="cutout-sub">
+          <div className="cbg-row">
+            <button className={`cbg-circle ${outline.width === 0 ? 'active' : ''}`} title="Sin contorno" onClick={() => setOutline((o) => ({ ...o, width: 0 }))}>
+              <Ban size={18} />
+            </button>
+            {OUTLINE_COLORS.map((c) => (
+              <button key={c} className={`cbg-circle ${outline.width > 0 && outline.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => setOutline((o) => ({ ...o, color: c, width: o.width || 0.15 }))} />
+            ))}
+            <button className={`chip ${outline.shadow ? 'active' : ''}`} onClick={() => setOutline((o) => ({ ...o, shadow: !o.shadow }))}>
+              Sombra
+            </button>
+          </div>
+          <Range min={0} max={100} value={Math.round(outline.width * 100)} onChange={(e) => setOutline((o) => ({ ...o, width: Number(e.target.value) / 100 }))} title="Grosor del contorno" />
+        </div>
+      )}
+      {tool === 'bg' && (
+        <div className="cutout-sub">
+          <div className="cbg-row">
+            <button className={`cbg-tool checker ${bg.kind === 'none' ? 'active' : ''}`} title="Transparente" onClick={() => setBg({ kind: 'none' })} />
+            <button className={`cbg-tool ${bg.kind === 'blur' ? 'active' : ''}`} title="Tu foto desenfocada" onClick={() => setBg({ kind: 'blur' })}>
+              {workRef.current && <img src={workRef.current.toDataURL('image/jpeg', 0.5)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(3px)', borderRadius: 7 }} />}
+            </button>
+            <button className={`cbg-tool ${bg.kind === 'image' ? 'active' : ''}`} title="Otra foto" onClick={() => fileRef.current?.click()}>
+              <ImagePlus size={18} />
+            </button>
+            <div className="cbg-strip">
+              {BG_COLORS.map((c) => (
+                <button key={c} className={bg.kind === 'color' && bg.color === c ? 'active' : ''} style={{ background: c }} onClick={() => setBg({ kind: 'color', color: c })} />
+              ))}
+            </div>
+          </div>
+          <div className="cbg-row cbg-grads">
+            {GRADIENTS.map((gr) => (
+              <button key={gr.join()} className={bg.kind === 'gradient' && bg.gradient?.[0] === gr[0] ? 'active' : ''} style={{ background: `linear-gradient(${gr[0]}, ${gr[1]})` }} onClick={() => setBg({ kind: 'gradient', gradient: gr })} />
+            ))}
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              const img = new Image();
+              img.onload = () => setBg({ kind: 'image', image: img });
+              img.src = URL.createObjectURL(f);
+            }}
+          />
+        </div>
+      )}
+      {!eraserOnly && (
+        <ToolTiles
+          items
+          tiles={TOOLS.map(([id, label, Icon], i) => ({ id, label, sep: i === 4, icon: <span className="cutout-ico"><Icon size={24} />{badge(id)}</span> }))}
+          active={tool}
+          onPick={pick}
+          attr="data-tool"
+        />
+      )}
+    </Modal>
   );
 }
