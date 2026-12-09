@@ -4,6 +4,8 @@ import { MAIN_TRACK, useEditor } from '../store/editor';
 import { isMediaClip, type MediaClip, type MediaItem } from '../types';
 import { srcTime } from '../lib/keyframes';
 import { formatTime } from '../lib/util';
+import { panCover } from '../lib/pointer';
+import { canvasBlob, newCanvas } from '../lib/canvas';
 import GalleryPicker, { hasGallery, queuePicked } from './GalleryPicker';
 import { closeCoverPicker, downloadCover, editCurrentCover, startCoverEdit, useCoverPicker, type CoverAfter } from '../lib/cover';
 
@@ -175,30 +177,8 @@ function Picker() {
 
   /* ---- drag the preview to frame ---- */
   const drag = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const el = e.currentTarget;
-    const r = el.getBoundingClientRect();
     const s = source();
-    if (!s) return;
-    const k = Math.max(fmt.w / s.w, fmt.h / s.h);
-    const roomX = ((s.w * k - fmt.w) / fmt.w) * r.width;
-    const roomY = ((s.h * k - fmt.h) / fmt.h) * r.height;
-    const x0 = e.clientX;
-    const y0 = e.clientY;
-    const o0 = off;
-    el.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) =>
-      setOff({
-        x: roomX > 1 ? Math.max(-1, Math.min(1, o0.x + ((ev.clientX - x0) * 2) / roomX)) : 0,
-        y: roomY > 1 ? Math.max(-1, Math.min(1, o0.y + ((ev.clientY - y0) * 2) / roomY)) : 0,
-      });
-    const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
+    if (s) panCover(e, s, fmt, off, setOff, true);
   };
 
   /** «Del dispositivo»: straight to the photos (Leo's gallery on Android, photos only), never a black empty screen. */
@@ -227,11 +207,9 @@ function Picker() {
       }
       // full size, at most 2160 px on the long side
       const k = Math.min(1, 2160 / Math.max(fmt.w, fmt.h));
-      const c = document.createElement('canvas');
-      c.width = Math.round(fmt.w * k);
-      c.height = Math.round(fmt.h * k);
+      const c = newCanvas(Math.round(fmt.w * k), Math.round(fmt.h * k));
       draw(c, c.width, c.height);
-      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+      const blob = await canvasBlob(c);
       if (!blob) throw new Error('No se pudo crear la portada');
       closeCoverPicker();
       await startCoverEdit(blob);

@@ -11,7 +11,7 @@ import { missingMedia, relinkFiles } from '../lib/project';
  * Everything stays on the phone; the picked items reach the editor as normal files, without copying them.
  */
 
-export interface GalleryItem {
+interface GalleryItem {
   uri: string;
   kind: 'video' | 'image';
   name: string;

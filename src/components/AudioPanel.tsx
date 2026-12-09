@@ -48,8 +48,6 @@ const memory: Record<Kind, { tag: string; query: string }> = {
   voice: { tag: "", query: "" },
 };
 let lastKind: Kind = "music";
-/** Open the Audio panel on "Voz en off" (from the Texto panel or the phone's bottom bar). */
-export const showVoiceOver = () => void (lastKind = "voice");
 
 export default function AudioPanel() {
   const [kind, setKind] = useState<Kind>(lastKind);

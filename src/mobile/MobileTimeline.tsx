@@ -12,9 +12,10 @@ import { create } from 'zustand';
 
 /** The links sheet (audio, texts, selection mode), opened from the button next to Rehacer (MobileApp). */
 export const useLinkSheet = create<{ open: boolean }>(() => ({ open: false }));
-import { AudioWaveform, Check, Combine, ListChecks, Music, Paperclip, PenLine, Plus, Type, Volume2, VolumeX } from 'lucide-react';
+import { AudioWaveform, Check, Music, Paperclip, PenLine, Plus, Type, Volume2, VolumeX } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { player } from '../lib/player';
+import { followPointer } from '../lib/pointer';
 import { formatTime } from '../lib/util';
 import { isMediaClip, type Clip, type KeyClip, type MediaClip, type Track } from '../types';
 import { buzz } from '../components/Preview';
@@ -290,10 +291,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         player.showAt(o.start + d + 1e-4); // the preview shows the frame where it starts
       }
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+    followPointer(move, () => {
       player.showAt(null);
       if (side === 'l' && main) {
         // back to its slot so it keeps its order; the magnet puts it right after the clip before it
@@ -301,10 +299,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         useEditor.setState({ clips: cur.map((c) => (c.id === o.id ? { ...c, start: o.start } : c)) });
       }
       useEditor.getState().normalize();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    }, { cancel: true });
   };
 
   /* ---- keyframe diamonds of the selected clip: tap = go there + its menu (curve, delete), drag = move it ---- */
@@ -333,10 +328,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       from = to;
       player.showAt(timelineTime(cur, to) + 1e-4); // the preview shows that moment while the timeline stays put
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+    followPointer(move, () => {
       player.showAt(null);
       const cur = useEditor.getState().clips.find((c) => c.id === clip.id) as KeyClip | undefined;
       if (!cur) return;
@@ -344,10 +336,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       if (moved) return;
       const r = target.getBoundingClientRect();
       setKeyMenu({ x: window.innerWidth / 2 - 130, y: r.bottom + 10, items: keyMenuItems(cur, from) });
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    }, { cancel: true });
   };
   const keyMarks = (clip: KeyClip, sel: boolean) => {
     const times = visibleKeyTimes(clip);
@@ -388,15 +377,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     const move = (ev: PointerEvent) => {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) cancelPress(); // it's a swipe, not a hold
     };
-    const up = () => cancelPress();
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    const off = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-    };
+    const off = followPointer(move, cancelPress, { cancel: true });
     const timer = window.setTimeout(() => {
       off();
       press.current = null;
@@ -483,14 +464,14 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
 
     const pm = (ev: PointerEvent) => onMove(ev.clientX);
     const tm = (ev: TouchEvent) => ev.touches[0] && onMove(ev.touches[0].clientX);
+    let stopPointer = () => {};
     const end = () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('touchmove', block);
-      window.removeEventListener('pointermove', pm);
       window.removeEventListener('touchmove', tm);
-      window.removeEventListener('pointerup', end);
       window.removeEventListener('touchend', end);
       window.removeEventListener('touchcancel', end);
+      stopPointer();
       onEnd();
       setDrag(null);
       setTimeout(() => (swallowClick.current = false), 0);
@@ -499,10 +480,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       window.addEventListener('touchmove', tm, { passive: false });
       window.addEventListener('touchend', end);
       window.addEventListener('touchcancel', end);
-    } else {
-      window.addEventListener('pointermove', pm);
-      window.addEventListener('pointerup', end);
-    }
+    } else stopPointer = followPointer(pm, end);
   };
 
   const select = (e: React.MouseEvent, clip: Clip) => {

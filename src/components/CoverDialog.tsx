@@ -7,7 +7,7 @@ import { saveNow } from '../lib/project';
 import { TEXT_TEMPLATES } from '../lib/textStyles';
 import Modal from './Modal';
 import { canvasBlob, newCanvas } from '../lib/canvas';
-import { followPointer } from '../lib/pointer';
+import { panCover } from '../lib/pointer';
 
 /**
  * «Portada» (a cover / thumbnail): pick the moment of a video (or take the frame under the playhead), the shape of the
@@ -85,24 +85,8 @@ function Cover({ src }: { src: CoverSrc }) {
     if (vid.current) vid.current.currentTime = v;
   };
   const drag = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const el = e.currentTarget;
-    const r = el.getBoundingClientRect();
     const s = size();
-    if (!s) return;
-    const k = Math.max(fmt.w / s.w, fmt.h / s.h);
-    // how far the picture can move in each direction, in screen pixels
-    const roomX = ((s.w * k - fmt.w) / fmt.w) * r.width;
-    const roomY = ((s.h * k - fmt.h) / fmt.h) * r.height;
-    const x0 = e.clientX;
-    const y0 = e.clientY;
-    const o0 = off;
-    el.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) =>
-      setOff({
-        x: roomX > 1 ? Math.max(-1, Math.min(1, o0.x + ((ev.clientX - x0) * 2) / roomX)) : 0,
-        y: roomY > 1 ? Math.max(-1, Math.min(1, o0.y + ((ev.clientY - y0) * 2) / roomY)) : 0,
-      });
-    followPointer(move, undefined, { on: el });
+    if (s) panCover(e, s, fmt, off, setOff);
   };
 
   const make = async () => {

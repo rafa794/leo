@@ -32,6 +32,7 @@ import type { Clip, KeyClip, MediaClip, MediaItem, Track } from '../types';
 import { animated, easeAt, liveKeys, srcTime, timelineTime, valueAt, visibleKeyTimes } from '../lib/keyframes';
 import { isMediaClip } from '../types';
 import { player } from '../lib/player';
+import { followPointer } from '../lib/pointer';
 import { formatTime } from '../lib/util';
 import { importFiles } from '../lib/importFiles';
 import { MEDIA_DRAG_TYPE } from './MediaPanel';
@@ -286,12 +287,7 @@ function KeyMarks({ clip, zoom, onMenu }: { clip: KeyClip; zoom: number; onMenu:
             pickKey(clip.id, to);
             player.seek(timelineTime(cur, to) + 1e-4);
           };
-          const up = () => {
-            window.removeEventListener('pointermove', move);
-            window.removeEventListener('pointerup', up);
-          };
-          window.addEventListener('pointermove', move);
-          window.addEventListener('pointerup', up);
+          followPointer(move);
         }}
       />,
     );
@@ -466,15 +462,13 @@ export default function Timeline() {
       setSnapAt(stuck);
     };
     go(e.clientX);
-    const move = (ev: PointerEvent) => go(ev.clientX);
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      setSnapAt(null);
-      player.endScrub();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    followPointer(
+      (ev) => go(ev.clientX),
+      () => {
+        setSnapAt(null);
+        player.endScrub();
+      },
+    );
   };
 
   /* ---- click on empty space: move the playhead; click and drag: select clips with a box ---- */
@@ -514,17 +508,13 @@ export default function Timeline() {
       const next = Array.from(new Set([...base, ...hit]));
       if (next.length !== st.selectedIds.length || next.some((id, i) => id !== st.selectedIds[i])) select(next);
     };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+    followPointer(move, (ev) => {
       setMarquee(null);
       if (!boxing) {
         if (!additive) select([]);
         player.seek(xToTime(ev.clientX));
       }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    });
   };
 
   /* ---- volume line ---- */
@@ -549,13 +539,7 @@ export default function Timeline() {
       useEditor.getState().updateClip(clip.id, { volume: v }, false);
       setVolTip({ x: ev.clientX, y: ev.clientY, v });
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      setVolTip(null);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    followPointer(move, () => setVolTip(null));
   };
 
   /* ---- clip drag / trim ---- */
@@ -691,9 +675,7 @@ export default function Timeline() {
     };
 
     if (mode !== 'move' && useEditor.getState().playing) player.pause();
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+    followPointer(move, () => {
       setDragId(null);
       setSnapAt(null);
       setNewTrackHint(false);
@@ -726,9 +708,7 @@ export default function Timeline() {
         }
       }
       useEditor.getState().normalize();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    });
   };
 
   /* ---- drop from media bin / Finder ---- */

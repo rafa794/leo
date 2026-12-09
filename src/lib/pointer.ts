@@ -29,3 +29,31 @@ export function unitPos(el: Element, ev: Pt) {
   const r = el.getBoundingClientRect();
   return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
 }
+
+type Size = { w: number; h: number };
+type Off = { x: number; y: number };
+
+/**
+ * Drag a picture (`src` size) that covers a `frame`-sized canvas to choose what shows (Portada on both editors): `set`
+ * gets the offset, −1…1 on each axis (0 on an axis where the picture has no room to move). Captures the pointer;
+ * `cancel` also ends on pointercancel.
+ */
+export function panCover(e: Pt & { currentTarget: Element; pointerId: number }, src: Size, frame: Size, from: Off, set: (o: Off) => void, cancel = false) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  const k = Math.max(frame.w / src.w, frame.h / src.h);
+  // how far the picture can move in each direction, in screen pixels
+  const roomX = ((src.w * k - frame.w) / frame.w) * r.width;
+  const roomY = ((src.h * k - frame.h) / frame.h) * r.height;
+  const { clientX: x0, clientY: y0 } = e;
+  el.setPointerCapture(e.pointerId);
+  followPointer(
+    (ev) =>
+      set({
+        x: roomX > 1 ? Math.max(-1, Math.min(1, from.x + ((ev.clientX - x0) * 2) / roomX)) : 0,
+        y: roomY > 1 ? Math.max(-1, Math.min(1, from.y + ((ev.clientY - y0) * 2) / roomY)) : 0,
+      }),
+    undefined,
+    { on: el, cancel },
+  );
+}

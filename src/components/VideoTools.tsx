@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Feather, Sparkles, Zap, Activity, AudioWaveform, Bot, Cloud, Mic, Mountain, Phone, Radio, Rat, Repeat, Square, Trash2, Ban, Ghost, Waves } from 'lucide-react';
 import Range from './Range';
 import AiLoader from './AiLoader';
-import { MAIN_TRACK, useEditor } from '../store/editor';
+import { useEditor } from '../store/editor';
 import type { AudioFx, MediaClip } from '../types';
 import { player } from '../lib/player';
 import { useFxStatus } from '../ai/voice';
@@ -411,11 +411,5 @@ export function ReframePanel() {
       <p className="vt-note">{err ?? 'Elige un formato: la cámara sigue a las personas y se mueve sola.'}</p>
     </div>
   );
-}
-
-/** Which clip a panel works on when nothing is selected: the main clip under the playhead. */
-export function clipUnderPlayhead(): MediaClip | undefined {
-  const s = useEditor.getState();
-  return (s.clips.find((c) => c.trackId === MAIN_TRACK && s.time >= c.start && s.time < c.start + c.duration) ?? s.clips.find((c) => c.trackId === MAIN_TRACK)) as MediaClip | undefined;
 }
 

@@ -1,4 +1,4 @@
-# Code refactor (Dec 2026, three phases done)
+# Code refactor (Dec 2026, four phases done)
 
 Read this before working on the refactor. Goal from the maintainer: less and more uniform code (shared styles,
 buttons, panels, dialogs, helpers), written like a team of developers would, **without losing any logic and without
@@ -138,21 +138,39 @@ Each phase: own commit(s), all checks above, note here what was done.
   Normal «Leo» APK reinstalled on the emulator afterwards (only `app.orion.editor` installed). Not tried on a phone.
 - Savings: `src/` +467 / −729 lines ignoring whitespace (112 files).
 
-### Pending (for a later pass)
-Another session («Clip combinado móvil») was editing these files during phase 3, so they were left alone. Same
-`followPointer` pattern to move there:
-- `components/Timeline.tsx`: drags at lines ~292 (fade / volume handle), ~475 (ruler scrub), ~525 (marquee), ~556
-  (volume line), ~729 (clip move / trim).
-- `mobile/MobileTimeline.tsx` ~305, ~348, ~392, ~503; `mobile/MobileApp.tsx` ~151 (sheet height drag, uses the
-  pointerup event); `mobile/CoverPicker.tsx` ~199 (same pan as `CoverDialog`, could share one function).
-- `src/mobile/*` was not scanned for `newCanvas` / dead exports (`MobileApp`: unused `FlipHorizontal2`,
-  `clipUnderPlayhead`; `MobileTimeline`: unused `Combine`, as of 9 Dec).
-- The viewer's two-finger pinch (`Preview.tsx` ~350) keeps its own listeners: its end only stops when fewer than two
-  fingers are left.
+### Phase 4 — Timeline and phone editor files (9 Dec 2026, after base commits `c88f16b`, `a535388`, `c711952`)
+Left out of phase 3 because video sessions were editing them. The base commits hold the work other sessions / an
+editor outside Claude had left uncommitted, so this pass starts from a clean tree.
+- **Drags on `followPointer`**: `Timeline.tsx` (keyframe diamond, ruler scrub, marquee, volume line, clip move / trim),
+  `MobileTimeline.tsx` (edge trim, keyframe diamond, the long-press wait, and the mouse branch of the clip drag — its
+  touch branch keeps its own touchmove / touchend listeners), `MobileApp.tsx` (sheet height, uses the pointerup
+  event). Same events as before: the desktop timeline never listened to pointercancel, the phone ones did (`cancel:
+  true`). Magnets, playhead snapping, `buzz()` and scrub code untouched.
+- **`panCover(e, src, frame, from, set, cancel?)`** in `lib/pointer.ts`: the cover-fit pan shared by «Portada» on
+  computers (`CoverDialog`, no pointercancel, as before) and phones (`CoverPicker`, with pointercancel). Captures the
+  pointer like both did.
+- **Scan of `src/mobile/*`**: `CoverPicker`'s full-size export canvas uses `newCanvas` / `canvasBlob`; no other
+  hand-made canvases there. Dead code out: imports `FlipHorizontal2`, `Disc`, `showVoiceOver`, `clipUnderPlayhead`
+  (MobileApp), `Combine`, `ListChecks` (MobileTimeline); exports nothing used any more: `showVoiceOver` (AudioPanel,
+  orphaned when «Voz en off» left the phone tools bar), `clipUnderPlayhead` (VideoTools); `GalleryItem` is local now.
+- **e2e fix**: «voice isolation» clicked the panel's «Original» button by name; the new «Mejorar voz» panel has
+  another «Original», so it now clicks `[data-voice="none"]`.
+- Checked: tsc clean, unit 173/173, e2e 38/38. Emulator `Medium_Phone_API_35`, debuggable builds of `c88f16b`
+  (before) and this pass (after), `perf.mjs --only video` (scrub + play) twice each: scrub frame avg 182 / 126 ms
+  before, 111 / 119 after (redraws 3.6 / 4.3 → 8.2 / 7 per s); play 48 / 71 ms before, 53 / 56 after — emulator noise,
+  no regression. The perf swipe scrolls the timeline (`.mt`); the trim / keyframe / hold drags themselves are covered by
+  the e2e suite, not by the perf run. Normal «Leo» APK reinstalled on the emulator (only `app.orion.editor`). Not
+  tried on a phone.
+- Savings: `src/` +63 / −128 lines ignoring whitespace (9 files).
 
-### Total of the three phases
-`src/` +964 / −1 404 lines (−440 net, ignoring whitespace), `styles.css` 2 055 → 1 968 lines (194 → 186 KB),
-`mobile.css` 409 → 384. `src/` is ~120 000 lines with the data tables and catalogs, so the net cut is well under the
-10–20 % first hoped for: most of the size is content (stickers, looks, textures, text styles, catalogs) and code that
-is already specific. The gain is uniformity: one dialog shell, one tool head, one CTA, one drag helper, one set of
+### Still pending
+- The viewer's two-finger pinch (`Preview.tsx` ~350) keeps its own listeners: its end only stops when fewer than two
+  fingers are left. The phone timeline's touch clip drag and its pinch zoom (touchmove / touchend) stay as they are.
+
+### Total of the four phases
+`src/` +1 027 / −1 532 lines (−505 net, ignoring whitespace), `styles.css` 2 055 → 1 968 lines (194 → 186 KB) after
+phase 1–3 (it has grown since with new features), `mobile.css` 409 → 384. `src/` is ~120 000 lines with the data
+tables and catalogs, so the net cut is well under the 10–20 % first hoped for: most of the size is content (stickers,
+looks, textures, text styles, catalogs) and code that is already specific. The gain is uniformity: one dialog shell,
+one tool head, one CTA, one drag helper (no hand-written pointer listeners left in the editors' drags), one set of
 canvas / maths helpers.

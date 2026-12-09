@@ -6,7 +6,7 @@ import {
   AudioLines, Camera, Captions, Coffee, ChevronDown, Crop, ChevronLeft, Copy, Diamond, Download, Eraser, Film, Gauge, Layers, Maximize2, Minimize2, Move, Music,
   Pause, Pencil, Play, Redo2, Rewind, Scissors, SlidersHorizontal, Snowflake, Sparkles, Sticker, Trash2, Type, Undo2, Volume2, X,
   CircleDashed, Mic, Minus, Plus, RectangleHorizontal, CaseSensitive, Palette, MessageCircle, Crosshair, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
-  Brush, Check, ArrowLeft, Frame, FlipHorizontal2, FlipVertical2, Hand, ImagePlus, Paintbrush, RotateCcw, RotateCw, Smile, SplitSquareHorizontal, UserRound, ZoomIn, Scan, Star, Layout, PaintBucket, TriangleRight, MoveDiagonal, Combine, Disc, Proportions, Spline, AudioWaveform, FileText, Activity, ArrowLeftRight,
+  Brush, Check, ArrowLeft, Frame, FlipVertical2, Hand, ImagePlus, Paintbrush, RotateCcw, RotateCw, Smile, SplitSquareHorizontal, UserRound, ZoomIn, Scan, Star, Layout, PaintBucket, TriangleRight, MoveDiagonal, Combine, Proportions, Spline, AudioWaveform, FileText, Activity, ArrowLeftRight,
   BarChart3, Pipette, PenLine, Ruler, Scaling, SunMedium, Search, ArrowLeftToLine, ArrowRightToLine, Unlink,
   Link2,
 } from 'lucide-react';
@@ -15,6 +15,7 @@ import Range from '../components/Range';
 import { armBack } from '../lib/backButton';
 import { useLayout, type LeftTab } from '../store/layout';
 import { player } from '../lib/player';
+import { followPointer } from '../lib/pointer';
 import { importFiles } from '../lib/importFiles';
 import { newProject, openProject } from '../lib/project';
 import { freezeFrame, reverseClip } from '../lib/clipTools';
@@ -22,7 +23,6 @@ import { hasKeyAt, srcTime, transformKeys } from '../lib/keyframes';
 import { markFormatChosen, originalSize } from '../lib/autoFormat';
 import { clipHasAudio } from '../lib/timeline';
 import { canTrack } from '../lib/tracker';
-import { showVoiceOver } from '../components/AudioPanel';
 import { isMediaClip, type MediaClip } from '../types';
 import Preview from '../components/Preview';
 import { openAbout } from '../components/AboutDialog';
@@ -52,7 +52,7 @@ import { openCutout } from '../components/CutoutDialog';
 import { openLiquify } from '../components/LiquifyDialog';
 import { EnhancePanel, UpscaleBox, UpscaleCover } from '../components/PhotoTools';
 import { IntegrateCover, IntegratePanel } from '../components/photo/Integrate';
-import { BeatsPanel, CurvePanel, RecordPanel, VoiceEnhancePanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel, clipUnderPlayhead } from '../components/VideoTools';
+import { BeatsPanel, CurvePanel, RecordPanel, VoiceEnhancePanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel } from '../components/VideoTools';
 import { REFRAME_FORMATS, swapWithMain } from '../lib/videoTools';
 import { FramesPanel, TexturesPanel } from '../components/photo/Looks';
 import CanvasPanel from './CanvasPanel';
@@ -130,9 +130,6 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     const clamp = (v: number) => Math.max(min, Math.min(max, v));
     const move = (ev: PointerEvent) => setSheetH((s) => ({ ...s, [key]: clamp(h0 + (y0 - ev.clientY)) }));
     const up = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
       const raw = h0 + (y0 - ev.clientY);
       if (raw < min - 60) {
         // pulled well below its smallest size: close it (keep the last good height)
@@ -148,9 +145,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         /* this session only */
       }
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    followPointer(move, up, { cancel: true });
   };
   const fileInput = useRef<HTMLInputElement>(null);
   const pickMode = useRef<'new' | 'end' | 'overlay' | 'photo' | `sc:${ShortcutId}`>('end');
