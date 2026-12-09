@@ -244,6 +244,9 @@ export default function GalleryPicker({
   }, [items, tab, album, sort]);
   const byUri = useMemo(() => new Map((items ?? []).map((i) => [i.uri, i])), [items]);
 
+  // long press on a cell: a big preview that plays the video (or shows the photo) before picking it
+  const [preview, setPreview] = useState<GalleryItem | null>(null);
+  const press = useRef({ timer: 0, long: false, x: 0, y: 0 });
   const toggle = (uri: string) => (single ? onPick([uri]) : setPicked((p) => (p.includes(uri) ? p.filter((u) => u !== uri) : [...p, uri])));
   const totalSecs = picked.reduce((a, u) => a + (byUri.get(u)?.duration || 0), 0);
 
@@ -308,7 +311,27 @@ export default function GalleryPicker({
         {shown.map((i) => {
           const n = picked.indexOf(i.uri);
           return (
-            <button key={i.uri} className={`gp-cell ${n >= 0 ? 'on' : ''}`} data-kind={i.kind} onClick={() => toggle(i.uri)}>
+            <button
+              key={i.uri}
+              className={`gp-cell ${n >= 0 ? 'on' : ''}`}
+              data-kind={i.kind}
+              onClick={() => (press.current.long ? (press.current.long = false) : toggle(i.uri))}
+              onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                const p = press.current;
+                p.long = false;
+                p.x = e.clientX;
+                p.y = e.clientY;
+                clearTimeout(p.timer);
+                p.timer = window.setTimeout(() => ((p.long = true), navigator.vibrate?.(10), setPreview(i)), 450);
+              }}
+              onPointerMove={(e) => {
+                const p = press.current;
+                if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) clearTimeout(p.timer);
+              }}
+              onPointerUp={() => clearTimeout(press.current.timer)}
+              onPointerCancel={() => clearTimeout(press.current.timer)}
+            >
               <Thumb item={i} />
               {i.kind === 'video' && <span className="gp-dur">{formatTime(i.duration)}</span>}
               <span className="gp-mark">{n >= 0 ? n + 1 : ''}</span>
@@ -316,6 +339,25 @@ export default function GalleryPicker({
           );
         })}
       </div>
+      {preview && (
+        <div className="gp-preview" data-testid="gallery-preview" onClick={() => setPreview(null)}>
+          <div className="gp-preview-box" onClick={(e) => e.stopPropagation()}>
+            {preview.kind === 'video' ? (
+              <video src={Capacitor.convertFileSrc(preview.uri)} poster={thumbCache.get(preview.uri)} autoPlay loop playsInline controls />
+            ) : (
+              <img src={Capacitor.convertFileSrc(preview.uri)} alt="" />
+            )}
+            <div className="gp-preview-bar">
+              <button className="btn" onClick={() => setPreview(null)}>
+                <X size={16} /> Cerrar
+              </button>
+              <button className="btn primary" onClick={() => (picked.includes(preview.uri) || toggle(preview.uri), setPreview(null))}>
+                <Check size={16} /> {picked.includes(preview.uri) ? 'Seleccionado' : 'Seleccionar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <footer className="gp-bottom" hidden={!picked.length}>
         <span className="gp-count">{(picked.length === 1 ? '1 seleccionado' : `${picked.length} seleccionados`) + (totalSecs > 0 ? ` · ${formatTime(totalSecs)}` : '')}</span>
         <button className="btn primary" data-testid="gallery-add" onClick={() => onPick(picked)}>

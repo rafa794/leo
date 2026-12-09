@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LOADING_STEPS, loadingTips } from '../lib/loadingTips';
+import { LOADING_STEPS, loadingTips, type LoadingContext } from '../lib/loadingTips';
 
 const TIPS = loadingTips();
 
@@ -11,7 +11,8 @@ const TIPS = loadingTips();
  */
 /** `label`: what is being done (default «Cargando…»); the percentage always shows */
 /** `note`: a short line under the percentage (shown together with the tips); `onHide`: «Seguir editando» (the job keeps going) */
-export default function AiLoader({ progress, onCancel, label, note, onHide }: { progress?: number; onCancel?: () => void; label?: string; note?: string; onHide?: () => void }) {
+export default function AiLoader({ progress, onCancel, label, note, onHide, context = 'general' }: { progress?: number; onCancel?: () => void; label?: string; note?: string; onHide?: () => void; context?: LoadingContext }) {
+  const steps = LOADING_STEPS[context];
   // no label given: rotating steps (a new one every ~1.6 s) and a random tip that changes every ~4.5 s
   // blur the app itself (the loader lives outside it): backdrop-filter didn't blur the picture in Android's WebView
   // layout effect: set before the first paint (a plain effect showed one sharp frame first)
@@ -30,7 +31,7 @@ export default function AiLoader({ progress, onCancel, label, note, onHide }: { 
     const b = setInterval(() => setTip((v) => (v + 1 + Math.floor(Math.random() * (TIPS.length - 1))) % TIPS.length), 4500);
     return () => (clearInterval(a), clearInterval(b));
   }, []);
-  const text = label ?? (n === 0 ? 'Cargando…' : LOADING_STEPS[Math.min(n - 1, LOADING_STEPS.length - 1)]);
+  const text = label ?? (n === 0 ? 'Cargando…' : steps[Math.min(n - 1, steps.length - 1)]);
   const [shown, setShown] = useState(progress ?? 0);
   const target = useRef(progress);
   target.current = progress;

@@ -1,14 +1,13 @@
 /** What a long loader says while it works: short steps that rotate, and a tip about Leo underneath. Spanish (UI keys). */
-export const LOADING_STEPS = [
-  'Despertando la IA…',
-  'Buscando caras…',
-  'Midiendo la luz…',
-  'Llenando los colores…',
-  'Preparando las brochas…',
-  'Mezclando tonos de piel…',
-  'Pintando las miniaturas…',
-  'Casi listo…',
-];
+/** the rotating steps depend on the job (`context` of AiLoader); 'general' fits anything */
+export const LOADING_STEPS = {
+  general: ['Despertando la IA…', 'Preparando todo…', 'Trabajando en tu dispositivo…', 'Casi listo…'],
+  face: ['Despertando la IA…', 'Buscando caras…', 'Midiendo la luz…', 'Llenando los colores…', 'Preparando las brochas…', 'Mezclando tonos de piel…', 'Pintando las miniaturas…', 'Casi listo…'],
+  captions: ['Despertando la IA…', 'Escuchando el audio…', 'Reconociendo las palabras…', 'Poniendo los tiempos…', 'Escribiendo los subtítulos…'],
+  voice: ['Despertando la IA…', 'Escuchando la voz…', 'Quitando el ruido…', 'Ecualizando…', 'Igualando el volumen…'],
+  photo: ['Despertando la IA…', 'Mirando la foto…', 'Midiendo la luz…', 'Retocando los detalles…', 'Casi listo…'],
+} as const;
+export type LoadingContext = keyof typeof LOADING_STEPS;
 
 const LOADING_TIPS = [
   'Pausa un vídeo en el fotograma que quieras y edítalo como una foto.',

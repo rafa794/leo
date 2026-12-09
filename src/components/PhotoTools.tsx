@@ -95,7 +95,7 @@ export function UpscaleBox({ clip }: { clip: MediaClip }) {
                 Cancelar
               </button>
             </div>
-            <AiLoader progress={job.progress} onCancel={() => cancelUpscale(clip.id)} />
+            <AiLoader context="photo" progress={job.progress} onCancel={() => cancelUpscale(clip.id)} />
           </>
         ) : (
           <div className="btn-row">
@@ -157,5 +157,5 @@ export function UpscaleCover({ clipId }: { clipId?: string }) {
   useEffect(() => onUpscaleJobs(() => force((n) => n + 1)), []);
   const job = clipId ? upscaleJob(clipId) : undefined;
   if (!job?.quiet) return null;
-  return <AiLoader key={clipId} progress={job.progress} onCancel={() => cancelUpscale(job.clipId)} />;
+  return <AiLoader context="photo" key={clipId} progress={job.progress} onCancel={() => cancelUpscale(job.clipId)} />;
 }

@@ -116,7 +116,7 @@ interface EditorState extends Snapshot {
   setAudioFx: (ids: string[], fx: AudioFx) => void;
   /** `placeholder`: the text is a sample that typing replaces */
   addText: (text?: string, style?: Partial<TextStyle>, anim?: TextClip['anim'], placeholder?: boolean) => void;
-  addCaptions: (items: { start: number; end: number; text: string }[], style?: Partial<TextStyle>) => void;
+  addCaptions: (items: { start: number; end: number; text: string; wordColors?: Record<string, string> }[], style?: Partial<TextStyle>, animation?: TextClip['animation']) => void;
   removeCaptions: () => void;
   updateClip: (id: string, patch: Partial<MediaClip> | Partial<TextClip>, commit?: boolean) => void;
   /** change position/size at the playhead (sets a keyframe if the clip is animated) */
@@ -195,6 +195,9 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   shadow: true,
   uppercase: false,
 };
+
+/** «Cambiar solo este subtítulo»: style edits on a caption stay on it instead of going to all of them */
+export const useCaptionEdit = create<{ onlyThis: boolean }>(() => ({ onlyThis: false }));
 
 const CAPTION_STYLE: Partial<TextStyle> = {
   fontSize: 0.055,
@@ -683,7 +686,7 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ selectedIds: [clip.id] });
     },
 
-    addCaptions: (items, style) => {
+    addCaptions: (items, style, animation = 'pop') => {
       if (!items.length) return;
       checkpoint();
       const { clips } = get();
@@ -697,8 +700,8 @@ export const useEditor = create<EditorState>((set, get) => {
         duration: Math.max(MIN_CLIP, it.end - it.start),
         text: it.text,
         caption: true,
-        style: { ...DEFAULT_TEXT_STYLE, ...CAPTION_STYLE, ...style },
-        animation: 'pop',
+        style: { ...DEFAULT_TEXT_STYLE, ...CAPTION_STYLE, ...style, ...(it.wordColors ? { wordColors: it.wordColors } : {}) },
+        animation,
       }));
       apply(tracks, [...kept, ...caps]);
     },
@@ -717,13 +720,15 @@ export const useEditor = create<EditorState>((set, get) => {
       const { tracks, clips } = get();
       const target = clips.find((c) => c.id === id);
       // Caption style edits apply to all captions so they stay consistent
-      const applyToAll = target?.type === 'text' && target.caption && ('style' in patch || 'anim' in patch);
+      const applyToAll = target?.type === 'text' && target.caption && ('style' in patch || 'anim' in patch) && !useCaptionEdit.getState().onlyThis;
       let next = clips.map((c) => {
         if (c.id === id) return { ...c, ...patch } as Clip;
         if (applyToAll && c.type === 'text' && c.caption) {
           const p = patch as Partial<TextClip>;
           // style and animations are shared by all the captions
-          return { ...c, ...(p.style ? { style: { ...c.style, ...p.style } } : {}), ...(p.anim ? { anim: p.anim, animation: p.animation ?? c.animation } : {}) };
+          // each caption keeps its own position-free extras: its keyword colours
+          const shared = p.style ? (({ wordColors: _w, ...rest }) => rest)(p.style) : undefined;
+          return { ...c, ...(shared ? { style: { ...c.style, ...shared } } : {}), ...(p.anim ? { anim: p.anim, animation: p.animation ?? c.animation } : {}) };
         }
         return c;
       });

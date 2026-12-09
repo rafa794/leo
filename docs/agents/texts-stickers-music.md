@@ -97,3 +97,22 @@ Texts, shapes, tracking, stickers, music library, text-to-speech / voice-over. R
   WAV (`wav()` from `lib/tts.ts`) instead; falls back to the raw blob and refuses non-finite durations.
 - `useRecorder.saved` is the confirmation line shown in `RecordPanel` (VideoTools.tsx); `error` wins over it.
 - `fromRecord` (project.ts) turns a non-finite media duration into 1 s so old broken projects still open.
+
+## Subtitle templates, word by word, keywords (Dec 2026)
+
+- **Templates**: `lib/captionStyles.ts` `CAPTION_TEMPLATES` has about 168 looks in 11 categories (`CAPTION_CATS`: Populares, Palabra a palabra,
+  Una palabra, Caja, Neón, Minimal, Cómic, Elegante, Gaming, Retro, Manuscrito). They are made from our own font × palette families, and every look is
+  plain `TextStyle` (no images). `base()` sets `karaoke` / `wordColors` / `effect` / `glow` back to off, so picking a template clears the previous look.
+  The grid (`components/CaptionLooks.tsx` `CaptionTemplateGrid`, with `look-cats` tabs) is used in the Subtítulos panel and in the caption editor.
+- **Word by word** (`TextStyle.karaoke = { mode, color, box? }`, drawn in `textDraw.ts` by `karaokeLayout`). Modes: color, pop, box (a block behind the word),
+  bounce, fill (the words already said stay coloured), reveal (words appear as they are said), one (only the current word).
+  - Timing: Whisper gives one time per caption, not per word. `activeWord` splits the caption's time between its words by length,
+    so the timing is approximate and can drift a little on long words.
+  - How it is drawn: the words that need a different look are hidden in the normal pass (an extra `chars` fx with alpha 0, which forces the per-letter path) and drawn again
+    on top with plain fill + stroke. Because of that the active word loses the effect / recipe layers. It is turned off on curved text.
+- **Keywords**: `TextStyle.wordColors` (word index → colour) is set per caption by `keywordIndex` (the longest meaningful word,
+  or a number). It never spreads to the other captions (`updateClip` drops it from the shared style). **Emojis**: `emojiFor`
+  adds one emoji at the end of the caption text, matching a ~30-entry word list with real word edges (accents work).
+- **Edit all / only this one**: `useCaptionEdit.onlyThis` (in `store/editor.ts`) stops caption style edits from going to every caption.
+  On phones, the caption text sheet opens on a new «Subtítulos» tab (`CaptionStylePanel`). On computers the panel sits above the text inspector.
+- Tests: `tests/unit/captionStyles.test.ts`.

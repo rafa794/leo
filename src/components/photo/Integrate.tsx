@@ -26,7 +26,7 @@ export async function runIntegrate(clipId: string, o: IntegrateOptions = INTEGRA
 /** The loading cover over the viewer while «Integrar» works. */
 export function IntegrateCover() {
   const { busy, progress } = useJob();
-  return busy ? <AiLoader key="integrate" progress={progress} /> : null;
+  return busy ? <AiLoader context="photo" key="integrate" progress={progress} /> : null;
 }
 
 /**

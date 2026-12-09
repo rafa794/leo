@@ -3,7 +3,7 @@
  * Speech-to-text with OpenAI Whisper (open source) running locally via transformers.js.
  * The model is downloaded once from Hugging Face and cached by the browser. 100% free.
  */
-import { pipeline, env } from '@huggingface/transformers';
+import { pipeline, env, WhisperTextStreamer } from '@huggingface/transformers';
 
 env.allowLocalModels = false;
 
@@ -41,7 +41,25 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
     self.postMessage({ type: 'progress', stage: 'load', progress: 0 });
     const t = await load(model);
     self.postMessage({ type: 'progress', stage: 'transcribe', progress: 0 });
+    // real progress: the pipeline goes through 30 s windows that move 20 s at a time; the streamer tells us each
+    // window's end and the time stamp Whisper has reached inside it
+    const SR = 16000, WIN = 30 * SR, JUMP = 20 * SR;
+    const windows = audio.length <= WIN ? 1 : 1 + Math.ceil((audio.length - WIN) / JUMP);
+    let done = 0, at = 0, last = 0;
+    const report = () => {
+      const len = Math.min(WIN, audio.length - done * JUMP) / SR;
+      const p = ((done + Math.min(1, at / Math.max(1, len))) / windows) * 100;
+      if (p - last >= 1 || p >= 100) self.postMessage({ type: 'progress', stage: 'transcribe', progress: (last = Math.min(100, p)) });
+    };
+    const streamer = new WhisperTextStreamer(t.tokenizer, {
+      skip_prompt: true,
+      callback_function: () => {},
+      on_chunk_start: (x: number) => ((at = x), report()),
+      on_chunk_end: (x: number) => ((at = x), report()),
+      on_finalize: () => ((done = Math.min(windows, done + 1)), (at = 0), report()),
+    });
     const out = await t(audio, {
+      streamer,
       return_timestamps: true,
       chunk_length_s: 30,
       stride_length_s: 5,

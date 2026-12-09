@@ -2,21 +2,22 @@ import { saveFile } from '../lib/platform';
 import AiLoader from './AiLoader';
 import { useState } from 'react';
 import { Download, Sparkles, Trash2 } from 'lucide-react';
-import { DEFAULT_TEXT_STYLE, useEditor } from '../store/editor';
+import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
-import { textThumb } from './textThumbs';
+import { CaptionTemplateGrid, CAPTION_COLOURS } from './CaptionLooks';
+import { captionTemplate, emojiFor, keywordIndex } from '../lib/captionStyles';
 import { captionsToSrt, generateCaptions, LANGUAGES, resolveWhisperModel, saveWhisperModel, savedWhisperModel, WHISPER_MODELS, type CaptionProgress } from '../ai/captions';
 import type { TextClip, TextStyle } from '../types';
 import { formatTime } from '../lib/util';
 import { player } from '../lib/player';
 import Range from './Range';
 
-const CAPTION_LOOKS: { name: string; style: Partial<TextStyle> }[] = [
-  { name: 'Clásico', style: { color: '#ffffff', strokeColor: '#000000', strokeWidth: 0.16, background: '', fontFamily: 'Montserrat' } },
-  { name: 'Amarillo', style: { color: '#facc15', strokeColor: '#000000', strokeWidth: 0.16, background: '', fontFamily: 'Montserrat' } },
-  { name: 'Caja negra', style: { color: '#ffffff', strokeWidth: 0, background: 'rgba(0,0,0,0.75)', fontFamily: 'Inter' } },
-  { name: 'Deportivo', style: { color: '#ffffff', strokeColor: '#0ea5c4', strokeWidth: 0.2, background: '', fontFamily: 'Anton' } },
-];
+
+/** one real percentage for the whole job: audio 0–3 %, model download 3–30 % (first time only), listening 30–100 % */
+const overall = (p: CaptionProgress) => {
+  const v = Math.max(0, Math.min(1, p.progress / 100));
+  return p.stage === 'audio' ? v * 0.03 : p.stage === 'download' ? 0.03 + v * 0.27 : p.stage === 'load' ? 0.3 : 0.3 + v * 0.7;
+};
 
 const STAGE_LABEL: Record<CaptionProgress['stage'], string> = {
   audio: 'Extrayendo el audio…',
@@ -33,7 +34,9 @@ export default function CaptionsPanel() {
   const [model, setModel] = useState(savedWhisperModel);
   const [language, setLanguage] = useState('spanish');
   const [maxWords, setMaxWords] = useState(4);
-  const [look, setLook] = useState(0);
+  const [look, setLook] = useState('classic');
+  const [emojis, setEmojis] = useState(false);
+  const [keywords, setKeywords] = useState(false);
   const [progress, setProgress] = useState<CaptionProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<'all' | 'main'>('all');
@@ -47,7 +50,17 @@ export default function CaptionsPanel() {
     try {
       const items = await generateCaptions({ model, language, maxWords, source }, setProgress);
       if (!items.length) setError('No se ha detectado voz en el audio.');
-      addCaptions(items, CAPTION_LOOKS[look].style);
+      const tpl = captionTemplate(look) ?? captionTemplate('classic')!;
+      const kw = CAPTION_COLOURS[0] === tpl.style.karaoke?.color ? '#22c55e' : CAPTION_COLOURS[0];
+      addCaptions(
+        items.map((it) => {
+          const e = emojis ? emojiFor(it.text) : null;
+          const i = keywords ? keywordIndex(it.text) : -1;
+          return { ...it, text: e ? `${it.text} ${e}` : it.text, ...(i >= 0 ? { wordColors: { [i]: kw } } : {}) };
+        }),
+        tpl.style,
+        tpl.animation,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -63,12 +76,22 @@ export default function CaptionsPanel() {
   const generate = progress ? (
     <div className="field">
       <label>{STAGE_LABEL[progress.stage]}{progress.part}</label>
-      <AiLoader progress={progress.stage === 'transcribe' || progress.stage === 'load' ? undefined : progress.progress / 100} />
+      <AiLoader context="captions" progress={overall(progress)} />
     </div>
   ) : (
     <button className="btn primary block" disabled={!hasAudio} onClick={run}>
       <Sparkles size={16} /> {captions.length ? 'Volver a generar' : 'Generar subtítulos'}
     </button>
+  );
+  const extras = (
+    <div className="cap-row cap-extras">
+      <button className={`chip ${emojis ? 'active' : ''}`} onClick={() => setEmojis(!emojis)}>
+        😀 Emojis automáticos
+      </button>
+      <button className={`chip ${keywords ? 'active' : ''}`} onClick={() => setKeywords(!keywords)}>
+        Palabras clave en color
+      </button>
+    </div>
   );
   const list = captions.length > 0 && (
     <div className="section" style={{ marginTop: 14 }}>
@@ -117,14 +140,8 @@ export default function CaptionsPanel() {
             ))}
           </select>
         </div>
-        <div className="cap-looks">
-          {CAPTION_LOOKS.map((l, i) => (
-            <button key={l.name} className={`cap-look ${look === i ? 'active' : ''}`} title={l.name} onClick={() => setLook(i)}>
-              <img src={textThumb('Hola', { ...DEFAULT_TEXT_STYLE, ...l.style }, 120, 64)} alt="" draggable={false} />
-              <span>{l.name}</span>
-            </button>
-          ))}
-        </div>
+        <CaptionTemplateGrid value={look} onPick={(t) => setLook(t.id)} />
+        {extras}
         <details className="cap-adv">
           <summary>Opciones avanzadas</summary>
           <div className="cap-row">
@@ -192,14 +209,9 @@ export default function CaptionsPanel() {
         </div>
         <div className="field">
           <label>Estilo</label>
-          <div className="chips">
-            {CAPTION_LOOKS.map((l, i) => (
-              <button key={l.name} className={`chip ${look === i ? 'active' : ''}`} onClick={() => setLook(i)}>
-                {l.name}
-              </button>
-            ))}
-          </div>
+          <CaptionTemplateGrid value={look} onPick={(t) => setLook(t.id)} />
         </div>
+        {extras}
 
         {generate}
         {!hasAudio && <p className="hint">Añade primero un vídeo o audio a la línea de tiempo.</p>}

@@ -1978,3 +1978,22 @@ button:has(> .gift-bow) { position: relative; }
   }
   .look-cats .chip.active, .subtabs button.active, .fs-tabs button.active, .gp-tabs button.active { color: var(--text); background: var(--panel-2); border-color: transparent; box-shadow: none; }
 }
+
+/* Subtítulos: templates, word by word, keywords */
+.cap-tpl { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cap-tpl-cats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.cap-tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: 236px; overflow-y: auto; padding: 2px; }
+.cap-tpl-grid .cap-look { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 0; border: none; background: none; color: var(--text); font-size: 11px; cursor: pointer; min-width: 0; }
+.cap-tpl-grid .cap-look img { width: 100%; aspect-ratio: 15 / 7; height: auto; object-fit: contain; border-radius: 8px; background: var(--panel-2); outline: 2px solid transparent; outline-offset: 1px; }
+.cap-tpl-grid .cap-look.active img { outline-color: var(--hi); }
+.cap-tpl-grid .cap-look span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-extras { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.cap-edit { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; min-width: 0; }
+.cap-scope { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel-2); }
+.cap-scope button { flex: 1; height: 32px; border: none; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.cap-scope button.active { background: var(--panel-3); color: var(--text); font-weight: 600; }
+.cap-sec { display: flex; flex-direction: column; gap: 6px; }
+.cap-lbl { font-size: 12px; color: var(--muted); }
+.cap-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.cap-swatches button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; padding: 0; }
+.cap-swatches button.active { outline: 2px solid var(--hi); outline-offset: 2px; }

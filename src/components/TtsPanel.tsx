@@ -196,7 +196,7 @@ function Progress({
             : "Creando la voz…"}
         </span>
       </div>
-      <AiLoader progress={job.stage === "download" ? job.p : undefined} />
+      <AiLoader context="voice" progress={job.stage === "download" ? job.p : undefined} />
     </div>
   );
 }

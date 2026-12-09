@@ -875,7 +875,7 @@ function EraseEditor({
           )}
         </ZoomStage>
         {(busy === "erase" || busy === "select" || busy === "save") && (
-          <AiLoader key={busy} progress={dl !== null ? dl * 0.7 : undefined} />
+          <AiLoader context="photo" key={busy} progress={dl !== null ? dl * 0.7 : undefined} />
         )}
       </div>
 
@@ -970,7 +970,7 @@ function EraseEditor({
                   Cancelar
                 </button>
               </div>
-              <AiLoader progress={job.progress} onCancel={() => cancelErase(clip.id)} />
+              <AiLoader context="photo" progress={job.progress} onCancel={() => cancelErase(clip.id)} />
             </>
           )}
           {error && <p className="hint erase-error">{error}</p>}

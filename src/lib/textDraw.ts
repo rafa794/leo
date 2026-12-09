@@ -791,6 +791,14 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   }
   const lineLeft = (i: number) => (s.align === 'left' ? -blockW / 2 : s.align === 'right' ? blockW / 2 - widths[i] : -widths[i] / 2);
   const lineY = (i: number) => -blockH / 2 + lineH * (i + 0.5) + yShift;
+  const kara = R ? null : karaokeLayout(ctx, clip, time, lines, ls, spacing, lineLeft, lineY, px);
+  if (kara?.box) {
+    const b = kara.box;
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.roundRect(b.x - px * 0.14, b.y - px * 0.58, b.w + px * 0.28, px * 1.16, px * 0.18);
+    ctx.fill();
+  }
   if (fx === 'box' || fx === 'highlight') {
     ctx.fillStyle = fxColor;
     lines.forEach((l, i) => {
@@ -908,7 +916,8 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   /* ---- the letters: each layer goes through every line (or every letter, when they move on their own) ---- */
   const nChars = lines.reduce((a, l) => a + Array.from(l).length, 0);
   const shown = an.reveal < 1 ? Math.floor(an.reveal * nChars + 1e-6) : nChars;
-  const perLetter = !!R || an.chars.length > 0 || shown < nChars;
+  const chars = kara ? [...an.chars, kara.hide] : an.chars;
+  const perLetter = !!R || chars.length > 0 || shown < nChars;
   // word index of every letter (for "Palabra a palabra")
   const wordOf: number[] = [];
   let nWords = 0;
@@ -953,7 +962,7 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
         let cdx = 0;
         let cdy = 0;
         let crot = 0;
-        for (const f of an.chars) {
+        for (const f of chars) {
           const v = f(idx, nChars, wordOf[idx] ?? 0, Math.max(1, nWords));
           if (v.alpha !== undefined) ca *= v.alpha;
           if (v.scale !== undefined) cs *= v.scale;
@@ -995,6 +1004,7 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
       ctx.fillStyle = s.color;
       lines.forEach((l, i) => l.trim() && !perLetter && ctx.fillRect(lineLeft(i), lineY(i) + px * 0.5, widths[i], Math.max(1, px * 0.07)));
     }
+    kara?.draw(baseAlpha);
     drawDecos(ctx, s, boxW, boxH, px, true);
     ctx.restore();
     return hit;
@@ -1318,9 +1328,88 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
     for (const [ax, ay, r] of AROUND) (fx === 'sparkle' ? star4 : heart)(ctx, (ax * boxW) / 2, (ay * boxH) / 2, r * px);
     clearShadow();
   }
+  kara?.draw(baseAlpha);
   drawDecos(ctx, s, boxW, boxH, px, true);
   ctx.restore();
   return hit;
+}
+
+/* ---------- subtitles «palabra a palabra» and «palabras clave» ---------- */
+
+type CharFx = AnimState['chars'][number];
+interface WordBox { line: number; x: number; w: number; y: number; text: string }
+
+/** Which word is being said at `time`: the caption's time is shared by its words in proportion to their length. */
+export function activeWord(words: string[], u: number) {
+  const weights = words.map((w) => Array.from(w).length + 1.5);
+  const total = weights.reduce((a, b) => a + b, 0);
+  let acc = 0;
+  for (let i = 0; i < words.length; i++) {
+    acc += weights[i];
+    if (u * total < acc) return { i, k: clamp((u * total - (acc - weights[i])) / weights[i], 0, 1) };
+  }
+  return { i: words.length - 1, k: 1 };
+}
+
+function karaokeLayout(ctx: Ctx, clip: TextClip, time: number, lines: string[], ls: number, spacing: number, lineLeft: (i: number) => number, lineY: (i: number) => number, px: number) {
+  const s = clip.style;
+  const K = s.karaoke;
+  const colors = s.wordColors && Object.keys(s.wordColors).length ? s.wordColors : null;
+  if (!K && !colors) return null;
+  // the words, where they are
+  const words: WordBox[] = [];
+  lines.forEach((line, li) => {
+    let cur: WordBox | null = null;
+    for (const g of glyphsOf(ctx, line, ls)) {
+      if (/\s/.test(g.ch)) {
+        cur = null;
+        continue;
+      }
+      if (!cur) words.push((cur = { line: li, x: lineLeft(li) + g.x, w: 0, y: lineY(li), text: '' }));
+      cur.w = lineLeft(li) + g.x + g.w - spacing - cur.x;
+      cur.text += g.ch;
+    }
+  });
+  if (!words.length) return null;
+  const u = clip.duration > 0 ? clamp((time - clip.start) / clip.duration, 0, 0.9999) : 0;
+  const { i: act, k } = K ? activeWord(words.map((w) => w.text), u) : { i: -1, k: 0 };
+  const mode = K?.mode;
+  const coloured = (w: number) => (K && (w === act || (mode === 'fill' && w < act)) ? (mode === 'box' ? null : K.color) : (colors?.[w] ?? null));
+  const redraw = (w: number) => coloured(w) !== null || (K && w === act && (mode === 'pop' || mode === 'bounce' || mode === 'one'));
+  const hide: CharFx = (_i, _n, w) => {
+    if (K && (mode === 'reveal' || mode === 'one') && w > act) return { alpha: 0 };
+    if (K && mode === 'one' && w < act) return { alpha: 0 };
+    return redraw(w) ? { alpha: 0 } : {};
+  };
+  // a little pop as each word starts
+  const popK = 1 + 0.22 * Math.sin(Math.min(1, k * 4) * Math.PI) * (k < 0.25 ? 1 : 0) + (mode === 'pop' || mode === 'one' ? 0.12 : 0);
+  const draw = (alpha: number) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = 'transparent';
+    ctx.textAlign = 'left';
+    words.forEach((wb, w) => {
+      if (!redraw(w)) return;
+      if (K && (mode === 'reveal' || mode === 'one') && w > act) return;
+      ctx.save();
+      const cx = wb.x + wb.w / 2;
+      ctx.translate(cx, wb.y + (K && w === act && mode === 'bounce' ? -Math.sin(Math.min(1, k * 3) * Math.PI) * px * 0.18 : 0));
+      if (K && w === act && (mode === 'pop' || mode === 'one' || mode === 'bounce')) ctx.scale(popK, popK);
+      const x = -wb.w / 2;
+      if (s.strokeWidth > 0) {
+        ctx.lineWidth = s.strokeWidth * px;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = s.strokeColor;
+        ctx.strokeText(wb.text, x, 0);
+      }
+      ctx.fillStyle = coloured(w) ?? s.color;
+      ctx.fillText(wb.text, x, 0);
+      ctx.restore();
+    });
+    ctx.restore();
+  };
+  const ab = K && mode === 'box' && act >= 0 ? words[act] : null;
+  return { hide, draw, box: ab ? { x: ab.x, y: ab.y, w: ab.w, color: K!.box ?? K!.color } : null };
 }
 
 /** "Formas": a vector shape clip (lib/shapes.ts), placed / animated like a text. Sizes are fractions of H. */

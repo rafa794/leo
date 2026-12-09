@@ -1,3 +1,4 @@
+import { CaptionStylePanel } from './CaptionLooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal,
@@ -36,7 +37,7 @@ import type { ShapeCap, ShapeStyle } from '../types';
 
 type Main = 'text' | 'anim' | 'track' | 'tts';
 type Sub = 'basic' | 'bubble' | 'effects';
-export type TextTab = 'templates' | 'mine' | 'fonts' | 'style' | 'effects' | 'anim' | 'bubbles' | 'track' | 'tts';
+export type TextTab = 'captions' | 'templates' | 'mine' | 'fonts' | 'style' | 'effects' | 'anim' | 'bubbles' | 'track' | 'tts';
 let lastMain: Main = 'text';
 let lastSub: Sub = 'basic';
 let lastPhone: TextTab = 'style';
@@ -976,7 +977,7 @@ export default function TextInspector({ clip }: { clip: TextClip }) {
   if (clip.style.shape) return <ShapeInspector clip={clip} photo={photo} />;
   return (
     <div className="text-editor">
-      {clip.caption && <p className="hint">Subtítulo automático: los cambios de estilo se aplican a todos los subtítulos.</p>}
+      {clip.caption && <CaptionStylePanel clip={clip} />}
       <div className="main-tabs te-tabs">
         {(
           [
@@ -1055,11 +1056,12 @@ function ShapeInspector({ clip, photo, phone = false, initialTab }: { clip: Text
 /** Phones: the text on top, then every option in tabs. */
 export function TextSheet({ clip, initialTab, onDone }: { clip: TextClip; initialTab?: TextTab; onDone?: () => void }) {
   useFontTick();
-  const [tab, setTab0] = useState<TextTab>(initialTab ?? lastPhone);
+  const [tab, setTab0] = useState<TextTab>(initialTab ?? (clip.caption ? 'captions' : lastPhone === 'captions' ? 'style' : lastPhone));
   const setTab = (t: TextTab) => setTab0((lastPhone = t));
   const photo = useEditor((s) => s.settings.mode === 'photo');
   const tabs = useMemo<[TextTab, string][]>(
     () => [
+      ...(clip.caption ? [['captions', 'Subtítulos']] : []),
       ['templates', 'Plantillas'],
       ['mine', 'Tuyos'],
       ['fonts', 'Fuentes'],
@@ -1070,12 +1072,11 @@ export function TextSheet({ clip, initialTab, onDone }: { clip: TextClip; initia
       ['track', 'Seguimiento'],
       ['tts', 'Voz'],
     ].filter(([id]) => !photo || !['anim', 'track', 'tts'].includes(id)) as [TextTab, string][],
-    [photo],
+    [photo, clip.caption],
   );
   if (clip.style.shape) return <ShapeInspector clip={clip} photo={photo} phone initialTab={initialTab} />;
   return (
     <div className="text-editor phone">
-      {clip.caption && <p className="hint">Subtítulo automático: los cambios de estilo se aplican a todos los subtítulos.</p>}
       <div className="te-top">
         <TextBox clip={clip} rows={1} focus={false} />
         {onDone && (
@@ -1092,6 +1093,7 @@ export function TextSheet({ clip, initialTab, onDone }: { clip: TextClip; initia
         ))}
       </div>
       <div className="te-body">
+        {tab === 'captions' && clip.caption && <CaptionStylePanel clip={clip} />}
         {tab === 'templates' && <TemplatePanel clip={clip} phone />}
         {tab === 'mine' && <MinePanel clip={clip} />}
         {tab === 'fonts' && (

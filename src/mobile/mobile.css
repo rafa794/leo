@@ -387,3 +387,13 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-app:not(.photo) .m-sheet.dock { position: fixed; left: 0; right: 0; bottom: 0; height: 50vh; max-height: none; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }
 /* «Crear clip combinado» hides the tools bar: the timeline takes its place */
 .m-app.compound { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 46px calc(var(--mt-h, 190px) + 68px) env(safe-area-inset-bottom); }
+
+/* Gallery: long-press preview (about 80 % of the screen) */
+.gp-cell { -webkit-touch-callout: none; user-select: none; }
+.gp-preview { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, .72); animation: gp-pop-bg .15s ease-out; }
+.gp-preview-box { width: 88vw; height: 80vh; display: flex; flex-direction: column; gap: 10px; animation: gp-pop .18s ease-out; }
+.gp-preview-box video, .gp-preview-box img { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; border-radius: 14px; }
+.gp-preview-bar { display: flex; gap: 10px; }
+.gp-preview-bar .btn { flex: 1; justify-content: center; }
+@keyframes gp-pop { from { transform: scale(.92); opacity: 0; } }
+@keyframes gp-pop-bg { from { opacity: 0; } }

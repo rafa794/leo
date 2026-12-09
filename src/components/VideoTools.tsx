@@ -301,7 +301,7 @@ export function VoiceEnhancePanel({ clip }: { clip: MediaClip }) {
                 : 'Voz de estudio: elige Normal o Potente'}
       </p>
       {st?.status === 'processing' && !hidden && (
-        <AiLoader
+        <AiLoader context="voice"
           progress={st.progress}
           note={fx === 'enhance-pro' ? 'Esta IA funciona en tu móvil, sin internet: va un poco más lenta.' : undefined}
           onHide={() => setHidden(true)}

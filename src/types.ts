@@ -267,6 +267,14 @@ export interface MediaClip extends BaseClip {
   track?: TrackInfo;
 }
 
+export interface Karaoke {
+  /** color: the word turns `color` · pop: and grows · box: a `box` coloured block behind it · bounce: it jumps ·
+   *  fill: the words already said keep the colour · reveal: words appear as they are said · one: only that word */
+  mode: 'color' | 'pop' | 'box' | 'bounce' | 'fill' | 'reveal' | 'one';
+  color: string;
+  box?: string;
+}
+
 export interface TextStyle {
   fontFamily: string;
   fontSize: number; // fraction of canvas height
@@ -283,6 +291,10 @@ export interface TextStyle {
   uppercase: boolean;
   /* ---- added in 0.1.7 (all optional: older projects keep their look) ---- */
   underline?: boolean;
+  /** subtitles «palabra a palabra»: the word being said is highlighted (lib/textDraw.ts `karaoke`) */
+  karaoke?: Karaoke;
+  /** «Palabras clave»: word index (as a string) → its own colour */
+  wordColors?: Record<string, string>;
   /** extra space between letters, fraction of the font size (−0.1…0.6) */
   letterSpacing?: number;
   /** line height, × font size (default 1.15) */

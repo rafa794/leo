@@ -62,3 +62,8 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   phone message, and `onHide` («Seguir editando»).
 - Test: `tests/unit/voiceEnhance.test.ts` covers the loudness meter, −14 LUFS, the ceiling, the expander, the resampler and a real GTCRN run with
   onnxruntime-node.
+
+- **AiLoader steps by job** (Dec 2026): `context` prop (`general` | `face` | `captions` | `voice` | `photo`, lists in
+  `lib/loadingTips.ts` `LOADING_STEPS`). The makeup / face steps now show only in Retrato. Subtitles show a **real** percentage:
+  `whisper.worker.ts` reports progress through a `WhisperTextStreamer` (each 30 s window that moves 20 s, plus the timestamp reached inside it),
+  and `CaptionsPanel` `overall()` maps the stages (audio 0–3 %, download 3–30 %, listening 30–100 %).
