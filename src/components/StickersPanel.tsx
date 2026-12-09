@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useInView } from './AnimatedThumb';
 import { ChevronDown, ChevronRight, Loader2, Plus, Search, Trash2 } from 'lucide-react';
 import { STICKERS, stickerUrl } from '../lib/stickers';
 import { LIBRARY_DRAG_TYPE, addFromLibrary, type LibraryDragPayload } from '../lib/library';
@@ -19,9 +20,9 @@ import { isLineKind, newShapeStyle, SHAPES, shapePath, type ShapeDef } from '../
  * (lib/stickerStore.ts). Click = at the playhead; drag = onto the timeline.
  */
 
-type Section = 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
+type Section = 'gatos' | 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
 const DESIGN_SECTIONS = new Set<Section>(['tienda', 'fechas', 'redes', 'deportes', 'formas']);
-let lastSection: Section = 'tienda';
+let lastSection: Section | null = null; // first open: Populares on phones (item 19), the shop on computers
 let lastCat = '';
 
 const drag = (payload: LibraryDragPayload) => (e: React.DragEvent) => {
@@ -79,13 +80,15 @@ function ShapeTiles() {
   );
 }
 
-function StoreTile({ item }: { item: CatItem }) {
+function StoreTile({ item, live = false }: { item: CatItem; /** phones: animated while on screen (no hover there) */ live?: boolean }) {
   const busy = useStickerBusy((s) => s.busy[item.id]);
   const [hover, setHover] = useState(false);
+  const [ref, inView] = useInView<HTMLButtonElement>();
   const anim = animatedPreview(item);
   const name = nameOf(item);
   return (
     <button
+      ref={ref}
       className={`sticker ${item.s === 'n' ? 'animated' : ''} ${isIcon(item) ? 'icon' : ''}`}
       title={name}
       data-sticker={item.id}
@@ -95,7 +98,8 @@ function StoreTile({ item }: { item: CatItem }) {
       onPointerLeave={() => setHover(false)}
       onClick={() => void addCatalogSticker(item)}
     >
-      <img src={hover && anim ? anim : thumbUrl(item)} alt={name} draggable={false} loading="lazy" translate="no" />
+      {/* off screen: the small still (an animated picture keeps decoding frames) */}
+      <img src={(hover || (live && inView)) && anim ? anim : thumbUrl(item)} alt={name} draggable={false} loading="lazy" translate="no" />
       {busy && (
         <span className="sticker-busy">
           <Loader2 size={16} className="spin" />
@@ -179,7 +183,7 @@ export default function StickersPanel() {
     setWide(el.clientWidth >= 420);
     return () => ro.disconnect();
   }, []);
-  const [section, setSection0] = useState<Section>(lastSection);
+  const [section, setSection0] = useState<Section>(() => lastSection ?? (compact ? 'popular' : 'tienda'));
   const setSection = (s: Section) => setSection0((lastSection = s));
   const [cat, setCat0] = useState(lastCat);
   const setCat = (c: string) => setCat0((lastCat = c));
@@ -213,12 +217,18 @@ export default function StickersPanel() {
     if (section === 'recent') return recentIds.map((id) => byId.get(id)).filter((x): x is CatItem => !!x);
     if (section === 'memes') return [...new Set(MEMES)].map((c) => byId.get(`n:${c}`) ?? byId.get(`f:${c}`)).filter((x): x is CatItem => !!x);
     if (section === 'popular') return catalog.filter((i) => i.s === 'n').sort((a, b) => (a.pop ?? 1e9) - (b.pop ?? 1e9)).slice(0, 120);
+    // kittens: every cat in the catalog, the animated ones first
+    if (section === 'gatos')
+      return catalog
+        .filter((i) => /\b(cat|cats|kitten|gato|gatito)\b/i.test(`${i.k} ${i.g} ${nameOf(i)}`))
+        .sort((a, b) => (a.s === 'n' ? 0 : 1) - (b.s === 'n' ? 0 : 1))
+        .slice(0, 200);
     if (pack) return catalog.filter((i) => pack.s.includes(i.s) && i.c === cat);
     return [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, q, section, cat, recentIds, byId, pack]);
 
-  const sections: [Section, string][] = [
+  const all: [Section, string][] = [
     ['mine', 'Mis stickers'],
     ['recent', 'Recientes'],
     ['tienda', 'Rebajas y tienda'],
@@ -231,6 +241,15 @@ export default function StickersPanel() {
     ['popular', 'Emojis populares'],
     ['offline', 'Sin internet'],
   ];
+  // phones: what people reach for first (animated emojis, memes, kittens), then the rest
+  const first: [Section, string][] = [
+    ['popular', 'Populares'],
+    ['memes', 'Memes y reacciones'],
+    ['gatos', 'Gatitos'],
+    ['recent', 'Recientes'],
+    ['mine', 'Mis stickers'],
+  ];
+  const sections: [Section, string][] = compact ? [...first, ...all.filter(([id]) => !first.some(([f]) => f === id))] : all;
   const pick = (s: Section) => {
     setSection(s);
     setQ('');
@@ -346,14 +365,15 @@ export default function StickersPanel() {
               {designs.length > 0 && items.length > 0 && <div className="sticker-sep" />}
               <div className="sticker-grid">
                 {items.map((i) => (
-                  <StoreTile key={i.id} item={i} />
+                  <StoreTile key={i.id} item={i} live={compact} />
                 ))}
               </div>
             </>
           )}
-          {DESIGN_SECTIONS.has(section) && !q && <p className="hint">{compact ? 'Hechos por Leo: después de ponerlo, toca «Sticker» abajo para cambiar su texto y sus colores.' : 'Hechos por Leo: después de ponerlo puedes cambiar su texto y sus colores en «Sticker», a la derecha.'}</p>}
-          {pack && !q && <p className="hint">{pack.note}</p>}
-          <p className="hint">
+          {DESIGN_SECTIONS.has(section) && !q && !compact && <p className="hint">{compact ? 'Hechos por Leo: después de ponerlo, toca «Sticker» abajo para cambiar su texto y sus colores.' : 'Hechos por Leo: después de ponerlo puedes cambiar su texto y sus colores en «Sticker», a la derecha.'}</p>}
+          {pack && !q && !compact && <p className="hint">{pack.note}</p>}
+          {/* phones: no long explanations (item 19) */}
+          <p className="hint" hidden={compact}>
             {photoMode
               ? 'Clic para ponerlo en la foto. Cada sticker se descarga la primera vez y luego funciona sin internet; dentro de tu proyecto queda guardado.'
               : 'Clic para ponerlo en la aguja, o arrástralo a la línea de tiempo. Cada sticker se descarga la primera vez y luego funciona sin internet; dentro de tu proyecto queda guardado.'}

@@ -1,12 +1,47 @@
 import { mixTimelineAudio } from '../lib/audioMix';
-import { projectDuration, useEditor } from '../store/editor';
+import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import type { TextClip } from '../types';
 
 export const WHISPER_MODELS = [
-  { id: 'onnx-community/whisper-base', label: 'Rápido (≈80 MB)' },
+  { id: 'auto', label: 'Automático (el mejor para este dispositivo)' },
+  { id: 'onnx-community/whisper-base', label: 'Rápido (≈80 MB, falla más con acentos)' },
   { id: 'onnx-community/whisper-small', label: 'Preciso (≈250 MB)' },
   { id: 'onnx-community/whisper-large-v3-turbo', label: 'Máxima calidad (≈800 MB, lento)' },
 ];
+
+const MODEL_KEY = 'orion.whisperModel';
+
+/** The model last chosen in the captions panel ('auto' until the user picks one). */
+export function savedWhisperModel(): string {
+  try {
+    const m = localStorage.getItem(MODEL_KEY);
+    if (m && WHISPER_MODELS.some((x) => x.id === m)) return m;
+  } catch {
+    /* private mode */
+  }
+  return 'auto';
+}
+
+export function saveWhisperModel(id: string) {
+  try {
+    localStorage.setItem(MODEL_KEY, id);
+  } catch {
+    /* private mode */
+  }
+}
+
+/**
+ * «Automático»: the fastest model that still copes with accents on this device. The base model ("Rápido") misses a
+ * lot with strong accents (e.g. Andalusian Spanish), so it is only picked for small phones; everything else gets
+ * small ("Preciso"), which runs fine on the CPU of any computer. large-v3-turbo stays a choice (big download, slow
+ * without a graphics card), never automatic — no feature may require a powerful machine.
+ */
+export function resolveWhisperModel(id: string): string {
+  if (id !== 'auto') return id;
+  const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8;
+  return phone && mem < 4 ? 'onnx-community/whisper-base' : 'onnx-community/whisper-small';
+}
 
 export const LANGUAGES = [
   { id: 'spanish', label: 'Español' },
@@ -61,23 +96,24 @@ export function transcribe(audio: Float32Array, opts: { model: string; language:
       if (d.type === 'done') resolve(d.chunks);
       if (d.type === 'error') reject(new Error(d.message));
     };
-    worker!.postMessage({ type: 'transcribe', audio, model: opts.model, language: opts.language || null }, [audio.buffer]);
+    worker!.postMessage({ type: 'transcribe', audio, model: resolveWhisperModel(opts.model), language: opts.language || null }, [audio.buffer]);
   });
 }
 
 export async function generateCaptions(
-  opts: { model: string; language: string; maxWords: number },
+  opts: { model: string; language: string; maxWords: number; /** 'main' = only the main track's sound (not music / extra audio) */ source?: 'all' | 'main' },
   onProgress: (p: CaptionProgress) => void,
 ) {
   const s = useEditor.getState();
   const total = projectDuration(s.clips);
+  const heard = opts.source === 'main' ? s.clips.filter((c) => c.trackId === MAIN_TRACK) : s.clips;
   const out: { start: number; end: number; text: string }[] = [];
   for (let from = 0; from < total; from += WINDOW) {
     const to = Math.min(total, from + WINDOW);
     const part = total > WINDOW ? ` (${Math.floor(from / 60)}–${Math.ceil(to / 60)} min)` : '';
     onProgress({ stage: 'audio', progress: (from / total) * 100, part });
     // Whisper expects 16 kHz mono audio
-    const mix = await mixTimelineAudio({ clips: s.clips, tracks: s.tracks, media: s.media }, 16000, 1, { from, to });
+    const mix = await mixTimelineAudio({ clips: heard, tracks: s.tracks, media: s.media }, 16000, 1, { from, to });
     const audio = mix.getChannelData(0).slice();
     const chunks = await transcribe(audio, opts, (p) => onProgress({ ...p, part }));
     for (const c of splitIntoCaptions(chunks, opts.maxWords, to - from)) out.push({ start: c.start + from, end: c.end + from, text: c.text });

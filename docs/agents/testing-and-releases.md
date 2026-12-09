@@ -17,18 +17,37 @@ Only for test runs / publishing / planning (the maintainer asks for these explic
   when node_modules is a symlink (worktrees): test them on a build. Keep the tab in front: background tabs throttle
   timers and MediaPipe / workers look stuck. Test media: `public/_test/` (never the maintainer's own videos).
 - Phone checks: the Android emulator AVD `Medium_Phone_API_35` (no real GPU: imports and redraws are slow there,
-  that's not a bug). The maintainer's own phone runs **Leo Dev** (`npm run android:live`): a separate app id
-  (`app.orion.editor.dev`) that loads the dev server through `adb reverse`, so code changes appear live.
+  that's not a bug). There is ONE Android app, **Leo** (`app.orion.editor`): every build (debug or release, local or GitHub)
+  is signed with the release key and installs over the previous one. No separate "Leo Dev", no live reload.
   Don't take screenshots of the maintainer's real phone; use the emulator for visual checks.
+- **After finishing a batch of changes, install the new "Leo" on his phone AND on the emulator** (his rule, Dec 2026):
+  build once, then `adb connect <ip>:<port>` + `adb -s <ip>:<port> install -r <apk>` and the same for `emulator-5554`.
+  His phone (Galaxy S22) uses wireless debugging at `192.168.1.129`; the **port changes every time he re-enables it**
+  (it was 39723, then 41067), so ask him for the current one if `adb connect` fails. Say what was installed where.
 - Big camera files (> 300 MB) are not stored inside projects; after a reload they are relinked by folder (desktop) or
   by their gallery id (Android).
-- To measure on the phone: Leo Dev's WebView is debuggable (`adb forward tcp:9335 localabstract:webview_devtools_remote_<pid>`,
+- To measure on the phone: a debug build's WebView is debuggable (`adb forward tcp:9335 localabstract:webview_devtools_remote_<pid>`,
   then CDP `Runtime.evaluate`). Only with the maintainer's OK; read numbers, never screenshots. Samsung's adaptive
   refresh drops to ~24 Hz when no finger touches the screen, so pace benchmarks yourself instead of using rAF.
+- Speed of every feature on the phone (script, baseline, budgets): see `performance.md`.
 
 ---
 
 ## 9. Releases and publishing
+
+- **Use `npm run release`** (`scripts/release.mjs`) instead of doing the steps by hand. It runs the chosen steps in
+  order, stops at the first failure and prints warnings at the end. Examples: `-- --mac` (local Leo.app only),
+  `-- --apk-dev` (install Leo with the latest code), `-- --apk --publish` (APK-only release), `-- --all`. Publish: asks the new version
+  (Enter = next patch, `=` = keep) **before** building and bumps package.json, package-lock and build.gradle
+  (versionCode +1); refuses if other files are uncommitted; shows the plan and needs the version typed; commits the
+  bump, pushes, tags, creates the GitHub Release (notes from `release/notes-vX.Y.Z.md` if present, write them in
+  English first, else GitHub generated notes) or, if the tag exists, re-uploads the assets with `--clobber`; uploads
+  only the assets built in that run (apk / desktop; none built → all existing); then polls leoapp.dev until the new
+  `/app/assets/*.css` is served as `text/css`. Claude cannot answer the prompts for him in a non-interactive shell:
+  for publishing, he runs it in his terminal (or Claude pipes the answers only when he asked to publish).
+- CI: `.github/workflows/ci.yml` (free, public repo) runs typecheck + Vitest on every push / PR. No builds, no keys.
+- Translations: `npm run i18n:missing` → fill `i18n-todo/*.json` (by hand, or paste into a Claude chat) →
+  `npm run i18n:apply`.
 
 - Version in `package.json` (+ `versionName`/`versionCode` in `android/app/build.gradle`; versionCode +1 each release)
   and `node scripts/licenses.mjs` (the credits show the version).

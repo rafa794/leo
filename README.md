@@ -88,23 +88,23 @@ Requirements: Node.js 22+.
 git clone https://github.com/rafa794/leo.git
 cd leo
 npm install
-npm start              # development: web editor (big screen) + "Leo Dev" on the phone (if plugged in)
+npm start              # development: web editor (big screen) + installs Leo with your changes on the phone (if plugged in)
 ```
 
 **Trying your changes** (nothing needs to be pushed; changes show up at once):
 
 | Command | What it does |
 |---|---|
-| `npm start` | Everything: dev server + the web editor in a big Chrome window + "Leo Dev" on the phone if it's plugged in by USB |
+| `npm start` | Everything: dev server + the web editor in a big Chrome window + installs Leo with your changes on the phone if it's plugged in by USB |
 | `npm run dev:web` | Dev server + the web editor in a big Chrome window |
-| `npm run dev:phone` | Dev server + installs and opens "Leo Dev" on the phone (~1 min) |
-| `npm run dev:phone:quick` | Reconnects "Leo Dev" after plugging the cable in again (no reinstall, seconds) |
+| `npm run dev:phone` | Builds Leo with your changes and installs it over the phone's app (~1 min) |
+| `npm run dev:phone:quick` | Same as `dev:phone` |
 | `npm run dev:desktop` | Dev server + the development desktop app (Electron) |
 | `npm run dev:stop` | Stops the dev server and the development desktop app |
 | `npm run dev` | Just the dev server, at http://localhost:5173 |
 | `npm run dev:lan` | The dev server visible on your Wi-Fi: open the "Network" address it prints on the phone's browser |
 
-"Leo Dev" loads the editor from your computer through the USB cable: keep the phone plugged in and the server running while testing.
+There is only one Android app, Leo: every build installs over the previous one, so the phone always has your latest changes and works without the cable.
 
 | Command | What it does |
 |---|---|
@@ -113,15 +113,14 @@ npm start              # development: web editor (big screen) + "Leo Dev" on the
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Installers for each system |
 | `npm run site:build` | Website + web app (`site-dist/`, for Cloudflare Pages) |
 | `npm run android:release` | Signed Android APK (Capacitor, needs Java 21 + Android SDK) |
-| `npm run android:live` | Live reload on a phone plugged in by USB (installs a separate "Leo Dev" app) |
+| `npm run android:live` | Builds Leo with your changes and installs it over the phone's app |
 | `npm run android:install` | Builds the signed APK with your latest changes and installs it on the connected phone (over the normal Leo, keeping its projects) |
 
 ### Developing on an Android phone
 
 Turn on *Developer options → USB debugging* on the phone, plug it in, accept the prompt, then run
-`npm run android:live`. It installs **Leo Dev** next to the normal app and loads the editor from your
-computer through the cable, so every code change appears on the phone right away. Chrome → `chrome://inspect`
-shows the phone's console. If you unplug the cable, run the command again.
+`npm run android:live`. It builds **Leo** with your changes and installs it over the app on the phone
+(~1 min; run it again after more changes). Chrome → `chrome://inspect` shows the phone's console.
 
 ## Tests
 

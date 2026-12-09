@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import AiLoader from './AiLoader';
 import { Ban, Crosshair, Loader2, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { cancelTracking, canTrack, clearTracking, trackObject, useTrackBox, useTrackJobs } from '../lib/tracker';
@@ -60,9 +61,7 @@ export default function TrackPanel({ clip }: { clip: KeyClip }) {
               <X size={14} />
             </button>
           </div>
-          <div className="progress">
-            <div style={{ width: `${Math.round(progress * 100)}%` }} />
-          </div>
+          <AiLoader progress={progress} onCancel={() => cancelTracking(clip.id)} />
           <p className="hint">Sigue en segundo plano: puedes seguir editando.</p>
         </div>
       ) : box ? (

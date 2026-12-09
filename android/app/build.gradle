@@ -13,9 +13,9 @@ android {
         applicationId "app.orion.editor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 12
-        versionName "0.1.11"
-        // the app's name (the dev build below is "Leo Dev", installed next to the real one)
+        versionCode 13
+        versionName "0.1.12"
+        // the app's name (one app only: every build, debug or release, is "Leo")
         resValue "string", "app_name", "Leo"
         resValue "string", "title_activity_main", "Leo"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -36,12 +36,10 @@ android {
         }
     }
     buildTypes {
-        // `npm run android:live`: a separate app that loads the editor from the Mac's dev server (live reload)
+        // One app only ("Leo", app.orion.editor): debug builds use the same id, name and release key, so any build
+        // installs over the previous one (the maintainer must never get a separate "Leo Dev").
         debug {
-            applicationIdSuffix ".dev"
-            versionNameSuffix "-dev"
-            resValue "string", "app_name", "Leo Dev"
-            resValue "string", "title_activity_main", "Leo Dev"
+            if (keystoreProps['storeFile']) signingConfig signingConfigs.release
         }
         release {
             if (keystoreProps['storeFile']) signingConfig signingConfigs.release

@@ -197,7 +197,22 @@ vec4 fetch2(vec2 p) {
     }
     return vec4(m.rgb + g * 0.8, m.a);
   }
+  if (fx == 140 && fxP.x > -0.5) { // película nostálgica: a touch of softness (4 taps, ~1.5 px at 1080p)
+    vec4 m = texture(tex, p);
+    vec2 o = vec2(aspect(), 1.0) * 0.0014;
+    vec4 s = texture(tex, p + o) + texture(tex, p - o) + texture(tex, p + vec2(o.x, -o.y)) + texture(tex, p - vec2(o.x, -o.y));
+    return mix(m, s * 0.25, 0.55 * fxA);
+  }
   return texture(tex, p);
+}
+
+// marco de negativo (fx 140, P.y = 1): 1 inside the picture, 0 on the black border with rounded corners (anti-aliased)
+float filmInside() {
+  float s = min(size.x, size.y);
+  float b = s * 0.032 * (fxP.x < -0.5 ? 0.3 + 1.4 * fxA : 1.0); // the frame alone: the intensity sets its width
+  float r = s * 0.045;
+  vec2 d = abs((uv - 0.5) * size) - (0.5 * size - b - r);
+  return 1.0 - smoothstep(-1.0, 1.0, length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r);
 }
 
 // particles: one per grid cell, so the cost doesn't grow with the count
@@ -427,6 +442,40 @@ vec3 color2(vec3 c, vec2 p) {
   } else if (fx == 119) { // un poco de calidez para las superposiciones de cámara (REC, fecha, carrete…)
     c = mix(c, c * vec3(1.06, 1.0, 0.9) * 0.92 + 0.04, fxA * fxP.x);
     c += (hash(uv * size + fract(fxT * 9.0) * 40.0) - 0.5) * 0.06 * fxA * fxP.y;
+  } else if (fx == 140) { // película nostálgica: P.x variant (-1 = only the frame), P.y 1 = negative frame, P.z halo, P.w grain
+    float v = fxP.x;
+    if (v > -0.5) {
+      // per variant: shadow / highlight tint (split toning teal / amber), halo colour, white point (whites roll off
+      // to it), exposure, saturation of the non-warm colours, black point (< 0 lifts the blacks)
+      vec3 lo = vec3(-0.03, 0.035, 0.055), hi = vec3(0.075, 0.02, -0.075), hc = vec3(1.0, 0.3, 0.1);
+      float wp = 0.6, ex = 0.86, sa = 0.7, bp = 0.035; // 0: película nostálgica (whites ~150/255, mean ~76/255)
+      if (v > 0.5 && v < 1.5) { lo = vec3(-0.04, 0.05, 0.09); hi = vec3(0.06, 0.0, -0.05); hc = vec3(1.0, 0.22, 0.2); wp = 0.68; ex = 0.74; sa = 0.85; bp = 0.045; } // noche de ciudad
+      else if (v > 1.5 && v < 2.5) { lo = vec3(-0.01, 0.025, 0.035); hi = vec3(0.1, 0.045, -0.09); hc = vec3(1.0, 0.45, 0.1); wp = 0.7; ex = 0.92; sa = 0.82; bp = 0.025; } // navidad cálida
+      else if (v > 2.5 && v < 3.5) { lo = vec3(0.0, 0.03, 0.045); hi = vec3(0.05, 0.03, -0.04); hc = vec3(1.0, 0.42, 0.28); wp = 0.78; ex = 1.0; sa = 0.55; bp = -0.09; } // recuerdo desvaído
+      else if (v > 3.5) { lo = vec3(-0.03, 0.045, 0.07); hi = vec3(0.06, 0.035, -0.05); hc = vec3(1.0, 0.5, 0.2); wp = 0.84; ex = 1.02; sa = 0.92; bp = 0.01; } // verano de película
+      vec3 g = c;
+      float warm = smoothstep(0.03, 0.25, g.r - g.b) * smoothstep(-0.05, 0.1, g.r - g.g); // skins, lights, fire stay rich
+      g = mix(vec3(dot(g, W)), g, mix(sa, 1.08, warm));
+      g *= ex;
+      g = bp >= 0.0 ? max(g - bp, 0.0) / (1.0 - bp) : g * (1.0 + bp) - bp;
+      g = clamp(g, 0.0, 1.0);
+      g = mix(g, g * g * (3.0 - 2.0 * g), 0.3); // a little contrast: deep blacks
+      float l1 = dot(g, W);
+      g = max(g + lo * (1.0 - smoothstep(0.0, 0.5, l1)) + hi * smoothstep(0.3, 0.85, l1), 0.0);
+      g = g / (1.0 + g * (1.0 / wp - 1.0)); // soft shoulder: 1.0 lands on wp, the shadows barely move
+      // halation: a reddish glow spreading out of the bright parts of the footage (12 taps, like «Resplandor»)
+      float h = 0.0;
+      for (int i = 0; i < 12; i++) {
+        float an = float(i) * 2.39996;
+        float d = sqrt((float(i) + 0.5) / 12.0) * 0.03;
+        h += smoothstep(0.62, 0.95, dot(texture(tex, p + vec2(cos(an) * aspect(), sin(an)) * d).rgb, W));
+      }
+      g = 1.0 - (1.0 - g) * (1.0 - clamp(hc * h / 12.0 * fxP.z * 1.1, 0.0, 1.0)); // screen: soft, never clips
+      g *= 1.0 - 0.32 * smoothstep(0.4, 1.15, length((uv - 0.5) * 1.414)); // vignette
+      g += (hash(floor(uv * size) + fract(fxT * 13.0) * 100.0) - 0.5) * 0.08 * fxP.w * (1.0 - 0.6 * dot(g, W)); // fine grain
+      c = mix(c, g, fxA);
+    }
+    if (fxP.y > 0.5) c = mix(vec3(0.012), c, filmInside());
   }
   return c;
 }

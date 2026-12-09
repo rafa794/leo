@@ -57,13 +57,28 @@ function loadImage(url: string) {
   });
 }
 
+/** a photo's 60 px thumbnail, decoded and shrunk off the main thread (drawing the <img> decoded a 28 MP photo on it) */
+async function imageThumb(file: File, img: HTMLImageElement) {
+  const th = 120, tw = Math.max(1, Math.round((img.naturalWidth / img.naturalHeight) * th));
+  try {
+    const b = await createImageBitmap(file, { resizeWidth: tw, resizeHeight: th, resizeQuality: 'medium' });
+    try {
+      return canvasToDataUrl(b, b.width, b.height, 'image/png');
+    } finally {
+      b.close();
+    }
+  } catch {
+    return canvasToDataUrl(img, img.naturalWidth, img.naturalHeight, 'image/png'); // PNG keeps transparency
+  }
+}
+
 function canvasToDataUrl(src: CanvasImageSource, w: number, h: number, type: 'image/jpeg' | 'image/png' = 'image/jpeg') {
   const c = document.createElement('canvas');
-  const th = 60;
+  const th = 120; // sharp on 3× phone screens (60 px looked blurry in the phone timeline)
   c.height = th;
   c.width = Math.max(1, Math.round((w / h) * th));
   c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
-  return c.toDataURL(type, 0.7);
+  return c.toDataURL(type, 0.82);
 }
 
 /** Thumbnails made in a worker (thumbs.worker.ts), one at a time between drags; null if the worker can't. */
@@ -226,7 +241,7 @@ export async function importFile(file: File): Promise<MediaItem> {
       height: img.naturalHeight,
       hasAudio: false,
       // PNG keeps transparency (stickers, logos)
-      thumbnails: [canvasToDataUrl(img, img.naturalWidth, img.naturalHeight, 'image/png')],
+      thumbnails: [await imageThumb(file, img)],
     };
   }
 

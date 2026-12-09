@@ -197,6 +197,19 @@ export const EFFECTS: EffectDef[] = [
   { id: 'stainedglass', name: 'Vitral', code: 108, intensity: 50 },
   { id: 'crosshatch', name: 'Rayado a lápiz', code: 109, intensity: 90 },
   { id: 'hexagons', name: 'Hexágonos', code: 66, intensity: 50 },
+  // «Película» (code 140, lib/effectsGlsl.ts): a nostalgic film look in one pass — teal / amber split toning, soft
+  // whites, deep blacks, reddish halation round the lights, fine grain, softness, vignette. P = [variant, frame, halo, grain]
+  { id: 'filmnostalgia', name: 'Película nostálgica', code: 140, intensity: 100, animated: true, p: [0, 0, 1, 1] },
+  { id: 'filmcity', name: 'Noche de ciudad', code: 140, intensity: 100, animated: true, p: [1, 0, 1.4, 1.2] },
+  { id: 'filmxmas', name: 'Navidad cálida', code: 140, intensity: 100, animated: true, p: [2, 0, 1.3, 0.8] },
+  { id: 'filmfaded', name: 'Recuerdo desvaído', code: 140, intensity: 100, animated: true, p: [3, 0, 0.8, 1.3] },
+  { id: 'filmsummer', name: 'Verano de película', code: 140, intensity: 100, animated: true, p: [4, 0, 0.9, 0.8] },
+  { id: 'filmnostalgiaf', name: 'Película nostálgica con marco', code: 140, intensity: 100, animated: true, p: [0, 1, 1, 1] },
+  { id: 'filmcityf', name: 'Noche de ciudad con marco', code: 140, intensity: 100, animated: true, p: [1, 1, 1.4, 1.2] },
+  { id: 'filmxmasf', name: 'Navidad cálida con marco', code: 140, intensity: 100, animated: true, p: [2, 1, 1.3, 0.8] },
+  { id: 'filmfadedf', name: 'Recuerdo desvaído con marco', code: 140, intensity: 100, animated: true, p: [3, 1, 0.8, 1.3] },
+  { id: 'filmsummerf', name: 'Verano de película con marco', code: 140, intensity: 100, animated: true, p: [4, 1, 0.9, 0.8] },
+  { id: 'filmframe', name: 'Marco de negativo', code: 140, intensity: 50, p: [-1, 1, 0, 0] },
 ];
 
 export const EFFECT_GROUPS: [string, string[]][] = [
@@ -204,6 +217,7 @@ export const EFFECT_GROUPS: [string, string[]][] = [
   ['Glitch', ['glitch', 'glitchblocks', 'jpeg', 'nosignal', 'static', 'tvroll', 'rgb', 'rgbv', 'rgbdiag', 'rgbpulse', 'scan']],
   ['Distorsión', ['swirl', 'swirlmove', 'sway', 'wave', 'wavesh', 'wavesv', 'tiltx', 'tilty', 'spin3d', 'bulge', 'pinch', 'ripple', 'heat', 'jelly', 'stretch', 'planet', 'zigzag', 'shatter']],
   ['Dividir', ['split2', 'split2v', 'split', 'split4', 'split6', 'split9', 'split16', 'splitmulti', 'mirror', 'mirrorv', 'mirrorr', 'mirrorb', 'mirrord', 'kaleido', 'kaleido6', 'kaleido8', 'kaleido12', 'kaleidospin', 'pop4', 'pop9']],
+  ['Película', ['filmnostalgia', 'filmcity', 'filmxmas', 'filmfaded', 'filmsummer', 'filmnostalgiaf', 'filmcityf', 'filmxmasf', 'filmfadedf', 'filmsummerf', 'filmframe']],
   ['Retro', ['vhs', 'vhsplay', 'rec', 'datestamp', 'super8', 'filmstrip', 'polaroid', 'slide', 'viewfinder', 'oldfilm', 'scratched', 'grain', 'sepia', 'bw', 'bwgrain', 'bwcold', 'bwwarm', 'noir', 'crt', 'leakwarm', 'leakpink', 'leakblue', 'leakmove']],
   ['Lente', ['flare', 'flareblue', 'bokehlights', 'bokehcolor', 'bokehblur', 'prism', 'miniature', 'edgeblur', 'dreamy', 'starfilter', 'vigblack', 'vigwhite', 'vigpink']],
   ['Fantasía', ['sparkles', 'glitter', 'aurora', 'hologram', 'starsky', 'fairydust', 'neon', 'neonpink', 'neonblue', 'neongreen', 'rainbow']],

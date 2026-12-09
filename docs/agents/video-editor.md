@@ -2,6 +2,8 @@
 
 Timeline, keyframes, playback / scrubbing, transitions, video tools, import, phone timeline. Read AGENTS.md first.
 
+> Pending phone-editor work (27 items, Dec 2026): `docs/feedback/2026-12-video/README.md`.
+
 - **Keyframe curves**: a key may carry `e` ('in' | 'out' | 'inout' = Aceleración / Desaceleración / Aceleración y
   desaceleración; none = Lineal): how the movement from the PREVIOUS key arrives at this one, like CapCut (`ease()` in
   `lib/keyframes.ts`; the first diamond has none). Set per diamond (all properties at that time) from its menu
@@ -46,8 +48,16 @@ Timeline, keyframes, playback / scrubbing, transitions, video tools, import, pho
   `autoEditMath.ts`, unit-tested; dialog `AutoEditDialog`): clips + a mood of the free music library (or your song / none)
   → a NEW project cut on the song's beats (`detectBeatsFromSamples`), shots filling 9:16 / 16:9 / 1:1, photos with a slow
   zoom, a quick transition every 4th cut. Settings are set LAST, after a tick (autoFormat sets the project to the first clip's size in a microtask).
-  **Portada** (`CoverDialog`): pick the moment of a video (or the frame under the playhead), the thumbnail shape, drag to
-  frame → a photo project at that size with a «TU TÍTULO» text ready. Dialogs opened over the start screen need
+  **Portada** (`CoverDialog`, start-screen shortcut only): pick the moment of a video (or the frame under the playhead), the thumbnail shape, drag to
+  frame → a photo project at that size with a TU TÍTULO text ready.
+  **Portada inside a video (phone timeline, Dec 2026, `lib/cover.ts` + `mobile/CoverPicker.tsx`)**: full-screen picker
+  like CapCut — preview, «Del vídeo» strip of ONLY the main track (a `<video>` per media seeked to `srcTime`, newest
+  seek wins; thumbnails if the file is missing) or «Del dispositivo» photo, shapes = the video's + `REFRAME_FORMATS`,
+  drag to frame → «Siguiente» = a photo project (the WHOLE photo editor: texts, stickers, photos…) linked both ways:
+  photo `settings.coverFor = videoId` (hidden from `listProjects`, «Hecho» / back arrow / Android back = `finishCover`),
+  video `settings.coverProject` + `settings.coverImage` (360 px JPEG: project list + timeline button). Full picture =
+  blob `<videoId>:cover` («Guardar portada» = `downloadCover`). Deleting the video deletes its cover project; a new
+  cover replaces the old one. e2e: `tests/app/cover.spec.ts`.
   z-index > 300 (`.modal-back:has(> .autoedit-modal)` …). AI Generator / AI Story Maker are NOT offered (generative).
 - **Cámara lenta fluida** (`lib/smoothSlow.ts`, `ai/interp.worker.ts`, RIFE v4 ONNX MIT, ~22 MB): for a slowed video
   clip, makes a copy of the part it uses with N× the frames (same duration, same source time axis, audio copied) on the
@@ -61,8 +71,8 @@ Timeline, keyframes, playback / scrubbing, transitions, video tools, import, pho
   in later (`importFiles.ts`): on Android the gallery's own thumbnail first (instant), then the filmstrip frame by frame.
   **Background work never competes with the preview**: filmstrip / waveform loops `await whenFree()`
   (`lib/foreground.ts`, fed by the player: dragging the playhead or playing) — they made scrubbing stutter right after
-  an import. Any new background decoding loop must do the same. (A 540p proxy feature existed and was **removed**: 5 min per 4K clip on a phone, and it
-  slowed everything; `lib/proxy.ts` only deletes old proxies.)
+  an import. Any new background decoding loop must do the same. (A 540p proxy feature existed in 0.1.3 and was **removed**: 5 min per 4K clip on a phone, and it
+  slowed everything; `lib/proxy.ts` only deletes those old `orion-proxy-*` files. Proxies came back OPT-IN, see below.)
 - **Scrubbing (dragging the playhead)** — measured on a Galaxy S22 with its own 4K HEVC (keep these properties):
   - `scrub.worker.ts` keeps **one** WebCodecs decoder open and feeds packets itself (mediabunny sinks opened a new
     decoder per jump: 0.4 s each; feeding directly decodes ~150 frames/s). Forward = frame by frame; finger ahead of
@@ -111,3 +121,70 @@ Timeline, keyframes, playback / scrubbing, transitions, video tools, import, pho
   (`relinkFromGallery`), and remember the id from then on. "Elegir archivos…" on Android opens Leo's own gallery.
 - **Compound clips**: nested timelines (`compound`), entered/exited with `enterCompound` / `exitCompound`.
 - **Generated media** (reversed clips, frozen frames) are stored inside the project (`generated: true`).
+- **Pro-editor feedback (Dec 2026, a DaVinci / Premiere user with 15–22 min videos and ~60 b-roll clips)**:
+  · **Proxies** (`lib/proxies.ts`, OFF by default, `settings.proxies` per project in Configuración → Rendimiento; one
+    video out with `MediaItem.noProxy`, media bin right click): ≤ 720p H.264 2.5 Mbps copies of videos > 720p, one at a
+    time as an OPTIONAL busy task (export never waits), OPFS `orion-px-<mediaId>.mp4`. Only the preview `<video>`
+    (`previewUrl`, player.ts) and the scrubber (`previewFile`, scrub.ts) use them; export / AI / thumbnails read the
+    original. Configuración → Espacio shows and deletes them. Not measured on a phone yet (the 0.1.3 lesson).
+  · **Configurable shortcuts** (`lib/keymap.ts` + Configuración → Atajos, `ShortcutsEditor.tsx`): actions with keys from
+    a preset (Leo = CapCut-like, Premiere Pro, DaVinci Resolve) + per-action overrides in localStorage `orion.keymap`.
+    Letters / digits are matched by `e.code` (⌥ combos on a Mac), symbols by the typed character (Spanish layout).
+    `shortcuts.ts` only dispatches `actionFor(e)`; menus / tooltips show `shortcutOf(id)`. Electron's Edit menu sends
+    synthetic ⌘Z / ⌘C… keydowns, so those follow whatever action owns that combo.
+  · **Borrar lo de antes / después de la aguja** (Q / W, `trimAtPlayhead`): selected clips under the playhead (else the
+    main-track one) + their linked clips; on the main track the magnet closes the gap and the playhead jumps to the
+    clip's new start (ripple). Toolbar buttons, clip menu, phone tools «Borrar antes / después».
+  · **Linked clips** (`clip.link`, `lib/links.ts`): «Separar audio» and «Sincronizar audio» link by themselves; ⌘L / ⇧⌘L
+    and the clip menu link / unlink. Drag moves the group (⌥ = only that clip), edge trims move linked edges that sit at
+    the same place, split / delete include them, and `normalizeSnapshot` shifts linked clips when the magnet moves
+    their main-track clip (`followMagnet`; `reorderMain` too). Links with one clip left are dropped (`pruneLinks`).
+  · **Sincronizar audio** (⌥⌘S, `lib/audioSync.ts`, maths in `audioSyncMath.ts`, unit-tested): cross-correlation of
+    onset envelopes (200 Hz, FFT) + 8 kHz refine (±12 ms), first 150 s of each clip, CPU. Reference = main-track clip
+    (else first video); others move, get linked, and the camera is muted when an audio file was synced. Clips at 1× only.
+  · **Wheel over sideways strips** (`lib/wheelScroll.ts`): a vertical wheel scrolls hidden-scrollbar rows sideways unless
+    a vertical panel around them can scroll. The inspector's main tabs now wrap (on the web «Ajustar» was hidden).
+  · **Whisper «Automático»** (default, remembered in `orion.whisperModel`): small («Preciso») everywhere except phones
+    with < 4 GB (base); base misses a lot with Andalusian accents. large-v3-turbo stays a manual choice.
+- **Track magnets**: the main track's magnet is ON by default and can be switched off (`magnet: false`; `mainMagnetic()`
+  in store/editor.ts) from the magnet button in its header / its menu; other tracks are OFF by default (`magnet: true`
+  turns it on). Main track with the magnet off: clips keep their gaps, `normalizeSnapshot` only pushes overlapping
+  clips to the right, trims are limited by the neighbours like on other rows. Phone timeline: no toggle yet.
+
+### Quitar silencios / Reencuadre (Dec 2026)
+- Phone «Quitar silencios» (`SilenceQuickPanel`): only 3 round chips Suave / Normal / Rápido (=agresivo); tapping one cuts the WHOLE main track at once (no counts, no extra button — maintainer's call). The fine settings are `silencePreset()` (`lib/silencePresets.ts`) on prefs `silenceSensitivity` / `silenceMinPause` / `silencePad` (Configuración).
+  (`lib/silencePresets.ts`) applied on the prefs `silenceSensitivity` / `silenceMinPause` / `silencePad`
+  (Configuración). Desktop `SilencePanel` keeps the sliders, starting from the same prefs.
+- Silence = nobody talking (Dec 2026 fix): `findSilences` measures the voice band (150 Hz–4 kHz) and puts the threshold between the clip's background (10th pct) and voice (95th pct). The old "14–40 dB under the loudest" found 0 pauses on any clip with room noise, crowd or music.
+- `quickRemoveSilences(clipId?, level)` in `lib/videoTools.ts` is the one entry point for quick buttons (timeline):
+  no clipId = every main-track clip with sound, ONE undo step; a second quick call right after undoes the first (levels replace, not stack), writes the status bar, returns
+  `{ count, seconds }`; throws «Este clip no tiene sonido».
+- Reframe maths lives in `lib/reframeMath.ts` (pure, unit-tested). Remember `transform.x/y` are fractions of the
+  canvas and scale 1 = fitted: a source TALLER than the target can only move vertically, so it tracks `y` too.
+- `REFRAME_FORMATS` has 8 formats with a `hint`; the panel is a 4-column grid (`.vt-formats`), no scrolling.
+
+## Phone timeline switches (Dec 2026)
+- `lib/links.ts` has a module-level `linkMode` that only the phone timeline sets (`setLinkMode`, from prefs
+  `audioLink` / `attachToMain`; restored to computer defaults on unmount). `audio: false` makes `withLinked`,
+  `partnersOf` and `followMagnet` ignore `clip.link`. `attach: true` makes `normalizeSnapshot`, `reorderMain` /
+  `setMainOrder` (`followAttached`) and `deleteSelected` (`attachedTo`) carry non-audio clips whose start lies over
+  a main-track clip. Computers are unaffected.
+- `deleteSelected`: `withLinked` may return the very `selectedIds` array — copy before pushing into it.
+- Thumbnails are 120 px high (`canvasToDataUrl` / `imageThumb` in `lib/media.ts`); 60 px was blurry on 3× screens.
+- Selection mode on the phone (☑ chip): taps toggle clips, `.mt-clip.picked`, bar with «Crear clip combinado».
+- All loaders are `AiLoader` (the makeup one: fantasy + tips + %), never bar loaders — maintainer's rule (Dec 2026). `ExportJobs` shows it for every non-optional busy task and running export; tool panels render `<AiLoader progress onCancel>` where a bar used to be.
+
+## Phone panels (Dec 2026, items 15–24, 27)
+- The normal editor (no panel open) is NOT resizable (maintainer's call): the timeline is as tall as its rows need
+  (main track + «Añadir audio» / «Añadir texto» + 14 px, `onNatural`, max 42 % of the screen) and the preview takes
+  the rest. Only panels (sheets) have a grip.
+- Every sheet has a grip (`.m-sheet-grip`, `startSheetResize` in `MobileApp.tsx`): drag = height (remembered in
+  `orion.mobileDockH` / `orion.mobileSheetH`), far down = close. A docked sheet in the video editor sets `--mt-h` so the
+  grid gives it the timeline + tools rows. No visible scrollbars inside sheets.
+- Panels branch on `useCompact()` for their phone layout (desktop untouched): `MediaPanel` (gallery grid + «Añadir (n)»
+  bar), `CaptionsPanel` (compact rows, `source: 'main'`), `TextPanel` («Tuyos» = one list), `StickersPanel` (opens in
+  Populares, Gatitos). Formato = `.m-ratios` row over `REFRAME_FORMATS`.
+- Galleries: use `AnimatedThumb` / `useInView` (`components/AnimatedThumb.tsx`) — tiles draw / animate only on screen and
+  drop their frames when they leave. Never compute every tile inside a render (it froze the phone).
+- Filters: generated looks are recipes (`GENERATED` in `lib/gl.ts`), built on first use (`LazyLuts.lazy`). Add new ones
+  there (own names, never copied presets). Tiles use `loadSharpBase` (original photo / real frame).

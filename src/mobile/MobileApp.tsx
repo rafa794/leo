@@ -1,4 +1,5 @@
 import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
+import GiftBow from '../components/GiftBow';
 import { openSettings } from '../components/SettingsDialog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -6,7 +7,8 @@ import {
   Pause, Pencil, Play, Redo2, Rewind, Scissors, SlidersHorizontal, Snowflake, Sparkles, Sticker, Trash2, Type, Undo2, Volume2, X,
   CircleDashed, Mic, Minus, Plus, RectangleHorizontal, CaseSensitive, Palette, MessageCircle, Crosshair, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
   Brush, Check, ArrowLeft, Frame, FlipHorizontal2, FlipVertical2, Hand, ImagePlus, Paintbrush, RotateCcw, RotateCw, Smile, SplitSquareHorizontal, UserRound, ZoomIn, Scan, Star, Layout, PaintBucket, TriangleRight, MoveDiagonal, Combine, Disc, Proportions, Spline, AudioWaveform, FileText, Activity, ArrowLeftRight,
-  BarChart3, Pipette, PenLine, Ruler, Scaling, SunMedium, Search,
+  BarChart3, Pipette, PenLine, Ruler, Scaling, SunMedium, Search, ArrowLeftToLine, ArrowRightToLine, Unlink,
+  Link2,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import Range from '../components/Range';
@@ -34,7 +36,7 @@ import { startCollage } from '../components/CollageDialog';
 import { startBatch } from '../lib/batch';
 import MediaInspector, { type MainTab, type VideoTab } from '../components/MediaInspector';
 import { FORMATS } from '../components/TopBar';
-import MobileTimeline from './MobileTimeline';
+import MobileTimeline, { useLinkSheet } from './MobileTimeline';
 import MobileHome from './MobileHome';
 import { frameToPhoto, newPhotoProject, usePhotoMode } from '../lib/photoMode';
 import { SHORTCUTS, runShortcut, shortcutWantsPhotos, type ShortcutId } from '../lib/homeShortcuts';
@@ -45,17 +47,21 @@ import DesignEditor from '../components/DesignEditor';
 import { lookEntries, type SearchEntry } from '../lib/toolSearch';
 import { effectDef } from '../lib/effects';
 import { BUILTIN_LUTS, FILTER_GROUPS } from '../lib/gl';
-import { openRetouch } from '../components/RetouchDialog';
+import { openRetouch } from '../components/RetouchLazy';
 import { openCutout } from '../components/CutoutDialog';
 import { openLiquify } from '../components/LiquifyDialog';
 import { EnhancePanel, UpscaleBox, UpscaleCover } from '../components/PhotoTools';
 import { IntegrateCover, IntegratePanel } from '../components/photo/Integrate';
-import { BeatsPanel, CurvePanel, RecordPanel, ReframePanel, SilencePanel, TranscriptPanel, VoicePanel, clipUnderPlayhead } from '../components/VideoTools';
-import { swapWithMain } from '../lib/videoTools';
+import { BeatsPanel, CurvePanel, RecordPanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel, clipUnderPlayhead } from '../components/VideoTools';
+import { REFRAME_FORMATS, swapWithMain } from '../lib/videoTools';
 import { FramesPanel, TexturesPanel } from '../components/photo/Looks';
 import CanvasPanel from './CanvasPanel';
 import { MobileCropBar } from '../components/photo/Crop';
 import './mobile.css';
+import CoverPicker from './CoverPicker';
+import { useCoverPicker } from '../lib/cover';
+import { finishCover } from '../lib/cover';
+import { t as tr } from '../i18n';
 
 /**
  * The phone editor (Android app and narrow screens). Same engine as the desktop app, laid out the way
@@ -86,37 +92,60 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const [home, setHome] = useState(true);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [full, setFull] = useState(false);
-  // timeline height: just what its rows need (so the preview is as big as possible), or what you dragged it to
+  // timeline height: just what its rows need (main track + «Añadir audio» / «Añadir texto» + a small gap), so the
+  // preview is as big as possible. Not resizable by hand (maintainer's call, Dec 2026); panels resize themselves.
   const [mtNatural, setMtNatural] = useState(190);
-  const [mtUser, setMtUser] = useState<number | null>(() => {
+  useEffect(() => {
     try {
-      const v = Number(localStorage.getItem('orion.mobileTimelineH'));
-      return v > 0 ? v : null;
+      localStorage.removeItem('orion.mobileTimelineH'); // the old dragged height must not come back
     } catch {
-      return null;
+      /* private mode */
     }
+  }, []);
+  const mtH = Math.max(110, Math.min(mtNatural, window.innerHeight * 0.42));
+  // every panel (sheet) can be resized by dragging its grip; dragging it far down closes it. Remembered per layout
+  // (docked under the preview / floating over it).
+  const sheetEl = useRef<HTMLDivElement>(null);
+  const [sheetH, setSheetH] = useState<{ dock: number | null; float: number | null }>(() => {
+    const read = (k: string) => {
+      try {
+        const v = Number(localStorage.getItem(k));
+        return v > 0 ? v : null;
+      } catch {
+        return null;
+      }
+    };
+    return { dock: read('orion.mobileDockH'), float: read('orion.mobileSheetH') };
   });
-  const maxMt = () => Math.round(window.innerHeight * 0.6);
-  const mtH = Math.max(110, Math.min(maxMt(), mtUser ?? Math.min(mtNatural, window.innerHeight * 0.42)));
-  const saveMt = (v: number | null) => {
-    setMtUser(v);
-    try {
-      if (v === null) localStorage.removeItem('orion.mobileTimelineH');
-      else localStorage.setItem('orion.mobileTimelineH', String(Math.round(v)));
-    } catch {
-      /* this session only */
-    }
-  };
-  const startResize = (e: React.PointerEvent) => {
+  const sheetLimits = (docked: boolean) => ({ min: 140, max: Math.round(window.innerHeight * (docked ? 0.62 : 0.9)) });
+  const startSheetResize = (e: React.PointerEvent, docked: boolean) => {
+    const el = sheetEl.current;
+    if (!el) return;
     e.preventDefault();
     const y0 = e.clientY;
-    const h0 = mtH;
-    const move = (ev: PointerEvent) => setMtUser(Math.max(110, Math.min(maxMt(), h0 + (y0 - ev.clientY)))); // up = bigger timeline
+    const h0 = el.getBoundingClientRect().height;
+    const { min, max } = sheetLimits(docked);
+    const key = docked ? 'dock' : 'float';
+    const clamp = (v: number) => Math.max(min, Math.min(max, v));
+    const move = (ev: PointerEvent) => setSheetH((s) => ({ ...s, [key]: clamp(h0 + (y0 - ev.clientY)) }));
     const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-      saveMt(Math.max(110, Math.min(maxMt(), h0 + (y0 - ev.clientY))));
+      const raw = h0 + (y0 - ev.clientY);
+      if (raw < min - 60) {
+        // pulled well below its smallest size: close it (keep the last good height)
+        setSheetH((s) => ({ ...s, [key]: h0 }));
+        setSheet(null);
+        return;
+      }
+      const v = clamp(raw);
+      setSheetH((s) => ({ ...s, [key]: v }));
+      try {
+        localStorage.setItem(docked ? 'orion.mobileDockH' : 'orion.mobileSheetH', String(Math.round(v)));
+      } catch {
+        /* this session only */
+      }
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -153,6 +182,11 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         return true;
       }
       player.pause();
+      // a video's «Portada»: back = save it and return to the video (never to the start screen)
+      if (s.settings.coverFor) {
+        void finishCover();
+        return true;
+      }
       setHome(true);
       return true;
     });
@@ -212,9 +246,10 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const add = (mode: 'new' | 'end' | 'overlay' | 'photo' | `sc:${ShortcutId}`) => {
     pickMode.current = mode;
     const sc = mode.startsWith('sc:') ? SHORTCUTS.find((x) => x.id === mode.slice(3)) : undefined;
-    // the photo editor only takes photos (the system picker too)
+    // the photo editor only takes photos (the system picker too). 'new' comes from the start screen: the store may
+    // still hold the last project (a photo one), which must not hide the videos there
     if (fileInput.current) {
-      fileInput.current.accept = sc ? sc.accept : photo || mode === 'photo' ? 'image/*' : 'video/*,image/*,audio/*';
+      fileInput.current.accept = sc ? sc.accept : (photo && mode !== 'new') || mode === 'photo' ? 'image/*' : 'video/*,image/*,audio/*';
       fileInput.current.multiple = sc ? !!sc.multiple : true;
     }
     if (hasGallery) setGallery(mode === 'photo' || sc ? 'new' : (mode as 'new' | 'end' | 'overlay')); // Android: Leo's own gallery
@@ -223,7 +258,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const galleryView = gallery && (
     <GalleryPicker
       title={gallery === 'overlay' ? 'Superposición' : 'Añadir'}
-      photosOnly={photo || pickMode.current === 'photo' || (pickMode.current.startsWith('sc:') && shortcutWantsPhotos(pickMode.current.slice(3) as ShortcutId))}
+      photosOnly={(photo && pickMode.current !== 'new') || pickMode.current === 'photo' || (pickMode.current.startsWith('sc:') && shortcutWantsPhotos(pickMode.current.slice(3) as ShortcutId))}
       onCancel={() => setGallery(null)}
       onSystemPicker={() => {
         setGallery(null);
@@ -303,12 +338,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       id: 'silence-root',
       label: 'Silencios',
       icon: <Scissors size={22} />,
-      run: () => {
-        const c = clipUnderPlayhead();
-        if (!c) return st.setStatus('Añade primero un vídeo');
-        st.select([c.id]);
-        setSheet({ kind: 'vt', tool: 'silence', title: 'Quitar silencios' });
-      },
+      run: () => setSheet({ kind: 'vt', tool: 'silence', title: 'Quitar silencios' }),
     },
     { id: 'media', label: 'Multimedia', icon: <Film size={22} />, run: () => openLeft('media', 'Multimedia') },
   ];
@@ -362,6 +392,17 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'draw', label: 'Pincel', icon: <PenLine size={22} />, run: () => openDraw() },
     { id: 'overlay', label: 'Añadir foto', icon: <ImagePlus size={22} />, run: () => add('overlay') },
   ];
+  // the cover screen's Texto / Stickers / Añadir foto: open that tool once the cover is in the photo editor
+  const coverAfter = useCoverPicker((s) => s.after);
+  useEffect(() => {
+    if (!photo || !coverAfter) return;
+    const id = setTimeout(() => {
+      useCoverPicker.setState({ after: null });
+      photoTools.find((t) => t.id === coverAfter)?.run();
+    }, 300);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo, coverAfter]);
   // 🔍 first in the row: every tool above, plus effects and filters (same search as computers)
   const PHOTO_SECTIONS = ['Editar', 'Ajustar', 'Filtros y efectos', 'Retoque', 'Borrar y recorte', 'Marco', 'Añadir'];
   const searchEntries = (): SearchEntry[] => {
@@ -480,6 +521,9 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
               ]
             : []),
           ...(hasAudio && media?.type !== 'audio' ? [{ id: 'extract', label: 'Extraer audio', icon: <AudioLines size={22} />, run: () => st.extractAudio([sel.id]) }] : []),
+          { id: 'trim-left', label: 'Borrar antes', icon: <ArrowLeftToLine size={22} />, disabled: !inside, run: () => { const t = st.trimAtPlayhead('left'); if (t !== null) player.seek(t); } },
+          { id: 'trim-right', label: 'Borrar después', icon: <ArrowRightToLine size={22} />, disabled: !inside, run: () => { const t = st.trimAtPlayhead('right'); if (t !== null) player.seek(t); } },
+          ...(sel.link ? [{ id: 'unlink', label: 'Desvincular', icon: <Unlink size={22} />, run: () => st.unlinkSelected() }] : []),
           ...editTools,
         ];
   // "Eliminar" two places after "Dividir" (easy to reach), not at the end of the bar
@@ -511,7 +555,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   /* ---- format ---- */
   const orig = originalSize();
   const isOrig = !!orig && orig.width === settings.width && orig.height === settings.height;
-  const formatLabel = isOrig ? 'Original' : (FORMATS.find((f) => f.w === settings.width && f.h === settings.height)?.label.split(' · ')[0] ?? `${settings.width}×${settings.height}`);
+  const formatLabel = isOrig ? 'Original' : (REFRAME_FORMATS.find((f) => f.w === settings.width && f.h === settings.height)?.label ?? FORMATS.find((f) => f.w === settings.width && f.h === settings.height)?.label.split(' · ')[0] ?? `${settings.width}×${settings.height}`);
 
   if (home)
     return (
@@ -535,14 +579,27 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         {dialogs}
       </div>
     );
-  // panels sit under the picture / video (it stays visible while you edit); big catalogs still slide up
-  const dock = !!sheet && sheet.kind !== 'left' && sheet.kind !== 'text' && sheet.kind !== 'search';
+  // panels sit under the picture / video (it stays visible while you edit); big catalogs still slide up.
+  // Text editing too: the text stays visible while you pick a template / font (item 17).
+  const dock = !!sheet && sheet.kind !== 'left' && sheet.kind !== 'search';
   const toPhoto = () => void frameToPhoto().catch((e) => useEditor.getState().setStatus(e instanceof Error ? e.message : String(e)));
+  // "Añadir texto" row (like CapCut): the text lands on the timeline at once, with Plantillas open under the preview
+  const quickText = () => {
+    useEditor.getState().addText(tr('Escribe aquí'), {}, undefined, true);
+    setSheet({ kind: 'text', title: 'Texto', tab: 'templates' });
+  };
+  // a docked panel with a dragged height takes the timeline + tools rows (the preview gets the rest)
+  const dockH = dock && sheetH.dock ? Math.max(sheetLimits(true).min, Math.min(sheetLimits(true).max, sheetH.dock)) : null;
+  const rowsH = dockH && !photo ? `calc(${dockH}px - 68px - env(safe-area-inset-bottom))` : `${mtH}px`;
 
   return (
-    <div className={`m-app ${full ? 'full' : ''} ${photo ? 'photo' : ''}`} style={{ ['--mt-h' as string]: `${mtH}px` }}>
+    <div className={`m-app ${full ? 'full' : ''} ${photo ? 'photo' : ''}`} style={{ ['--mt-h' as string]: rowsH }}>
       <header className="m-top">
-        <button className="icon-btn" title="Volver a tus proyectos" onClick={() => (player.pause(), setHome(true), setSheet(null))}>
+        <button
+          className="icon-btn"
+          title={settings.coverFor ? 'Guardar la portada y volver al vídeo' : 'Volver a tus proyectos'}
+          onClick={() => (settings.coverFor ? void finishCover() : (player.pause(), setHome(true), setSheet(null)))}
+        >
           {photo ? <ArrowLeft size={22} /> : <X size={22} />}
         </button>
         <span className="spacer" />
@@ -555,9 +612,16 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         <button className="m-chip" hidden={photo} onClick={() => setSheet({ kind: 'format', title: 'Formato' })}>
           {formatLabel} <ChevronDown size={14} />
         </button>
-        <button className="btn primary m-export" onClick={() => st.requestExport({})} disabled={!useEditor.getState().clips.length}>
-          <Download size={16} /> Exportar
-        </button>
+        {settings.coverFor ? (
+          // the «Portada» of a video: «Hecho» saves it into the video and goes back to it
+          <button className="btn primary m-export" data-testid="cover-done" onClick={() => (setSheet(null), void finishCover())}>
+            <Check size={16} /> Hecho
+          </button>
+        ) : (
+          <button className="btn primary m-export" onClick={() => st.requestExport({})} disabled={!useEditor.getState().clips.length}>
+            <Download size={16} /> Exportar
+          </button>
+        )}
       </header>
       <ProjectBar />
       <div className="m-preview">
@@ -599,9 +663,6 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         )}
       </div>
       <div className="m-controls" hidden={photo}>
-        <div className="m-resize" title="Arrastra para cambiar el tamaño de la vista previa (doble toque: automático)" onPointerDown={startResize} onDoubleClick={() => saveMt(null)}>
-          <span />
-        </div>
         <button className="icon-btn" title={full ? 'Salir de pantalla completa' : 'Pantalla completa'} onClick={() => setFull(!full)}>
           {full ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
         </button>
@@ -610,13 +671,6 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             <Camera size={20} />
           </button>
         )}
-        <span className="spacer" />
-        {!photo && (
-          <button className="m-play" title="Reproducir / pausa" onClick={() => player.toggle()}>
-            {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
-          </button>
-        )}
-        <span className="spacer" />
         {/* like other editors: ◆+ adds a keyframe at the playhead, ◆− (on one) removes it */}
         <button
           hidden={photo}
@@ -629,17 +683,27 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           {keyOn ? <Minus size={12} strokeWidth={3} /> : <Plus size={12} strokeWidth={3} />}
           <Diamond size={18} fill={keyOn ? 'currentColor' : 'none'} />
         </button>
+        <span className="spacer" />
+        {!photo && (
+          <button className="m-play" title="Reproducir / pausa" onClick={() => player.toggle()}>
+            {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
+          </button>
+        )}
+        <span className="spacer" />
         <button className="icon-btn" title="Deshacer" disabled={!canUndo} onClick={() => st.undo()}>
           <Undo2 size={20} />
         </button>
         <button className="icon-btn" title="Rehacer" disabled={!canRedo} onClick={() => st.redo()}>
           <Redo2 size={20} />
         </button>
+        <button className="icon-btn" title="Vínculos y selección" hidden={photo} onClick={() => useLinkSheet.setState({ open: true })}>
+          <Link2 size={20} />
+        </button>
       </div>
       {cropClip ? (
         <MobileCropBar key={cropClip.id} clip={cropClip} />
       ) : photo ? null : (
-        <MobileTimeline onNatural={setMtNatural} onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={() => openLeft('text', 'Texto')} />
+        <MobileTimeline onNatural={setMtNatural} onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={quickText} onSilence={() => rootTools.find((t) => t.id === 'silence-root')?.run()} />
       )}
       <nav className="m-tools" hidden={!!cropClip || dock}>
         {/* photo editor: the picture itself keeps the main row (its tools are all there); layers on top get their own */}
@@ -652,6 +716,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
               <button key={t.id} className="m-tool" data-tool={t.id} disabled={t.disabled} onClick={t.run}>
                 {t.icon}
                 <span>{t.label}</span>
+                <GiftBow id={t.id} />
               </button>
             ))}
           </>
@@ -660,6 +725,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             <button key={t.id} className={`m-tool ${t.sep ? 'sep' : ''}`} data-tool={t.id} onClick={t.run}>
               {t.icon}
               <span>{t.label}</span>
+              <GiftBow id={t.id} />
             </button>
           ))
         )}
@@ -667,7 +733,20 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
 
       {sheet && (
         // photo editor: panels sit under the picture (it stays visible while you choose); big catalogs still slide up
-        <div className={`m-sheet ${dock ? 'dock' : ''}`} data-sheet={sheet.kind === 'clip' ? sheet.only : sheet.kind}>
+        <div
+          ref={sheetEl}
+          className={`m-sheet ${dock ? 'dock' : ''}`}
+          data-sheet={sheet.kind === 'clip' ? sheet.only : sheet.kind}
+          style={(() => {
+            const h = dock ? sheetH.dock : sheetH.float;
+            if (!h) return undefined;
+            const { min, max } = sheetLimits(dock);
+            return { height: `${Math.max(min, Math.min(max, h))}px`, maxHeight: 'none' };
+          })()}
+        >
+          <div className="m-sheet-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={(e) => startSheetResize(e, dock)}>
+            <span />
+          </div>
           <div className="m-sheet-head">
             <b>{sheet.title}</b>
             <span className="spacer" />
@@ -689,10 +768,10 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             {sheet.kind === 'integrate' && (media ? <IntegratePanel clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'record' && <RecordPanel />}
             {sheet.kind === 'reframe' && <ReframePanel />}
-            {sheet.kind === 'vt' &&
+            {sheet.kind === 'vt' && sheet.tool === 'silence' && <SilenceQuickPanel />}
+            {sheet.kind === 'vt' && sheet.tool !== 'silence' &&
               (media ? (
-                sheet.tool === 'silence' ? <SilencePanel key={media.id} clip={media} />
-                : sheet.tool === 'transcript' ? <TranscriptPanel key={media.id} clip={media} />
+                sheet.tool === 'transcript' ? <TranscriptPanel key={media.id} clip={media} />
                 : sheet.tool === 'beats' ? <BeatsPanel clip={media} />
                 : sheet.tool === 'voice' ? <VoicePanel clip={media} />
                 : <CurvePanel clip={media} />
@@ -701,21 +780,18 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
               ))}
             {sheet.kind === 'canvas' && <CanvasPanel />}
             {sheet.kind === 'format' && sheet.part !== 'bg' && (
-              <div className="m-formats">
-                {orig && (
-                  <button className={isOrig ? 'active' : ''} onClick={() => (markFormatChosen(), st.setSettings({ width: orig.width, height: orig.height }))}>
-                    <b>Original</b>
-                    <span className="hint">
-                      {orig.width}×{orig.height}
-                    </span>
-                  </button>
-                )}
-                {FORMATS.map((f) => (
-                  <button key={f.label} className={!isOrig && f.w === settings.width && f.h === settings.height ? 'active' : ''} onClick={() => (markFormatChosen(), st.setSettings({ width: f.w, height: f.h }))}>
-                    <b>{f.label.split(' · ')[0]}</b>
-                    <span className="hint">{f.label.split(' · ').slice(1).join(' · ')}</span>
-                  </button>
-                ))}
+              // a row of ratio tiles (item 21): the shape says it all, no big cards, no vertical scrolling
+              <div className="m-ratios">
+                {[...(orig ? [{ id: 'orig', label: 'Original', hint: '', w: orig.width, h: orig.height }] : []), ...REFRAME_FORMATS].map((f) => {
+                  const on = f.id === 'orig' ? isOrig : !isOrig && f.w === settings.width && f.h === settings.height;
+                  const k = 26 / Math.max(f.w, f.h);
+                  return (
+                    <button key={f.id} className={on ? 'active' : ''} title={f.hint || f.label} onClick={() => (markFormatChosen(), st.setSettings({ width: f.w, height: f.h }))}>
+                      <i style={{ width: Math.round(f.w * k), height: Math.round(f.h * k) }} />
+                      <b>{f.label}</b>
+                    </button>
+                  );
+                })}
               </div>
             )}
             {sheet.kind === 'format' && sheet.part !== 'size' && (
@@ -730,6 +806,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       {/* tools that add files keep this hidden picker */}
       <input ref={fileInput} type="file" multiple accept="video/*,image/*,audio/*" hidden onChange={(e) => void onFiles(Array.from(e.target.files ?? []))} />
         {galleryView}
+      <CoverPicker />
       {dialogs}
     </div>
   );

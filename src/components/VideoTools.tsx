@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, AudioWaveform, Bot, Cloud, Mic, Mountain, Phone, Radio, Rat, Repeat, Square, Trash2, Ban, Ghost, Waves } from 'lucide-react';
+import { Feather, Sparkles, Zap, Scissors, Activity, AudioWaveform, Bot, Cloud, Mic, Mountain, Phone, Radio, Rat, Repeat, Square, Trash2, Ban, Ghost, Waves } from 'lucide-react';
 import Range from './Range';
 import AiLoader from './AiLoader';
 import { MAIN_TRACK, useEditor } from '../store/editor';
@@ -7,9 +7,12 @@ import type { AudioFx, MediaClip } from '../types';
 import { player } from '../lib/player';
 import { useFxStatus } from '../ai/voice';
 import { getLang } from '../i18n';
+import { prefs } from '../store/prefs';
 import {
   REFRAME_FORMATS,
-  SILENCE_DEFAULTS,
+  silencePreset,
+  quickRemoveSilences,
+  type SilenceLevel,
   SPEED_CURVES,
   cancelReframe,
   findClipSilences,
@@ -32,7 +35,7 @@ const fmt = (s: number) => `${s.toFixed(1)} s`;
 
 /* ---------- Quitar silencios ---------- */
 export function SilencePanel({ clip }: { clip: MediaClip }) {
-  const [o, setO] = useState(SILENCE_DEFAULTS);
+  const [o, setO] = useState(() => silencePreset('normal', { sensitivity: prefs().silenceSensitivity, minPause: prefs().silenceMinPause, pad: prefs().silencePad }));
   const [found, setFound] = useState<[number, number][] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -69,6 +72,53 @@ export function SilencePanel({ clip }: { clip: MediaClip }) {
       <button className="vt-go" data-testid="vt-silence-go" disabled={busy || !found?.length} onClick={() => found && (removeRanges(clip.id, found), setFound([]))}>
         {busy ? 'Buscando…' : found?.length === 1 ? `Quitar 1 pausa · ${fmt(total)}` : found?.length ? `Quitar ${found.length} pausas · ${fmt(total)}` : 'Sin pausas'}
       </button>
+    </div>
+  );
+}
+
+/**
+ * Phone «Quitar silencios»: one tap, automatic. Only Suave / Normal / Agresivo; the fine settings live in
+ * Configuración (desktop keeps the sliders in `SilencePanel`).
+ */
+const LEVELS: { id: SilenceLevel; label: string; hint: string; icon: React.ReactNode }[] = [
+  { id: 'suave', label: 'Suave', hint: 'Solo quita las pausas largas y deja aire entre frases.', icon: <Feather size={26} /> },
+  { id: 'normal', label: 'Normal', hint: 'Quita las pausas que sobran sin que se note el corte.', icon: <Sparkles size={26} /> },
+  { id: 'agresivo', label: 'Rápido', hint: 'Corta hasta las respiraciones: ritmo de TikTok.', icon: <Zap size={26} /> },
+];
+export function SilenceQuickPanel() {
+  const [level, setLevel] = useState<SilenceLevel | null>(null);
+  const [p, setP] = useState<number | null>(null);
+  const busy = p !== null;
+  const [msg, setMsg] = useState<string | null>(null);
+  const pick = async (l: SilenceLevel) => {
+    setLevel(l);
+    setP(0);
+    setMsg(null);
+    try {
+      const r = await quickRemoveSilences(undefined, l, setP);
+      if (!r.count) setMsg('No hay pausas que quitar');
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setP(null);
+    }
+  };
+  return (
+    <div className="vt sq" data-testid="vt-silence">
+      {busy && (
+        <div className="vt-loader">
+          <AiLoader progress={p} label="Buscando pausas" />
+        </div>
+      )}
+      <div className="sq-chips" role="radiogroup">
+        {LEVELS.map((l) => (
+          <button key={l.id} role="radio" aria-checked={level === l.id} className={level === l.id ? 'active' : ''} disabled={busy} onClick={() => void pick(l.id)}>
+            <span className="sq-dot">{l.icon}</span>
+            <span>{l.label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="sq-hint">{msg ?? (level ? LEVELS.find((l) => l.id === level)!.hint : 'Toca uno: se cortan las pausas de todo el vídeo.')}</p>
     </div>
   );
 }
@@ -242,7 +292,7 @@ export function CurvePanel({ clip }: { clip: MediaClip }) {
 
 /* ---------- Grabar voz ---------- */
 export function RecordPanel() {
-  const { rec, t0, level, error } = useRecorder();
+  const { rec, t0, level, error, saved } = useRecorder();
   const [, tick] = useState(0);
   const raf = useRef(0);
   useEffect(() => {
@@ -265,7 +315,7 @@ export function RecordPanel() {
         {rec ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
       </button>
       <p className="vt-note" translate="no">
-        {error ?? (rec ? `● ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}` : 'El vídeo suena mientras hablas; la voz se pone donde empezaste')}
+        {error ?? (rec ? `● ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}` : saved ?? 'El vídeo suena mientras hablas; la voz se pone donde empezaste')}
       </p>
     </div>
   );
@@ -294,15 +344,18 @@ export function ReframePanel() {
           <AiLoader progress={p} onCancel={cancelReframe} />
         </div>
       )}
-      <div className="vt-tiles">
+      <div className="vt-formats">
         {REFRAME_FORMATS.map((f) => (
           <button key={f.id} className={settings.width === f.w && settings.height === f.h ? 'active' : ''} data-reframe={f.id} disabled={p !== null} onClick={() => void go(f.id)}>
-            <i className="vt-shape" style={{ aspectRatio: `${f.w} / ${f.h}` }} />
-            <span>{f.label}</span>
+            <span className="vt-box">
+              <i style={f.w >= f.h ? { width: '100%', aspectRatio: `${f.w} / ${f.h}` } : { height: '100%', aspectRatio: `${f.w} / ${f.h}` }} />
+            </span>
+            <b>{f.label}</b>
+            <small>{f.hint}</small>
           </button>
         ))}
       </div>
-      <p className="vt-note">{err ?? 'La cámara sigue a las personas y al balón.'}</p>
+      <p className="vt-note">{err ?? 'Elige un formato: la cámara sigue a las personas y se mueve sola.'}</p>
     </div>
   );
 }

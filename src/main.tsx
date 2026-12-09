@@ -4,6 +4,8 @@ import LanguagePicker from './components/LanguagePicker';
 import { initI18n } from './i18n';
 import { removeOldProxies } from './lib/proxy';
 import { initScrubCache } from './lib/scrubCache';
+import { installWheelScroll } from './lib/wheelScroll';
+import { installLoupe } from './lib/loupe';
 import { registerFonts } from './lib/fonts';
 import { applyTheme } from './lib/themes';
 import { usePrefs } from './store/prefs';
@@ -17,8 +19,10 @@ initI18n();
 registerFonts();
 // the colours picked in Configuración → General → Tema, before anything is drawn
 applyTheme(usePrefs.getState().theme);
+installLoupe(); // painting with a finger: a magnified view of what it covers
 usePrefs.subscribe((p, prev) => p.theme !== prev.theme && applyTheme(p.theme));
 setTimeout(() => void removeOldProxies(), 5000);
+installWheelScroll();
 // small pictures of each video for smooth fast scrubbing, made in the background (see lib/scrubCache.ts)
 setTimeout(initScrubCache, 3000);
 // which version is running (handy when checking a deploy or a bug report)

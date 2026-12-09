@@ -1,0 +1,33 @@
+{
+ "date": "2026-12-08",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.5,
+ "results": [
+  {
+   "id": "photo.cutout.open",
+   "value": 4276,
+   "unit": "ms",
+   "note": "bloqueo máx 1122 ms"
+  },
+  {
+   "id": "photo.cutout.ai",
+   "value": 340,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.cutout.close",
+   "value": 1136,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.cutout.open.mem",
+   "value": 650.6,
+   "unit": "MB",
+   "note": "página; app 494 MB (gráficos 256)"
+  }
+ ]
+}

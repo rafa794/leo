@@ -1,0 +1,105 @@
+{
+ "date": "2026-12-07",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.6,
+ "results": [
+  {
+   "id": "makeup.open.content",
+   "value": 465,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.open",
+   "value": 4106,
+   "unit": "ms",
+   "note": "bloqueo máx 613 ms"
+  },
+  {
+   "id": "makeup.look1",
+   "value": 565,
+   "unit": "ms",
+   "note": "bloqueo máx 401 ms"
+  },
+  {
+   "id": "makeup.look2",
+   "value": 456,
+   "unit": "ms",
+   "note": "bloqueo máx 318 ms"
+  },
+  {
+   "id": "makeup.browMakeup.open.content",
+   "value": 967,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.open",
+   "value": 1270,
+   "unit": "ms",
+   "note": "bloqueo máx 222 ms"
+  },
+  {
+   "id": "makeup.browMakeup.style",
+   "value": 580,
+   "unit": "ms",
+   "note": "bloqueo máx 362 ms"
+  },
+  {
+   "id": "makeup.browMakeup.slider.frameAvg",
+   "value": 54.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.frameP95",
+   "value": 93.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.redrawsPerSec",
+   "value": 16.2,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.longTasks",
+   "value": 726,
+   "unit": "ms",
+   "note": "11 tareas, máx 121 ms"
+  },
+  {
+   "id": "makeup.browMakeup.slider.afterLift",
+   "value": 229,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.mem",
+   "value": 400.2,
+   "unit": "MB",
+   "note": "página; app 643 MB (gráficos 401)"
+  },
+  {
+   "id": "makeup.browMakeup.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.close",
+   "value": 9466,
+   "unit": "ms",
+   "note": "bloqueo máx 221 ms"
+  },
+  {
+   "id": "makeup.open.mem",
+   "value": 656.8,
+   "unit": "MB",
+   "note": "página; app 732 MB (gráficos 353)"
+  }
+ ]
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import Welcome, { welcomeDue } from './Welcome';
 import { getLang, LANGS, savedLang, setLang, systemLang, type Lang } from '../i18n';
 
 let openFn: (() => void) | null = null;
@@ -25,7 +26,9 @@ export default function LanguagePicker() {
       openFn = null;
     };
   }, []);
+  const [welcome, setWelcome] = useState(() => !savedLang() && welcomeDue());
   if (!mode) return null;
+  if (mode === 'first' && welcome) return <Welcome onDone={() => setWelcome(false)} />;
 
   const pick = (l: Lang) => {
     void setLang(l);

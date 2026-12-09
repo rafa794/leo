@@ -1,11 +1,12 @@
 import { setForeground } from './foreground';
+import { previewUrl } from './proxies';
 import { fixedOnViewer } from './photoLayers';
 import { useEditor, projectDuration } from '../store/editor';
 import { onFontLoaded } from './fonts';
 import { onGlTransitions } from './glTransition';
 import { animFrame } from './animatedImage';
 import type { Clip, MediaClip, Track } from '../types';
-import { renderFrame, type FrameSource, type HitBox } from './render';
+import { renderFrame, setVisibleArea, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame } from './scrub';
 import { setScrubbing } from './scrubCache';
 
@@ -29,6 +30,11 @@ class PreviewEngine {
   private canvas: HTMLCanvasElement | null = null;
   private elements = new Map<string, HTMLMediaElement>();
   private images = new Map<string, HTMLImageElement>();
+  /** photos whose pixels are decoded (img.decode(), off the main thread): drawing one before that decoded a 28 MP
+   * photo synchronously on the first frame (~1 s frozen on a Galaxy S22 after Retrato's save) */
+  private decoded = new WeakSet<HTMLImageElement>();
+  /** per clip, the last decoded photo: shown while a replaced picture decodes (no blank frame) */
+  private shownImage = new Map<string, HTMLImageElement>();
   private pool = new Map<string, HTMLCanvasElement>();
   private fxVoices = new Map<string, FxVoice>();
   private audioCtx: AudioContext | null = null;
@@ -47,6 +53,8 @@ class PreviewEngine {
   maskClip: string | null = null;
   /** size of the selection handles, in canvas pixels (set by the preview from its CSS scale) */
   handlePx = 10;
+  /** zoomed view: the part of the canvas on screen (canvas pixels); only that is drawn */
+  visible: { x: number; y: number; w: number; h: number } | null = null;
   /** while trimming a clip: show this moment instead of the playhead's (the playhead doesn't move) */
   private showTime: number | null = null;
 
@@ -187,7 +195,7 @@ class PreviewEngine {
   private getElement(leaf: Leaf): HTMLMediaElement | null {
     const media = useEditor.getState().media.find((m) => m.id === leaf.clip.mediaId);
     if (!media || media.missing || !media.url) return null;
-    const src = media.url;
+    const src = leaf.clip.type === 'audio' ? media.url : previewUrl(media);
     let el = this.elements.get(leaf.key);
     if (!el || el.dataset.mediaId !== media.id || el.dataset.src !== src) {
       const was = el;
@@ -219,8 +227,15 @@ class PreviewEngine {
       const media = useEditor.getState().media.find((m) => m.id === mediaId);
       if (!media || media.missing || !media.url) return null;
       img = new Image();
-      img.onload = () => (this.dirty = true);
-      img.src = media.url;
+      const im = img;
+      im.onload = () => {
+        const ok = () => {
+          this.decoded.add(im);
+          this.dirty = true;
+        };
+        im.decode().then(ok, ok);
+      };
+      im.src = media.url;
       this.images.set(mediaId, img);
     }
     return img;
@@ -381,6 +396,11 @@ class PreviewEngine {
     if (clip.type === 'image') {
       const img = this.getImage(clip.mediaId);
       if (!img || !img.complete || !img.naturalWidth) return null;
+      if (!this.decoded.has(img)) {
+        const prev = this.shownImage.get(clip.id);
+        return prev && prev.complete && prev.naturalWidth ? { image: prev, width: prev.naturalWidth, height: prev.naturalHeight } : null;
+      }
+      this.shownImage.set(clip.id, img);
       const m = useEditor.getState().media.find((x) => x.id === clip.mediaId);
       if (m?.animated) {
         // animated sticker: the frame for this moment of the clip (its own time, so preview = export)
@@ -521,6 +541,14 @@ class PreviewEngine {
     // computers: always the best scaling (cheap for them, and it shows when zooming in on the view); phones save
     // that work while playing
     ctx.imageSmoothingQuality = s.playing && COARSE ? 'medium' : 'high';
+    const vis = this.visible;
+    ctx.save();
+    if (vis) {
+      ctx.beginPath();
+      ctx.rect(vis.x, vis.y, vis.w, vis.h);
+      ctx.clip();
+    }
+    setVisibleArea(vis, this.canvas);
     this.hits = renderFrame(ctx, this.canvas.width, this.canvas.height, {
       time,
       tracks: s.tracks,
@@ -529,6 +557,7 @@ class PreviewEngine {
       getSource: this.source,
       pool: this.pool,
     });
+    setVisibleArea(null, null);
     this.undrawn.clear();
     // selection box with corner handles (preview only)
     if (!s.playing) {
@@ -583,6 +612,7 @@ class PreviewEngine {
       }
       ctx.restore();
     }
+    ctx.restore(); // the visible-part clip
   };
 }
 

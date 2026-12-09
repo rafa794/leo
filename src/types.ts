@@ -28,6 +28,8 @@ export interface MediaItem {
   animated?: boolean;
   /** a sticker drawn by code (lib/stickerDesigns.ts): what it was drawn with, so it can be redrawn with other text / colours */
   design?: { id: string; text?: string; colors: string[] };
+  /** keep this video out of the project's proxies (lib/proxies.ts) */
+  noProxy?: boolean;
 }
 
 export type TrackKind = 'video' | 'audio' | 'text';
@@ -198,6 +200,8 @@ interface BaseClip {
   trackId: string;
   start: number; // timeline seconds
   duration: number; // timeline seconds
+  /** «Vincular»: clips with the same id move, cut, trim and get deleted together (lib/links.ts) */
+  link?: string;
 }
 
 /** voice clean-up (AI) or a voice changer (lib/voiceChanger.ts) */
@@ -446,12 +450,20 @@ export interface ProjectSettings {
   mode?: 'photo';
   /** a photo made from a video's frame: the video project it came from ("Volver al vídeo") */
   from?: string;
+  /** a photo project that IS the «Portada» of this video project (hidden from the project list; «Hecho» goes back) */
+  coverFor?: string;
+  /** a video project: the photo project of its «Portada» (lib/cover.ts) */
+  coverProject?: string;
+  /** a video project: small picture of its «Portada» (data URL), shown in the project list and on the timeline */
+  coverImage?: string;
   /** "Marcos" around the whole picture (photos) */
   frame?: FrameSettings;
   /** "Marco" shape (photos, like phone editors): the picture and its layers are cut to it, the background shows around */
   frameShape?: string;
   /** "Texturas" over the whole picture (photos) */
   texture?: TextureSettings;
+  /** «Proxies»: the preview plays light copies of big videos (lib/proxies.ts); export always uses the originals */
+  proxies?: boolean;
 }
 
 export const isMediaClip = (c: Clip): c is MediaClip => c.type !== 'text';

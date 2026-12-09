@@ -1,6 +1,7 @@
 import type { MediaItem } from '../types';
 import type { ScrubOut } from './scrub.worker';
 import { cachedFrame } from './scrubCache';
+import { previewFile } from './proxies';
 import { deviceTier } from './deviceTier';
 import { prefs } from '../store/prefs';
 import { useEditor } from '../store/editor';
@@ -199,15 +200,14 @@ let lastPreviewWidth = 0;
  */
 export function warmScrub(media: MediaItem) {
   if (media.missing || media.kind !== 'video' || sources.has(media.id) || typeof Worker === 'undefined') return;
-  const s = new ScrubSource(media.file, scrubWidth(lastPreviewWidth || (PHONE ? Math.min(innerWidth, 600) : 0)));
+  const s = new ScrubSource(previewFile(media), scrubWidth(lastPreviewWidth || (PHONE ? Math.min(innerWidth, 600) : 0)));
   sources.set(media.id, s);
 }
-
 
 /** A small, fast frame of this video at source time t for scrubbing (null if not available). */
 export function scrubFrame(media: MediaItem, t: number, onFrame: () => void, previewWidth = 0) {
   if (media.missing || media.kind !== 'video') return null;
-  const file = media.file;
+  const file = previewFile(media);
   let s = sources.get(media.id);
   if (previewWidth) lastPreviewWidth = previewWidth;
   const width = scrubWidth(previewWidth);

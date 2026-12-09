@@ -8,6 +8,7 @@ import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
 import { replacePicture, sourceFrame } from '../lib/objectRemoval';
 import { Liquify, type LiquifyTool } from '../lib/liquify';
+import { useToolMemory } from '../lib/toolMemory';
 
 let openFn: ((clipId: string) => void) | null = null;
 /** "Remodelar" (liquify): push / twirl / shrink / enlarge parts of a photo with the finger. */
@@ -36,6 +37,7 @@ export default function LiquifyDialog() {
 }
 
 function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => void }) {
+  useToolMemory();
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const [tool, setTool] = useState<LiquifyTool>('push');
@@ -198,6 +200,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
           ref={viewRef}
           className="draw-ink"
           style={{ cursor: 'none' }}
+          data-loupe
           onPointerDown={down}
           onPointerMove={(e) => {
             // the brush's real size as a ring around the pointer

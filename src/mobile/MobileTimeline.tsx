@@ -1,11 +1,17 @@
 import Joints from '../components/Joints';
+import { partnersOf, setLinkMode } from '../lib/links';
 import { beatTimes } from '../lib/videoTools';
-import { BeatDots } from '../components/Timeline';
+import { BeatDots, Waveform } from '../components/Timeline';
+import { openCoverPicker } from '../lib/cover';
 import { compoundThumbAt } from '../lib/timeline';
 import TimeReadout from '../components/TimeReadout';
-import { prefs, usePrefs } from '../store/prefs';
+import { prefs, setPrefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Plus, Volume2, VolumeX } from 'lucide-react';
+import { create } from 'zustand';
+
+/** The links sheet (audio, texts, selection mode), opened from the button next to Rehacer (MobileApp). */
+export const useLinkSheet = create<{ open: boolean }>(() => ({ open: false }));
+import { AudioWaveform, Check, Combine, ListChecks, Music, Paperclip, PenLine, Plus, Type, Volume2, VolumeX } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { player } from '../lib/player';
 import { formatTime } from '../lib/util';
@@ -26,7 +32,7 @@ const MAX_ZOOM = 600;
 const MIN_CLIP = 0.1;
 const SNAP_PX = 12; // how close (on screen) an edge must get to stick to the playhead or another clip
 const ROW_H = { main: 56, other: 34 };
-const LONG_PRESS = 420; // ms holding a clip before it can be dragged
+const LONG_PRESS = 300; // ms holding a clip before it can be dragged (420 felt slow)
 const TILE = 52; // reorder mode: one square per main-track clip
 const TILE_GAP = 8;
 
@@ -34,15 +40,28 @@ type Drag =
   | { kind: 'main'; id: string; x: number; rowLeft: number; index: number; order: Clip[] }
   | { kind: 'move'; id: string };
 
-export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural }: { onAdd: () => void; onAddAudio: () => void; onAddText: () => void; onNatural?: (h: number) => void }) {
+export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural, onSilence }: { onAdd: () => void; onAddAudio: () => void; onAddText: () => void; onNatural?: (h: number) => void; onSilence?: () => void }) {
   const clips = useEditor((s) => s.clips);
   const tracks = useEditor((s) => s.tracks);
   const media = useEditor((s) => s.media);
   const selectedIds = useEditor((s) => s.selectedIds);
   const playing = useEditor((s) => s.playing);
   const fps = useEditor((s) => s.settings.fps);
-  const [zoom, setZoom] = useState(70);
+  const [zoom, setZoom] = useState(36);
   const [width, setWidth] = useState(360);
+  const zoomSet = useRef(false); // the first zoom shows about 10 s (once the width is known)
+  // the two switches above the timeline (persisted): audio follows its video · texts / stickers follow the main clip
+  const audioLink = usePrefs((p) => p.audioLink);
+  const attach = usePrefs((p) => p.attachToMain);
+  useEffect(() => {
+    // no cleanup: when the timeline remounts, an old instance's cleanup ran AFTER the new one's effect and turned the
+    // switches off (texts stayed when deleting their clip). Computers set their own mode (components/Timeline.tsx).
+    setLinkMode({ audio: audioLink, attach });
+  });
+  // selection mode: taps add / remove clips (holding a clip still drags it) → «Crear clip combinado»
+  const [multi, setMulti] = useState(false);
+  const links = useLinkSheet((s) => s.open);
+  const setLinks = (open: boolean) => useLinkSheet.setState({ open });
   const scroller = useRef<HTMLDivElement>(null);
   const userScroll = useRef(false);
   const settle = useRef<number | null>(null);
@@ -76,14 +95,25 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   // zoom out until the whole project fits in a quarter of the screen (hours included); short ones can get tiny
   const minZoom = Math.max(0.001, Math.min(MIN_ZOOM, (width * 0.25) / total));
   const mainTrack = tracks.find((t) => t.id === MAIN_TRACK);
+  // «Portada» shows the cover made for this video, else the first picture of the video
+  const coverImage = useEditor((s) => s.settings.coverImage);
+  const firstMain = clips.filter((c) => c.trackId === MAIN_TRACK).sort((a, b) => a.start - b.start)[0];
+  const coverThumb = firstMain && isMediaClip(firstMain) ? mediaById.get(firstMain.mediaId)?.thumbnails[0] : undefined;
 
   // keep the playhead (middle of the screen) on the current time while playing / after edits
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    const measure = () => {
+      setWidth(el.clientWidth);
+      if (!zoomSet.current && el.clientWidth > 0) {
+        zoomSet.current = true;
+        setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, el.clientWidth / 10)));
+      }
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setWidth(el.clientWidth);
+    measure();
     return () => ro.disconnect();
   }, []);
   // (outside React: while playing this runs on every frame, and re-rendering the whole timeline each time was slow)
@@ -424,6 +454,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     } else {
       st.checkpoint();
       const o = { ...clip };
+      const mates = partnersOf(st.clips, clip).filter((c) => c.trackId !== MAIN_TRACK);
       const playhead = st.time;
       const edges = [0, playhead, ...st.clips.filter((c) => c.id !== o.id).flatMap((c) => [c.start, c.start + c.duration]), ...beatTimes(st.clips.filter((c) => c.id !== o.id))];
       let stuck: number | null = null;
@@ -440,6 +471,11 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         if (key !== null && key !== stuck) buzz();
         stuck = key;
         useEditor.getState().moveClip(o.id, start, o.trackId);
+        // linked clips (separated audio…) come along
+        if (mates.length) {
+          const d = start - o.start;
+          useEditor.setState({ clips: useEditor.getState().clips.map((c) => (mates.some((m) => m.id === c.id) ? { ...c, start: Math.max(0, mates.find((m) => m.id === c.id)!.start + d) } : c)) });
+        }
       };
       onEnd = () => useEditor.getState().normalize();
     }
@@ -472,6 +508,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     e.stopPropagation();
     if (swallowClick.current) return;
     const st = useEditor.getState();
+    if (multi) return st.select(st.selectedIds.includes(clip.id) ? st.selectedIds.filter((i) => i !== clip.id) : [...st.selectedIds, clip.id]);
     st.select(st.selectedIds.length === 1 && st.selectedIds[0] === clip.id ? [] : [clip.id]);
   };
 
@@ -515,11 +552,26 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
           })}
         </div>
       );
+    } else if (m && clip.type === 'audio') {
+      // waveform + volume % in the label (no volume line: it can't be dragged on phones), extracted audio included
+      const c = clip as MediaClip;
+      const vol = c.muted ? 0 : c.volume;
+      body = (
+        <>
+          {m.waveform?.length ? (
+            <Waveform peaks={m.waveform} from={c.trimStart / Math.max(0.01, m.duration)} to={(c.trimStart + c.duration * c.speed) / Math.max(0.01, m.duration)} width={Math.min(w, 4000)} height={h * 2} gain={vol} />
+          ) : null}
+          <span className="mt-label" translate="no">
+            {m.name}
+            {Math.abs(vol - 1) > 0.005 ? ` · ${Math.round(vol * 100)} %` : ''}
+          </span>
+        </>
+      );
     } else if (m) body = <span className="mt-label" translate="no">{m.name}</span>;
     return (
       <div
         key={clip.id}
-        className={`mt-clip ${clip.type} ${sel ? 'sel' : ''} ${drag?.id === clip.id ? 'lifted' : ''}`}
+        className={`mt-clip ${clip.type} ${sel ? (multi ? 'picked' : 'sel') : ''} ${drag?.id === clip.id ? 'lifted' : ''}`}
         data-clip={clip.id}
         style={{ left, width: w, height: h }}
         onClick={(e) => select(e, clip)}
@@ -530,7 +582,8 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         {isMediaClip(clip) && clip.beats?.length ? <BeatDots clip={clip} px={zoom} /> : null}
         {clip.type !== 'text' && h >= ROW_H.main && <span className="mt-dur">{clip.duration.toFixed(1)}s</span>}
         {(isMediaClip(clip) || clip.type === 'text') && clip.keyframes ? <div className={`mt-kfs ${sel ? 'on' : ''}`}>{keyMarks(clip as KeyClip, sel)}</div> : null}
-        {sel && (
+        {sel && multi && <Check className="mt-check" size={14} strokeWidth={3} />}
+        {sel && !multi && (
           <>
             <div className="mt-handle l" onPointerDown={(e) => startTrim(e, clip, 'l')} />
             <div className="mt-handle r" onPointerDown={(e) => startTrim(e, clip, 'r')} />
@@ -551,6 +604,61 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       <div className="mt-time">
         <TimeReadout frames={tcFrames} />
       </div>
+      {links && (
+        <>
+          <div className="mt-sheet-bg" onClick={() => setLinks(false)} />
+          <div className="mt-sheet">
+            <button className="mt-sheet-row" onClick={() => setPrefs({ audioLink: !audioLink })}>
+              <Music size={18} />
+              <span>
+                <b>Audio unido al vídeo</b>
+                <small>{audioLink ? 'El audio separado se mueve y se borra con su vídeo' : 'El audio va libre'}</small>
+              </span>
+              <i className={`mt-toggle ${audioLink ? 'on' : ''}`} />
+            </button>
+            <button className="mt-sheet-row" onClick={() => setPrefs({ attachToMain: !attach })}>
+              <Paperclip size={18} />
+              <span>
+                <b>Textos y stickers siguen al clip</b>
+                <small>{attach ? 'Se mueven y se borran con el clip de abajo' : 'Se quedan donde están'}</small>
+              </span>
+              <i className={`mt-toggle ${attach ? 'on' : ''}`} />
+            </button>
+            <button
+              className="mt-sheet-row"
+              onClick={() => {
+                setLinks(false);
+                setMulti(true);
+                useEditor.getState().select([]);
+              }}
+            >
+              <ListChecks size={18} />
+              <span>
+                <b>Seleccionar varios</b>
+                <small>Para crear un clip combinado</small>
+              </span>
+            </button>
+          </div>
+        </>
+      )}
+      {multi && (
+        <div className="mt-multibar">
+          <span>{selectedIds.length ? `${selectedIds.length} seleccionado(s)` : 'Toca los clips'}</span>
+          <button
+            className="btn primary"
+            disabled={selectedIds.length < 2}
+            onClick={() => {
+              useEditor.getState().createCompound();
+              setMulti(false);
+            }}
+          >
+            <Combine size={15} /> Crear clip combinado
+          </button>
+          <button className="btn" onClick={() => (setMulti(false), useEditor.getState().select([]))}>
+            Listo
+          </button>
+        </div>
+      )}
       <div
         className="mt"
         ref={scroller}
@@ -561,7 +669,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onClick={() => useEditor.getState().select([])}
+        onClick={() => !multi && useEditor.getState().select([])}
       >
         <div className="mt-content" ref={content} style={{ width: contentW }}>
           <div className="mt-ruler">
@@ -578,9 +686,10 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
           ))}
           {/* main track, with its mute button before 0 s */}
           <div className="mt-row main" style={{ height: ROW_H.main }}>
+            {/* like other phone editors: plain mute · «Silencios» tool chip · «Portada» showing the cover frame */}
             <button
-              className={`mt-side ${mainTrack?.muted ? 'on' : ''}`}
-              style={{ left: pad - 72 }}
+              className={`mt-side plain ${mainTrack?.muted ? 'on' : ''}`}
+              style={{ left: pad - 174 }}
               onClick={(e) => {
                 e.stopPropagation();
                 useEditor.getState().toggleTrack(MAIN_TRACK, 'muted');
@@ -588,6 +697,21 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
             >
               {mainTrack?.muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
               <span>{mainTrack?.muted ? 'Activar sonido' : 'Silenciar'}</span>
+            </button>
+            {onSilence && (
+              <button className="mt-side tool" style={{ left: pad - 116 }} title="Quitar silencios" onClick={(e) => (e.stopPropagation(), onSilence())}>
+                <AudioWaveform size={18} />
+                <span>Silencios</span>
+              </button>
+            )}
+            <button
+              className="mt-side cover"
+              style={{ left: pad - 58, backgroundImage: coverImage || coverThumb ? `url(${coverImage ?? coverThumb})` : undefined }}
+              title="Portada: elige cualquier fotograma o una foto, y añade texto y stickers"
+              onClick={(e) => (e.stopPropagation(), openCoverPicker())}
+            >
+              <PenLine size={16} />
+              <span>Portada</span>
             </button>
             {clips.filter((c) => c.trackId === MAIN_TRACK).map((c) => clipBox(c, ROW_H.main))}
             {/* the transition buttons only when nothing is selected: they'd sit on the selected clip's grips */}
@@ -605,19 +729,23 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
           ))}
           {!hasAudio && (
             <div className="mt-row add" style={{ height: ROW_H.other }}>
+              {/* the icon sits in a square before 0 s (outside the timeline), like other phone editors */}
+              <button className="mt-lane-icon" style={{ left: pad - 46 }} title="Añadir audio" onClick={(e) => (e.stopPropagation(), onAddAudio())}>
+                <Music size={16} />
+              </button>
               <button className="mt-lane" style={{ left: pad, width: laneW }} onClick={(e) => (e.stopPropagation(), onAddAudio())}>
-                <span className="lane-label">
-                  <Plus size={14} /> Añadir audio
-                </span>
+                <span className="lane-label">Añadir audio</span>
               </button>
             </div>
           )}
           {!hasText && (
             <div className="mt-row add" style={{ height: ROW_H.other }}>
+              {/* the icon sits in a square before 0 s (outside the timeline), like other phone editors */}
+              <button className="mt-lane-icon" style={{ left: pad - 46 }} title="Añadir texto" onClick={(e) => (e.stopPropagation(), onAddText())}>
+                <Type size={16} />
+              </button>
               <button className="mt-lane" style={{ left: pad, width: laneW }} onClick={(e) => (e.stopPropagation(), onAddText())}>
-                <span className="lane-label">
-                  <Plus size={14} /> Añadir texto
-                </span>
+                <span className="lane-label">Añadir texto</span>
               </button>
             </div>
           )}

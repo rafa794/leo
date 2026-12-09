@@ -5,6 +5,7 @@ import { shareFile } from '../lib/platform';
 import { openAbout } from './AboutDialog';
 import { NUDGE_AT, markDonated, useSupport } from '../lib/support';
 import { useBusy } from '../lib/busy';
+import AiLoader from './AiLoader';
 
 /** Background exports: a small card at the bottom right, so you can keep editing. */
 export default function ExportJobs() {
@@ -14,6 +15,22 @@ export default function ExportJobs() {
   const busy = useBusy((s) => s.tasks);
   if (!tasks.length && !busy.length) return null;
   const active = tasks.filter((t) => t.state === 'running' || t.state === 'queued' || t.state === 'saving').length;
+  // maintainer's rule (Dec 2026): every wait uses the makeup loader (orb + tips + percentage), never a progress bar.
+  // Optional background jobs (smooth-preview copies) stay quiet in the small card, without a bar.
+  const cover = busy.find((b) => b.cover) ?? busy.find((b) => !b.optional);
+  const exp = tasks.find((t) => t.state === 'running' || t.state === 'saving' || t.state === 'queued');
+  if (cover)
+    return (
+      <div className="busy-cover" role="status">
+        <AiLoader key={cover.id} progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} />
+      </div>
+    );
+  if (exp)
+    return (
+      <div className="busy-cover" role="status">
+        <AiLoader key={exp.id} progress={exp.progress || undefined} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} onCancel={() => cancelExport(exp.id)} />
+      </div>
+    );
   return (
     <div className="export-jobs">
       <div className="ej-head" onClick={() => setSmall(!small)}>
@@ -33,9 +50,6 @@ export default function ExportJobs() {
                   <X size={13} />
                 </button>
               )}
-            </div>
-            <div className="progress">
-              <div style={{ width: `${Math.round(b.progress * 100)}%` }} />
             </div>
           </div>
         ))}
@@ -70,9 +84,6 @@ export default function ExportJobs() {
             </div>
             {(t.state === 'running' || t.state === 'saving' || t.state === 'queued') && (
               <>
-                <div className="progress">
-                  <div style={{ width: `${Math.round(t.progress * 100)}%` }} />
-                </div>
                 <div className="hint">{t.label}</div>
               </>
             )}

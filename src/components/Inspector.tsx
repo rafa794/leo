@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { ACTION_LABEL, shortcutOf, type ActionId } from '../lib/keymap';
+import { openSettings } from './SettingsDialog';
 import { useShallow } from 'zustand/react/shallow';
 import { Combine, PanelRightClose, Scissors } from 'lucide-react';
 import { setEditingInInspector, setLinkedEdit, useEditor } from '../store/editor';
@@ -68,25 +70,17 @@ export default function Inspector() {
               </button>
             )}
             <div className="hint" style={{ marginTop: 16, textAlign: 'left' }}>
-              <b>Atajos</b>
-              <br />
-              Espacio — reproducir / pausa
-              <br />S o ⌘B — cortar en el cursor
-              <br />⌘C / ⌘V — copiar / pegar
-              <br />⌘D — duplicar
-              <br />⌫ — borrar
-              <br />⌘Z / ⇧⌘Z — deshacer / rehacer
-              <br />← → — fotograma a fotograma (⇧ = 1 s)
-              <br />+ / − — zoom de la línea de tiempo
-              <br />⌥G — crear clip combinado
-              <br />M — quitar / activar audio
+              <b>Atajos</b> <button className="link-btn" onClick={() => openSettings('keys')}>cambiar</button>
+              {(['playPause', 'split', 'trimLeft', 'trimRight', 'delete', 'undo', 'copy', 'paste', 'duplicate', 'link', 'syncAudio', 'copyAttrs', 'pasteAttrs', 'zoomIn', 'zoomOut', 'mute', 'keyframe', 'fullView', 'export'] as ActionId[])
+                .filter((id) => shortcutOf(id))
+                .map((id) => (
+                  <div key={id}>
+                    {shortcutOf(id)} — {ACTION_LABEL[id].toLowerCase()}
+                  </div>
+                ))}
               <br />Clic derecho en un clip — más opciones
               <br />Arrastrar en un hueco — seleccionar con recuadro
-              <br />Esquinas o ⌘+rueda en el visor — tamaño
-              <br />K — fotograma clave de posición/tamaño en la aguja
-              <br />Arrastrar en el visor mientras se reproduce — grabar movimiento
-              <br />F — ampliar el visor (ocultar paneles)
-              <br />⌥⌘C / ⌥⌘V — copiar / pegar atributos
+              <br />⌥ al arrastrar — mover un clip sin los vinculados
               <br />Doble clic en un clip combinado — editar dentro
             </div>
           </div>

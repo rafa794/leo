@@ -8,11 +8,12 @@ import { player } from '../lib/player';
 import { exportImage } from '../lib/exporter';
 import type { MediaClip } from '../types';
 import { replacePicture, sourceFrame } from '../lib/objectRemoval';
-import { autoMask, composeCutout, cutoutModelReady, tapMask, type Backdrop, type Outline } from '../lib/cutout';
+import { autoMask, composeCutout, cutoutModelReady, maskCoverage, tapMask, type Backdrop, type Outline } from '../lib/cutout';
 import { CUTOUT_MODELS, type CutoutModel } from '../lib/aiModels';
 import { GRADIENTS } from './CanvasBackground';
 import AiLoader from './AiLoader';
 import ZoomStage from './ZoomStage';
+import { useToolMemory } from '../lib/toolMemory';
 
 /**
  * "Recorte" for photos (like phone editors): Recorte (people, MODNet) · Preciso (anything, ISNet) · Tocar (tap an
@@ -51,6 +52,7 @@ export default function CutoutDialog() {
 }
 
 function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'eraser'; onClose: () => void }) {
+  useToolMemory();
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const fullRef = useRef<HTMLCanvasElement | null>(null);
@@ -113,6 +115,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     redoStrokes.current = [];
   };
   const abort = useRef<AbortController | null>(null);
+  const pre = useRef<{ ctrl: AbortController; p: Promise<HTMLCanvasElement> } | null>(null); // «Recorte» worked out on opening
   const fileRef = useRef<HTMLInputElement>(null);
   const redraw = () => setTick((n) => n + 1);
 
@@ -169,11 +172,20 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
       if (clip.trackId !== MAIN_TRACK) await loadBackdrop().catch(() => {});
       if (!alive) return;
       redraw();
-      // nothing automatic: the photo opens whole, and «Recorte» / «Preciso» / «Tocar» cut it when you pick them
+      // nothing automatic: the photo opens whole, and «Recorte» / «Preciso» / «Tocar» cut it when you pick them.
+      // But «Recorte» (~4 s on a phone's single core) is worked out quietly now if its model is downloaded, so it's
+      // ready (or nearly) when tapped. Shown only if picked.
+      if (!eraserOnly && (await cutoutModelReady('modnet').catch(() => false)) && alive) {
+        const ctrl = new AbortController();
+        const p = autoMask(work, 'modnet', undefined, ctrl.signal);
+        p.catch(() => {});
+        pre.current = { ctrl, p };
+      }
     })();
     return () => {
       alive = false;
       abort.current?.abort();
+      pre.current?.ctrl.abort();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -290,13 +302,12 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     setJob({ model, p: 0, running: false });
     setStatus('');
     try {
-      const m = await autoMask(work, model, (p, running) => setJob({ model, p, running }), ctrl.signal);
+      const early = model === 'modnet' ? pre.current : null;
+      if (early) setJob({ model, p: 1, running: true });
+      const m = early ? await early.p.catch(() => autoMask(work, model, (p, running) => setJob({ model, p, running }), ctrl.signal)) : await autoMask(work, model, (p, running) => setJob({ model, p, running }), ctrl.signal);
       if (ctrl.signal.aborted) return;
       // nothing found (MODNet only knows people): say so instead of an empty picture
-      const d = m.getContext('2d')!.getImageData(0, 0, m.width, m.height).data;
-      let s = 0;
-      for (let i = 3; i < d.length; i += 16) s += d[i];
-      if (s / (d.length / 16) / 255 < 0.003) {
+      if (maskCoverage(m) < 0.003) {
         setStatus(model === 'modnet' ? 'No se ha encontrado ninguna persona. Prueba «Preciso» (cualquier objeto) o «Tocar».' : 'No se ha encontrado nada que recortar. Prueba «Tocar».');
         setMask(null);
       } else setMask(m);
@@ -733,7 +744,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
             <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: brush, height: brush }} />
           )}
           <ZoomStage w={dims.w} h={dims.h} pad={0} onPinchStart={cancelStroke} onTwoFingers={backRef.current ? moveLayer : undefined}>
-            <canvas ref={viewRef} onWheel={onMoveWheel} style={{ touchAction: 'none', cursor: tool === 'eraser' && erase === 'move' ? 'move' : tool === 'eraser' && erase !== 'lasso' ? 'none' : tool === 'eraser' ? 'crosshair' : tool === 'tap' ? 'pointer' : 'default' }} onPointerDown={(e) => void onDown(e)} onPointerMove={onMove} onPointerUp={() => (lasso.current ? void finishLasso() : (last.current = null))} onPointerCancel={() => ((last.current = null), (lasso.current = null))} />
+            <canvas ref={viewRef} data-loupe onWheel={onMoveWheel} style={{ touchAction: 'none', cursor: tool === 'eraser' && erase === 'move' ? 'move' : tool === 'eraser' && erase !== 'lasso' ? 'none' : tool === 'eraser' ? 'crosshair' : tool === 'tap' ? 'pointer' : 'default' }} onPointerDown={(e) => void onDown(e)} onPointerMove={onMove} onPointerUp={() => (lasso.current ? void finishLasso() : (last.current = null))} onPointerCancel={() => ((last.current = null), (lasso.current = null))} />
             <canvas ref={propRef} className="lasso-prop" style={{ pointerEvents: 'none' }} />
           </ZoomStage>
           {proposal && (

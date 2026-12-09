@@ -1,0 +1,57 @@
+{
+ "date": "2026-12-07",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 2.9,
+ "results": [
+  {
+   "id": "photo.draw.open",
+   "value": 3944,
+   "unit": "ms",
+   "note": "bloqueo máx 737 ms"
+  },
+  {
+   "id": "photo.draw.stroke.frameAvg",
+   "value": 110,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.frameP95",
+   "value": 691,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.redrawsPerSec",
+   "value": 6.3,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.afterLift",
+   "value": 10,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.close",
+   "value": 1633,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.open.mem",
+   "value": 349.7,
+   "unit": "MB",
+   "note": "página; app 793 MB (gráficos 547)"
+  }
+ ]
+}

@@ -1,0 +1,201 @@
+{
+ "date": "2026-12-08",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 1.3,
+ "results": [
+  {
+   "id": "video.scrub.frameAvg",
+   "value": 16.4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.scrub.frameP95",
+   "value": 36.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.scrub.redrawsPerSec",
+   "value": 39.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "video.scrub.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.scrub.afterLift",
+   "value": null,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.scrub.mem",
+   "value": 318.4,
+   "unit": "MB",
+   "note": "página; app 292 MB (gráficos 134)"
+  },
+  {
+   "id": "video.play.frameAvg",
+   "value": 8.4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.play.frameP95",
+   "value": 15.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.play.longTasks",
+   "value": 55,
+   "unit": "ms",
+   "note": "1 tareas"
+  },
+  {
+   "id": "video.play.mem",
+   "value": 316.3,
+   "unit": "MB",
+   "note": "página; app 304 MB (gráficos 151)"
+  },
+  {
+   "id": "video.transition.open.content",
+   "value": null,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.transition.open",
+   "value": 11542,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.transition.open",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "video.filters.open.content",
+   "value": 1972,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.filters.open",
+   "value": 2012,
+   "unit": "ms",
+   "note": "bloqueo máx 1471 ms"
+  },
+  {
+   "id": "video.filters.tile",
+   "value": 875,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.filters.open.mem",
+   "value": 338.4,
+   "unit": "MB",
+   "note": "página; app 313 MB (gráficos 163)"
+  },
+  {
+   "id": "video.effects.open.content",
+   "value": 162,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.effects.open",
+   "value": 497,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.effects.tile",
+   "value": 64,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.effects.open.mem",
+   "value": 336.6,
+   "unit": "MB",
+   "note": "página; app 317 MB (gráficos 169)"
+  },
+  {
+   "id": "video.text.open",
+   "value": 804,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.text.effects.content",
+   "value": 615,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.text.effects",
+   "value": 627,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.text.open.mem",
+   "value": 343.7,
+   "unit": "MB",
+   "note": "página; app 325 MB (gráficos 171)"
+  },
+  {
+   "id": "video.music.open.content",
+   "value": 389,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.music.open",
+   "value": 362,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.music.category",
+   "value": 47,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.music.open.mem",
+   "value": 370,
+   "unit": "MB",
+   "note": "página; app 325 MB (gráficos 172)"
+  },
+  {
+   "id": "video.import.picker.content",
+   "value": null,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.import.picker",
+   "value": 19282,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "video.import.picker.mem",
+   "value": 371.6,
+   "unit": "MB",
+   "note": "página; app 305 MB (gráficos 162)"
+  }
+ ]
+}

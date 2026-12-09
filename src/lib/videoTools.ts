@@ -6,6 +6,8 @@ import { detectBeatsFromSamples } from './beatsMath';
 import { srcTime } from './keyframes';
 import { uid } from './util';
 import { beginTask, endTask, updateTask } from './busy';
+import { coverFit, focusToOffset, smoothPath, thinKeys } from './reframeMath';
+import { prefs } from '../store/prefs';
 
 /**
  * The video editor's new tools (like CapCut / InShot, all on the device, no AI servers):
@@ -33,12 +35,70 @@ async function clipMono(c: MediaClip, m: MediaItem) {
 
 /* ---------- Quitar silencios ---------- */
 
-export interface SilenceOptions {
-  sensitivity: number;
-  minPause: number;
-  pad: number;
+export { SILENCE_DEFAULTS, type SilenceOptions } from './silencePresets';
+import type { SilenceOptions } from './silencePresets';
+
+export { silencePreset, type SilenceLevel } from './silencePresets';
+import { silencePreset, type SilenceLevel } from './silencePresets';
+
+let lastQuick: { past: number } | null = null;
+
+/**
+ * One tap: cuts the pauses of the WHOLE main track (or only `clipId`), every clip with sound, in ONE undo step, with
+ * the fine settings from Configuración shaped by `level`. Tapping again right after (another level) first undoes the
+ * previous quick cut, so levels replace each other instead of piling up. Used by the phone panel and the timeline's
+ * quick button. Writes the status bar and returns what was cut.
+ */
+export async function quickRemoveSilences(clipId?: string, level: SilenceLevel = 'normal', onProgress?: (p: number) => void): Promise<{ count: number; seconds: number }> {
+  if (lastQuick && st().past.length === lastQuick.past) st().undo();
+  lastQuick = null;
+  const p = prefs();
+  const o = silencePreset(level, { sensitivity: p.silenceSensitivity, minPause: p.silenceMinPause, pad: p.silencePad });
+  const s0 = st();
+  const list = (clipId ? s0.clips.filter((c) => c.id === clipId) : s0.clips.filter((c) => c.trackId === MAIN_TRACK)).filter((c) => {
+    const m = (c.type === 'video' || c.type === 'audio') && mediaOf(c as MediaClip);
+    return !!m && (m.hasAudio || m.kind === 'audio');
+  }) as MediaClip[];
+  if (!list.length) throw new Error('No hay ningún clip con sonido');
+  const pieces = new Map<string, MediaClip[]>();
+  let count = 0;
+  let seconds = 0;
+  // a panel that shows its own loader (AiLoader) passes onProgress; otherwise the busy card shows it
+  if (!onProgress) beginTask('silence', 'Buscando pausas');
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const found = await findClipSilences(c.id, o).catch(() => [] as [number, number][]);
+      if (onProgress) onProgress((i + 1) / list.length);
+      else updateTask('silence', { progress: (i + 1) / list.length });
+      if (!found.length) continue;
+      count += found.length;
+      seconds += found.reduce((a, [x, y]) => a + y - x, 0);
+      pieces.set(c.id, keepPieces(c, invertRanges(found, c.start, c.start + c.duration)) as MediaClip[]);
+    }
+  } finally {
+    if (!onProgress) endTask('silence');
+  }
+  if (count) {
+    // main track: the magnet closes the gaps; another track: what comes after moves up by what was cut before it
+    st().applyEdit(({ tracks, clips }) => {
+      const out: Clip[] = [];
+      for (const x of clips) {
+        const pc = pieces.get(x.id);
+        if (pc) out.push(...pc);
+        else if (x.trackId !== MAIN_TRACK) {
+          let shift = 0;
+          for (const c of list) if (pieces.has(c.id) && c.trackId === x.trackId && x.start >= c.start + c.duration - 1e-6) shift += c.duration - pieces.get(c.id)!.reduce((a, q) => a + q.duration, 0);
+          out.push(shift ? { ...x, start: x.start - shift } : x);
+        } else out.push(x);
+      }
+      return { tracks, clips: out };
+    });
+    lastQuick = { past: st().past.length };
+  }
+  st().setStatus(count ? `${count === 1 ? '1 pausa quitada' : `${count} pausas quitadas`} · ${seconds.toFixed(1)} s` : 'No hay pausas que quitar');
+  return { count, seconds };
 }
-export const SILENCE_DEFAULTS: SilenceOptions = { sensitivity: 0.5, minPause: 0.5, pad: 0.12 };
 
 /** The quiet stretches of a clip, in TIMELINE seconds. */
 export async function findClipSilences(clipId: string, o: SilenceOptions): Promise<[number, number][]> {
@@ -88,8 +148,8 @@ export async function transcribeClip(clipId: string, language: string, onProgres
   src.connect(ctx.destination);
   src.start();
   const audio = (await ctx.startRendering()).getChannelData(0).slice();
-  const { transcribe, splitIntoCaptions, WHISPER_MODELS } = await import('../ai/captions');
-  const model = WHISPER_MODELS[0].id;
+  const { transcribe, splitIntoCaptions, savedWhisperModel } = await import('../ai/captions');
+  const model = savedWhisperModel();
   const chunks = await transcribe(audio, { model, language }, (p) => onProgress?.(0.1 + (p.stage === 'transcribe' ? 0.6 : 0.3) * (p.progress / 100)));
   const len = c.duration * c.speed;
   return splitIntoCaptions(chunks, 6, len).map((p) => ({ start: c.start + p.start / c.speed, end: c.start + p.end / c.speed, text: p.text.trim() }));
@@ -236,10 +296,15 @@ export function swapWithMain(clipId: string) {
 
 /* ---------- Reencuadre automático ---------- */
 
-export const REFRAME_FORMATS: { id: string; label: string; w: number; h: number }[] = [
-  { id: '9:16', label: '9:16', w: 1080, h: 1920 },
-  { id: '1:1', label: '1:1', w: 1080, h: 1080 },
-  { id: '4:5', label: '4:5', w: 1080, h: 1350 },
+export const REFRAME_FORMATS: { id: string; label: string; hint: string; w: number; h: number }[] = [
+  { id: '9:16', label: '9:16', hint: 'TikTok · Reels · Shorts', w: 1080, h: 1920 },
+  { id: '4:5', label: '4:5', hint: 'Instagram', w: 1080, h: 1350 },
+  { id: '1:1', label: '1:1', hint: 'Cuadrado', w: 1080, h: 1080 },
+  { id: '3:4', label: '3:4', hint: 'Vertical', w: 1080, h: 1440 },
+  { id: '4:3', label: '4:3', hint: 'Clásico', w: 1440, h: 1080 },
+  { id: '16:9', label: '16:9', hint: 'YouTube', w: 1920, h: 1080 },
+  { id: '21:9', label: '21:9', hint: 'Cine', w: 2560, h: 1080 },
+  { id: '2:3', label: '2:3', hint: 'Pinterest', w: 1080, h: 1620 },
 ];
 let reframeAbort: AbortController | null = null;
 export const cancelReframe = () => reframeAbort?.abort();
@@ -272,14 +337,11 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
       const mw = md.width || 16;
       const mh = md.height || 9;
       // how big the clip must be to fill the new shape (it is fitted inside the canvas at scale 1)
-      const fitW = Math.min(W, (H * mw) / mh);
-      const fitH = (fitW * mh) / mw;
-      const cover = Math.max(W / fitW, H / fitH);
-      const drawnW = fitW * cover;
-      const room = Math.max(0, (drawnW - W) / 2 / W); // how far x may go, as a fraction of the canvas width
+      const { cover, drawnW, drawnH, roomX, roomY } = coverFit(mw, mh, W, H);
       const xs: number[] = [];
+      const ys: number[] = [];
       const ts: number[] = [];
-      if (room > 0.001) {
+      if (roomX > 0.001 || roomY > 0.001) {
         const aw = 320;
         const ah = Math.max(16, Math.round((aw * mh) / mw / 2) * 2);
         const job = {
@@ -288,20 +350,27 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
           media: s0.media,
           settings: { ...s0.settings, width: mw, height: mh, frame: undefined, frameShape: undefined, bgStyle: 'color' as const },
         };
-        let last = 0.5;
+        let lastX = 0.5;
+        let lastY = 0.5;
         await renderFrames(
           job,
           { width: aw, height: ah, fps: c.type === 'image' ? 1 : 4, from: 0, to: c.type === 'image' ? 0.5 : c.duration },
           (canvas, t, i, total) => {
             let sw = 0;
             let sx = 0;
+            let sy = 0;
             for (const d of detect(detector, canvas)) {
               const wgt = d.cat === 'person' ? d.w * d.h * d.score : d.cat === 'sports ball' ? aw * ah * 0.02 * d.score : 0;
               sw += wgt;
               sx += wgt * (d.cx / aw);
+              sy += wgt * (d.cy / ah);
             }
-            if (sw > 0) last = sx / sw;
-            xs.push(last);
+            if (sw > 0) {
+              lastX = sx / sw;
+              lastY = sy / sw;
+            }
+            xs.push(lastX);
+            ys.push(lastY);
             ts.push(t);
             const p = (n + (i + 1) / total) / list.length;
             onProgress?.(p);
@@ -310,34 +379,22 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
           signal,
         );
       }
-      // smooth both ways (a gliding camera, no shake), then each focus → x so it sits in the middle
-      const sm = xs.slice();
-      for (let pass = 0; pass < 2; pass++) {
-        for (let i = 1; i < sm.length; i++) sm[i] = sm[i - 1] * 0.75 + sm[i] * 0.25;
-        for (let i = sm.length - 2; i >= 0; i--) sm[i] = sm[i + 1] * 0.75 + sm[i] * 0.25;
-      }
-      const toX = (u: number) => Math.max(-room, Math.min(room, (0.5 - u) * (drawnW / W)));
-      const keys: { t: number; v: number }[] = [];
-      let lastV = Infinity;
-      let lastT = -Infinity;
-      sm.forEach((u, i) => {
-        const v = toX(u);
-        if (Math.abs(v - lastV) > 0.012 || ts[i] - lastT > 1.5 || i === sm.length - 1) {
-          keys.push({ t: srcTime(c, c.start + ts[i] + 1e-4), v });
-          lastV = v;
-          lastT = ts[i];
-        }
-      });
+      // smooth both ways (a gliding camera, no shake), then each focus → offset so it sits in the middle
+      const keyT = ts.map((t) => srcTime(c, c.start + t + 1e-4));
+      const kx = roomX > 0.001 ? thinKeys(keyT, smoothPath(xs).map((u) => focusToOffset(u, drawnW, W, roomX))) : [];
+      const ky = roomY > 0.001 ? thinKeys(keyT, smoothPath(ys).map((u) => focusToOffset(u, drawnH, H, roomY))) : [];
       const kfs: KeyTracks = { ...(c.keyframes ?? {}) };
       delete kfs['transform.x'];
+      delete kfs['transform.y'];
       delete kfs['transform.scale'];
-      if (keys.length > 1) kfs['transform.x'] = keys;
-      updates.set(c.id, { transform: { ...c.transform, x: keys[0]?.v ?? 0, y: 0, scale: cover, rotation: c.transform.rotation }, keyframes: Object.keys(kfs).length ? kfs : undefined });
+      if (kx.length > 1) kfs['transform.x'] = kx;
+      if (ky.length > 1) kfs['transform.y'] = ky;
+      updates.set(c.id, { transform: { ...c.transform, x: kx[0]?.v ?? 0, y: ky[0]?.v ?? 0, scale: cover, rotation: c.transform.rotation }, keyframes: Object.keys(kfs).length ? kfs : undefined });
     }
     if (signal.aborted) return;
     st().setSettings({ width: W, height: H });
     st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (updates.has(x.id) ? ({ ...x, ...updates.get(x.id) } as Clip) : x)) }));
-    st().setStatus(`Reencuadrado a ${f.label}: la cámara sigue a las personas y al balón`);
+    st().setStatus(`Reencuadrado a ${f.label}: la cámara sigue a las personas`);
   } finally {
     endTask('reframe');
     reframeAbort = null;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import AiLoader from './AiLoader';
 import { Loader2, X } from 'lucide-react';
 import type { MediaClip } from '../types';
 import { canSmooth, cancelSmooth, onSmoothJobs, removeSmooth, smoothFactor, smoothJob, smoothSlowMotion } from '../lib/smoothSlow';
@@ -28,9 +29,7 @@ export default function SmoothSlow({ clip }: { clip: MediaClip }) {
             <X size={13} /> Cancelar
           </button>
         </div>
-        <div className="progress">
-          <div style={{ width: `${Math.max(2, pct)}%` }} />
-        </div>
+        <AiLoader progress={Math.max(2, pct) / 100} onCancel={() => cancelSmooth(clip.id)} />
         <p className="hint" style={{ margin: 0 }}>
           Puedes seguir editando mientras tanto.
         </p>

@@ -2,6 +2,13 @@
 
 Retrato (face retouch) and the makeup kit (lib/makeup.ts, MakeupOptions.tsx, RetouchDialog.tsx, EyeArtStudio.tsx). Read AGENTS.md first.
 
+> **Product direction (maintainer, Dec 2026): hands-on is Leo's signature.** Other apps have built-in looks; Leo's
+> difference is that the user can do it by hand. Every makeup product (lips, foundation, blush, contour, liner, shadow…)
+> and every Remodelar / Rostro change must offer THREE ways, on phone and computer alike: (1) **by hand** — paint /
+> drag directly on the face, as freely as a skilled user wants; (2) **built-in styles / looks**; (3) **just the
+> slider**. Every list also has «Ninguno». New face / makeup features are not done until the by-hand way exists.
+> These interactions are also the core of the promo videos (before / after reels for TikTok / Instagram).
+
 - Retrato 0.1.11 (like InShot's portrait tools, `RetouchDialog`): sections Retoque IA (Automático = preset × amount,
   Granos = `acne` in `shadePixel` + the GLSL FINAL pass, Papada = a warp) · Rostro with Cabeza / Cara / Cejas / Ojos /
   Nariz / Labios tabs (each item one more landmark warp in `faceWarp`, `vertical` scale op for lip thickness) · Luz IA
@@ -11,8 +18,9 @@ Retrato (face retouch) and the makeup kit (lib/makeup.ts, MakeupOptions.tsx, Ret
   → pick one to retouch ONLY it and see it up close (`ZoomStage focus`), or «Todas». Applies to every Retrato tab.
 - **Maquillaje kit 0.1.11** (`lib/makeup.ts`, options in `components/MakeupOptions.tsx`, Retrato › Maquillaje on both
   platforms): Looks (12 one-tap sets, slider = strength) · Base · Corrector · Contorno · Iluminador · Colorete ·
-  Sombras (5 styles) · Delineado (11 styles: fino, gatuno, ala, gráfico, ahumado, caído, doble…) · Dibujar delineado ·
-  Pestañas (6) · Labios (Mate / Satinado / Brillo) · Perfilador · Lentillas (iris 468–477) · Purpurina · Cejas · Pincel.
+  Sombras (5 styles) · Delineado (11 styles: fino, gatuno, ala, gráfico, ahumado, caído, doble…) ·
+  Pestañas (6) · Labios (Mate / Satinado / Brillo) · Perfilador · Lentillas (iris 468–477) · Purpurina · Cejas · Pincel,
+  plus «Maquillar a mano» (the full-face studio, below; it replaced «Dibujar delineado» and «Dibujar labios», Dec 2026).
   Realism rules (keep them): product colours are LIT like the photo (`lightOf`: white balance from the cheeks ±15 % ×
   exposure), the skin lends its relief (pixel / blurred lightness → `pigment`), colour fades in deep shadow and
   highlights, lips are found by colour inside a band around the landmarks (redder than the skin ring around the mouth;
@@ -54,7 +62,7 @@ Retrato (face retouch) and the makeup kit (lib/makeup.ts, MakeupOptions.tsx, Ret
   Retrato layout on computers: Retoque IA / Rostro / Luz = one row per setting with its own slider; Maquillaje = an
   even 3-column product grid, each product opens its own page (‹ back, slider, styles, colours). Phones keep the
   one-slider + item strip pattern.
-  Looks: 35 real styles in 5 categories (Diario, Glam, Tendencias, Noche, Atrevidos), each tile = the photo's own face
+  Looks: 57 styles in 6 categories (Diario, Glam, Tendencias, Noche, Atrevidos, Artísticos), each tile = the photo's own face
   (eyebrows → chin crop, 160 px) rendered with that look. Foundation's edge is the skin's COLOUR: a generous outline
   (`foreheadOval(f, 1)`, ×1.05) × a per-pixel `skinLike` map (vs the cheeks, softened), so it follows the hairline and
   the jaw by itself; blown-out shine inside the face counts as skin; coverage evens light / dark patches halfway and
@@ -71,3 +79,195 @@ Every makeup palette ends with the colours picked by hand for that product + a r
 = wet shine `ART_SHINE`, Perfilador = grain, Tinte, Purpurina, Difuminar, Borrador) share `ART_ALPHA / BLUR / WIDTH /
 TAPER`. Studio lip strokes are stored in mouth-geo space (`isLipArt`); old projects' `k: 'fill' | 'line'` strokes stay in
 mouth space and still go through the tinted-paint pass. Colours: lip palette + `CustomColours` store `mk.lipArt`.
+
+**Phone layout (Dec 2026, maintainer's request: "see what you do")**: on phones Retrato is `.portrait-float` — the
+photo fills the screen, the header and ONE dock (`.portrait-dock`: section tabs, slider, product row, the first row of
+the product's options) float on it; «Más» expands the dock to every option (`.portrait-opts`), touching the photo
+collapses it. `ZoomStage` gets `insets` (the head / dock heights, measured) so the picture fits and the face centres in
+the uncovered part; with one face, phones open zoomed on it (fill 0.85). Computers are unchanged. The drawing studios
+on phones keep the tools in a short strip (kinds, guides and colours as single scrolling rows).
+**Painting loupe** (`lib/loupe.ts`, installed in `main.tsx`): a finger / pen painting on any element marked
+`data-loupe` shows a round ×2 view of what it covers in the opposite top corner (mouse: never). Mark new painting
+surfaces with `data-loupe` (a bare ink canvas draws its siblings too; `data-loupe="off"` disables it).
+Promo reel: `npm run promo:makeup -- photo.jpg` (`scripts/promo-makeup.mjs`; `PROMO_STAGE=photo` = just the look).
+
+**Full-face studio «Maquillar a mano» (Dec 2026, `components/FaceStudio.tsx` + engine `lib/faceArt.ts`)** — ONE studio
+for the whole face (replaced the eye / lip studios; `EyeArtStudio.tsx` is gone). Opened from Retrato › Maquillaje ›
+«Maquillar a mano» (tapping the item opens the studio straight away; its page only has «Maquillar a mano» + «Tutorial») and from every product page's «Pintar a mano» button
+(`ITEM_TOOL` in MakeupOptions: that product's tool in hand). The dialog cuts her face from the FULL picture (4:5,
+≤ 1100 px, `FacePad`: landmarks in pad px, lit colour, `skinHex` = her cheeks' tone de-lit) and re-renders it on every
+change while the studio / page is open.
+- Tools (`StudioTool`): Esponja (base / corrector), Brocha de colorete, Brocha angular (contorno), Brocha abanico
+  (iluminador), Brocha de sombras, Delineador / Kohl / Gel, Lápiz de cejas / Pomada, Barra / Pincel de labios /
+  Perfilador / Gloss, Dedo (blend), Desmaquillante (erase bit by bit). Face tools are `FaceStroke`s in FACE SPACE
+  (`faceSpace`: a −1…1 across, each half measured on its own so turned faces mirror right; b along the midline from
+  between the eyes in face heights; `m` = mirrored, `s` = only on skin), stored in `faceArtStrokes` (opacity `faceArt`).
+  Liner / lip tools are converted to the existing eye-space / mouth-geo strokes (`eyeArtStrokes` / `lipArtStrokes`,
+  nearest eye; mirror = no `side`; lips mirrored as u → 1 − u) and drawn by `drawEyeArt` as before. Finger / remover
+  also add smudge / erase strokes to the liner / lips where they pass.
+- Engine (`drawFaceArt`, per face in `applyMakeup` after the pixel pass, before liner and lips): every tool paints into
+  its product layer (base, contour, blush, glow, shadow, brow) with its own softness / opacity (`FACE_TOOL_LOOK`, shared
+  with the live stroke), so passes build up; the angled brush has one crisp (lower) edge; the finger replaces what is
+  under it with a blurred copy; the remover is destination-out. Each pass only touches its own box (brow styles are
+  ~100 hairs). Then one pixel pass: base = `foundation()` (evens tone, keeps pores), contour = a darker cool shade
+  (never lighter), blush = translucent tint keeping lightness, glow = screen + pearly sheen on high points (relief),
+  shadow / brows = `pigment` with the skin's relief. Colours lit by the face's `light`. Layers ≤ 1400 px.
+- «Solo en la piel» mask: face oval (forehead raised) minus eyes / brows / lips (lid tools keep the lid; brow tools keep
+  the brows), × the skin's colour vs the cheeks (`skinLike`) outside the trusted centre, × (1 − hair) from the selfie
+  model (`SkinHint`: hair map + the rect of the photo the canvas shows; passed through `renderRetouch(..., hint)`; the
+  dialog loads it when the studio / page is open or a stroke uses it).
+- Helpers (each can be turned off, saved in `orion.faceStudio.helpers`): Solo en la piel · Espejo · Zonas (soft band
+  where the tool is usually used, `TOOL_ZONES` → `zonePaths(face, zone)` from landmarks) · Lupa (`data-loupe="off"`).
+- Tutorial (the maintainer's "very important"): pick any look → `lookSteps(look.p, skinHex)` turns its recipe into
+  steps in application order (base, corrector, contorno, iluminador, colorete, difuminar, sombras, delineado, cejas,
+  perfilador, labios). The coach card says which tool to take (selected for you with the look's colour), animates the
+  zones ON her face (pulsing band + dashed line + a dot moving along it), «Hecho» → next, «Saltar», ✕, and «Hazlo por
+  mí» paints the step along its zones (brows: the natural brow style). New looks become tutorials by themselves.
+- Brows («Cejas» in Maquillaje is now brow MAKEUP; «Definir» stays in Rostro › Cejas): `browMakeup` (intensity),
+  `browStyle` (natural, arqueada, recta, gruesa, fina, laminada, degradada, definida — `BROW_STYLE` in faceArt),
+  `browColor` (rubio, castaño claro / oscuro, negro, gris, taupe, caoba + «Otro color»). Drawn from her brow landmarks
+  (`browLine`): a pomade fill along the reshaped brow (arch / flatten / thickness / tail / ombré) + seeded fine hairs
+  (brushed up at the head, outwards along the brow; laminated = all up). Estilos | Personalizar like other products,
+  tiles show her own brows (`ps:browMakeup:*`).
+- Not done yet: the live stroke is not clipped by «Solo en la piel» (only the photo is); the promo script
+  (`scripts/promo-makeup.mjs`) still drives the old eye studio and must be rewritten for this one.
+
+
+**«Maquillar a mano» — phone layout, light and live preview (Dec 2026)**
+- Phone (≤ 820 px): the photo fills the screen above a short strip (tools in one row + «Brocha · Color ·
+  Ayudas» tabs); each tab opens ONE translucent blurred panel over the photo's lower edge (max ~⅓ of the screen).
+  Moving «Tamaño» draws the brush size on her face. The look picker is a short bottom sheet (looks in one sliding row).
+  The coach card is compact at the top («Más consejos» folds the tips). The maintainer rejects anything that hides the
+  preview on a phone: black panels, stacked option lists, long hint texts. UI text never says «Leo te…».
+- «Hazlo por mí» paints the step, flashes the zones, shows «✓ Hecho: …» and goes to the next step.
+- Light on the face products (`drawFaceArtSteps`): besides the fine relief (pores), a «volume» map (lightness at
+  0.04·fw over 0.15·fw) and a smooth average 3D face (`faceDepth` / `faceNormal`, in face space) lit from a light
+  direction read off the photo (cheeks / forehead / chin) — products are lighter on the lit side and the highlighter
+  shines on the high points (nose tip, cheekbones). The sponge keeps her volume (`foundation(..., shape)`).
+- «Su tono de piel» on a very fair skin: de-lit, red goes past 255 — scale the whole colour down (never clip one
+  channel: the clipped swatch made the base greener and 6 % darker), and `foundation` keeps her lightness for shades
+  within 12 % of the skin. The zone guides are a thin dashed line (white bands looked like grey base) and hide while
+  painting.
+- Live preview while painting (face tools except finger / remover): the REAL engine (`drawFaceArt` with a
+  `FaceArtMemo`) on a ~540 px copy of the pad, only over the stroke's box, only painted pixels go over the sharp photo
+  (alpha = coverage). The memo keeps the whole-canvas maps / masks / face light / a pool of SOFTWARE canvases
+  (`willReadFrequently`: GPU read-backs were 80 ms a frame) and survives strokes (only its pixels refresh); it is
+  primed ~350 ms after the studio opens with an invisible stroke. S22: 211 → ~33 ms a frame (UI ~60 fps, preview
+  ~25 fps), first touch no longer 400 ms; preview vs final differ by ~3/255. `window.__orionFsLive` holds the last
+  frame costs (CDP probe; a stroke script drove `Input.dispatchTouchEvent` on `.mk-studio-pad`).
+- Lift → final (Dec 2026): a stroke that only ADDS face strokes (everything else in the params identical) is painted
+  over the last pad render (`padStroke` in RetouchDialog: drawFaceArt + a full-size `FaceArtMemo` kept per pad, only
+  the new strokes, alpha-composited) instead of `renderRetouch` on the whole pad; undo / sliders / looks take the full
+  render. The memo is primed ~600 ms after a render with an invisible stroke. S22: lift → on screen 600 ms → ~110 ms
+  (pad 550–640 → ~90 ms), first strokes too (870 / 360 → 135 / 114 ms): `primeHandLight` (makeup.ts) works out the
+  face light at studio open (handLight only existed after a makeup render, so the 1st stroke fell back to a full render).
+  Same engine as the live preview, so final ≈ preview. Probes: `window.__orionFsUp` (lift → pad shown),
+  `window.__orionPadMs` (pad render). A quick stroke lands over liner / lips drawn earlier; 1.2 s after the
+  finger rests, a sliced full render (`renderRetouchAsync`, dropped on touch / change) restores the real order.
+- «Solo en la piel»: the landmark-trusted core reaches the outer cheeks (|a| < 0.8…0.98); the colour test alone left
+  shaded / warm cheek skin beside the hair unpainted. The selfie hair map only blocks where sure (0.5…0.85).
+**Speed on phones (Dec 2026)** — keep these when touching Retrato:
+- Retrato + makeup (~155 KB) are lazy: the app imports `components/RetouchLazy.tsx` (host + `openRetouch`), never
+  `RetouchDialog` directly (that pulls it back into the start-up bundle). `openRetouch` queues until the dialog mounts.
+- Slider drags (changes < 400 ms apart) redraw the preview from a half-size copy; the full 1280 px frame follows
+  as soon as the finger lifts (never while a pointer is down). While the full-screen studio is open the photo under it is not redrawn.
+- Style / look tiles go through `renderTiles`: wait while editing (`editUntil`), cached per face in `tileCache`
+  (`ps:` / `lens:` tiles never depend on the colour; liner / lashes / shadow / lip-liner tiles key on it), state set in
+  batches (~150 ms), not once per tile. The studio pad is encoded with `toBlob` (blob URL, old one revoked), not `toDataURL`.
+- Leo Dev (dev server) was much slower everywhere than the bundled «Leo»; judge speed on the bundled app only.
+- No `backdrop-filter` on anything floating over the live photo on phones (`.portrait-dock`, face-pick, zoom buttons): Android re-blurs it on every preview frame, which made sliders lag only on phones.
+- Measured on a Galaxy S22 (CDP on a debuggable build, Dec 2026); keep these:
+  - Lashes: all hairs multiplied onto ONE white layer round the eye, composited with one blur (per-stroke
+    `ctx.filter` cost ~3 s per 2 s drag). Never put a canvas `filter` on many small draws.
+  - `colourGL` reads back with `gl.readPixels` (only the masks' rect) into a CPU canvas; no `gl.getError()`. The
+    colour result is cached per source canvas + `shadeParams`. Drawing a WebGL canvas into a 2D one and reading it
+    back stalls ~200 ms on Android.
+  - Canvases the engine reads are created with `willReadFrequently` (`copyCanvas`, preview / crop canvases).
+  - Makeup masks are memoised (`maskMemo`, per face rect + settings; lips also per picture fingerprint), resampled
+    once to the region (`upMemo`), and the photo-only maps (low frequencies, cheeks, skin map, mascara map) come
+    from the photo BEFORE the skin pass (`ref`) and are cached (`pixelMemo`). `used` in RetouchDialog is memoised
+    (the face-mask cache is keyed by the array).
+  - Entering Maquillaje warms every product's data in the background (no loading screen). Taps and drags draw from
+    the half-size copy first; full quality follows.
+  - Tiles: small pictures (< 160k px) take the CPU colour pass (no GPU round trip); every tile of one face uses the
+    SAME face array (`oneFace`), else the face-mask cache misses on every tile (35 rebuilds). Tiles appear together.
+  - S22 numbers after all this: faces ~0.6 s after opening Retrato, 35 look tiles in ~0.3 s, drag frames 50–75 ms
+    (half-size preview), full quality ~0.2 s after the finger lifts. Next step for 60 fps: the per-pixel makeup
+    pass (`makeupFacePixels`) on the GPU.
+  - The per-pixel pass now runs as a WebGL2 shader (`lib/makeupGL.ts`, a line-by-line port of the loop) for face rects
+    > 40k px; tiles, tests and no-WebGL2 keep the CPU loop (`makeupDebug.forceCPU` forces it). Low frequencies + skin
+    map, the masks and mascara map are RGBA32F / RG32F textures re-uploaded only when those (memoised) arrays change;
+    per frame only the region's pixels go up and the face rect comes back with one readPixels from an RGBA8 FBO. The
+    shimmer's random numbers are a per-cell texture filled with the CPU `hash` (GPU `sin()` isn't precise enough).
+    Checked against the CPU loop on a synthetic face (all products, 3 lip finishes): max difference 1/255. When the
+    GLSL changes, keep both in step. The lens mask is memoised too (it was rebuilt + resampled every frame, ~25 ms).
+  - `applyMakeup(…, pixSrc)`: region pixels of unchanging canvases (colour-pass output, preview photos) are read once
+    (`regionMemo`); on the S22 each 337×380 `getImageData` of a CPU canvas cost 2–23 ms during a drag.
+  - S22 after the GPU pass: Labios slider drag ≈ 52 redraws/s, frames 13–16 ms on average (readPixels ~6 ms each).
+  - Look-intensity slider (changes the smoothing too): mid-drag `renderRetouch(…, lagMs = 100)` lets the skin colour
+    pass be up to 100 ms old (makeup still every frame); the frame after the finger lifts is exact. S22: ~30 → 20–30 ms
+    frames, a ~45 ms one every ~100 ms (the catch-up). The rest is the makeup readPixels waiting for the GPU (10–15 ms
+    with a whole look on); an async readback (PBO + fence) would be the next step.
+  - Opening Retrato: `RetouchLazy` finds the photo's faces in the background ~1.5 s after a photo is open in the photo
+    editor (`prefetchFaces`, only if the face model is already downloaded) and the dialog takes them, so no «Buscando
+    caras…». The shader is compiled then too (`warmMakeupGL`, the first compile blocked ~0.4 s). Look tiles start as
+    soon as the faces are known (any tab), are JPEG blob URLs via `toBlob` (toDataURL ~12 ms each on the main thread)
+    and live in a module `tileStore` (keys carry clip + media id), so reopening shows them at once. S22: Maquillaje
+    shows the 35 tiles ~50 ms after the tap. Running the makeup warm-up at Retrato opening instead of on entering
+    Maquillaje was tried: 0.5–0.6 s freezes in Retoque — keep it on entering Maquillaje (~0.24 s there).
+  - The prefetch (one face) also makes the 35 look tiles (`lookJobs`, same keys as the dialog, ~75 ms each on the S22)
+    and warms the makeup data at the dialog's two preview sizes (`WARM_ALL`); `used` is `oneFace(face)` so the
+    face-mask cache is shared. Measure by entering through the photo rail's «Maquillaje» button (opens Retrato straight
+    in that tab): S22 tiles at ~0.47 s after the tap, one ~0.57 s hitch on the first opening (0.25 s when reopening).
+
+**Zone guides as a blueprint (Ayudas › Zonas, Dec 2026)** — `faceBlueprint(f)` (faceArt.ts) gives a fine wireframe
+of her own face from the face model's points (outline, eyes, brows, nose, lips, centre line), drawn in on entry
+(`pathLength=1` dash animation). Each zone is a soft band the brush's width (`.fs-zone-area`, blurred, screen blend),
+a fine dotted line, nodes at its ends and a small uppercase label (`ZONE_LABEL`). All of it fades while painting.
+Fixed colours there are on purpose (overlay on the photo).
+- Studio tools on phones: two levels (`openGroup` in FaceStudio): the categories of `STUDIO_GROUPS` (Cara, Ojos,
+  Cejas, Labios, Mezclar; each shows the icon of its current / last tool), then that category's tools with a «‹»
+  back chip. Opening a category picks its last used tool (`lastIn`). Desktop keeps all groups with their titles.
+
+**Face art: Salpicado, Pintura, Cristales + 22 looks (Dec 2026)**
+- Three new `FaceTool`s (studio group «Arte»): `splatter` (loose specks of pigment, seeded per stroke so the live
+  stroke and the photo match; mixed colours), `paint` (opaque colour; `c` = `'#a,#b,#c'` = a gradient from the stroke's
+  start to its end — neon rainbow, sunset) and `gems` (rhinestones spaced along the stroke, own shading + catchlight +
+  star glints, tiny sparkles; never clipped, so they go in the hair too). A colour LIST in `FaceStroke.c` is how art
+  tools take several colours; palettes in `STUDIO_PALETTES`, swatches show lists as a gradient (`chipBg`).
+- Engine (`drawFaceArtSteps`): channels `paint` (splatter + paint, after the brows: coloured brows are part of those
+  looks; pixel pass keeps the colour — `pigment()` greyed it — with a little relief) and `gem` (straight composite,
+  light only). Mask for paint / splatter with «Solo en la piel» = `lid` (off the eyes and lips, on lids and brows).
+  Random numbers: `rnd(seed, i, k)` (Math.imul hash; the plain float version gave specks in rows).
+- Looks carry art as `art` (amount, scaled by the look slider) + `artStyle` (id in `ART_STYLES`, faceArt.ts): each
+  part = tool, colour(s), width, polylines on HER face (`eyeArt` / `eyeDots` / `eyeSpots` in eye space, `hairline`,
+  `zoneArt`) and coach text. `artPartStrokes(f, part)` turns a part into studio strokes: the look draws exactly what
+  «Hazlo por mí» paints. Don't call makeup.ts helpers (tUp…) at module level in faceArt.ts: the two modules import
+  each other (TDZ crash).
+- `lookSteps`: art steps after the liner (paint / splatter), lip-line pigment after the lipstick, gems last; the brow
+  step uses the look's `browStyle` / `browColor` (pomade for soft / thick / laminated) and «Hazlo por mí» applies that
+  style. `LOOK_KEYS` now also clears brows, lip-liner colour / style and art.
+- New looks (neutral names): Glam esculpido, Ahumado marrón glam, Nude 90s perfilado, Novia luminosa, Ojo de gato,
+  Cut-crease, Cobre con cristales, Draping de colorete, Pecas y rubor, Piel de nube, Párpado cromado + «Artísticos»:
+  Neón arcoíris, Salpicado de color, Polvo de color, Ala gráfica negra, Rojo con pigmento, Lágrimas de cristal, Brillos
+  en el pelo, Doble rabillo neón, Lagrimal azul, Neón bajo el ojo, Pintura atardecer. Checked on a front-facing photo
+  in the browser (not on turned faces).
+- 57 look tiles now (22 more in the prefetch, ~75 ms each on the S22).
+
+**Brows rewritten (Dec 2026, maintainer: "the style is one thing, painting on them another")** — `faceArt.ts`
+- SHAPE = her own hairs moved (`warpBrows`, before any makeup, not in the studio's live memo path): `shapedBrow` gives
+  the style's line (arch / flat / tail / thickness `kk`, scaled by `min(1, amount / 0.6)`); each pixel near the new
+  brow comes from the same place along / across her brow (across ÷ kk), the move fades out with distance (shorter on
+  the eye's side), never inside an ellipse round the eye, and to 0 at the work box's rim (a hard cut showed as a seam).
+  Smooth field on a 1–3 px grid + LUT arcs (`arcOf`): ~0.4 s → ~0.1 s at 1400 px on the Mac. A per-pixel colour blend
+  of "warped vs original" ghosted the old brow: keep it a pure move.
+- MAKEUP = channel `brow` in the pixel pass: hairs (darker than the big-scale skin light `vb`) are dyed keeping their
+  texture; the skin between them gets powder / pencil (`pigment`). `browPasses` = a soft fill along the new shape +
+  faint gap-filling strokes (no more grey drawn hairs on top). Studio «Lápiz» / «Pomada» use the same channel.
+- COLOUR: `browColor` '' = hers (`browColourOf`: darkest 35 % along both brows, light taken out, a bit deeper and
+  warmer), `browTone` −1…1 darker / lighter (slider «Tono» in Cejas › Personalizar when no colour is picked). Looks and
+  styles only set a colour for fantasy / named colours (Rubia, Negra, Gris, Polvo de color's pink).
+- «Definir» (Rostro, `brows`) is now the natural style with her colour (the colour shader's brow darkening is off:
+  `brows: 0` in `shadeParams`). The Maquillaje › Cejas item and «Definir» use an eyebrow icon (`BrowIcon`, lucide has none).
+- The «Kardashian»-type look is «Glam esculpido» (neutral name on purpose).
+

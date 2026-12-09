@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import GiftBow from './GiftBow';
 import { Ban, SplitSquareHorizontal, Droplets, Eraser, Grid3x3, Hand, ImageUpscale, Paintbrush, Palette, ScanFace, Smile, Sparkles, Stamp, Wand2 } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
 import { openEraser } from './EraseDialog';
 import { openDraw } from './DrawDialog';
-import { openRetouch, type RetouchTab } from './RetouchDialog';
+import { openRetouch, type RetouchTab } from './RetouchLazy';
 import { openLiquify } from './LiquifyDialog';
 import { cancelUpscale, onUpscaleJobs, quickEnhanceClip, upscaleJob, upscalePhotoClip, upscaleSize } from '../lib/aiUpscale';
 import AiLoader from './AiLoader';
@@ -54,6 +55,7 @@ export default function PhotoTools({ clip }: { clip: MediaClip }) {
           <button key={t.id} className="photo-tool" data-photo-tool={t.id} title={t.hint} onClick={t.run}>
             {t.icon}
             <span>{t.label}</span>
+            <GiftBow id={t.id} />
           </button>
         ))}
       </div>
@@ -93,9 +95,7 @@ export function UpscaleBox({ clip }: { clip: MediaClip }) {
                 Cancelar
               </button>
             </div>
-            <div className="progress">
-              <div style={{ width: `${Math.round(job.progress * 100)}%` }} />
-            </div>
+            <AiLoader progress={job.progress} onCancel={() => cancelUpscale(clip.id)} />
           </>
         ) : (
           <div className="btn-row">

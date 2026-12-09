@@ -1,0 +1,237 @@
+{
+ "date": "2026-12-08",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.6,
+ "results": [
+  {
+   "id": "retrato.open.content",
+   "value": 490,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.open",
+   "value": 1218,
+   "unit": "ms",
+   "note": "bloqueo máx 720 ms"
+  },
+  {
+   "id": "retrato.retouch.auto",
+   "value": 733,
+   "unit": "ms",
+   "note": "bloqueo máx 486 ms"
+  },
+  {
+   "id": "retrato.retouch.smooth.frameAvg",
+   "value": 48.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.frameP95",
+   "value": 131.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.redrawsPerSec",
+   "value": 19.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.longTasks",
+   "value": 514,
+   "unit": "ms",
+   "note": "7 tareas, máx 122 ms"
+  },
+  {
+   "id": "retrato.retouch.smooth.afterLift",
+   "value": 167,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.mem",
+   "value": 292.1,
+   "unit": "MB",
+   "note": "página; app 524 MB (gráficos 332)"
+  },
+  {
+   "id": "retrato.retouch.eyebags.frameAvg",
+   "value": 42.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.frameP95",
+   "value": 81.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.redrawsPerSec",
+   "value": 21,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.longTasks",
+   "value": 457,
+   "unit": "ms",
+   "note": "7 tareas, máx 91 ms"
+  },
+  {
+   "id": "retrato.retouch.eyebags.afterLift",
+   "value": 142,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.mem",
+   "value": 297.5,
+   "unit": "MB",
+   "note": "página; app 498 MB (gráficos 302)"
+  },
+  {
+   "id": "retrato.face.tab",
+   "value": 70,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.frameAvg",
+   "value": 37,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.frameP95",
+   "value": 65.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.redrawsPerSec",
+   "value": 21.8,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.longTasks",
+   "value": 241,
+   "unit": "ms",
+   "note": "3 tareas, máx 113 ms"
+  },
+  {
+   "id": "retrato.face.slider.afterLift",
+   "value": 127,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.mem",
+   "value": 269.6,
+   "unit": "MB",
+   "note": "página; app 479 MB (gráficos 280)"
+  },
+  {
+   "id": "retrato.face.eyes",
+   "value": 12,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.frameAvg",
+   "value": 38.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.frameP95",
+   "value": 48.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.redrawsPerSec",
+   "value": 23.4,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.longTasks",
+   "value": 167,
+   "unit": "ms",
+   "note": "2 tareas, máx 116 ms"
+  },
+  {
+   "id": "retrato.face.eyesSlider.afterLift",
+   "value": 136,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.tab",
+   "value": 67,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameAvg",
+   "value": 47,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameP95",
+   "value": 73.5,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.redrawsPerSec",
+   "value": 19.4,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.longTasks",
+   "value": 305,
+   "unit": "ms",
+   "note": "3 tareas, máx 188 ms"
+  },
+  {
+   "id": "retrato.light.slider.afterLift",
+   "value": 192,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.mem",
+   "value": 271.7,
+   "unit": "MB",
+   "note": "página; app 509 MB (gráficos 309)"
+  },
+  {
+   "id": "retrato.close",
+   "value": 6266,
+   "unit": "ms",
+   "note": "bloqueo máx 2188 ms"
+  },
+  {
+   "id": "retrato.saveBackground",
+   "value": 8,
+   "unit": "ms",
+   "note": "tras cerrar"
+  },
+  {
+   "id": "retrato.open.mem",
+   "value": 514.5,
+   "unit": "MB",
+   "note": "página; app 836 MB (gráficos 507)"
+  }
+ ]
+}

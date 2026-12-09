@@ -5,6 +5,7 @@ import { uid } from '../lib/util';
 import { isAudioKind, sourceDuration } from '../lib/timeline';
 import * as kf from '../lib/keyframes';
 import { applyAttributes, type AttrGroup } from '../lib/attributes';
+import { attachedTo, followAttached, followMagnet, linkMode, pruneLinks, withLinked } from '../lib/links';
 
 export const MAIN_TRACK = 'main';
 const MIN_CLIP = 0.1;
@@ -137,6 +138,15 @@ export interface EditorState extends Snapshot {
   reorderMain: (id: string, index: number) => void;
   normalize: () => void;
   splitAtPlayhead: () => void;
+  /** lays the main track out in this order (one undo step; linked clips follow) */
+  setMainOrder: (ids: string[]) => void;
+  /** «Borrar lo de antes / después» (Q / W): cuts at the playhead and removes that side of the clip(s) there. Returns where the playhead should go. */
+  trimAtPlayhead: (side: 'left' | 'right') => number | null;
+  /** «Vincular» / «Desvincular» the selected clips (lib/links.ts) */
+  linkSelected: () => void;
+  unlinkSelected: () => void;
+  /** select every clip that starts before / ends after the playhead (all rows) */
+  selectFromPlayhead: (side: 'left' | 'right') => void;
   /** transition between this main-track clip and the next one (null = none); all = every cut of the main track */
   setTransition: (clipId: string, t: { id: string; duration: number } | null, all?: boolean) => void;
   deleteSelected: () => void;
@@ -217,6 +227,9 @@ function createTrack(tracks: Track[], kind: TrackKind): { tracks: Track[]; track
   return { tracks: next, track };
 }
 
+/** Is this clip sound (an audio clip or on an audio track)? Those never ride on main clips (`followAttached`). */
+const audioIn = (tracks: Track[]) => (c: Clip) => c.type === 'audio' || tracks.find((t) => t.id === c.trackId)?.kind === 'audio';
+
 /** Finds a track of the kind that is free in [start, start+dur), or creates a new one. */
 function findOrCreateFreeTrack(tracks: Track[], clips: Clip[], kind: TrackKind, start: number, dur: number, exclude = new Set<string>()) {
   const candidates = tracks.filter((t) => t.kind === kind && t.id !== MAIN_TRACK);
@@ -227,14 +240,20 @@ function findOrCreateFreeTrack(tracks: Track[], clips: Clip[], kind: TrackKind, 
   return { tracks: next, trackId: track.id };
 }
 
+/** The main track's magnet is on unless switched off (`magnet: false`); other tracks are off unless switched on. */
+export const mainMagnetic = (tracks: Track[]) => tracks.find((t) => t.id === MAIN_TRACK)?.magnet !== false;
+
 /** Lays out the main track contiguously (magnetic, like CapCut) and removes empty secondary tracks. */
 function normalizeSnapshot(tracks: Track[], clips: Clip[]): { tracks: Track[]; clips: Clip[] } {
-  const main = clips.filter((c) => c.trackId === MAIN_TRACK).sort((a, b) => a.start + a.duration / 2 - (b.start + b.duration / 2));
+  const magnetic = mainMagnetic(tracks);
+  const main = clips.filter((c) => c.trackId === MAIN_TRACK).sort((a, b) => (magnetic ? a.start + a.duration / 2 - (b.start + b.duration / 2) : a.start - b.start));
   let t = 0;
   const mainMap = new Map<string, number>();
   for (const c of main) {
-    mainMap.set(c.id, t);
-    t += c.duration;
+    // magnet off: gaps are kept, only overlaps are pushed to the right
+    const at = magnetic ? t : Math.max(t, c.start);
+    mainMap.set(c.id, at);
+    t = at + c.duration;
   }
   // other tracks with the magnet on: no gaps between their clips (they start where their first clip is)
   for (const tr of tracks) {
@@ -246,7 +265,27 @@ function normalizeSnapshot(tracks: Track[], clips: Clip[]): { tracks: Track[]; c
       at += c.duration;
     }
   }
-  const nextClips = clips.map((c) => (mainMap.has(c.id) && mainMap.get(c.id) !== c.start ? { ...c, start: mainMap.get(c.id)! } : c));
+  let nextClips = clips.map((c) => (mainMap.has(c.id) && mainMap.get(c.id) !== c.start ? { ...c, start: mainMap.get(c.id)! } : c));
+  // phone «textos y stickers siguen al clip»: what rides on a main clip the magnet moved goes with it
+  nextClips = followAttached(clips, nextClips, audioIn(tracks));
+  // linked clips on free tracks follow the clip the magnet moved (separated audio, sound effects…)
+  const before = new Map(clips.filter((c) => mainMap.has(c.id) && c.link).map((c) => [c.id, c.start]));
+  const followed = before.size ? followMagnet(nextClips, before) : nextClips;
+  if (followed !== nextClips) {
+    // a follower that now overlaps another clip on its row goes to a free row
+    for (const c of followed) {
+      const was = nextClips.find((x) => x.id === c.id)!;
+      if (was === c) continue;
+      const hit = followed.some((d) => d.id !== c.id && d.trackId === c.trackId && c.start < d.start + d.duration - 1e-6 && c.start + c.duration > d.start + 1e-6);
+      if (!hit) continue;
+      const kind = tracks.find((t) => t.id === c.trackId)?.kind ?? 'video';
+      const r = findOrCreateFreeTrack(tracks, followed.filter((d) => d.id !== c.id), kind, c.start, c.duration);
+      tracks = r.tracks;
+      c.trackId = r.trackId;
+    }
+    nextClips = followed;
+  }
+  nextClips = pruneLinks(nextClips);
   const used = new Set(nextClips.map((c) => c.trackId));
   const nextTracks = tracks.filter((tr) => tr.id === MAIN_TRACK || used.has(tr.id));
   return { tracks: nextTracks, clips: nextClips };
@@ -408,7 +447,15 @@ export const useEditor = create<EditorState>((set, get) => {
     status: null,
     exportRequest: null,
 
-    addMedia: (item) => set((s) => ({ media: [...s.media, item] })),
+    addMedia: (item) => {
+      set((s) => ({ media: [...s.media, item] }));
+      // every sound gets its waves, wherever it comes from (import, voice-over, extracted, TTS, music…): one place
+      if (item.hasAudio && !item.waveform?.length && item.file)
+        void import('../lib/media')
+          .then(({ loadWaveform }) => loadWaveform(item))
+          .then((w) => w?.length && get().media.some((m) => m.id === item.id && !m.waveform?.length) && get().updateMedia(item.id, { waveform: w }))
+          .catch(() => undefined);
+    },
     updateMedia: (id, patch) => set((s) => ({ media: s.media.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
     removeMedia: (id) => {
       checkpoint();
@@ -466,9 +513,21 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     createCompound: () => {
-      const { selectedIds, clips, tracks } = get();
-      const sel = clips.filter((c) => selectedIds.includes(c.id));
+      const { clips, tracks } = get();
+      let { selectedIds } = get();
+      let sel = clips.filter((c) => selectedIds.includes(c.id));
       if (!sel.length) return;
+      // the main track is magnetic: clips in between the chosen ones go in too (a gap would lengthen the video)
+      const mainSel = sel.filter((c) => c.trackId === MAIN_TRACK);
+      if (mainSel.length) {
+        const a = Math.min(...mainSel.map((c) => c.start));
+        const b = Math.max(...mainSel.map((c) => c.start + c.duration));
+        const between = clips.filter((c) => c.trackId === MAIN_TRACK && !selectedIds.includes(c.id) && c.start >= a - 1e-6 && c.start + c.duration <= b + 1e-6);
+        if (between.length) {
+          selectedIds = [...selectedIds, ...between.map((c) => c.id)];
+          sel = clips.filter((c) => selectedIds.includes(c.id));
+        }
+      }
       checkpoint();
       const t0 = Math.min(...sel.map((c) => c.start));
       const t1 = Math.max(...sel.map((c) => c.start + c.duration));
@@ -573,8 +632,10 @@ export const useEditor = create<EditorState>((set, get) => {
       for (const c of targets) {
         const r = findOrCreateFreeTrack(tracks, clips, 'audio', c.start, c.duration);
         tracks = r.tracks;
+        const link = c.link ?? uid();
         const audio: MediaClip = {
           ...structuredClone(c),
+          link,
           id: uid(),
           trackId: r.trackId,
           type: c.type === 'compound' ? 'compound' : 'audio',
@@ -582,11 +643,11 @@ export const useEditor = create<EditorState>((set, get) => {
           removeBg: false,
         };
         if (audio.compound) audio.compound.kind = 'audio';
-        clips = [...clips.map((x) => (x.id === c.id ? { ...x, muted: true } : x)), audio];
+        clips = [...clips.map((x) => (x.id === c.id ? { ...x, muted: true, link } : x)), audio];
         added.push(audio.id);
       }
       apply(tracks, clips);
-      set({ selectedIds: added, status: added.length > 1 ? `Audio de ${added.length} clips separado` : 'Audio separado en su propia pista' });
+      set({ selectedIds: added, status: added.length > 1 ? `Audio de ${added.length} clips separado` : 'Audio separado en su propia pista (vinculado al vídeo)' });
     },
 
     setAudioFx: (ids, fx) => {
@@ -733,7 +794,26 @@ export const useEditor = create<EditorState>((set, get) => {
         starts.set(c.id, t);
         t += c.duration;
       }
-      apply(tracks, clips.map((c) => (starts.has(c.id) ? { ...c, start: starts.get(c.id)! } : c)));
+      // linked clips (separated audio…) follow their clip to its new place
+      const before = new Map(clips.filter((c) => starts.has(c.id)).map((c) => [c.id, c.start]));
+      apply(tracks, followAttached(clips, followMagnet(clips.map((c) => (starts.has(c.id) ? { ...c, start: starts.get(c.id)! } : c)), before), audioIn(tracks)));
+    },
+
+    setMainOrder: (ids) => {
+      const { tracks, clips } = get();
+      checkpoint();
+      const byId = new Map(clips.map((c) => [c.id, c]));
+      const starts = new Map<string, number>();
+      let t = Math.min(...ids.map((id) => byId.get(id)?.start ?? 0));
+      if (mainMagnetic(tracks)) t = 0;
+      for (const id of ids) {
+        const c = byId.get(id);
+        if (!c) continue;
+        starts.set(id, t);
+        t += c.duration;
+      }
+      const before = new Map(clips.filter((c) => starts.has(c.id)).map((c) => [c.id, c.start]));
+      apply(tracks, followAttached(clips, followMagnet(clips.map((c) => (starts.has(c.id) ? { ...c, start: starts.get(c.id)! } : c)), before), audioIn(tracks)));
     },
 
     splitAtPlayhead: () => {
@@ -741,15 +821,22 @@ export const useEditor = create<EditorState>((set, get) => {
       const under = clips.filter((c) => time > c.start + MIN_CLIP / 2 && time < c.start + c.duration - MIN_CLIP / 2);
       const selected = under.filter((c) => selectedIds.includes(c.id));
       const onMain = under.filter((c) => c.trackId === MAIN_TRACK);
-      const list = selected.length ? selected : onMain.length ? onMain : under;
+      const base = selected.length ? selected : onMain.length ? onMain : under;
+      const withL = withLinked(clips, base.map((c) => c.id));
+      const list = under.filter((c) => withL.includes(c.id));
       if (!list.length) return;
       checkpoint();
       const newIds: string[] = [];
+      const newLink = new Map<string, string>();
       let next = [...clips];
       for (const c of list) {
         const left = time - c.start;
         const a = { ...c, duration: left } as Clip;
         const b = { ...c, id: uid(), start: time, duration: c.duration - left } as Clip;
+        if (c.link) {
+          if (!newLink.has(c.link)) newLink.set(c.link, uid());
+          b.link = newLink.get(c.link);
+        }
         let pieces: Clip[] = [a, b];
         if (isMediaClip(c)) {
           (a as MediaClip).fadeOut = 0;
@@ -768,6 +855,86 @@ export const useEditor = create<EditorState>((set, get) => {
       }
       apply(get().tracks, next);
       set({ selectedIds: newIds });
+    },
+
+    trimAtPlayhead: (side) => {
+      const { clips, time, selectedIds, tracks } = get();
+      const inside = (c: Clip) => time > c.start + MIN_CLIP / 2 && time < c.start + c.duration - MIN_CLIP / 2;
+      const under = clips.filter(inside);
+      const selected = under.filter((c) => selectedIds.includes(c.id));
+      const onMain = under.filter((c) => c.trackId === MAIN_TRACK);
+      const base = selected.length ? selected : onMain.length ? onMain : under;
+      const ids = withLinked(clips, base.map((c) => c.id));
+      const list = under.filter((c) => ids.includes(c.id));
+      if (!list.length) {
+        set({ status: 'Pon la aguja dentro de un clip' });
+        return null;
+      }
+      checkpoint();
+      let goTo = time;
+      const next = clips.map((c) => {
+        if (!list.includes(c)) return c;
+        const left = time - c.start;
+        if (side === 'right') {
+          const n = { ...c, duration: left } as Clip;
+          if (isMediaClip(n)) {
+            n.fadeOut = Math.min(n.fadeOut, left / 2);
+            n.fadeIn = Math.min(n.fadeIn, left / 2);
+            return kf.pruneKeys(n);
+          }
+          return kf.pruneKeys(n as TextClip);
+        }
+        const n = { ...c, start: time, duration: c.duration - left } as Clip;
+        if (isMediaClip(n) && isMediaClip(c)) {
+          n.trimStart = c.trimStart + left * c.speed;
+          n.fadeIn = Math.min(n.fadeIn, n.duration / 2);
+          n.fadeOut = Math.min(n.fadeOut, n.duration / 2);
+          return kf.pruneKeys(n);
+        }
+        (n as TextClip).trimStart = ((c as TextClip).trimStart ?? 0) + left;
+        return kf.pruneKeys(n as TextClip);
+      });
+      apply(tracks, next);
+      // left on the main track: the magnet closes the gap → the playhead goes to the new start of the clip
+      const mainHit = mainMagnetic(tracks) ? list.find((c) => c.trackId === MAIN_TRACK) : undefined;
+      if (side === 'left' && mainHit) goTo = get().clips.find((c) => c.id === mainHit.id)?.start ?? time;
+      set({ selectedIds: list.filter((c) => base.includes(c)).map((c) => c.id), status: side === 'left' ? 'Borrado lo de antes de la aguja' : 'Borrado lo de después de la aguja' });
+      return goTo;
+    },
+
+    linkSelected: () => {
+      const { selectedIds, clips, tracks } = get();
+      if (selectedIds.length < 2) {
+        set({ status: 'Selecciona dos o más clips para vincularlos' });
+        return;
+      }
+      checkpoint();
+      const id = uid();
+      apply(tracks, clips.map((c) => (selectedIds.includes(c.id) ? { ...c, link: id } : c)));
+      set({ status: 'Clips vinculados: se mueven, se cortan y se borran juntos' });
+    },
+
+    unlinkSelected: () => {
+      const { selectedIds, clips, tracks } = get();
+      const ids = withLinked(clips, selectedIds);
+      if (!clips.some((c) => ids.includes(c.id) && c.link)) return;
+      checkpoint();
+      apply(
+        tracks,
+        clips.map((c) => {
+          if (!ids.includes(c.id) || !c.link) return c;
+          const x = { ...c };
+          delete x.link;
+          return x;
+        }),
+      );
+      set({ status: 'Clips desvinculados' });
+    },
+
+    selectFromPlayhead: (side) => {
+      const { clips, time } = get();
+      const ids = clips.filter((c) => (side === 'left' ? c.start < time - 1e-6 : c.start + c.duration > time + 1e-6)).map((c) => c.id);
+      set({ selectedIds: ids, focusArea: 'timeline', status: ids.length ? `${ids.length} clip${ids.length === 1 ? '' : 's'} seleccionado${ids.length === 1 ? '' : 's'}` : null });
     },
 
     setTransition: (clipId, t, all = false) => {
@@ -799,10 +966,13 @@ export const useEditor = create<EditorState>((set, get) => {
     deleteSelected: () => {
       const { selectedIds, clips, tracks } = get();
       if (!selectedIds.length) return;
+      const ids = [...withLinked(clips, selectedIds)];
+      // phone «textos y stickers siguen al clip»: deleting a main clip deletes what rides on it
+      if (linkMode.attach) for (const c of clips) if (c.trackId === MAIN_TRACK && selectedIds.includes(c.id)) ids.push(...attachedTo(clips, c, audioIn(tracks)).map((x) => x.id));
       checkpoint();
       apply(
         tracks,
-        clips.filter((c) => !selectedIds.includes(c.id)),
+        clips.filter((c) => !ids.includes(c.id)),
       );
       set({ selectedIds: [] });
     },
@@ -864,7 +1034,9 @@ export const useEditor = create<EditorState>((set, get) => {
     toggleTrack: (id, key) => {
       if (key === 'magnet') checkpoint();
       const { tracks, clips } = get();
-      apply(tracks.map((t) => (t.id === id ? { ...t, [key]: !t[key] } : t)), clips);
+      // the main track's magnet is on by default (undefined = on)
+      const flip = (t: Track) => (key === 'magnet' && t.id === MAIN_TRACK ? { ...t, magnet: !mainMagnetic(tracks) } : { ...t, [key]: !t[key] });
+      apply(tracks.map((t) => (t.id === id ? flip(t) : t)), clips);
     },
     moveToNewTrack: (clipIds) => {
       const { tracks, clips } = get();

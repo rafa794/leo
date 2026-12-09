@@ -17,3 +17,9 @@ site-dist/
 # promotional screenshots (npm run promo:shots)
 promo/
 .cache/
+
+# translations waiting to be filled (npm run i18n:missing)
+i18n-todo/
+
+# Private stats app (visits, payments)
+tools/leo-stats/

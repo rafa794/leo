@@ -34,3 +34,59 @@ describe('Quitar silencios', () => {
     expect(p[1]).toMatchObject({ start: 12, duration: 3, trimStart: 8, fadeIn: 0, fadeOut: 1 });
   });
 });
+
+describe('Quitar silencios · niveles', () => {
+  it('Suave keeps short pauses, Agresivo cuts them', async () => {
+    const { silencePreset } = await import('../../src/lib/silencePresets');
+    const sr = 8000;
+    const s = new Float32Array(sr * 4);
+    // sound · 0.5 s pause · sound · 1.5 s pause · sound
+    const on = (a: number, b: number) => { for (let i = a * sr; i < b * sr; i++) s[i] = Math.sin(i * 0.3) * 0.5; };
+    on(0, 0.8); on(1.3, 2); on(3.5, 4);
+    const n = (lvl: 'suave' | 'normal' | 'agresivo') => findSilences(s, sr, silencePreset(lvl)).length;
+    expect(n('suave')).toBe(1);
+    expect(n('agresivo')).toBe(2);
+  });
+});
+
+describe('Reencuadre', () => {
+  it('16:9 → 9:16 zooms to fill and moves sideways only, never showing an edge', async () => {
+    const { coverFit, focusToOffset } = await import('../../src/lib/reframeMath');
+    const f = coverFit(1920, 1080, 1080, 1920);
+    expect(f.cover).toBeCloseTo(1920 / 1080 / (1080 / 1920), 3);
+    expect(f.roomY).toBe(0);
+    expect(f.roomX).toBeGreaterThan(1);
+    expect(focusToOffset(0.5, f.drawnW, 1080, f.roomX)).toBeCloseTo(0);
+    expect(focusToOffset(0, f.drawnW, 1080, f.roomX)).toBeCloseTo(f.roomX);
+  });
+  it('9:16 → 16:9 moves up / down', async () => {
+    const { coverFit } = await import('../../src/lib/reframeMath');
+    const f = coverFit(1080, 1920, 1920, 1080);
+    expect(f.roomX).toBe(0);
+    expect(f.roomY).toBeGreaterThan(1);
+  });
+  it('smooths a jump and keeps few keyframes', async () => {
+    const { smoothPath, thinKeys } = await import('../../src/lib/reframeMath');
+    const xs = [0.2, 0.2, 0.2, 0.8, 0.8, 0.8];
+    const sm = smoothPath(xs);
+    expect(sm[3]).toBeLessThan(0.8);
+    expect(sm[2]).toBeGreaterThan(0.2);
+    const k = thinKeys([0, 0.25, 0.5, 0.75, 1, 1.25], [0, 0, 0, 0, 0, 0]);
+    expect(k.length).toBe(2);
+  });
+});
+
+describe('Quitar silencios · con ruido de fondo', () => {
+  it('finds the pause between words over constant background noise', () => {
+    const sr = 16000;
+    const s = new Float32Array(sr * 3);
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+    for (let i = 0; i < s.length; i++) s[i] = rnd() * 0.05; // crowd / room noise, always there
+    for (let i = 0; i < sr; i++) s[i] += Math.sin(i * 0.2) * 0.5;
+    for (let i = 2 * sr; i < 3 * sr; i++) s[i] += Math.sin(i * 0.2) * 0.5;
+    const q = findSilences(s, sr, { sensitivity: 0.5, minPause: 0.4, pad: 0.1 });
+    expect(q.length).toBe(1);
+    expect(q[0][0]).toBeCloseTo(1.1, 1);
+  });
+});

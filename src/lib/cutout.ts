@@ -1,5 +1,6 @@
 import { CUTOUT_MODELS, type CutoutModel } from './aiModels';
 import { hasModel } from './modelCache';
+import { onToolRelease } from './toolMemory';
 
 /**
  * "Recorte" for photos (like phone editors): the matte of a picture from MODNet (people) or ISNet (anything),
@@ -25,6 +26,10 @@ function getWorker() {
 }
 
 export const cutoutModelReady = (m: CutoutModel) => hasModel(CUTOUT_MODELS[m].url);
+
+/** how much of a matte autoMask made is kept (0…1, mean alpha) */
+const coverage = new WeakMap<HTMLCanvasElement, number>();
+export const maskCoverage = (m: HTMLCanvasElement) => coverage.get(m) ?? 1;
 
 /** ISNet's square input */
 export let isnetSize = 1024;
@@ -63,8 +68,10 @@ export async function autoMask(picture: HTMLCanvasElement, model: CutoutModel, o
   });
   // matte → alpha of a small canvas → stretched to the picture (smooth edges)
   const id2 = g.createImageData(s.w, s.h);
+  let sum = 0;
   for (let i = 0; i < matte.length; i++) {
     const a = matte[i];
+    sum += a;
     id2.data[i * 4] = id2.data[i * 4 + 1] = id2.data[i * 4 + 2] = 255;
     id2.data[i * 4 + 3] = Math.round((a < 0.04 ? 0 : a > 0.96 ? 1 : a) * 255);
   }
@@ -76,6 +83,7 @@ export async function autoMask(picture: HTMLCanvasElement, model: CutoutModel, o
   mg.imageSmoothingEnabled = true;
   mg.imageSmoothingQuality = 'high';
   mg.drawImage(small, 0, 0, W, H);
+  coverage.set(mask, sum / matte.length);
   return mask;
 }
 
@@ -198,3 +206,10 @@ export function composeCutout(
   g.restore();
   return out;
 }
+
+// no tool open and nothing running: the model's memory back (it loads again from the cache next time)
+onToolRelease(() => {
+  if (pending.size) return;
+  worker?.terminate();
+  worker = null;
+});

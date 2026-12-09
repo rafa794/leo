@@ -16,7 +16,7 @@ import AboutDialog from './components/AboutDialog';
 import DrawDialog from './components/DrawDialog';
 import ConfirmDialog from './components/ConfirmDialog';
 import CollageDialog from './components/CollageDialog';
-import RetouchDialog from './components/RetouchDialog';
+import RetouchDialog from './components/RetouchLazy';
 import CutoutDialog from './components/CutoutDialog';
 import AutoEditDialog from './components/AutoEditDialog';
 import CoverDialog from './components/CoverDialog';

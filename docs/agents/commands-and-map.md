@@ -6,14 +6,14 @@ Every npm / node script and where each thing lives in the code.
 
 ```bash
 npm install                # also copies MediaPipe wasm to public/ (postinstall)
-npm start                  # dev: server + web editor in a big Chrome window + "Leo Dev" on a USB phone (scripts/dev.mjs)
+npm start                  # dev: server + web editor in a big Chrome window + installs "Leo" (latest code) on a USB phone (scripts/dev.mjs)
 npm run dev:web | dev:phone | dev:phone:quick | dev:desktop | dev:stop   # one piece each (see README "Trying your changes")
 npm run dev                # browser version, http://localhost:5173
 npm run mac                # desktop app (Electron) from a fresh build
 npm run mac:build          # release/mac-arm64/Leo.app  ← the maintainer uses this app daily
 npm run dist:mac | dist:win | dist:linux | dist:all   # installers (unsigned)
 npm run android:release    # signed APK → release/Leo-android.apk (key outside the repo, see §9)
-npm run android:live       # live reload on a USB-connected phone ("Leo Dev" app, see §8)
+npm run android:live       # build "Leo" with the latest code and install it over the USB phone's app
 npm run site:build         # website + web app → site-dist/ (Cloudflare Pages)
 npm test                   # unit tests
 npm run test:app           # end-to-end on the dev build (Electron, throwaway profile)
@@ -28,6 +28,13 @@ node scripts/music-analyze.mjs  # listen to the catalog with CLAP (hours, resuma
 node scripts/transitions.mjs    # rebuild the GL transitions catalog + their still tiles (public/transitions/thumbs.webp)
 npm run promo:shots -- picture.jpg   # promo screenshots (Mac 16:9 + phone 9:16) → promo/ (git-ignored)
 npm run stats              # downloads per installer from GitHub Releases
+npm run release            # release chores, menu to pick steps (scripts/release.mjs); with flags it runs directly:
+npm run release -- --list  #   --check --test --e2e --i18n | --mac --apk-dev --apk --aab --desktop --site | --publish
+                           #   presets --validate (check+test), --build, --all. Publish asks the version + typed confirmation
+npm run validate           # = release --validate (typecheck + Vitest)
+npm run android:dev        # same: "Leo" (release-signed) with the latest code, installed over the phone's app
+npm run i18n:missing       # extract keys + write i18n-todo/{en,fr,pt}.json with the missing ones ("": to fill)
+npm run i18n:apply         # merge filled i18n-todo values into src/i18n/*.json (checks {0} placeholders)
 ```
 
 While developing: **typecheck** after a change and, now and then, add a unit test for the latest feature — but do NOT
@@ -116,7 +123,7 @@ electron/                 desktop main process + preload (menus follow the UI la
 android/                  Capacitor project (release signing reads ~/.orion-signing/keystore.properties)
 functions/app/__download.js   Cloudflare Pages Function: proxy for free music downloads (allow-listed hosts)
 website/                  landing page (static, 4 languages, OS-aware download button)
-scripts/                  dev.mjs (npm start / dev:*), licenses.mjs (credits), i18n-extract.mjs, build-site.mjs, android-live.mjs
+scripts/                  dev.mjs (npm start / dev:*), licenses.mjs (credits), i18n-extract.mjs, i18n-missing.mjs, release.mjs, build-site.mjs, android-live.mjs
 tests/unit, tests/app     Vitest and Playwright suites
 ```
 

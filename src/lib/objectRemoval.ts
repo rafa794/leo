@@ -5,6 +5,7 @@ import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
 import { hasModel } from './modelCache';
 import { LAMA_URL } from './aiModels';
+import { onToolRelease } from './toolMemory';
 
 /**
  * "Borrar objetos": the user paints what to remove on a frame of the clip; an inpainting model (src/ai/inpaint.worker.ts)
@@ -299,12 +300,12 @@ function shiftKeys(kf: KeyTracks | undefined, a: number): KeyTracks | undefined 
 export async function sourceFrame(clip: MediaClip, media: MediaItem, time: number): Promise<HTMLCanvasElement> {
   const canvas = document.createElement('canvas');
   if (media.kind === 'image') {
-    const img = new Image();
-    img.src = media.url;
-    await img.decode();
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
+    // decoded off the main thread (an <img> + decode() still decoded 28 MP photos on it when drawn)
+    const img = await createImageBitmap(await (await fetch(media.url)).blob());
+    canvas.width = img.width;
+    canvas.height = img.height;
     canvas.getContext('2d')!.drawImage(img, 0, 0);
+    img.close();
     return canvas;
   }
   const t = Math.max(0, Math.min(media.duration - 0.001, clip.trimStart + (Math.max(clip.start, Math.min(time, clip.start + clip.duration - 0.001)) - clip.start) * clip.speed));
@@ -333,10 +334,40 @@ export async function eraseInImage(clipId: string, mask: Uint8Array, quality: Er
  * Photo tools that bake their result (erase, clone, mosaic, face retouch, upscale…): the new picture becomes new media
  * inside the project and the clip switches to it, as one undo step.
  */
-export async function replacePicture(clipId: string, media: MediaItem, canvas: HTMLCanvasElement, suffix: string, status: string, forcePng = false, patch: Partial<MediaClip> = {}) {
+/**
+ * canvas → file. A big canvas we may free goes to a worker as an ImageBitmap and is freed at once: toBlob read a
+ * 28 MP picture back on the main thread (part of the freeze after Retrato's save). Same encoder, same settings.
+ */
+async function encodePicture(canvas: HTMLCanvasElement, type: string, q: number, free: boolean): Promise<Blob> {
+  const viaCanvas = () => new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), type, q));
+  if (!free || canvas.width * canvas.height < 4_000_000 || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return viaCanvas();
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(canvas);
+  } catch {
+    return viaCanvas();
+  }
+  canvas.width = canvas.height = 0; // the bitmap holds the pixels now
+  const w = new Worker(new URL('./encode.worker.ts', import.meta.url), { type: 'module' });
+  try {
+    const r = await new Promise<{ blob?: Blob; error?: string }>((res) => {
+      w.onmessage = (e) => res(e.data);
+      w.onerror = (e) => res({ error: String(e.message) });
+      w.postMessage({ bmp, type, q }, [bmp]);
+    });
+    if (!r.blob) throw new Error(r.error || 'No se pudo guardar la foto');
+    return r.blob;
+  } finally {
+    w.terminate();
+  }
+}
+
+export async function replacePicture(clipId: string, media: MediaItem, canvas: HTMLCanvasElement, suffix: string, status: string, forcePng = false, patch: Partial<MediaClip> = {}, freeCanvas = false) {
   const png = forcePng || /\.png$/i.test(media.name);
   const type = png ? 'image/png' : 'image/jpeg';
-  const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), type, 0.95));
+  const blob = await encodePicture(canvas, type, 0.95, freeCanvas);
+  // a big photo's pixels go before the new file is decoded again on import (two 28 MP copies at once crashed phones)
+  if (freeCanvas) canvas.width = canvas.height = 0;
   const name = `${media.name.replace(/\.[^.]+$/, '').replace(/ \([^)]*\)$/, '')} (${suffix}).${png ? 'png' : 'jpg'}`;
   const item = await importFile(new File([blob], name, { type }));
   item.generated = true;
@@ -431,3 +462,10 @@ export function scaleMask(mask: Uint8Array, w: number, h: number, W: number, H: 
   }
   return out;
 }
+
+// no tool open and nothing running: LaMa's memory back (it loads again from the cache next time)
+onToolRelease(() => {
+  if (waiting.size || jobs.size) return;
+  worker?.terminate();
+  worker = null;
+});

@@ -1,10 +1,10 @@
 // Development launcher: Leo with your latest local changes (nothing has to be committed or pushed).
 //
-//   npm start                  → everything: dev server + the web editor on this computer (big screen) + "Leo Dev"
+//   npm start                  → everything: dev server + the web editor on this computer (big screen) + "Leo"
 //                                on the phone (if one is plugged in by USB)
 //   npm run dev:web            → dev server + the web editor in Chrome, big screen
-//   npm run dev:phone          → dev server + "Leo Dev" on the phone (builds and installs it: ~1 min)
-//   npm run dev:phone:quick    → reconnects "Leo Dev" when you plug the cable again (no reinstall: a few seconds)
+//   npm run dev:phone          → dev server + "Leo" on the phone (builds and installs it: ~1 min)
+//   npm run dev:phone:quick    → reconnects "Leo" when you plug the cable again (no reinstall: a few seconds)
 //   npm run dev:desktop        → dev server + the desktop app (Electron) loading it
 //   npm run dev:stop           → stops the dev server (and the dev desktop app)
 //
@@ -20,7 +20,7 @@ const PORT = 5173;
 const URL = `http://localhost:${PORT}/`;
 const SDK = process.env.ANDROID_HOME || join(homedir(), 'Library/Android/sdk');
 const ADB = join(SDK, 'platform-tools/adb');
-const APP_ID = 'app.orion.editor.dev';
+const APP_ID = 'app.orion.editor';
 const mode = process.argv[2] ?? 'all';
 
 const log = (s) => console.log(`\x1b[36m›\x1b[0m ${s}`);
@@ -88,26 +88,15 @@ function openWeb() {
   log(`Editor web abierto (pantalla grande): ${URL}`);
 }
 
-/** "Leo Dev" on the phone: full install (scripts/android-live.mjs) or just reconnect it to this computer. */
-function openPhone(quick) {
+/** "Leo" on the phone: builds the current code (bundled, release-signed) and installs it over the existing app. */
+function openPhone() {
   const list = phones();
   if (!list.length) {
-    log('Ningún móvil conectado por cable: me salto «Leo Dev» (conecta el móvil y usa «npm run dev:phone:quick»).');
+    log('Ningún móvil conectado por cable: me salto el móvil (conéctalo y usa «npm run dev:phone»).');
     return;
   }
-  const serial = list[0];
-  if (quick) {
-    try {
-      sh(ADB, ['-s', serial, 'reverse', `tcp:${PORT}`, `tcp:${PORT}`]);
-      sh(ADB, ['-s', serial, 'shell', 'am', 'start', '-n', `${APP_ID}/app.orion.editor.MainActivity`], { stdio: 'ignore' });
-      log('«Leo Dev» reconectado y abierto en el móvil.');
-      return;
-    } catch {
-      log('«Leo Dev» no está instalado: lo instalo…');
-    }
-  }
-  log('Instalando «Leo Dev» en el móvil (tarda ~1 min la primera vez)…');
-  execFileSync('node', [join(ROOT, 'scripts/android-live.mjs')], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ANDROID_SERIAL: serial } });
+  log('Instalando «Leo» con los últimos cambios en el móvil (~1 min)…');
+  execFileSync('node', [join(ROOT, 'scripts/android-live.mjs')], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ANDROID_SERIAL: list[0] } });
 }
 
 function openDesktop() {

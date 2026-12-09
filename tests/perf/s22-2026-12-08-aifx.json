@@ -1,0 +1,81 @@
+{
+ "date": "2026-12-08",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.8,
+ "results": [
+  {
+   "id": "photo.aifx.open.content",
+   "value": 49,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.open",
+   "value": 668,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.tile1",
+   "value": 820,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.tile2",
+   "value": 31,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.tile3",
+   "value": 829,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.intensity.frameAvg",
+   "value": 165.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.intensity.frameP95",
+   "value": 200.4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.intensity.redrawsPerSec",
+   "value": 5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.intensity.longTasks",
+   "value": 1642,
+   "unit": "ms",
+   "note": "9 tareas, máx 199 ms"
+  },
+  {
+   "id": "photo.aifx.intensity.afterLift",
+   "value": 181,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.aifx.intensity.mem",
+   "value": 406.8,
+   "unit": "MB",
+   "note": "página; app 756 MB (gráficos 592)"
+  },
+  {
+   "id": "photo.aifx.open.mem",
+   "value": 411.2,
+   "unit": "MB",
+   "note": "página; app 584 MB (gráficos 419)"
+  }
+ ]
+}

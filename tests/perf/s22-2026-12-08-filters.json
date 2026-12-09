@@ -1,0 +1,81 @@
+{
+ "date": "2026-12-08",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.3,
+ "results": [
+  {
+   "id": "photo.filters.open.content",
+   "value": 488,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.open",
+   "value": 505,
+   "unit": "ms",
+   "note": "bloqueo máx 207 ms"
+  },
+  {
+   "id": "photo.filters.tile1",
+   "value": 69,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.tile2",
+   "value": 41,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.tile3",
+   "value": 37,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.frameAvg",
+   "value": 9.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.frameP95",
+   "value": 18.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.redrawsPerSec",
+   "value": 43,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.mem",
+   "value": 374,
+   "unit": "MB",
+   "note": "página; app 494 MB (gráficos 190)"
+  },
+  {
+   "id": "photo.filters.open.mem",
+   "value": 380,
+   "unit": "MB",
+   "note": "página; app 927 MB (gráficos 621)"
+  }
+ ]
+}

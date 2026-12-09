@@ -8,17 +8,22 @@ import { isNative } from '../lib/platform';
 import { clearScrubCache, scrubCacheBytes } from '../lib/scrubCache';
 import { useDeviceTier } from '../lib/deviceTier';
 import { THEMES } from '../lib/themes';
+import { useEditor } from '../store/editor';
+import { deleteProxies, needsProxy, proxiesSize, setProjectProxies, useProxies } from '../lib/proxies';
+import { useBusy } from '../lib/busy';
+import ShortcutsEditor from './ShortcutsEditor';
 
-let openFn: (() => void) | null = null;
+let openFn: ((tab?: Tab) => void) | null = null;
 /** Opens "Configuración" (gear button, Mac menu Leo → Configuración…, ⌘,). */
-export function openSettings() {
-  openFn?.();
+export function openSettings(tab?: 'edit' | 'keys' | 'performance' | 'storage' | 'general') {
+  openFn?.(tab);
 }
 (window as unknown as { __orionShowSettings?: () => void }).__orionShowSettings = () => openSettings();
 
-type Tab = 'edit' | 'performance' | 'storage' | 'general';
+type Tab = 'edit' | 'keys' | 'performance' | 'storage' | 'general';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'edit', label: 'Editar' },
+  { id: 'keys', label: 'Atajos' },
   { id: 'performance', label: 'Rendimiento' },
   { id: 'storage', label: 'Espacio' },
   { id: 'general', label: 'General' },
@@ -106,10 +111,17 @@ export default function SettingsDialog() {
   const [tab, setTab] = useState<Tab>('edit');
   const p = usePrefs();
   const lang = useLang();
-  const [sizes, setSizes] = useState<{ models: number | null; total: number | null; scrub?: number | null }>({ models: null, total: null, scrub: null });
+  const [sizes, setSizes] = useState<{ models: number | null; total: number | null; scrub?: number | null; proxies?: number | null }>({ models: null, total: null, scrub: null });
+  const proxiesOn = useEditor((s) => !!s.settings.proxies);
+  const proxyCount = useEditor((s) => s.media.filter(needsProxy).length);
+  const proxyDone = Object.keys(useProxies((s) => s.urls)).length;
+  const proxyBusy = useBusy((s) => s.tasks.some((t) => t.id.startsWith('proxy-')));
 
   useEffect(() => {
-    openFn = () => setOpen(true);
+    openFn = (t) => {
+      if (t) setTab(t);
+      setOpen(true);
+    };
     return () => {
       openFn = null;
     };
@@ -133,6 +145,7 @@ export default function SettingsDialog() {
   const measure = () => {
     void modelsBytes().then((b) => setSizes((s) => ({ ...s, models: b })));
     void scrubCacheBytes().then((b) => setSizes((s) => ({ ...s, scrub: b })));
+    void proxiesSize().then((b) => setSizes((s) => ({ ...s, proxies: b })));
     void (navigator.storage?.estimate?.() ?? Promise.resolve({ usage: 0 })).then((e) => setSizes((s) => ({ ...s, total: e.usage ?? 0 })));
   };
   useEffect(() => {
@@ -171,6 +184,9 @@ export default function SettingsDialog() {
               <Row label="Imán" hint="Al recortar o mover, los bordes se pegan a la aguja y a los bordes de otros clips.">
                 <Switch id="magnet" on={p.magnet} onChange={(v) => set({ magnet: v })} />
               </Row>
+              <Row label="Mostrar lazos de regalo" hint="Un lazo pequeño en las herramientas que en otros editores son de pago.">
+                <Switch id="giftBows" on={p.giftBows} onChange={(v) => set({ giftBows: v })} />
+              </Row>
               {(touch || isNative) && (
                 <Row label="Vibrar al imantar" hint="Una vibración muy corta cuando algo se pega a la aguja.">
                   <Switch id="vibrate" on={p.vibrate} onChange={(v) => set({ vibrate: v })} />
@@ -186,6 +202,15 @@ export default function SettingsDialog() {
               )}
               <Row label="Duración de las fotos" hint="Lo que dura una foto al añadirla. Luego puedes alargarla o acortarla.">
                 <NumberBox id="imageSeconds" value={p.imageSeconds} min={0.5} max={60} step={0.5} unit="s" onChange={(v) => set({ imageSeconds: v })} />
+              </Row>
+              <Row label="Quitar silencios · sensibilidad" hint="Más alto = más partes cuentan como silencio. En el móvil, «Suave» y «Agresivo» parten de aquí.">
+                <NumberBox id="silenceSensitivity" value={Math.round(p.silenceSensitivity * 100)} min={0} max={100} step={5} unit="%" onChange={(v) => set({ silenceSensitivity: v / 100 })} />
+              </Row>
+              <Row label="Quitar silencios · pausa mínima" hint="Solo se quitan las pausas más largas que esto.">
+                <NumberBox id="silenceMinPause" value={p.silenceMinPause} min={0.2} max={3} step={0.1} unit="s" onChange={(v) => set({ silenceMinPause: v })} />
+              </Row>
+              <Row label="Quitar silencios · margen" hint="Aire que se deja antes y después de cada frase.">
+                <NumberBox id="silencePad" value={p.silencePad} min={0} max={0.5} step={0.02} unit="s" onChange={(v) => set({ silencePad: v })} />
               </Row>
               <Row label="Código de tiempo">
                 <Choice
@@ -215,8 +240,23 @@ export default function SettingsDialog() {
             </>
           )}
 
+          {tab === 'keys' && <ShortcutsEditor />}
+
           {tab === 'performance' && (
             <>
+              <Row
+                label="Proxies (este proyecto)"
+                hint="Copias ligeras (540p en el móvil, 720p en el ordenador) de tus vídeos pesados (4K, 60 fps o largos), hechas solas en segundo plano. Editas con ellas y la vista previa va fluida; al exportar se usan siempre los originales, con toda su calidad. Ocupan como mucho 5 GB (se borran las más antiguas); puedes quitar un vídeo concreto con clic derecho en Medios."
+              >
+                <Switch id="proxies" on={proxiesOn} onChange={(v) => setProjectProxies(v)} />
+              </Row>
+              {proxiesOn && (
+                <p className="hint set-note" data-testid="proxy-note">
+                  {proxyCount
+                    ? `${Math.min(proxyDone, proxyCount)} de ${proxyCount} vídeos grandes con proxy${proxyBusy ? ' · creando el resto en segundo plano' : ''}.`
+                    : 'Ningún vídeo de este proyecto es pesado: no hacen falta proxies.'}
+                </p>
+              )}
               <Row label="Calidad de la vista previa" hint="Con menos calidad el visor dibuja menos píxeles y va más suave en móviles y ordenadores modestos. No cambia el vídeo exportado.">
                 <Choice
                   id="previewQuality"
@@ -253,6 +293,14 @@ export default function SettingsDialog() {
                 <span className="set-inline">
                   <b className="set-size" data-size="models">{fmtBytes(sizes.models)}</b>
                   <button className="icon-btn" title="Borrar los modelos" disabled={!sizes.models} onClick={() => void Promise.all(MODELS_CACHES.map((n) => caches.delete(n))).then(measure)}>
+                    <Trash2 size={16} />
+                  </button>
+                </span>
+              </Row>
+              <Row label="Proxies" hint="Copias ligeras de los vídeos para editar con fluidez (Rendimiento → Proxies). Si las borras, se vuelven a hacer en los proyectos que las usan.">
+                <span className="set-inline">
+                  <b className="set-size" data-size="proxies">{fmtBytes(sizes.proxies ?? null)}</b>
+                  <button className="icon-btn" title="Borrar los proxies" disabled={!sizes.proxies} onClick={() => void deleteProxies().then(measure)}>
                     <Trash2 size={16} />
                   </button>
                 </span>

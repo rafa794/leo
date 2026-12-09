@@ -1,0 +1,1197 @@
+{
+ "date": "2026-12-07",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 3.8,
+ "results": [
+  {
+   "id": "retrato.open.content",
+   "value": 1577,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.open",
+   "value": 1604,
+   "unit": "ms",
+   "note": "bloqueo máx 1325 ms"
+  },
+  {
+   "id": "retrato.retouch.auto",
+   "value": 1461,
+   "unit": "ms",
+   "note": "bloqueo máx 728 ms"
+  },
+  {
+   "id": "retrato.retouch.smooth.frameAvg",
+   "value": 68,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.frameP95",
+   "value": 114.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.redrawsPerSec",
+   "value": 12.9,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.longTasks",
+   "value": 1039,
+   "unit": "ms",
+   "note": "13 tareas, máx 222 ms"
+  },
+  {
+   "id": "retrato.retouch.smooth.afterLift",
+   "value": 265,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.mem",
+   "value": 248.3,
+   "unit": "MB",
+   "note": "página; app 565 MB (gráficos 360)"
+  },
+  {
+   "id": "retrato.retouch.eyebags.frameAvg",
+   "value": 53,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.frameP95",
+   "value": 81.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.redrawsPerSec",
+   "value": 15.9,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.longTasks",
+   "value": 900,
+   "unit": "ms",
+   "note": "12 tareas, máx 212 ms"
+  },
+  {
+   "id": "retrato.retouch.eyebags.afterLift",
+   "value": 176,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.mem",
+   "value": 237.7,
+   "unit": "MB",
+   "note": "página; app 490 MB (gráficos 304)"
+  },
+  {
+   "id": "retrato.face.tab",
+   "value": 526,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.frameAvg",
+   "value": 53.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.frameP95",
+   "value": 84.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.redrawsPerSec",
+   "value": 12.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.longTasks",
+   "value": 1285,
+   "unit": "ms",
+   "note": "19 tareas, máx 229 ms"
+  },
+  {
+   "id": "retrato.face.slider.afterLift",
+   "value": 216,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.mem",
+   "value": 242.9,
+   "unit": "MB",
+   "note": "página; app 502 MB (gráficos 314)"
+  },
+  {
+   "id": "retrato.face.eyes",
+   "value": 4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.frameAvg",
+   "value": 44.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.frameP95",
+   "value": 73.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.redrawsPerSec",
+   "value": 21.6,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.longTasks",
+   "value": 289,
+   "unit": "ms",
+   "note": "4 tareas, máx 125 ms"
+  },
+  {
+   "id": "retrato.face.eyesSlider.afterLift",
+   "value": 143,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.tab",
+   "value": 21,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameAvg",
+   "value": 230.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameP95",
+   "value": 430.4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.redrawsPerSec",
+   "value": 2.7,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.longTasks",
+   "value": 1242,
+   "unit": "ms",
+   "note": "4 tareas, máx 425 ms"
+  },
+  {
+   "id": "retrato.light.slider.afterLift",
+   "value": 553,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.mem",
+   "value": 314.7,
+   "unit": "MB",
+   "note": "página; app 533 MB (gráficos 339)"
+  },
+  {
+   "id": "retrato.close",
+   "value": 22890,
+   "unit": "ms",
+   "note": "bloqueo máx 321 ms"
+  },
+  {
+   "id": "retrato.open.mem",
+   "value": 549.1,
+   "unit": "MB",
+   "note": "página; app 802 MB (gráficos 535)"
+  },
+  {
+   "id": "makeup.open.content",
+   "value": 3330,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.open",
+   "value": 7017,
+   "unit": "ms",
+   "note": "bloqueo máx 678 ms"
+  },
+  {
+   "id": "makeup.look1",
+   "value": 703,
+   "unit": "ms",
+   "note": "bloqueo máx 335 ms"
+  },
+  {
+   "id": "makeup.look2",
+   "value": 479,
+   "unit": "ms",
+   "note": "bloqueo máx 324 ms"
+  },
+  {
+   "id": "makeup.lookIntensity.frameAvg",
+   "value": 46.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lookIntensity.frameP95",
+   "value": 109.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lookIntensity.redrawsPerSec",
+   "value": 19.7,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.lookIntensity.longTasks",
+   "value": 663,
+   "unit": "ms",
+   "note": "11 tareas, máx 109 ms"
+  },
+  {
+   "id": "makeup.lookIntensity.afterLift",
+   "value": 229,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.open.content",
+   "value": 547,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.open",
+   "value": 539,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.style",
+   "value": 317,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.slider.frameAvg",
+   "value": 42.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.slider.frameP95",
+   "value": 75.5,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.slider.redrawsPerSec",
+   "value": 22.4,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.slider.longTasks",
+   "value": 331,
+   "unit": "ms",
+   "note": "5 tareas, máx 109 ms"
+  },
+  {
+   "id": "makeup.foundation.slider.afterLift",
+   "value": 134,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.foundation.slider.mem",
+   "value": 459.3,
+   "unit": "MB",
+   "note": "página; app 669 MB (gráficos 405)"
+  },
+  {
+   "id": "makeup.foundation.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.foundation.mem",
+   "value": 458.8,
+   "unit": "MB",
+   "note": "página; app 561 MB (gráficos 298)"
+  },
+  {
+   "id": "makeup.concealer.open.content",
+   "value": 363,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.concealer.open",
+   "value": 832,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.concealer.style",
+   "value": 236,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.concealer.slider.frameAvg",
+   "value": 27.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.concealer.slider.frameP95",
+   "value": 46.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.concealer.slider.redrawsPerSec",
+   "value": 35.1,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.concealer.slider.longTasks",
+   "value": 60,
+   "unit": "ms",
+   "note": "1 tareas, máx 60 ms"
+  },
+  {
+   "id": "makeup.concealer.slider.afterLift",
+   "value": 108,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.concealer.slider.mem",
+   "value": 448.1,
+   "unit": "MB",
+   "note": "página; app 633 MB (gráficos 388)"
+  },
+  {
+   "id": "makeup.concealer.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.concealer.mem",
+   "value": 447.9,
+   "unit": "MB",
+   "note": "página; app 552 MB (gráficos 307)"
+  },
+  {
+   "id": "makeup.contour.open.content",
+   "value": 299,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.contour.open",
+   "value": 296,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.contour.style",
+   "value": 217,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.contour.slider.frameAvg",
+   "value": 35.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.contour.slider.frameP95",
+   "value": 53.4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.contour.slider.redrawsPerSec",
+   "value": 27.3,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.contour.slider.longTasks",
+   "value": 85,
+   "unit": "ms",
+   "note": "1 tareas, máx 85 ms"
+  },
+  {
+   "id": "makeup.contour.slider.afterLift",
+   "value": 144,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.contour.slider.mem",
+   "value": 388.9,
+   "unit": "MB",
+   "note": "página; app 609 MB (gráficos 376)"
+  },
+  {
+   "id": "makeup.contour.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.contour.mem",
+   "value": 378.8,
+   "unit": "MB",
+   "note": "página; app 545 MB (gráficos 314)"
+  },
+  {
+   "id": "makeup.highlight.open.content",
+   "value": 834,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.highlight.open",
+   "value": 1703,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.highlight.style",
+   "value": 319,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.highlight.slider.frameAvg",
+   "value": 37.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.highlight.slider.frameP95",
+   "value": 65.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.highlight.slider.redrawsPerSec",
+   "value": 26,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.highlight.slider.longTasks",
+   "value": 126,
+   "unit": "ms",
+   "note": "2 tareas, máx 72 ms"
+  },
+  {
+   "id": "makeup.highlight.slider.afterLift",
+   "value": 131,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.highlight.slider.mem",
+   "value": 422.9,
+   "unit": "MB",
+   "note": "página; app 631 MB (gráficos 400)"
+  },
+  {
+   "id": "makeup.highlight.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.highlight.mem",
+   "value": 413.9,
+   "unit": "MB",
+   "note": "página; app 552 MB (gráficos 322)"
+  },
+  {
+   "id": "makeup.blush.open.content",
+   "value": 891,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.blush.open",
+   "value": 1050,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.blush.style",
+   "value": 455,
+   "unit": "ms",
+   "note": "bloqueo máx 310 ms"
+  },
+  {
+   "id": "makeup.blush.slider.frameAvg",
+   "value": 50.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.blush.slider.frameP95",
+   "value": 85,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.blush.slider.redrawsPerSec",
+   "value": 18.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.blush.slider.longTasks",
+   "value": 659,
+   "unit": "ms",
+   "note": "9 tareas, máx 155 ms"
+  },
+  {
+   "id": "makeup.blush.slider.afterLift",
+   "value": 210,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.blush.slider.mem",
+   "value": 427.3,
+   "unit": "MB",
+   "note": "página; app 650 MB (gráficos 421)"
+  },
+  {
+   "id": "makeup.blush.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.blush.mem",
+   "value": 418.1,
+   "unit": "MB",
+   "note": "página; app 493 MB (gráficos 266)"
+  },
+  {
+   "id": "makeup.shadow.open.content",
+   "value": 700,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shadow.open",
+   "value": 690,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shadow.style",
+   "value": 457,
+   "unit": "ms",
+   "note": "bloqueo máx 304 ms"
+  },
+  {
+   "id": "makeup.shadow.slider.frameAvg",
+   "value": 46.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shadow.slider.frameP95",
+   "value": 106.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shadow.slider.redrawsPerSec",
+   "value": 20.8,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.shadow.slider.longTasks",
+   "value": 136,
+   "unit": "ms",
+   "note": "2 tareas, máx 85 ms"
+  },
+  {
+   "id": "makeup.shadow.slider.afterLift",
+   "value": 137,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shadow.slider.mem",
+   "value": 424.3,
+   "unit": "MB",
+   "note": "página; app 575 MB (gráficos 348)"
+  },
+  {
+   "id": "makeup.shadow.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.shadow.mem",
+   "value": 415.2,
+   "unit": "MB",
+   "note": "página; app 487 MB (gráficos 261)"
+  },
+  {
+   "id": "makeup.liner.open.content",
+   "value": 806,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.liner.open",
+   "value": 1212,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.liner.style",
+   "value": 998,
+   "unit": "ms",
+   "note": "bloqueo máx 242 ms"
+  },
+  {
+   "id": "makeup.liner.slider.frameAvg",
+   "value": 44.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.liner.slider.frameP95",
+   "value": 76.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.liner.slider.redrawsPerSec",
+   "value": 21.4,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.liner.slider.longTasks",
+   "value": 268,
+   "unit": "ms",
+   "note": "4 tareas, máx 79 ms"
+  },
+  {
+   "id": "makeup.liner.slider.afterLift",
+   "value": 133,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.liner.slider.mem",
+   "value": 428.6,
+   "unit": "MB",
+   "note": "página; app 574 MB (gráficos 349)"
+  },
+  {
+   "id": "makeup.liner.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.liner.mem",
+   "value": 420.2,
+   "unit": "MB",
+   "note": "página; app 492 MB (gráficos 268)"
+  },
+  {
+   "id": "makeup.lashes.open.content",
+   "value": 892,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lashes.open",
+   "value": 1463,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lashes.style",
+   "value": 983,
+   "unit": "ms",
+   "note": "bloqueo máx 242 ms"
+  },
+  {
+   "id": "makeup.lashes.slider.frameAvg",
+   "value": 39.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lashes.slider.frameP95",
+   "value": 83.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lashes.slider.redrawsPerSec",
+   "value": 24.3,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.lashes.slider.longTasks",
+   "value": 304,
+   "unit": "ms",
+   "note": "4 tareas, máx 101 ms"
+  },
+  {
+   "id": "makeup.lashes.slider.afterLift",
+   "value": 126,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lashes.slider.mem",
+   "value": 425.7,
+   "unit": "MB",
+   "note": "página; app 568 MB (gráficos 341)"
+  },
+  {
+   "id": "makeup.lashes.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.lashes.mem",
+   "value": 419.8,
+   "unit": "MB",
+   "note": "página; app 501 MB (gráficos 275)"
+  },
+  {
+   "id": "makeup.lips.open.content",
+   "value": 779,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lips.open",
+   "value": 1352,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lips.style",
+   "value": 958,
+   "unit": "ms",
+   "note": "bloqueo máx 730 ms"
+  },
+  {
+   "id": "makeup.lips.slider.frameAvg",
+   "value": 30.5,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lips.slider.frameP95",
+   "value": 60.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lips.slider.redrawsPerSec",
+   "value": 29,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.lips.slider.longTasks",
+   "value": 125,
+   "unit": "ms",
+   "note": "2 tareas, máx 68 ms"
+  },
+  {
+   "id": "makeup.lips.slider.afterLift",
+   "value": 128,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lips.slider.mem",
+   "value": 399.7,
+   "unit": "MB",
+   "note": "página; app 486 MB (gráficos 262)"
+  },
+  {
+   "id": "makeup.lips.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.lips.mem",
+   "value": 394.5,
+   "unit": "MB",
+   "note": "página; app 485 MB (gráficos 262)"
+  },
+  {
+   "id": "makeup.lipLiner.open.content",
+   "value": 311,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lipLiner.open",
+   "value": 303,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lipLiner.style",
+   "value": 279,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lipLiner.slider.frameAvg",
+   "value": 25.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lipLiner.slider.frameP95",
+   "value": 38.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lipLiner.slider.redrawsPerSec",
+   "value": 29.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.lipLiner.slider.longTasks",
+   "value": 52,
+   "unit": "ms",
+   "note": "1 tareas, máx 52 ms"
+  },
+  {
+   "id": "makeup.lipLiner.slider.afterLift",
+   "value": 133,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lipLiner.slider.mem",
+   "value": 399.4,
+   "unit": "MB",
+   "note": "página; app 577 MB (gráficos 351)"
+  },
+  {
+   "id": "makeup.lipLiner.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.lenses.open.content",
+   "value": 190,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lenses.open",
+   "value": 188,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lenses.style",
+   "value": 198,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lenses.slider.frameAvg",
+   "value": 39.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lenses.slider.frameP95",
+   "value": 77.5,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lenses.slider.redrawsPerSec",
+   "value": 24.9,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.lenses.slider.longTasks",
+   "value": 59,
+   "unit": "ms",
+   "note": "1 tareas, máx 59 ms"
+  },
+  {
+   "id": "makeup.lenses.slider.afterLift",
+   "value": 118,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.lenses.slider.mem",
+   "value": 358.2,
+   "unit": "MB",
+   "note": "página; app 499 MB (gráficos 271)"
+  },
+  {
+   "id": "makeup.lenses.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.lenses.mem",
+   "value": 358.2,
+   "unit": "MB",
+   "note": "página; app 498 MB (gráficos 271)"
+  },
+  {
+   "id": "makeup.shimmer.open.content",
+   "value": 239,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shimmer.open",
+   "value": 228,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shimmer.style",
+   "value": 177,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shimmer.slider.frameAvg",
+   "value": 43.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shimmer.slider.frameP95",
+   "value": 77.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shimmer.slider.redrawsPerSec",
+   "value": 21.9,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.shimmer.slider.longTasks",
+   "value": 479,
+   "unit": "ms",
+   "note": "8 tareas, máx 76 ms"
+  },
+  {
+   "id": "makeup.shimmer.slider.afterLift",
+   "value": 141,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.shimmer.slider.mem",
+   "value": 398.9,
+   "unit": "MB",
+   "note": "página; app 567 MB (gráficos 347)"
+  },
+  {
+   "id": "makeup.shimmer.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.shimmer.mem",
+   "value": 388.7,
+   "unit": "MB",
+   "note": "página; app 498 MB (gráficos 278)"
+  },
+  {
+   "id": "makeup.browMakeup.open.content",
+   "value": 4492,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.open",
+   "value": 11094,
+   "unit": "ms",
+   "note": "bloqueo máx 2232 ms"
+  },
+  {
+   "id": "makeup.browMakeup.style",
+   "value": 2483,
+   "unit": "ms",
+   "note": "bloqueo máx 1644 ms"
+  },
+  {
+   "id": "makeup.browMakeup.slider.frameAvg",
+   "value": 413.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.frameP95",
+   "value": 837.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.redrawsPerSec",
+   "value": 0.9,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.longTasks",
+   "value": 2141,
+   "unit": "ms",
+   "note": "3 tareas, máx 829 ms"
+  },
+  {
+   "id": "makeup.browMakeup.slider.afterLift",
+   "value": 2140,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.browMakeup.slider.mem",
+   "value": 454.6,
+   "unit": "MB",
+   "note": "página; app 697 MB (gráficos 477)"
+  },
+  {
+   "id": "makeup.browMakeup.colour",
+   "value": null,
+   "unit": "",
+   "note": "no medido: no encontrado"
+  },
+  {
+   "id": "makeup.studio.open.content",
+   "value": 34,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.studio.open",
+   "value": 6129,
+   "unit": "ms",
+   "note": "bloqueo máx 2210 ms"
+  },
+  {
+   "id": "makeup.studio.stroke.frameAvg",
+   "value": 12.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.studio.stroke.frameP95",
+   "value": 41.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.studio.stroke.redrawsPerSec",
+   "value": 18.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "makeup.studio.stroke.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.studio.stroke.afterLift",
+   "value": 3307,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "makeup.studio.close",
+   "value": 3243,
+   "unit": "ms",
+   "note": "bloqueo máx 2143 ms"
+  },
+  {
+   "id": "makeup.studio.open.mem",
+   "value": 885.7,
+   "unit": "MB",
+   "note": "página; app 753 MB (gráficos 531)"
+  },
+  {
+   "id": "makeup.open",
+   "value": null,
+   "unit": "",
+   "note": "no medido: Leo se cerró (¿falta de memoria?)"
+  },
+  {
+   "id": "photo",
+   "value": null,
+   "unit": "",
+   "note": "no medido: Leo se cerró (¿falta de memoria?)"
+  }
+ ]
+}

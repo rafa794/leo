@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Ban, Brush, Eraser, Paintbrush, PenTool, Trash2, Undo2 } from 'lucide-react';
-import EyeArtStudio, { type ArtTool } from './EyeArtStudio';
+import GiftBow from './GiftBow';
+import { Ban, Brush, Eraser, GraduationCap, Hand, PenTool, Trash2, Undo2 } from 'lucide-react';
+import { PadCanvas, type FacePad } from './FaceStudio';
+import type { StudioTool } from '../lib/faceArt';
 import CustomColours from './ColourPicker';
 import {
   PRODUCT_STYLES,
@@ -14,7 +16,7 @@ import {
   lookParams,
   shadowBands,
   templateEye,
-  type EyeGeo,
+  type BrowStyle,
   type LashStyle,
   type LipLinerStyle,
   type LinerStyle,
@@ -28,29 +30,14 @@ import { colorName } from '../lib/colorNames';
 
 /** The products of the «Maquillaje» section, in the order makeup is put on. */
 export type MakeupItem =
-  | 'look' | 'foundation' | 'concealer' | 'contour' | 'highlight' | 'blush' | 'shadow' | 'liner' | 'eyeArt' | 'lashes'
-  | 'lips' | 'lipLiner' | 'lipArt' | 'lenses' | 'shimmer' | 'brows' | 'paint';
+  | 'look' | 'faceArt' | 'foundation' | 'concealer' | 'contour' | 'highlight' | 'blush' | 'shadow' | 'liner' | 'lashes'
+  | 'lips' | 'lipLiner' | 'lenses' | 'shimmer' | 'browMakeup' | 'brows' | 'paint';
 
-/** The photo's own eye / mouth, zoomed, to draw on (made by the dialog): the picture and crop px → stroke space. */
-export interface DrawPad {
-  url: string;
-  w: number;
-  h: number;
-  toSpace: (x: number, y: number) => [number, number];
-  /** which eye it shows (strokes for «only this eye») */
-  side?: 'right' | 'left';
-  /** that eye's geometry in pad pixels (the guides are drawn with it) */
-  geo?: EyeGeo;
-  /** the other eye, live (the mirror of what you draw) */
-  otherUrl?: string;
-  /** draw on the other eye instead */
-  swap?: () => void;
-  /** a liner colour as the photo shows it (lit like the face: the live stroke = the photo's) */
-  colour?: (hex: string) => string;
-  /** «Nitidez IA»: the eye enlarged by the AI upscaler (off by default) */
-  sharp?: boolean;
-  setSharp?: (on: boolean) => void;
-}
+/** The studio tool each product is painted with by hand («A mano» on its page). */
+export const ITEM_TOOL: Partial<Record<MakeupItem, StudioTool>> = {
+  foundation: 'sponge', concealer: 'sponge', contour: 'angled', highlight: 'fan', blush: 'blush', shadow: 'shadow', liner: 'liquid',
+  browMakeup: 'browPencil', lips: 'lipstick', lipLiner: 'lipLiner',
+};
 
 export interface Brush {
   color: string;
@@ -87,6 +74,11 @@ const LIP_LINER = ['', '#111111', '#2a1a1f', '#8b4a3c', '#6b2f2a', '#a0522d', '#
 export const LIP_LINER_STYLES: [LipLinerStyle, string][] = [['defined', 'Perfilado'], ['overline', 'Por fuera'], ['ombre', 'Degradado'], ['korean', 'Coreano'], ['soft', 'Difuminado']];
 export const LENS = ['#4f86c6', '#6fa8dc', '#3d8b6d', '#7fb069', '#8a6a4a', '#b08850', '#9b7fc8', '#9aa5b1', '#c25b5b'];
 const SHIMMER = ['#fff4d6', '#ffd27a', '#e5e7eb', '#ffd1e8', '#e9d5ff', '#bfdbfe'];
+// brows: blonde, light / dark brown, black, grey, taupe, auburn
+export const BROW = ['#b8925a', '#8a6240', '#4a3020', '#1c1714', '#8a8580', '#6b5a4c', '#7a3b22'];
+export const BROW_STYLES: [BrowStyle, string][] = [
+  ['natural', 'Natural'], ['arched', 'Arqueada'], ['straight', 'Recta'], ['thick', 'Gruesa'], ['thin', 'Fina'], ['laminated', 'Laminada'], ['soft', 'Degradada'], ['defined', 'Definida'],
+];
 const PAINT = ['#c25563', '#9f1239', '#e8767c', '#f472b6', '#8b5e83', '#7a4a3a', '#d4af37', '#6d28d9', '#1e3a8a', '#0f766e', '#141414', '#ffffff'];
 
 export const SHADOW_STYLES: [ShadowStyle, string][] = [['lid', 'Párpado'], ['gradient', 'Degradado'], ['smoky', 'Ahumado'], ['outer', 'Esquina'], ['wash', 'Suave']];
@@ -96,14 +88,30 @@ export const LINER_STYLES: [LinerStyle, string][] = [
 ];
 export const LASH_STYLES: [LashStyle, string][] = [['natural', 'Natural'], ['volume', 'Volumen'], ['long', 'Largas'], ['false', 'Postizas'], ['doll', 'Muñeca'], ['lower', 'Inferiores']];
 const FINISHES: [LipFinish, string][] = [['matte', 'Mate'], ['satin', 'Satinado'], ['gloss', 'Brillo']];
-const ART_WIDTHS = [0.012, 0.025, 0.045];
+const CONCEALER = ['#f6e2d3', '#f1d5bf', '#ead0b8', '#e2bf9f', '#d8ad88', '#c99a72', '#ffe9d6', '#fbe3c3'];
+/** The full-face studio's colours per tool (the sponge gets her own skin tone first). */
+export const STUDIO_PALETTES: Record<StudioTool, string[]> = {
+  sponge: [...FOUNDATION.filter(Boolean), ...CONCEALER], blush: BLUSH, angled: CONTOUR, fan: HIGHLIGHT, shadow: SHADOW,
+  browPencil: BROW, browPomade: BROW, finger: [], remover: [], liquid: LINER, kohl: LINER, gelLiner: LINER,
+  lipstick: LIPS, lipBrush: LIPS, lipLiner: [...LIP_LINER.filter(Boolean), ...LIPS], gloss: ['#ffd9e0', '#f4a6c0', '#e8949a', '#ffffff', ...LIPS],
+  // art tools: a list of colours = several mixed (splatter, gems) or a gradient along the stroke (paint)
+  splatter: [
+    '#ff2d95,#ffe600,#1fb6ff,#2ee86b,#ff9f1c,#ffffff', '#ff4fa3,#ffd400,#3ad1ff', '#ff4fa3,#b04dff,#3ad1ff', '#d1122f,#8f0b22,#ff3b3b',
+    '#ffffff,#d9e6ff,#c7b8ff', '#ffd27a,#ffb000,#fff1c2', '#b8601e,#9a4a18,#c8783a', '#ff2d95', '#1fb6ff', '#2ee86b', '#ffe600', '#111111',
+  ],
+  paint: [
+    '#ff2d95,#ff9f1c,#ffe600,#2ee86b,#1fb6ff,#8a5cff', '#ffb000,#ff5e3a,#d6246e,#7a2cbf', '#ff2bd6,#8a5cff,#00e5ff', '#1f6bff,#7fd4ff',
+    '#2ee86b,#00e5ff', '#111111', '#ffffff', '#ff2bd6', '#00e5ff', '#ffe600', '#ff3b3b', '#8a5cff', '#2ee86b', '#4a2a1e',
+  ],
+  gems: ['#ffffff', '#e8f4ff,#bfe3ff,#ffffff', '#ffd27a,#fff1c2', '#ffd9a0,#ffffff', '#ffb3d9', '#c7b8ff', '#7fd4ff', '#ff3b5c', '#2ee86b', '#ffffff,#ffe9a8,#cfe8ff'],
+};
 
 /** Amount a product gets when a colour / style is picked while it is still at 0. */
 const START: Partial<Record<MakeupItem, number>> = {
-  foundation: 0.5, contour: 0.5, highlight: 0.5, blush: 0.4, shadow: 0.6, liner: 0.9, lashes: 0.8, lips: 0.6, lenses: 0.6, shimmer: 0.5,
+  foundation: 0.5, contour: 0.5, highlight: 0.5, blush: 0.4, shadow: 0.6, liner: 0.9, lashes: 0.8, lips: 0.6, lenses: 0.6, shimmer: 0.5, browMakeup: 0.7,
 };
 
-type ColourKey = 'lipLinerColor' | 'foundationColor' | 'contourColor' | 'highlightColor' | 'blushColor' | 'shadowColor' | 'linerColor' | 'lashColor' | 'lipsColor' | 'lensColor' | 'shimmerColor';
+type ColourKey = 'browColor' | 'lipLinerColor' | 'foundationColor' | 'contourColor' | 'highlightColor' | 'blushColor' | 'shadowColor' | 'linerColor' | 'lashColor' | 'lipsColor' | 'lensColor' | 'shimmerColor';
 const COLOURS: Partial<Record<MakeupItem, [ColourKey, string[], string]>> = {
   foundation: ['foundationColor', FOUNDATION, ''],
   contour: ['contourColor', CONTOUR, CONTOUR[0]],
@@ -116,6 +124,7 @@ const COLOURS: Partial<Record<MakeupItem, [ColourKey, string[], string]>> = {
   lipLiner: ['lipLinerColor', LIP_LINER, ''],
   lenses: ['lensColor', LENS, LENS[0]],
   shimmer: ['shimmerColor', SHIMMER, SHIMMER[0]],
+  browMakeup: ['browColor', ['', ...BROW], ''], // '' = her own brow colour
 };
 
 /** A colour 40 % darker (the lip liner that follows the lipstick). */
@@ -191,64 +200,24 @@ function StyleTile({ make, label, active, onClick, thumb }: { make: MakeupParams
   );
 }
 
-/** «Dibujar delineado»: draw on the template eye; Leo puts the same lines on both eyes of the photo. */
-function EyeArtPad({ p, change, color, width }: { p: RetouchParams; change: Change; color: string; width: number }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const drawing = useRef(false);
-  const strokes = p.eyeArtStrokes ?? [];
-  useEffect(() => {
-    const c = ref.current!;
-    const W = (c.width = 560), H = (c.height = 300);
-    const ctx = c.getContext('2d')!;
-    const g = templateEye(W, H);
-    drawTemplateEye(ctx, g, W, H, { lashes: !p.lashes });
-    drawEyeVectors(ctx, g, { eyeArt: 1, eyeArtStrokes: strokes, lashes: p.lashes ? 0.6 : 0, lashStyle: p.lashStyle });
-  }, [strokes, p.lashes, p.lashStyle]);
-  const at = (e: React.PointerEvent) => {
-    const c = ref.current!, r = c.getBoundingClientRect();
-    const g = templateEye(c.width, c.height);
-    return g.toEye(((e.clientX - r.left) / r.width) * c.width, ((e.clientY - r.top) / r.height) * c.height);
-  };
-  return (
-    <canvas
-      ref={ref}
-      className="mk-pad"
-      data-testid="eye-art-pad"
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        drawing.current = true;
-        const [u, y] = at(e);
-        change((o) => ({ ...o, eyeArt: o.eyeArt || 1, eyeArtStrokes: [...(o.eyeArtStrokes ?? []), { c: color, w: width, pts: [u, y] }] }));
-      }}
-      onPointerMove={(e) => {
-        if (!drawing.current) return;
-        const [u, y] = at(e);
-        change((o) => {
-          const all = [...(o.eyeArtStrokes ?? [])];
-          const last = all[all.length - 1];
-          if (!last) return o;
-          const n = last.pts.length;
-          if (Math.hypot(u - last.pts[n - 2], y - last.pts[n - 1]) < 0.006) return o;
-          all[all.length - 1] = { ...last, pts: [...last.pts, u, y] };
-          return { ...o, eyeArtStrokes: all };
-        }, false);
-      }}
-      onPointerUp={() => (drawing.current = false)}
-      onPointerCancel={() => (drawing.current = false)}
-    />
-  );
-}
-
 type Props = Parameters<typeof MakeupCustom>[0];
 /** Products with ready-made styles get «Estilos | Personalizar» (their own tab each, «Estilos» first). */
 export function MakeupOptions(props: Props) {
   const { item, p, change, eyeThumbs = {} } = props;
   const [tabs, setTabs] = useState<Partial<Record<MakeupItem, 'styles' | 'custom'>>>({});
   const set = PRODUCT_STYLES[item];
-  if (!set) return <MakeupCustom {...props} />;
+  // the by-hand way of every product: the full-face studio with its tool in hand
+  const tool = ITEM_TOOL[item];
+  const byHand = tool && props.pad && props.openStudio && (
+    <button className="mk-byhand" data-testid="mk-byhand" onClick={() => props.openStudio!(tool)} title="Abre su cara en grande con esta herramienta">
+      <Hand size={15} /> Pintar a mano
+    <GiftBow id="byhand" /></button>
+  );
+  if (!set) return <>{byHand}<MakeupCustom {...props} /></>;
   const tab = tabs[item] ?? 'styles';
   return (
     <>
+      {byHand}
       <div className="mk-seg">
         <button className={tab === 'styles' ? 'active' : ''} onClick={() => setTabs({ ...tabs, [item]: 'styles' })}>
           Estilos
@@ -293,7 +262,7 @@ export function MakeupOptions(props: Props) {
 }
 
 function MakeupCustom({
-  item, p, change, brush, setBrush, look, setLook, lookAmt, lookThumbs = {}, eyeThumbs = {}, pad,
+  item, p, change, brush, setBrush, look, setLook, lookAmt, lookThumbs = {}, eyeThumbs = {}, pad, openStudio,
 }: {
   item: MakeupItem;
   p: RetouchParams;
@@ -301,27 +270,33 @@ function MakeupCustom({
   brush: Brush;
   setBrush: (b: Brush) => void;
   look: string | null;
-  setLook: (id: string) => void;
+  setLook: (id: string | null) => void;
   lookAmt: number;
   /** each look drawn on the photo's face (data URLs), when ready */
   lookThumbs?: Record<string, string>;
   /** the photo's own eye with each style / lens colour (`liner:cat`, `lashes:volume`, `shadow:lid`, `lens:#hex`) */
   eyeThumbs?: Record<string, string>;
-  /** «Dibujar delineado» / «Dibujar labios»: her eye / mouth to draw on */
-  pad?: DrawPad | null;
+  /** «Maquillar a mano»: her face, to open the full-face studio on */
+  pad?: FacePad | null;
+  /** opens the full-face studio (with a tool, or on the tutorial picker) */
+  openStudio?: (tool?: StudioTool, tutorial?: boolean) => void;
 }) {
-  const [tool, setTool] = useState<ArtTool>({ kind: 'liquid', color: '#141414', width: 0.025, bothEyes: true, steady: 0.15, guide: null });
-  const [studio, setStudio] = useState(false);
-  const [lipTool, setLipTool] = useState<ArtTool>({ kind: 'lipstick', color: '#be123c', width: 0.06, bothEyes: true, steady: 0.15, guide: null });
   const [lookCat, setLookCat] = useState<LookCategory | 'all'>('all');
   const [lipFam, setLipFam] = useState<string>('all');
-  const [artColor, setArtColor] = useState(LINER[0]);
-  const [artWidth, setArtWidth] = useState(1);
   const start = (o: RetouchParams) => {
     const k = item as keyof RetouchParams;
     const v = START[item];
     return v && !(o[k] as number) ? { ...o, [k]: v } : o;
   };
+  // «Ninguno»: the product off (its amount to 0), first in every list of styles
+  const none = (key: keyof RetouchParams, cls = 'mk-tile') => (
+    <button className={`${cls} ${!(Number(p[key]) > 0) ? 'active' : ''}`} title="Sin maquillaje aquí" onClick={() => change((o) => ({ ...o, [key]: 0 }))}>
+      <span className="mk-tile-ph mk-tile-none">
+        <Ban size={22} />
+      </span>
+      <span>Ninguno</span>
+    </button>
+  );
   const base = COLOURS[item];
   // lips: only the picked family (all of them by default)
   const colours: typeof base =
@@ -330,7 +305,7 @@ function MakeupCustom({
   const swatches = colours && (
     <>
     <div className="mk-label mk-colour-name">
-      <span>Color</span> <b>{curColour ? colorName(curColour) : item === 'lipLiner' ? 'Tono del labial' : 'Tu tono'}</b>
+      <span>Color</span> <b>{curColour ? colorName(curColour) : item === 'lipLiner' ? 'Tono del labial' : item === 'browMakeup' ? 'Su color de cejas' : 'Tu tono'}</b>
     </div>
     <div className="retouch-colors" data-testid="mk-colors">
       {/* nothing at all: the product off (its amount back to 0) */}
@@ -351,7 +326,7 @@ function MakeupCustom({
             key={c || 'auto'}
             className={`mk-swatch ${cur === c && (p[item as keyof RetouchParams] as number) > 0 ? 'active' : ''}`}
             data-color={c || 'auto'}
-            title={c ? colorName(c) : item === 'lipLiner' ? 'El tono del labial, más intenso' : 'Tu tono (iguala la piel)'}
+            title={c ? colorName(c) : item === 'lipLiner' ? 'El tono del labial, más intenso' : item === 'browMakeup' ? 'Su propio color de cejas' : 'Tu tono (iguala la piel)'}
             onClick={() => change((o) => start({ ...o, [colours[0]]: c }))}
           >
             <ProductSwatch item={item} color={c} thumb={eyeThumbs[`lens:${c}`]} finish={p.lipFinish} auto={item === 'lipLiner' ? darker(p.lipsColor ?? '#c25563') : undefined} />
@@ -391,6 +366,12 @@ function MakeupCustom({
             ))}
           </div>
           <div className="mk-looks" data-testid="mk-looks">
+            <button className={`mk-look ${!look ? 'active' : ''}`} title="Sin look" onClick={() => setLook(null)}>
+              <i className="mk-tile-none">
+                <Ban size={22} />
+              </i>
+              <span>Ninguno</span>
+            </button>
             {MAKEUP_LOOKS.filter((l) => lookCat === 'all' || l.cat === lookCat).map((l) => (
               <button key={l.id} className={`mk-look ${look === l.id ? 'active' : ''}`} data-look={l.id} onClick={() => setLook(l.id)}>
                 {lookThumbs[l.id] ? <img src={lookThumbs[l.id]} alt="" draggable={false} /> : <i style={{ background: l.dot }} />}
@@ -405,8 +386,9 @@ function MakeupCustom({
       return (
         <>
           <div className="mk-tiles">
+            {none('shadow')}
             {SHADOW_STYLES.map(([id, label]) => (
-              <StyleTile key={id} thumb={eyeThumbs[`shadow:${id}`]} make={{ shadowOnly: id }} label={label} active={(p.shadowStyle ?? 'lid') === id} onClick={() => change((o) => start({ ...o, shadowStyle: id }))} />
+              <StyleTile key={id} thumb={eyeThumbs[`shadow:${id}`]} make={{ shadowOnly: id }} label={label} active={Number(p.shadow) > 0 && (p.shadowStyle ?? 'lid') === id} onClick={() => change((o) => start({ ...o, shadowStyle: id }))} />
             ))}
           </div>
           {swatches}
@@ -416,8 +398,9 @@ function MakeupCustom({
       return (
         <>
           <div className="mk-tiles" data-testid="mk-liner-styles">
+            {none('liner')}
             {LINER_STYLES.map(([id, label]) => (
-              <StyleTile key={id} thumb={eyeThumbs[`liner:${id}`]} make={{ liner: 1, linerStyle: id }} label={label} active={(p.linerStyle ?? 'classic') === id} onClick={() => change((o) => start({ ...o, linerStyle: id }))} />
+              <StyleTile key={id} thumb={eyeThumbs[`liner:${id}`]} make={{ liner: 1, linerStyle: id }} label={label} active={Number(p.liner) > 0 && (p.linerStyle ?? 'classic') === id} onClick={() => change((o) => start({ ...o, linerStyle: id }))} />
             ))}
           </div>
           {swatches}
@@ -427,8 +410,9 @@ function MakeupCustom({
       return (
         <>
           <div className="mk-tiles">
+            {none('lashes')}
             {LASH_STYLES.map(([id, label]) => (
-              <StyleTile key={id} thumb={eyeThumbs[`lashes:${id}`]} make={{ lashes: 1, lashStyle: id }} label={label} active={(p.lashStyle ?? 'natural') === id} onClick={() => change((o) => start({ ...o, lashStyle: id }))} />
+              <StyleTile key={id} thumb={eyeThumbs[`lashes:${id}`]} make={{ lashes: 1, lashStyle: id }} label={label} active={Number(p.lashes) > 0 && (p.lashStyle ?? 'natural') === id} onClick={() => change((o) => start({ ...o, lashStyle: id }))} />
             ))}
           </div>
           {swatches}
@@ -438,8 +422,9 @@ function MakeupCustom({
       return (
         <>
           <div className="mk-tiles" data-testid="mk-lipliner-styles">
+            {none('lipLiner')}
             {LIP_LINER_STYLES.map(([id, label]) => (
-              <button key={id} className={`mk-tile ${(p.lipLinerStyle ?? 'defined') === id ? 'active' : ''}`} onClick={() => change((o) => ({ ...o, lipLinerStyle: id, lipLiner: o.lipLiner || 0.7 }))} title={label}>
+              <button key={id} className={`mk-tile ${Number(p.lipLiner) > 0 && (p.lipLinerStyle ?? 'defined') === id ? 'active' : ''}`} onClick={() => change((o) => ({ ...o, lipLinerStyle: id, lipLiner: o.lipLiner || 0.7 }))} title={label}>
                 {eyeThumbs[`lipline:${id}`] ? <img src={eyeThumbs[`lipline:${id}`]} alt="" draggable={false} /> : <span className="mk-tile-ph" />}
                 <span>{label}</span>
               </button>
@@ -494,62 +479,63 @@ function MakeupCustom({
           {swatches}
           </>
       );
-    case 'eyeArt':
+    case 'faceArt': {
+      const n = (p.faceArtStrokes?.length ?? 0) + (p.eyeArtStrokes?.length ?? 0) + (p.lipArtStrokes?.length ?? 0);
       return (
         <div className="mk-art">
           {pad ? (
             <>
-              <span className="mk-hint">{tool.bothEyes ? 'Toca su ojo para dibujar en grande: Leo pone lo mismo en el otro, como en un espejo.' : 'Toca su ojo para dibujar en grande: solo en este ojo.'}</span>
-              <button className="mk-pad mk-photo-pad mk-pad-open" data-testid="photo-pad" style={{ aspectRatio: `${pad.w} / ${pad.h}` }} onClick={() => setStudio(true)} title="Dibujar en grande">
-                {pad.url && <img src={pad.url} alt="" draggable={false} />}
-                <span className="mk-pad-cta">
-                  <PenTool size={15} /> Dibujar
-                </span>
-              </button>
-              {studio && <EyeArtStudio pad={pad} p={p} change={change} tool={tool} setTool={setTool} colors={LINER} guides={LINER_STYLES} onClose={() => setStudio(false)} />}
-            </>
-          ) : (
-            <>
-              <span className="mk-hint">Dibuja sobre el ojo: Leo pone las mismas líneas en los dos ojos de la foto.</span>
-              <EyeArtPad p={p} change={change} color={tool.color} width={tool.width} />
-            </>
-          )}
-          <div className="mk-chips">
-            <button title="Quitar el último trazo" disabled={!p.eyeArtStrokes?.length} onClick={() => change((o) => ({ ...o, eyeArtStrokes: (o.eyeArtStrokes ?? []).slice(0, -1) }))}>
-              <Undo2 size={15} />
-            </button>
-            <button title="Borrar el dibujo" disabled={!p.eyeArtStrokes?.length} onClick={() => change((o) => ({ ...o, eyeArtStrokes: [] }))}>
-              <Trash2 size={15} />
-            </button>
-          </div>
-        </div>
-      );
-    case 'lipArt':
-      return (
-        <div className="mk-art">
-          {pad ? (
-            <>
-              <span className="mk-hint">Toca su boca para pintarla en grande: pintalabios, gloss, perfilador…</span>
-              <button className="mk-pad mk-photo-pad mk-pad-open" data-testid="photo-pad" style={{ aspectRatio: `${pad.w} / ${pad.h}` }} onClick={() => setStudio(true)} title="Pintar en grande">
-                {pad.url && <img src={pad.url} alt="" draggable={false} />}
-                <span className="mk-pad-cta">
-                  <Paintbrush size={15} /> Pintar
-                </span>
-              </button>
-              {studio && <EyeArtStudio lips pad={pad} p={p} change={change} tool={lipTool} setTool={setLipTool} colors={[...LIP_LINER.filter(Boolean), ...LIPS]} guides={[]} onClose={() => setStudio(false)} />}
+              <div className="mk-art-open">
+                <button className="mk-byhand-open" data-testid="photo-pad" onClick={() => openStudio?.()} title="Su cara en grande: esponja, brochas, delineador, cejas, labios…">
+                  <Brush size={16} /> Maquillar a mano
+                <GiftBow id="byhand" /></button>
+                <button className="mk-tut-open" data-testid="fs-tutorial" onClick={() => openStudio?.(undefined, true)} title="Escoge un look y te guiamos paso a paso sobre su cara">
+                  <GraduationCap size={16} /> Tutorial
+                </button>
+              </div>
             </>
           ) : (
             <p className="hint">Hace falta una cara en la foto.</p>
           )}
           <div className="mk-chips">
-            <button title="Quitar el último trazo" disabled={!p.lipArtStrokes?.length} onClick={() => change((o) => ({ ...o, lipArtStrokes: (o.lipArtStrokes ?? []).slice(0, -1) }))}>
+            <button title="Quitar el último trazo" disabled={!p.faceArtStrokes?.length} onClick={() => change((o) => ({ ...o, faceArtStrokes: (o.faceArtStrokes ?? []).slice(0, -1) }))}>
               <Undo2 size={15} />
             </button>
-            <button title="Borrar el dibujo" disabled={!p.lipArtStrokes?.length} onClick={() => change((o) => ({ ...o, lipArtStrokes: [] }))}>
+            <button title="Quitar todo lo pintado a mano" disabled={!n} onClick={() => change((o) => ({ ...o, faceArtStrokes: [], eyeArtStrokes: [], lipArtStrokes: [] }))}>
               <Trash2 size={15} />
             </button>
           </div>
         </div>
+      );
+    }
+    case 'browMakeup':
+      return (
+        <>
+          <div className="mk-label">Forma</div>
+          <div className="mk-chips" data-testid="mk-brow-styles">
+            {BROW_STYLES.map(([id, label]) => (
+              <button key={id} className={(p.browStyle ?? 'natural') === id && (p.browMakeup ?? 0) > 0 ? 'active' : ''} onClick={() => change((o) => start({ ...o, browStyle: id }))}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {swatches}
+          {!p.browColor && (
+            <label className="mk-spread">
+              <span>Tono</span>
+              <small>Más oscura</small>
+              <Range
+                min={-100}
+                max={100}
+                value={Math.round((p.browTone ?? 0) * 100)}
+                onPointerDown={() => change((o) => o)}
+                onChange={(e) => change((o) => start({ ...o, browTone: Number(e.target.value) / 100 }), false)}
+                onDoubleClick={() => change((o) => ({ ...o, browTone: 0 }))}
+              />
+              <small>Más clara</small>
+            </label>
+          )}
+        </>
       );
     case 'paint':
       return (

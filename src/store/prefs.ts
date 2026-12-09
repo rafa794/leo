@@ -19,8 +19,14 @@ export interface Prefs {
   exportSound: boolean;
   /** magnets on the timeline (playhead, clip edges) */
   magnet: boolean;
+  /** phone: separated audio moves / gets deleted with its video (off = free, like CapCut's default) */
+  audioLink: boolean;
+  /** phone: texts, stickers, effects and overlays move / get deleted with the main-track clip under them */
+  attachToMain: boolean;
   /** a tiny vibration when something snaps (phones) */
   vibrate: boolean;
+  /** the gift bows on tools other editors charge for */
+  giftBows: boolean;
   /** let the export use the graphics chip's video encoder (faster); off = software only */
   hwEncode: boolean;
   /** preview sharpness: high = one pixel per screen pixel; medium / low draw fewer pixels (smoother on modest phones) */
@@ -29,6 +35,13 @@ export interface Prefs {
   theme: string;
   /** "Nitidez al ampliar": pictures shown bigger than their own pixels are enlarged with FSR 1 (lib/upscale.ts) */
   sharpZoom: boolean;
+  /** order of the media bin (lib/mediaSort.ts) */
+  mediaSort: 'import' | 'name' | 'recorded' | 'modified' | 'duration' | 'size' | 'kind';
+  mediaSortDesc: boolean;
+  /** «Quitar silencios» fine settings (the phone only shows Suave / Normal / Agresivo on top of these) */
+  silenceSensitivity: number;
+  silenceMinPause: number;
+  silencePad: number;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -39,11 +52,19 @@ export const DEFAULT_PREFS: Prefs = {
   exportFps: 0,
   exportSound: true,
   magnet: true,
+  audioLink: false,
+  attachToMain: true,
   vibrate: true,
+  giftBows: true,
   hwEncode: true,
   previewQuality: 'auto',
   theme: 'dark',
   sharpZoom: true,
+  mediaSort: 'import',
+  mediaSortDesc: false,
+  silenceSensitivity: 0.5,
+  silenceMinPause: 0.5,
+  silencePad: 0.12,
 };
 
 const KEY = 'orion.prefs';

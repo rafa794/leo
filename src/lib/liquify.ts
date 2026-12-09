@@ -409,6 +409,17 @@ function setupGL(): WarpGL | null {
   }
 }
 
+/** Frees the GPU memory of a full-size warp (Retrato's save): the shared canvas and source texture back to 1 × 1. */
+export function releaseWarpGL() {
+  const g = G;
+  if (!g) return;
+  const { gl } = g;
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, g.src);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  g.canvas.width = g.canvas.height = 1;
+}
+
 /** Warps `src` through the field with WebGL2 into a shared canvas of ow × oh, or null (no WebGL2 / too big). */
 function warpGL(src: CanvasImageSource, f: Liquify, ow: number, oh: number): HTMLCanvasElement | null {
   const g = setupGL();
@@ -444,4 +455,14 @@ function warpGL(src: CanvasImageSource, f: Liquify, ow: number, oh: number): HTM
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   if (gl.getError() !== gl.NO_ERROR) return null;
   return canvas;
+}
+
+/** A closed tool: the whole GPU context goes (set up again on next use). */
+export function dropWarpGL() {
+  const g = G;
+  G = undefined;
+  if (g) {
+    (g.gl.getExtension('WEBGL_lose_context') as { loseContext(): void } | null)?.loseContext();
+    g.canvas.width = g.canvas.height = 0;
+  }
 }

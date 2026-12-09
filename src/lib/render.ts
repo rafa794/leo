@@ -79,6 +79,14 @@ function drawBlurredBackground(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
 const blurCache = new WeakMap<object, { key: string; canvas: OffscreenCanvas | HTMLCanvasElement }>();
 
 /** Draws one frame of the composition. Used by both the preview and the exporter. */
+let visibleArea: { x: number; y: number; w: number; h: number } | null = null;
+let visibleCanvas: unknown = null;
+/** The preview's on-screen part of the canvas while the view is zoomed (null = all): the sharp upscaler only works there. */
+export function setVisibleArea(v: typeof visibleArea, canvas: unknown) {
+  visibleArea = v;
+  visibleCanvas = canvas;
+}
+
 export function renderFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   W: number,
@@ -320,10 +328,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   const clip = animated(clip0, time); // keyframes evaluated at this moment
   let image: CanvasImageSource = src.image;
   if (clip.aiFx) {
-    // "Efectos IA": the person is found on this frame, then the effect is drawn around them (lib/aiEffects.ts)
-    const cut = cutout(src.image as TexImageSource, src.width, src.height);
-    if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : src.image, cut, src.width, src.height, time - clip.start);
-    else if (clip.removeBg) image = src.image;
+    /* drawn below, once the size on screen is known */
   } else if (clip.removeBg) {
     const cut = cutout(src.image as TexImageSource, src.width, src.height);
     if (cut) image = cut;
@@ -346,6 +351,17 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
 
   // color, LUT, chroma key and mask on the GPU
   let fallbackFilter = '';
+  if (clip.aiFx) {
+    // "Efectos IA": the person is found on this frame, then the effect is drawn around them (lib/aiEffects.ts).
+    // At the size the picture is shown (screen in the preview, export size when exporting), never above the
+    // source: a 28 MP photo drawn full size on every slider move ran at 5 redraws/s on a phone.
+    const k = Math.min(1, fit * 1.25);
+    const ew = Math.max(1, Math.round(src.width * k));
+    const eh = Math.max(1, Math.round(src.height * k));
+    const cut = cutout(src.image as TexImageSource, ew, eh);
+    if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : src.image, cut, ew, eh, time - clip.start);
+  }
+  colorPass.prepare(image, src.width, src.height, w, h);
   if (needsColorPass(clip)) {
     const out = colorPass.run(clip, image, src.width, src.height, w, h, time - clip.start);
     if (out) image = out;
@@ -425,7 +441,9 @@ function enlargeSharp(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingCo
   const cw = ctx.canvas.width;
   const ch = ctx.canvas.height;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const [px, py] of [[0, 0], [cw, 0], [0, ch], [cw, ch]]) {
+  const va = visibleArea && ctx.canvas === visibleCanvas ? visibleArea : null;
+  const corners = va ? [[va.x, va.y], [va.x + va.w, va.y], [va.x, va.y + va.h], [va.x + va.w, va.y + va.h]] : [[0, 0], [cw, 0], [0, ch], [cw, ch]];
+  for (const [px, py] of corners) {
     const q = inv.transformPoint({ x: px, y: py });
     x0 = Math.min(x0, q.x);
     y0 = Math.min(y0, q.y);

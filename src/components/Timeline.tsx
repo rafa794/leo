@@ -1,4 +1,7 @@
 import { ArrowLeftRight } from 'lucide-react';
+import { MEDIA_SORTS, sortMainClips } from '../lib/mediaSort';
+import { shortcutOf } from '../lib/keymap';
+import { partnersOf, setLinkMode, withLinked } from '../lib/links';
 import { beatTimes, swapWithMain } from '../lib/videoTools';
 import { mainCuts } from './Joints';
 import { keyMenuItems } from './keyMenu';
@@ -20,9 +23,9 @@ import {
   FolderInput,
   Paintbrush,
   ClipboardPaste, Combine, Copy, Download, Eye, EyeOff, Film, Magnet, Maximize2, MicOff, Music, Redo2, Scissors, Sparkles, SquareSplitHorizontal,
-  Trash2, Type, Undo2, Ungroup, Volume2, VolumeX, ZoomIn, ZoomOut, AudioLines, MousePointerSquareDashed,
+  Trash2, Type, Undo2, Ungroup, ArrowLeftToLine, ArrowRightToLine, ArrowDownUp, AudioWaveform, Link2, Unlink, Volume2, VolumeX, ZoomIn, ZoomOut, AudioLines, MousePointerSquareDashed,
 } from 'lucide-react';
-import { MAIN_TRACK, MAX_ZOOM, MIN_CLIP, MIN_ZOOM, projectDuration, useEditor } from '../store/editor';
+import { MAIN_TRACK, mainMagnetic, MAX_ZOOM, MIN_CLIP, MIN_ZOOM, projectDuration, useEditor } from '../store/editor';
 import { clipHasAudio, compoundThumbAt, isAudioKind, sourceDuration } from '../lib/timeline';
 import ContextMenu, { type MenuItem, type MenuState } from './ContextMenu';
 import type { Clip, KeyClip, MediaClip, MediaItem, Track } from '../types';
@@ -37,6 +40,7 @@ import { freezeFrame, reverseClip } from '../lib/clipTools';
 import { LIBRARY_DRAG_TYPE, addFromLibrary, type LibraryDragPayload } from '../lib/library';
 import Range from './Range';
 import { useFxStatus } from '../ai/voice';
+import { proxiesOn, useProxies } from '../lib/proxies';
 
 const RULER_H = 26;
 const PAD = 12;
@@ -61,7 +65,7 @@ function useRows(tracks: Track[]) {
 
 /* ---------------- clip view ---------------- */
 
-const Waveform = memo(function Waveform({ peaks, from, to, width, height, gain }: { peaks: number[]; from: number; to: number; width: number; height: number; gain: number }) {
+export const Waveform = memo(function Waveform({ peaks, from, to, width, height, gain }: { peaks: number[]; from: number; to: number; width: number; height: number; gain: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current!;
@@ -102,6 +106,8 @@ const ClipView = memo(function ClipView(props: {
   const { clip, media, zoom, height, selected, dragging, hasAudio, onPointerDown, onVolumePointerDown, onContextMenu, onKeyMenu } = props;
   const width = Math.max(2, clip.duration * zoom);
   const isMedia = isMediaClip(clip);
+  const proxied = useProxies((s) => !!media && !!s.urls[media.id]);
+  const hasProxy = proxied && clip.type === 'video' && !media?.noProxy && proxiesOn();
   const cls = ['tl-clip', clip.type, clip.type === 'text' && clip.caption ? 'caption' : '', selected ? 'selected' : '', dragging ? 'dragging' : ''].join(' ');
 
   let thumbs: React.ReactNode = null;
@@ -205,6 +211,7 @@ const ClipView = memo(function ClipView(props: {
       )}
       <div className={`label ${clip.type === 'text' ? '' : 'top'}`}>
         <span translate="no">{name}</span>
+        {hasProxy && <span className="fx" title="Editando con un proxy ligero; al exportar se usa el original">P</span>}
         {fx.map((f) => (
           <span key={f} className="fx">
             {f}
@@ -317,6 +324,7 @@ function Ruler({ zoom, width, onPointerDown }: { zoom: number; width: number; on
 /* ---------------- timeline ---------------- */
 
 export default function Timeline() {
+  useEffect(() => setLinkMode({ audio: true, attach: false }), []); // computers: the usual links (phones have switches)
   const tracks = useEditor((s) => s.tracks);
   const clips = useEditor((s) => s.clips);
   const media = useEditor((s) => s.media);
@@ -561,13 +569,20 @@ export default function Timeline() {
       return;
     }
     if (!s.selectedIds.includes(clip.id) || mode !== 'move') select([clip.id]);
-    const group = mode === 'move' && s.selectedIds.includes(clip.id) ? s.clips.filter((c) => s.selectedIds.includes(c.id)) : [clip];
+    const base = mode === 'move' && s.selectedIds.includes(clip.id) ? s.selectedIds : [clip.id];
+    // linked clips come along (⌥ / Alt: only this one)
+    const groupIds = mode === 'move' && !e.altKey ? withLinked(s.clips, base) : base;
+    const group = s.clips.filter((c) => groupIds.includes(c.id));
+    // trimming an edge: linked clips whose same edge is at the same place get trimmed too
+    const edgeOf = (c: Clip) => (mode === 'r' ? c.start + c.duration : c.start);
+    const trimMates = mode !== 'move' && !e.altKey ? partnersOf(s.clips, clip).filter((p) => Math.abs(edgeOf(p) - edgeOf(clip)) < 0.6 / s.settings.fps) : [];
     const orig = new Map(group.map((c) => [c.id, { ...c }]));
     const o = orig.get(clip.id)!;
+    const mainMag = mainMagnetic(s.tracks);
     const x0 = e.clientX;
     const maxSrc = isMediaClip(clip) ? sourceDuration(clip, mediaById.get(clip.mediaId)) : Infinity;
     let moved = false;
-    const others = s.clips.filter((c) => !orig.has(c.id));
+    const others = s.clips.filter((c) => !orig.has(c.id) && !trimMates.includes(c));
     const snapPoints = [0, s.time, ...others.flatMap((c) => [c.start, c.start + c.duration]), ...beatTimes(s.clips)];
     let above = false;
     const snap = (t: number) => {
@@ -629,16 +644,21 @@ export default function Timeline() {
           snapped = sn;
           let dur = end - o.start;
           const maxDur = isMediaClip(o) ? (maxSrc - o.trimStart) / o.speed : Infinity;
-          const nextStart = o.trackId === MAIN_TRACK ? Infinity : Math.min(Infinity, ...neighbours.filter((c) => c.start >= o.start + o.duration - 1e-6).map((c) => c.start));
+          const nextStart = o.trackId === MAIN_TRACK && mainMag ? Infinity : Math.min(Infinity, ...neighbours.filter((c) => c.start >= o.start + o.duration - 1e-6).map((c) => c.start));
           dur = Math.min(Math.max(MIN_CLIP, dur), maxDur, nextStart - o.start);
           st.updateClip(o.id, { duration: dur }, false);
+          for (const p of trimMates) {
+            const pMax = isMediaClip(p) ? sourceDuration(p, mediaById.get(p.mediaId)) : Infinity;
+            const pd = Math.max(MIN_CLIP, Math.min(p.duration + dur - o.duration, isMediaClip(p) ? (pMax - p.trimStart) / p.speed : Infinity));
+            useEditor.setState({ clips: useEditor.getState().clips.map((c) => (c.id === p.id ? ({ ...c, duration: pd } as Clip) : c)) });
+          }
         } else {
           const sn = snapEdge(o.start + dt);
           if (sn !== null) dt = sn - o.start;
           snapped = sn;
           const speed = isMediaClip(o) ? o.speed : 1;
           const trim = isMediaClip(o) ? o.trimStart : Infinity;
-          const main = o.trackId === MAIN_TRACK;
+          const main = o.trackId === MAIN_TRACK && mainMag;
           // main track: the clip before it is the limit (its end); other tracks: the nearest clip on the left
           const prevEnd = main ? -Infinity : Math.max(0, ...neighbours.filter((c) => c.start + c.duration <= o.start + 1e-6).map((c) => c.start + c.duration));
           dt = Math.max(dt, -trim / speed, prevEnd - o.start, main ? -Infinity : -o.start);
@@ -646,6 +666,13 @@ export default function Timeline() {
           const patch: Record<string, number> = { duration: o.duration - dt, start: o.start + dt };
           if (isMediaClip(o)) patch.trimStart = o.trimStart + dt * speed;
           else if (o.type === 'text') patch.trimStart = (o.trimStart ?? 0) + dt; // its keyframes stay on the same moments
+          for (const p of trimMates) {
+            const pd = Math.max(dt, isMediaClip(p) ? -p.trimStart / p.speed : -p.start);
+            const pp: Record<string, number> = { duration: p.duration - pd, start: p.start + pd };
+            if (isMediaClip(p)) pp.trimStart = p.trimStart + pd * p.speed;
+            else if (p.type === 'text') pp.trimStart = (p.trimStart ?? 0) + pd;
+            useEditor.setState({ clips: useEditor.getState().clips.map((c) => (c.id === p.id ? ({ ...c, ...pp } as Clip) : c)) });
+          }
           if (main) {
             // like CapCut: the left edge follows the mouse both ways — trimming leaves a gap, growing goes
             // over the clip before it (or below 0 s). The other clips stay put; the magnet fixes it on release.
@@ -676,10 +703,12 @@ export default function Timeline() {
         useEditor.getState().moveToNewTrack([...orig.keys()]);
         return;
       }
-      if (mode === 'l' && o.trackId === MAIN_TRACK) {
+      if (mode === 'l' && o.trackId === MAIN_TRACK && mainMag) {
         // back to its original slot so it keeps its order; normalize() puts it right after the previous clip
+        // (its linked clips go back to the same start, so they stay in sync)
         const cur = useEditor.getState().clips;
-        useEditor.setState({ clips: cur.map((c) => (c.id === o.id ? { ...c, start: o.start } : c)) });
+        const mates = new Map(trimMates.map((p) => [p.id, p.start]));
+        useEditor.setState({ clips: cur.map((c) => (c.id === o.id ? { ...c, start: o.start } : mates.has(c.id) ? { ...c, start: mates.get(c.id)! } : c)) });
       }
       const st = useEditor.getState();
       if (mode === 'move') {
@@ -687,7 +716,7 @@ export default function Timeline() {
         const bad = st.clips.some(
           (c) =>
             orig.has(c.id) &&
-            c.trackId !== MAIN_TRACK &&
+            (c.trackId !== MAIN_TRACK || !mainMag) &&
             st.clips.some((d) => d.id !== c.id && d.trackId === c.trackId && c.start < d.start + d.duration - 1e-6 && c.start + c.duration > d.start + 1e-6),
         );
         if (bad) {
@@ -777,10 +806,13 @@ export default function Timeline() {
     const allMuted = withAudio.length > 0 && withAudio.every((c) => c.muted);
     const fx = withAudio.length ? withAudio[0].audioFx ?? 'none' : 'none';
     const under = sel.some((c) => s.time > c.start && s.time < c.start + c.duration);
+    const linkedSel = sel.some((c) => c.link);
     const canPaste = s.clipboardKind === 'media' ? s.mediaClipboard.length > 0 : s.clipboard.length > 0;
     const items: MenuItem[] = [
       ...(many ? [{ header: `${sel.length} clips seleccionados` } as MenuItem] : []),
-      { label: 'Cortar en el cursor', icon: <Scissors size={14} />, shortcut: 'S', disabled: !under, onClick: () => s.splitAtPlayhead() },
+      { label: 'Cortar en el cursor', icon: <Scissors size={14} />, shortcut: shortcutOf('split'), disabled: !under, onClick: () => s.splitAtPlayhead() },
+      { label: 'Borrar lo de antes de la aguja', icon: <ArrowLeftToLine size={14} />, shortcut: shortcutOf('trimLeft'), disabled: !under, onClick: () => { const t = s.trimAtPlayhead('left'); if (t !== null) player.seek(t); } },
+      { label: 'Borrar lo de después de la aguja', icon: <ArrowRightToLine size={14} />, shortcut: shortcutOf('trimRight'), disabled: !under, onClick: () => { const t = s.trimAtPlayhead('right'); if (t !== null) player.seek(t); } },
       { label: many ? `Copiar ${sel.length} clips` : 'Copiar', icon: <Copy size={14} />, shortcut: '⌘C', onClick: () => s.copySelected() },
       { label: 'Pegar', icon: <ClipboardPaste size={14} />, shortcut: '⌘V', disabled: !canPaste, onClick: () => s.paste() },
       { label: many ? `Duplicar ${sel.length} clips` : 'Duplicar', icon: <Copy size={14} />, shortcut: '⌘D', onClick: () => s.duplicateSelected() },
@@ -799,6 +831,16 @@ export default function Timeline() {
         onClick: () => s.extractAudio(extractable.map((c) => c.id)),
       },
       {
+        label: 'Sincronizar audio (por la forma de onda)',
+        icon: <AudioWaveform size={14} />,
+        shortcut: shortcutOf('syncAudio'),
+        disabled: withAudio.length < 2 && mediaSel.filter((c) => c.type === 'audio' || c.type === 'video').length < 2,
+        onClick: () => void import('../lib/audioSync').then((m) => m.syncSelectedAudio()),
+      },
+      linkedSel
+        ? { label: 'Desvincular', icon: <Unlink size={14} />, shortcut: shortcutOf('unlink'), onClick: () => s.unlinkSelected() }
+        : { label: 'Vincular (se mueven y cortan juntos)', icon: <Link2 size={14} />, shortcut: shortcutOf('link'), disabled: !many, onClick: () => s.linkSelected() },
+      {
         label: fx === 'isolate' ? '✓ Aislar voz (quitar ruido)' : 'Aislar voz (quitar ruido)',
         icon: <AudioLines size={14} />,
         badge: 'IA',
@@ -816,14 +858,14 @@ export default function Timeline() {
       {
         label: 'Copiar atributos',
         icon: <Paintbrush size={14} />,
-        shortcut: '⌥⌘C',
+        shortcut: shortcutOf('copyAttrs'),
         disabled: !(single && isMediaClip(single)),
         onClick: () => single && s.copyAttributes(single.id),
       },
       {
         label: mediaSel.length > 1 ? `Pegar atributos en ${mediaSel.length} clips…` : 'Pegar atributos…',
         icon: <ClipboardCopy size={14} />,
-        shortcut: '⌥⌘V',
+        shortcut: shortcutOf('pasteAttrs'),
         disabled: !s.attrSource || !mediaSel.some((c) => c.id !== s.attrSource?.id),
         onClick: () => openPasteAttributes(mediaSel.map((c) => c.id)),
       },
@@ -869,10 +911,23 @@ export default function Timeline() {
         ? { label: `Exportar los ${sel.length} clips…`, icon: <Download size={14} />, onClick: () => s.requestExport({ clipIds: ids }) }
         : { label: 'Exportar este clip…', icon: <Download size={14} />, onClick: () => single && s.requestExport({ clipId: single.id }) },
       { separator: true },
+      ...(sel.filter((c) => c.trackId === MAIN_TRACK).length > 1 ? sortItems(sel.filter((c) => c.trackId === MAIN_TRACK).map((c) => c.id)) : []),
       { label: many ? `Eliminar ${sel.length} clips` : 'Eliminar', icon: <Trash2 size={14} />, shortcut: '⌫', danger: true, onClick: () => s.deleteSelected() },
     ];
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
+
+  /** «Ordenar clips por…» items (main track: all its clips, or only the selected ones) */
+  const sortItems = (ids?: string[]): MenuItem[] => [
+    { header: ids && ids.length > 1 ? `Ordenar los ${ids.length} clips por` : 'Ordenar los clips por' } as MenuItem,
+    ...MEDIA_SORTS.filter(([k]) => k !== 'import' && k !== 'kind').map(([k, label]) => ({
+      label: label + (k === 'name' ? ' (A → Z)' : k === 'duration' || k === 'size' ? ' (menor primero)' : ' (más antiguo primero)'),
+      icon: <ArrowDownUp size={14} />,
+      onClick: () => void sortMainClips(k, false, ids),
+    }) as MenuItem),
+    { label: 'Invertir el orden', icon: <ArrowDownUp size={14} />, onClick: () => void sortMainClips('reverse', false, ids) } as MenuItem,
+    { separator: true } as MenuItem,
+  ];
 
   const openTrackMenu = (e: React.MouseEvent, trackId: string) => {
     const st = useEditor.getState();
@@ -882,10 +937,11 @@ export default function Timeline() {
       x: e.clientX,
       y: e.clientY,
       items: [
+        ...(trackId === MAIN_TRACK && ids.length > 1 ? sortItems() : []),
         { label: 'Exportar solo esta pista…', icon: <Download size={14} />, disabled: !ids.length, onClick: () => st.requestExport({ clipIds: ids }) },
         { label: 'Seleccionar sus clips', icon: <MousePointerSquareDashed size={14} />, disabled: !ids.length, onClick: () => st.select(ids) },
         { label: tr?.hidden ? 'Mostrar pista' : 'Ocultar pista (guardarla aparte)', icon: tr?.hidden ? <Eye size={14} /> : <EyeOff size={14} />, onClick: () => st.toggleTrack(trackId, 'hidden') },
-        { label: tr?.magnet ? 'Quitar imán' : 'Poner imán (clips juntos)', icon: <Magnet size={14} />, onClick: () => st.toggleTrack(trackId, 'magnet') },
+        { label: (trackId === MAIN_TRACK ? tr?.magnet !== false : tr?.magnet) ? 'Quitar imán' : 'Poner imán (clips juntos)', icon: <Magnet size={14} />, onClick: () => st.toggleTrack(trackId, 'magnet') },
         { separator: true },
         { label: ids.length ? `Eliminar pista y sus ${ids.length} clips` : 'Eliminar pista', icon: <Trash2 size={14} />, danger: true, onClick: () => st.removeTrack(trackId) },
       ],
@@ -932,6 +988,13 @@ export default function Timeline() {
     setZoom(z);
     if (scrollRef.current) scrollRef.current.scrollLeft = 0;
   };
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  useEffect(() => {
+    const on = () => fitRef.current();
+    window.addEventListener('orion:zoom-fit', on);
+    return () => window.removeEventListener('orion:zoom-fit', on);
+  }, []);
 
   return (
     <section className={`timeline ${stack.length ? 'inside' : ''}`} onPointerDownCapture={(e) => !(e.target as HTMLElement).closest('.kf') && dropKey()}>
@@ -943,8 +1006,14 @@ export default function Timeline() {
           <Redo2 size={16} />
         </button>
         <div className="sep" />
-        <button className="icon-btn" title="Cortar en el cursor (S o ⌘B)" disabled={!clips.length} onClick={splitAtPlayhead}>
+        <button className="icon-btn" title={`Cortar en el cursor (${shortcutOf('split')})`} disabled={!clips.length} onClick={splitAtPlayhead}>
           <Scissors size={16} />
+        </button>
+        <button className="icon-btn" title={`Borrar lo de antes de la aguja (${shortcutOf('trimLeft')})`} disabled={!clips.length} onClick={() => { const t = useEditor.getState().trimAtPlayhead('left'); if (t !== null) player.seek(t); }}>
+          <ArrowLeftToLine size={16} />
+        </button>
+        <button className="icon-btn" title={`Borrar lo de después de la aguja (${shortcutOf('trimRight')})`} disabled={!clips.length} onClick={() => { const t = useEditor.getState().trimAtPlayhead('right'); if (t !== null) player.seek(t); }}>
+          <ArrowRightToLine size={16} />
         </button>
         <button className="icon-btn" title="Duplicar (⌘D)" disabled={!hasSel} onClick={duplicateSelected}>
           <Copy size={16} />
@@ -960,7 +1029,7 @@ export default function Timeline() {
           <Magnet size={16} />
         </button>
         <div className="spacer" />
-        <button className="icon-btn" title="Ajustar a la ventana" onClick={fit}>
+        <button className="icon-btn" title={`Ajustar a la ventana (${shortcutOf('zoomFit')})`} onClick={fit}>
           <Maximize2 size={15} />
         </button>
         <div className="tl-zoom">
@@ -1002,15 +1071,15 @@ export default function Timeline() {
             <div key={track.id} className="tl-head" style={{ height: h }}>
               {track.kind === 'video' ? <Film size={14} /> : track.kind === 'audio' ? <Music size={14} /> : <Type size={14} />}
               <span className="track-name" title={track.id === MAIN_TRACK ? 'Pista principal' : undefined}>{track.id === MAIN_TRACK ? 'Principal' : track.hidden ? 'Oculta' : ''}</span>
-              {track.id !== MAIN_TRACK && (
+              {(() => { const on = track.id === MAIN_TRACK ? track.magnet !== false : !!track.magnet; return (
                 <button
-                  className={`icon-btn ${track.magnet ? 'active' : 'dim'}`}
-                  title={track.magnet ? 'Imán activado: los clips de esta pista van juntos, sin huecos' : 'Imán desactivado: coloca los clips donde quieras'}
+                  className={`icon-btn ${on ? 'active' : 'dim'}`}
+                  title={on ? 'Imán activado: los clips de esta pista van juntos, sin huecos' : 'Imán desactivado: coloca los clips donde quieras'}
                   onClick={() => useEditor.getState().toggleTrack(track.id, 'magnet')}
                 >
                   <Magnet size={13} />
                 </button>
-              )}
+              ); })()}
               {track.kind !== 'audio' && (
                 <button className="icon-btn" title={track.hidden ? 'Mostrar pista (vuelve al vídeo)' : 'Ocultar pista: se guarda pero no sale en el vídeo ni se oye'} onClick={() => toggleTrack(track.id, 'hidden')}>
                   {track.hidden ? <EyeOff size={13} /> : <Eye size={13} />}

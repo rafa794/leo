@@ -180,6 +180,7 @@ export default function GalleryPicker({
   onSystemPicker,
   initialTab = 'all',
   photosOnly = false,
+  single = false,
 }: {
   title: string;
   onCancel: () => void;
@@ -188,6 +189,8 @@ export default function GalleryPicker({
   initialTab?: Tab;
   /** the photo editor: no videos, no tabs */
   photosOnly?: boolean;
+  /** one item only (the cover): a tap picks it straight away */
+  single?: boolean;
 }) {
   const [items, setItems] = useState<GalleryItem[] | null>(null);
   const [limited, setLimited] = useState(false);
@@ -241,7 +244,7 @@ export default function GalleryPicker({
   }, [items, tab, album, sort]);
   const byUri = useMemo(() => new Map((items ?? []).map((i) => [i.uri, i])), [items]);
 
-  const toggle = (uri: string) => setPicked((p) => (p.includes(uri) ? p.filter((u) => u !== uri) : [...p, uri]));
+  const toggle = (uri: string) => (single ? onPick([uri]) : setPicked((p) => (p.includes(uri) ? p.filter((u) => u !== uri) : [...p, uri])));
   const totalSecs = picked.reduce((a, u) => a + (byUri.get(u)?.duration || 0), 0);
 
   return (

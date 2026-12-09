@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AiLoader from './AiLoader';
 import { AudioLines, Download, Loader2, Play, Star } from "lucide-react";
 import {
   previewVoice,
@@ -195,13 +196,7 @@ function Progress({
             : "Creando la voz…"}
         </span>
       </div>
-      <div className="progress">
-        <div
-          style={{
-            width: `${Math.round((job.stage === "download" ? job.p : 1) * 100)}%`,
-          }}
-        />
-      </div>
+      <AiLoader progress={job.stage === "download" ? job.p : undefined} />
     </div>
   );
 }

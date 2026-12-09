@@ -34,6 +34,7 @@ export interface MediaRecord {
   generated?: boolean;
   /** Android gallery id of the file (see MediaItem.sourceUri) */
   sourceUri?: string;
+  noProxy?: boolean;
   /** a sticker drawn by code: what to redraw it with (MediaItem.design) — was lost on reload before 0.1.11 */
   design?: MediaItem['design'];
   /** animated WebP / GIF sticker (MediaItem.animated) */
@@ -147,6 +148,7 @@ function toRecord(m: MediaItem, stored: boolean): MediaRecord {
     credit: m.credit,
     generated: m.generated,
     sourceUri: m.sourceUri,
+    noProxy: m.noProxy,
     design: m.design,
     animated: m.animated,
     stored,
@@ -207,7 +209,7 @@ export async function saveNow(): Promise<void> {
       media,
       zoom: s.zoom,
       time: s.compoundStack.length ? s.compoundStack[0].time : s.time,
-      cover: firstVisual?.thumbnails[Math.floor(firstVisual.thumbnails.length / 3)] ?? prev?.cover,
+      cover: s.settings.coverImage ?? firstVisual?.thumbnails[Math.floor(firstVisual.thumbnails.length / 3)] ?? prev?.cover,
       extra: { ...(prev?.extra ?? {}), ...collectExtra() },
     };
     await idbPut('projects', doc);
@@ -277,9 +279,26 @@ export function startAutosave() {
 export async function listProjects(): Promise<ProjectSummary[]> {
   const all = await idbAll<ProjectDoc>('projects');
   return all
+    .filter((p) => !p.settings.coverFor) // a video's «Portada» lives inside that video, not in the list
     .map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, updatedAt: p.updatedAt, cover: p.cover, clips: p.clips.length, missing: p.media.filter((m) => !m.stored).length, photo: p.settings.mode === 'photo' }))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
+
+/** Changes the settings of a saved project without opening it (e.g. a video getting its «Portada»). */
+export async function patchProjectSettings(id: string, patch: Partial<ProjectDoc['settings']>, cover?: string) {
+  const p = await idbGet<ProjectDoc>('projects', id);
+  if (!p) return false;
+  p.settings = { ...p.settings, ...patch };
+  if (cover) p.cover = cover;
+  p.updatedAt = Date.now();
+  await idbPut('projects', p);
+  emit();
+  return true;
+}
+
+/** The full-size «Portada» picture of a video project (kept next to its files). */
+export const saveCoverBlob = (projectId: string, blob: Blob) => idbPut('blobs', blob, `${projectId}:cover`);
+export const loadCoverBlob = (projectId: string) => idbGet<Blob>('blobs', `${projectId}:cover`);
 
 export async function renameProject(id: string, name: string) {
   const p = await idbGet<ProjectDoc>('projects', id);
@@ -291,6 +310,9 @@ export async function renameProject(id: string, name: string) {
 }
 
 export async function deleteProject(id: string) {
+  // a video takes its «Portada» project with it
+  const cover = (await idbGet<ProjectDoc>('projects', id).catch(() => undefined))?.settings.coverProject;
+  if (cover && cover !== id) await deleteProject(cover);
   await idbDel('projects', id);
   await idbDel('blobs', IDBKeyRange.bound(`${id}:`, `${id}:￿`));
   await idbDel('handles', id);
@@ -321,7 +343,7 @@ export async function newProject() {
   }
   suspend = true;
   // a new project is a VIDEO project (a photo one sets its own settings afterwards)
-  const { mode: _mode, from: _from, ...settings } = useEditor.getState().settings;
+  const { mode: _mode, from: _from, coverFor: _cf, coverProject: _cp, coverImage: _ci, ...settings } = useEditor.getState().settings;
   useEditor.setState({
     ...freshState(),
     media: [],
@@ -384,7 +406,7 @@ function fromRecord(r: MediaRecord, file: File, url: string, missing: boolean): 
     kind: r.kind,
     file,
     url,
-    duration: r.duration,
+    duration: Number.isFinite(r.duration) && r.duration > 0 ? r.duration : 1, // old Android voice recordings saved Infinity (→ null)
     width: r.width,
     height: r.height,
     hasAudio: r.hasAudio,
@@ -394,6 +416,7 @@ function fromRecord(r: MediaRecord, file: File, url: string, missing: boolean): 
     credit: r.credit,
     generated: r.generated,
     sourceUri: r.sourceUri,
+    noProxy: r.noProxy,
     design: r.design,
     animated: r.animated,
   } as MediaItem;

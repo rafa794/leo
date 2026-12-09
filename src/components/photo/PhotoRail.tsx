@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode , useRef} from 'react';
+import GiftBow from '../GiftBow';
 import { leaveTools } from '../../lib/leaveTool';
 import {
   Aperture, Brush, Check, ChevronLeft, ChevronRight, CircleDashed, Crop, Droplets, Eraser, Frame, Grid3x3, Hand, ImagePlus, ImageUpscale, Loader2, Paintbrush,
@@ -18,7 +19,7 @@ import { IntegratePanel } from './Integrate';
 import { quickEnhanceClip } from '../../lib/aiUpscale';
 import { UpscaleBox } from '../PhotoTools';
 import { openEraser } from '../EraseDialog';
-import { openRetouch } from '../RetouchDialog';
+import { openRetouch } from '../RetouchLazy';
 import { openCutout } from '../CutoutDialog';
 import { openLiquify } from '../LiquifyDialog';
 import { openDraw } from '../DrawDialog';
@@ -108,6 +109,7 @@ function List({ sections }: { sections: [string, Item[]][] }) {
             <button key={it.id} className="tool-item" data-tool-item={it.id} title={it.hint} disabled={it.disabled} onClick={() => (leaveTools(), it.run())}>
               <span className="tool-item-icon">{it.icon}</span>
               <span className="tool-item-label">{it.label}</span>
+              <GiftBow id={it.id} />
               {it.badge && <span className="badge">{it.badge}</span>}
               {!it.instant && <ChevronRight size={14} className="tool-item-go" />}
             </button>

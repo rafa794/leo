@@ -1,4 +1,5 @@
-import { Captions, Clapperboard, Eraser, ImageIcon, Images, LayoutGrid, Smile, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, Captions, Clapperboard, Eraser, ImageIcon, Images, LayoutGrid, Smile, Sparkles } from 'lucide-react';
 import { SHORTCUTS, type ShortcutId } from '../lib/homeShortcuts';
 
 const ICONS: Record<ShortcutId, React.ReactNode> = {
@@ -12,8 +13,22 @@ const ICONS: Record<ShortcutId, React.ReactNode> = {
 
 /** The start screens' row of quick ways in (Montaje, Portada, Subtítulos, Retrato…), plus Collage / Editar en lote. */
 export default function ShortcutRow({ onPick, onCollage, onBatch, disabled }: { onPick: (id: ShortcutId) => void; onCollage: () => void; onBatch: () => void; disabled?: boolean }) {
+  // no scrollbar: a small floating arrow says there is more to the right (gone once at the end)
+  const row = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => (el.removeEventListener('scroll', check), ro.disconnect());
+  }, []);
   return (
-    <div className="home-shortcuts" data-testid="home-shortcuts">
+    <div className="home-sc-wrap">
+    <div className="home-shortcuts" data-testid="home-shortcuts" ref={row}>
       {SHORTCUTS.map((s) => (
         <button key={s.id} className="home-sc" data-start={s.id} disabled={disabled} onClick={() => onPick(s.id)}>
           <span className="home-sc-icon">{ICONS[s.id]}</span>
@@ -32,6 +47,12 @@ export default function ShortcutRow({ onPick, onCollage, onBatch, disabled }: { 
         </span>
         <span>Editar en lote</span>
       </button>
+    </div>
+      {more && (
+        <button className="home-sc-more" aria-label="Más" onClick={() => row.current?.scrollBy({ left: row.current.clientWidth * 0.7, behavior: 'smooth' })}>
+          <ChevronRight size={18} />
+        </button>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { syncTasks } from './busy';
 import { importFile } from './media';
 import { mb } from './modelCache';
 import { sourceFrame } from './objectRemoval';
+import { onToolRelease } from './toolMemory';
 
 /**
  * "Mejorar calidad" / "Ampliar con IA" for photos (×2 / ×4): Real-ESRGAN general v3 (xinntao, BSD-3-Clause) run on
@@ -446,3 +447,10 @@ export async function quickEnhanceClip(clipId: string) {
     emit();
   }
 }
+
+// no tool open and nothing running: the model's memory back
+onToolRelease(() => {
+  if (waiting.size || jobs.size) return;
+  worker?.terminate();
+  worker = null;
+});

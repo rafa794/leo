@@ -32,6 +32,7 @@ import {
   warmupEraser,
   type EraseQuality,
 } from "../lib/objectRemoval";
+import { useToolMemory } from '../lib/toolMemory';
 
 /** What the dialog does: AI erase, or (photos) clone stamp / mosaic / blur painted by hand. */
 export type EraseMode = "erase" | "clone" | "mosaic" | "blur";
@@ -91,6 +92,7 @@ function EraseEditor({
   mode0: EraseMode;
   onClose: () => void;
 }) {
+  useToolMemory();
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as
     MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
@@ -153,12 +155,12 @@ function EraseEditor({
     sourceFrame(clip, media, useEditor.getState().time)
       .then((c) => {
         if (!alive) return;
-        frameRef.current = copy(c);
+        frameRef.current = c; // sourceFrame gives a fresh canvas: no copy (28 MP photos: each copy costs)
         for (const el of [viewRef.current!, maskRef.current!]) {
           el.width = c.width;
           el.height = c.height;
         }
-        workRef.current = copy(c);
+        if (handMode) workRef.current = copy(c); // erase mode never uses it (switching modes copies it)
         viewRef.current!.getContext("2d")!.drawImage(c, 0, 0);
         setDims({ w: c.width, h: c.height });
         setReady(true);
@@ -615,7 +617,7 @@ function EraseEditor({
       return;
     }
     drag.current = null;
-    if (!handMode) setPainted(!!maskBytes());
+    if (!handMode) setPainted(hasPaint());
   };
   // a second finger: it was a pinch, not a stroke
   const cancelStroke = () => {
@@ -624,6 +626,19 @@ function EraseEditor({
     setAnts(null);
     drag.current = null;
     undo();
+  };
+
+  /** Is anything painted? Read on a small copy (reading the full-size mask cost ~1 s on a phone for 28 MP). */
+  const hasPaint = () => {
+    const el = maskRef.current!;
+    const k = Math.min(1, 256 / Math.max(el.width, el.height));
+    const w = Math.max(1, Math.round(el.width * k));
+    const h = Math.max(1, Math.round(el.height * k));
+    const t = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true })!;
+    t.drawImage(el, 0, 0, w, h);
+    const d = t.getImageData(0, 0, w, h).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
+    return false;
   };
 
   /** 255 where painted, the picture's size */
@@ -650,7 +665,7 @@ function EraseEditor({
         setPainted(history.current.length > 0);
       } else {
         mctx().putImageData(prev, 0, 0);
-        setPainted(!!maskBytes());
+        setPainted(hasPaint());
       }
       return;
     }
@@ -672,7 +687,7 @@ function EraseEditor({
       setPainted(true);
     } else {
       mctx().putImageData(next, 0, 0);
-      setPainted(!!maskBytes());
+      setPainted(hasPaint());
     }
   };
 
@@ -820,6 +835,7 @@ function EraseEditor({
             ref={maskRef}
             className="erase-mask draw-ink"
             data-testid="erase-mask"
+            data-loupe
             onPointerDown={(e) => void down(e)}
             onPointerMove={move}
             onPointerUp={up}
@@ -1042,9 +1058,7 @@ function EraseEditor({
                   Cancelar
                 </button>
               </div>
-              <div className="progress">
-                <div style={{ width: `${Math.round(job.progress * 100)}%` }} />
-              </div>
+              <AiLoader progress={job.progress} onCancel={() => cancelErase(clip.id)} />
             </>
           )}
           {error && <p className="hint erase-error">{error}</p>}

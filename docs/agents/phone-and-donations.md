@@ -26,3 +26,18 @@ Coffee / donations
   the maintainer's phone number. **Never put his phone number in the repo, the app or the website.**
 
 ---
+
+## Gift bows (Dec 2026)
+`components/GiftBow.tsx`: a small bow on tool buttons that other editors charge for («Regalo: …» tooltip).
+Tiers by developer effort: silver (classic Pro extras), pink (on-device AI), gold (Maquillaje, «Maquillar a mano»).
+The id → tier map is `GIFTS` there (tool ids the toolbars already use); placed in the phone toolbars
+(`MobileApp`), the photo rail list, `PhotoTools` and the makeup studio entries. Pref `giftBows` (Configuración,
+«Mostrar lazos de regalo»), on by default. Metal colours are fixed on purpose (same in every theme).
+
+## Welcome (Dec 2026)
+`components/Welcome.tsx`: 3 slides shown once on a fresh install, before the language picker (LanguagePicker shows
+it when no language is saved and `orion.welcomed` is unset): free for real · everything on your phone · the gift
+bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existing users never see it.
+
+- **Confirm / cancel on phones (Rafa, Dec 2026)**: «Listo» / «Hecho» / «Crear» = a ✓ icon button, cancel = ✕. No big blue
+  buttons with long labels, and as little text as possible on phone screens.

@@ -1,0 +1,790 @@
+{
+ "date": "2026-12-07",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.8,
+ "results": [
+  {
+   "id": "home.coldStart",
+   "value": 354,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "home.domReady",
+   "value": 505,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "home.firstPaint",
+   "value": 744,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "home.reload.projectList",
+   "value": 301.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "home.reload.covers",
+   "value": 301.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.open.content",
+   "value": 757,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.open",
+   "value": 4539,
+   "unit": "ms",
+   "note": "bloqueo máx 750 ms"
+  },
+  {
+   "id": "photo.filters.tile1",
+   "value": 833,
+   "unit": "ms",
+   "note": "bloqueo máx 345 ms"
+  },
+  {
+   "id": "photo.filters.tile2",
+   "value": 27,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.tile3",
+   "value": 35,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.frameAvg",
+   "value": 9.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.frameP95",
+   "value": 17.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.redrawsPerSec",
+   "value": 43.4,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.filters.intensity.afterLift",
+   "value": 1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.open.content",
+   "value": 149,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.open",
+   "value": 159,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.tile1",
+   "value": 818,
+   "unit": "ms",
+   "note": "bloqueo máx 232 ms"
+  },
+  {
+   "id": "photo.effects.tile2",
+   "value": 17,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.tile3",
+   "value": 32,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.intensity.frameAvg",
+   "value": 8.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.intensity.frameP95",
+   "value": 16.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.intensity.redrawsPerSec",
+   "value": 46.9,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.intensity.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.effects.intensity.afterLift",
+   "value": 1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.open.content",
+   "value": 645,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.open",
+   "value": 646,
+   "unit": "ms",
+   "note": "bloqueo máx 416 ms"
+  },
+  {
+   "id": "photo.textures.tile1",
+   "value": 27,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.tile2",
+   "value": 34,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.tile3",
+   "value": 22,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.intensity.frameAvg",
+   "value": 9.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.intensity.frameP95",
+   "value": 16.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.intensity.redrawsPerSec",
+   "value": 46.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.intensity.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.textures.intensity.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.open.content",
+   "value": 228,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.open",
+   "value": 231,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.tile1",
+   "value": 80,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.tile2",
+   "value": 19,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.tile3",
+   "value": 18,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.intensity.frameAvg",
+   "value": 9.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.intensity.frameP95",
+   "value": 16.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.intensity.redrawsPerSec",
+   "value": 45.6,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.intensity.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.frames.intensity.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.open",
+   "value": 80,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.exposure.frameAvg",
+   "value": 9.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.exposure.frameP95",
+   "value": 11.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.exposure.redrawsPerSec",
+   "value": 88.1,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.exposure.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.exposure.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.temperature.frameAvg",
+   "value": 9.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.temperature.frameP95",
+   "value": 12.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.temperature.redrawsPerSec",
+   "value": 90,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.temperature.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.adjust.temperature.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.levels.open",
+   "value": 298,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.levels.black.frameAvg",
+   "value": 9.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.levels.black.frameP95",
+   "value": 13.4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.levels.black.redrawsPerSec",
+   "value": 86.7,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.levels.black.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.levels.black.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.curves.open",
+   "value": 229,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.curves.drag.frameAvg",
+   "value": 9.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.curves.drag.frameP95",
+   "value": 15.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.curves.drag.redrawsPerSec",
+   "value": 105.4,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.curves.drag.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.curves.drag.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.text.open",
+   "value": 157,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.text.effects.content",
+   "value": 614,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.text.effects",
+   "value": 622,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.text.templates.content",
+   "value": 786,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.text.templates",
+   "value": 1874,
+   "unit": "ms",
+   "note": "bloqueo máx 686 ms"
+  },
+  {
+   "id": "photo.stickers.open.content",
+   "value": 418,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.stickers.open",
+   "value": 598,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.stickers.category",
+   "value": 692,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.open",
+   "value": 104,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.frameAvg",
+   "value": 332.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.frameP95",
+   "value": 1237.1,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.redrawsPerSec",
+   "value": 2.5,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.longTasks",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.stroke.afterLift",
+   "value": 782,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.draw.close",
+   "value": 229,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.liquify.open",
+   "value": 1743,
+   "unit": "ms",
+   "note": "bloqueo máx 237 ms"
+  },
+  {
+   "id": "photo.liquify.stroke.frameAvg",
+   "value": 22.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.liquify.stroke.frameP95",
+   "value": 45.7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.liquify.stroke.redrawsPerSec",
+   "value": 40.7,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.liquify.stroke.longTasks",
+   "value": 162,
+   "unit": "ms",
+   "note": "1 tareas, máx 162 ms"
+  },
+  {
+   "id": "photo.liquify.stroke.afterLift",
+   "value": 7,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.liquify.close",
+   "value": 382,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.open",
+   "value": 1907,
+   "unit": "ms",
+   "note": "bloqueo máx 271 ms"
+  },
+  {
+   "id": "photo.erase.stroke.frameAvg",
+   "value": 19.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.stroke.frameP95",
+   "value": 63.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.stroke.redrawsPerSec",
+   "value": 39.6,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.stroke.longTasks",
+   "value": 362,
+   "unit": "ms",
+   "note": "5 tareas, máx 132 ms"
+  },
+  {
+   "id": "photo.erase.stroke.afterLift",
+   "value": 2288,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.close",
+   "value": 2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.cutout.open",
+   "value": 126,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.cutout.ai",
+   "value": 6080,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.cutout.close",
+   "value": 1565,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.open.content",
+   "value": 9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.open",
+   "value": 610,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.auto",
+   "value": 637,
+   "unit": "ms",
+   "note": "bloqueo máx 425 ms"
+  },
+  {
+   "id": "retrato.retouch.smooth.frameAvg",
+   "value": 23.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.frameP95",
+   "value": 42.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.redrawsPerSec",
+   "value": 0.6,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.smooth.longTasks",
+   "value": 870,
+   "unit": "ms",
+   "note": "2 tareas, máx 545 ms"
+  },
+  {
+   "id": "retrato.retouch.eyebags.frameAvg",
+   "value": 42.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.frameP95",
+   "value": 61.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.redrawsPerSec",
+   "value": 23.2,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.retouch.eyebags.longTasks",
+   "value": 407,
+   "unit": "ms",
+   "note": "7 tareas, máx 86 ms"
+  },
+  {
+   "id": "retrato.retouch.eyebags.afterLift",
+   "value": 2981,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.tab",
+   "value": 33,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.frameAvg",
+   "value": 37.4,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.frameP95",
+   "value": 72.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.redrawsPerSec",
+   "value": 19.8,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.slider.longTasks",
+   "value": 243,
+   "unit": "ms",
+   "note": "2 tareas, máx 188 ms"
+  },
+  {
+   "id": "retrato.face.slider.afterLift",
+   "value": 291,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyes",
+   "value": 12,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.frameAvg",
+   "value": 40.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.frameP95",
+   "value": 82.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.redrawsPerSec",
+   "value": 23.3,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyesSlider.longTasks",
+   "value": 234,
+   "unit": "ms",
+   "note": "3 tareas, máx 103 ms"
+  },
+  {
+   "id": "retrato.face.eyesSlider.afterLift",
+   "value": 126,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.tab",
+   "value": 54,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameAvg",
+   "value": 190.9,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameP95",
+   "value": 301.3,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.redrawsPerSec",
+   "value": 4.2,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.longTasks",
+   "value": 1624,
+   "unit": "ms",
+   "note": "8 tareas, máx 299 ms"
+  },
+  {
+   "id": "retrato.light.slider.afterLift",
+   "value": 485,
+   "unit": "ms",
+   "note": ""
+  }
+ ],
+ "note": "home from run 1; photo + retrato from run 2 (Efectos IA skipped: crashes Leo). Leo closed when Retrato saved; Maquillaje, video, export not measured yet."
+}

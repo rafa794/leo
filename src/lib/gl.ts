@@ -435,6 +435,7 @@ void main() {
   }
   if (fx > 0) c = clamp(effectColor(c, st), 0.0, 1.0);
   if (fx == 21 && abs(uv.y - 0.5) > 0.5 - 0.13 * fxA) a = 1.0; // the bars are solid, even over a cut-out
+  if (fx == 140 && fxP.y > 0.5) a = mix(1.0, a, filmInside()); // so is the negative frame
   if (grn > 0.0) c = clamp(c + (hash(floor(uv * size)) - 0.5) * 0.22 * grn * (1.0 - 0.5 * dot(c, W)), 0.0, 1.0);
   if (vig > 0.0) c *= 1.0 - vig * smoothstep(0.35, 1.0, length((uv - 0.5) * 1.414));
   if (maskType > 0) a *= maskAlpha();
@@ -448,7 +449,27 @@ interface LutData {
   size: number;
   data: Float32Array; // RGBA, r fastest
 }
-const luts = new Map<string, LutData>();
+/** The LUT table; generated looks are only built the first time something asks for them (fast start-up). */
+class LazyLuts extends Map<string, LutData> {
+  private make = new Map<string, () => LutData>();
+  lazy(id: string, f: () => LutData) {
+    this.make.set(id, f);
+  }
+  has(id: string) {
+    return super.has(id) || this.make.has(id);
+  }
+  get(id: string) {
+    let v = super.get(id);
+    const f = v ? undefined : this.make.get(id);
+    if (f) {
+      v = f();
+      super.set(id, v);
+      this.make.delete(id);
+    }
+    return v;
+  }
+}
+const luts = new LazyLuts();
 const lutListeners = new Set<() => void>();
 export const onLutsChange = (f: () => void) => (lutListeners.add(f), () => void lutListeners.delete(f));
 
@@ -497,15 +518,26 @@ export const BUILTIN_LUTS: [string, string][] = [
   ['luna', 'Luz de luna'],
   ['comida', 'Apetitoso'],
   ['invierno', 'Invierno'],
+  ['nostalgica', 'Película nostálgica'],
+  ['ciudad', 'Noche de ciudad'],
+  ['navidad', 'Navidad cálida'],
+  ['desvaido', 'Recuerdo desvaído'],
+  ['verano', 'Verano de película'],
 ];
 
 /** The filter gallery ("Filtros"): categories of the built-in looks. */
 export const FILTER_GROUPS: [string, string[]][] = [
   ['Destacado', ['cine', 'vivo', 'dorada', 'mate', 'noir', 'polaroid']],
+  ['Tendencia', []],
+  ['Película', ['nostalgica', 'ciudad', 'navidad', 'desvaido', 'verano']],
   ['Retrato', ['suave', 'rosa', 'dorada', 'calido']],
   ['Paisaje', ['vivo', 'bosque', 'cielo', 'atardecer']],
+  ['Comida', ['comida']],
+  ['Pastel', []],
+  ['Sombrío', []],
   ['Películas', ['cine', 'accion', 'mate', 'western']],
   ['Retro', ['vintage', 'polaroid', 'setenta', 'cruzado']],
+  ['Vivo', []],
   ['Blanco y negro', ['bn', 'noir', 'sepia', 'selenio']],
   ['Noche', ['noche', 'neonoche', 'luna']],
   ['Frío y cálido', ['frio', 'invierno', 'calido', 'comida']],
@@ -616,6 +648,158 @@ look('invierno', 'Invierno', (r, g, b) => {
   const [R, G, B] = satur(r, g, b, 0.7);
   return [0.03 + R * 0.88, 0.04 + G * 0.95, 0.06 + B * 1.04];
 });
+
+/**
+ * «Película» looks: only the colour of the film effects (code 140 in lib/effectsGlsl.ts, same numbers) — teal / amber
+ * split toning, contained saturation except the warm tones, deep blacks and whites rolling off softly. The halo,
+ * grain and frame need the effect («Efectos › Película»).
+ */
+type V3 = [number, number, number];
+const filmLook = (lo: V3, hi: V3, wp: number, ex: number, sa: number, bp: number) => (r: number, g: number, b: number): V3 => {
+  const ss = (x: number, a: number, z: number) => { const t = Math.min(1, Math.max(0, (x - a) / (z - a))); return t * t * (3 - 2 * t); };
+  const warm = ss(r - b, 0.03, 0.25) * ss(r - g, -0.05, 0.1);
+  let c = satur(r, g, b, mixc(sa, 1.08, warm)).map((x) => {
+    x *= ex;
+    x = bp >= 0 ? Math.max(x - bp, 0) / (1 - bp) : x * (1 + bp) - bp;
+    x = Math.min(1, Math.max(0, x));
+    return mixc(x, x * x * (3 - 2 * x), 0.3);
+  }) as V3;
+  const l = lum(...c);
+  const kl = 1 - ss(l, 0, 0.5), kh = ss(l, 0.3, 0.85);
+  c = c.map((x, i) => Math.max(0, x + lo[i] * kl + hi[i] * kh)) as V3;
+  return c.map((x) => x / (1 + x * (1 / wp - 1))) as V3;
+};
+look('nostalgica', 'Película nostálgica', filmLook([-0.03, 0.035, 0.055], [0.075, 0.02, -0.075], 0.6, 0.86, 0.7, 0.035));
+look('ciudad', 'Noche de ciudad', filmLook([-0.04, 0.05, 0.09], [0.06, 0, -0.05], 0.68, 0.74, 0.85, 0.045));
+look('navidad', 'Navidad cálida', filmLook([-0.01, 0.025, 0.035], [0.1, 0.045, -0.09], 0.7, 0.92, 0.82, 0.025));
+look('desvaido', 'Recuerdo desvaído', filmLook([0, 0.03, 0.045], [0.05, 0.03, -0.04], 0.78, 1, 0.55, -0.09));
+look('verano', 'Verano de película', filmLook([-0.03, 0.045, 0.07], [0.06, 0.035, -0.05], 0.84, 1.02, 0.92, 0.01));
+
+/**
+ * Generated looks (item 15, Dec 2026: "generate + free sources"): our own recipes, no copied presets. A recipe is a
+ * few photographic knobs; each becomes a 17³ LUT the first time it's used (`luts.lazy`).
+ */
+type Recipe = {
+  /** exposure (+0.1 = 10 % brighter) */ exp?: number;
+  /** + warm / − cool */ temp?: number;
+  /** + magenta / − green */ tint?: number;
+  /** saturation (1 = same) */ sat?: number;
+  /** extra saturation for dull colours only */ vib?: number;
+  /** S-curve contrast (negative = flatter) */ con?: number;
+  /** lifted blacks */ fade?: number;
+  /** brightest white (1 = pure white) */ white?: number;
+  /** colour added to the shadows / highlights */ sh?: V3;
+  hi?: V3;
+  /** monochrome, toned with this colour */ mono?: V3;
+  /** midtones (< 1 = brighter) */ gamma?: number;
+};
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const recipe = (p: Recipe) => (r: number, g: number, b: number): V3 => {
+  const e = 1 + (p.exp ?? 0);
+  const t = p.temp ?? 0;
+  const ti = p.tint ?? 0;
+  let c: V3 = [r * e * (1 + t * 0.08), g * e * (1 - ti * 0.05), b * e * (1 - t * 0.1)];
+  if (p.mono) {
+    const l = lum(...c);
+    c = [l * p.mono[0], l * p.mono[1], l * p.mono[2]];
+  } else {
+    let s = p.sat ?? 1;
+    if (p.vib) s *= 1 + p.vib * (1 - Math.min(1, (Math.max(...c) - Math.min(...c)) * 2));
+    c = satur(c[0], c[1], c[2], s);
+  }
+  if (p.gamma) c = c.map((x) => Math.pow(Math.max(0, x), p.gamma!)) as V3;
+  if (p.con) c = c.map((x) => sCurve(clamp01(x), p.con!)) as V3;
+  const l = clamp01(lum(...c));
+  const ks = (1 - l) * (1 - l);
+  const kh = l * l;
+  if (p.sh) c = c.map((x, i) => x + p.sh![i] * ks) as V3;
+  if (p.hi) c = c.map((x, i) => x + p.hi![i] * kh) as V3;
+  const f = p.fade ?? 0;
+  const w = p.white ?? 1;
+  return c.map((x) => f + clamp01(x) * (w - f)) as V3;
+};
+const GENERATED: [string, string, string[], Recipe][] = [
+  // Tendencia
+  ['g-brillo', 'Brillo limpio', ['Tendencia'], { exp: 0.06, vib: 0.3, con: 0.1, temp: 0.05 }],
+  ['g-crema', 'Crema', ['Tendencia', 'Destacado'], { temp: 0.25, sat: 0.85, fade: 0.05, hi: [0.03, 0.02, -0.02] }],
+  ['g-melocoton', 'Melocotón', ['Tendencia'], { temp: 0.3, tint: 0.15, sat: 0.9, fade: 0.04, hi: [0.04, 0.01, 0] }],
+  ['g-nube', 'Nube', ['Tendencia'], { exp: 0.08, sat: 0.75, fade: 0.08, con: -0.1, temp: -0.05 }],
+  ['g-oliva', 'Oliva', ['Tendencia'], { temp: 0.15, tint: -0.25, sat: 0.85, con: 0.12, sh: [0, 0.03, 0] }],
+  ['g-cobre', 'Cobre', ['Tendencia', 'Destacado'], { temp: 0.4, sat: 1.05, con: 0.18, sh: [0.02, 0, -0.02], hi: [0.05, 0.02, -0.04] }],
+  ['g-hielo', 'Azul hielo', ['Tendencia'], { temp: -0.4, sat: 0.85, con: 0.1, hi: [0, 0.02, 0.05] }],
+  ['g-cereza', 'Cereza', ['Tendencia'], { tint: 0.25, sat: 1.1, con: 0.15, hi: [0.05, 0, 0.02] }],
+  // Retrato
+  ['g-porcelana', 'Porcelana', ['Retrato'], { exp: 0.05, sat: 0.8, con: -0.05, fade: 0.03, temp: -0.05, tint: 0.08 }],
+  ['g-miel', 'Miel', ['Retrato'], { temp: 0.3, sat: 0.95, con: 0.08, hi: [0.04, 0.02, -0.03] }],
+  ['g-rubor', 'Rubor', ['Retrato'], { tint: 0.2, temp: 0.1, sat: 0.9, fade: 0.03 }],
+  ['g-natural', 'Natural', ['Retrato'], { vib: 0.2, con: 0.06 }],
+  ['g-luminoso', 'Luminoso', ['Retrato'], { exp: 0.1, gamma: 0.92, sat: 0.95, white: 0.98 }],
+  ['g-bronce', 'Bronceado', ['Retrato'], { temp: 0.35, sat: 1.1, con: 0.12, sh: [0.02, 0.01, -0.02] }],
+  // Paisaje / viaje
+  ['g-alpes', 'Alpes', ['Paisaje'], { temp: -0.2, vib: 0.4, con: 0.15, hi: [0, 0.01, 0.04] }],
+  ['g-tropical', 'Tropical', ['Paisaje'], { vib: 0.6, sat: 1.1, temp: 0.1, con: 0.1, tint: -0.1 }],
+  ['g-desierto', 'Desierto', ['Paisaje'], { temp: 0.45, sat: 0.9, con: 0.15, fade: 0.03 }],
+  ['g-otono', 'Otoño', ['Paisaje'], { temp: 0.35, tint: -0.05, sat: 1.15, con: 0.12, sh: [0.02, 0, -0.03] }],
+  ['g-mar', 'Mar', ['Paisaje'], { temp: -0.25, tint: -0.1, vib: 0.4, con: 0.1, sh: [-0.02, 0.02, 0.04] }],
+  ['g-bruma', 'Bruma', ['Paisaje'], { sat: 0.7, fade: 0.12, con: -0.15, temp: -0.1, white: 0.95 }],
+  // Comida
+  ['g-horno', 'Recién hecho', ['Comida'], { temp: 0.25, vib: 0.35, con: 0.12, exp: 0.04 }],
+  ['g-fresco', 'Fresco', ['Comida'], { vib: 0.4, tint: -0.1, con: 0.1, exp: 0.05 }],
+  ['g-cafe', 'Café', ['Comida'], { temp: 0.3, sat: 0.85, con: 0.2, sh: [0.03, 0.01, -0.02], fade: 0.03 }],
+  ['g-dulce', 'Dulce', ['Comida'], { tint: 0.12, temp: 0.12, sat: 1.05, exp: 0.06, fade: 0.04 }],
+  // Pastel
+  ['g-algodon', 'Algodón', ['Pastel', 'Destacado'], { exp: 0.08, sat: 0.7, fade: 0.1, tint: 0.15, white: 0.97 }],
+  ['g-menta', 'Menta', ['Pastel'], { exp: 0.06, sat: 0.75, fade: 0.08, tint: -0.15, temp: -0.1 }],
+  ['g-lavanda', 'Lavanda', ['Pastel'], { exp: 0.06, sat: 0.7, fade: 0.09, tint: 0.18, temp: -0.15 }],
+  ['g-vainilla', 'Vainilla', ['Pastel'], { exp: 0.07, sat: 0.7, fade: 0.08, temp: 0.2 }],
+  ['g-cielo-pastel', 'Cielo pastel', ['Pastel'], { exp: 0.07, sat: 0.7, fade: 0.09, temp: -0.25 }],
+  // Sombrío
+  ['g-tormenta', 'Tormenta', ['Sombrío'], { temp: -0.2, sat: 0.6, con: 0.25, exp: -0.08, sh: [0, 0.01, 0.03] }],
+  ['g-bosque-oscuro', 'Bosque oscuro', ['Sombrío'], { tint: -0.2, sat: 0.7, con: 0.22, exp: -0.06, sh: [-0.01, 0.03, 0.02] }],
+  ['g-carbon', 'Carbón', ['Sombrío'], { sat: 0.5, con: 0.3, exp: -0.05, fade: 0.04 }],
+  ['g-plomo', 'Plomo', ['Sombrío'], { temp: -0.1, sat: 0.45, con: 0.18, fade: 0.06, white: 0.92 }],
+  ['g-vino', 'Vino', ['Sombrío'], { tint: 0.25, temp: 0.1, sat: 0.8, con: 0.22, exp: -0.06, sh: [0.03, 0, 0.01] }],
+  ['g-sombra-azul', 'Sombra azul', ['Sombrío'], { sat: 0.75, con: 0.2, sh: [-0.02, 0.01, 0.06], hi: [0.03, 0.01, -0.02] }],
+  // Cine
+  ['g-suspense', 'Suspense', ['Películas'], { temp: -0.15, tint: -0.1, sat: 0.7, con: 0.25, sh: [-0.02, 0.03, 0.04] }],
+  ['g-epico', 'Épico', ['Películas', 'Destacado'], { sat: 0.9, con: 0.3, sh: [-0.03, 0.02, 0.06], hi: [0.06, 0.02, -0.05] }],
+  ['g-drama', 'Drama', ['Películas'], { sat: 0.6, con: 0.32, exp: -0.04 }],
+  ['g-ensueno', 'Ensueño', ['Películas'], { exp: 0.06, sat: 0.85, con: -0.1, fade: 0.06, hi: [0.04, 0.02, 0.02], white: 0.96 }],
+  ['g-futuro', 'Futurista', ['Películas'], { temp: -0.3, tint: 0.1, sat: 0.9, con: 0.2, sh: [0, 0.02, 0.06], hi: [0, 0.03, 0.04] }],
+  ['g-codigo', 'Código verde', ['Películas'], { tint: -0.35, sat: 0.75, con: 0.22, sh: [-0.01, 0.04, 0], hi: [0, 0.04, 0.01] }],
+  // Retro
+  ['g-postal', 'Postal', ['Retro'], { temp: 0.25, sat: 0.8, fade: 0.08, con: 0.08, sh: [0, 0.02, 0.03], hi: [0.04, 0.02, -0.04] }],
+  ['g-ochenta', 'Años 80', ['Retro'], { tint: 0.15, sat: 1.15, con: 0.12, sh: [0.02, -0.01, 0.05], hi: [0.05, 0.02, -0.02] }],
+  ['g-noventa', 'Años 90', ['Retro'], { temp: 0.1, tint: -0.08, sat: 0.9, fade: 0.06, con: 0.1, sh: [0, 0.02, 0.02] }],
+  ['g-diapositiva', 'Diapositiva', ['Retro'], { sat: 1.25, con: 0.28, temp: 0.05, sh: [0, 0, 0.03] }],
+  ['g-gastado', 'Gastado', ['Retro'], { sat: 0.65, fade: 0.12, temp: 0.2, white: 0.9, con: -0.05 }],
+  ['g-instantanea', 'Instantánea', ['Retro'], { temp: 0.15, sat: 0.85, fade: 0.1, white: 0.93, sh: [0, 0.03, 0.03], hi: [0.03, 0.02, -0.03] }],
+  // Vivo
+  ['g-pop', 'Pop', ['Vivo'], { sat: 1.35, con: 0.2 }],
+  ['g-sol', 'Sol de verano', ['Vivo'], { temp: 0.2, vib: 0.5, exp: 0.05, con: 0.1 }],
+  ['g-color', 'Color total', ['Vivo'], { vib: 0.8, sat: 1.1, con: 0.12 }],
+  ['g-detalle', 'Detalle', ['Vivo'], { con: 0.3, vib: 0.3, gamma: 0.95 }],
+  // Blanco y negro
+  ['g-bn-suave', 'B/N suave', ['Blanco y negro'], { mono: [1, 1, 1], con: -0.05, fade: 0.06 }],
+  ['g-bn-duro', 'B/N contraste', ['Blanco y negro'], { mono: [1, 1, 1], con: 0.4 }],
+  ['g-cianotipia', 'Cianotipia', ['Blanco y negro'], { mono: [0.82, 0.95, 1.12], con: 0.12 }],
+  ['g-tono-cafe', 'Tono café', ['Blanco y negro'], { mono: [1.08, 0.98, 0.84], con: 0.15, fade: 0.04 }],
+  ['g-plata', 'Plata', ['Blanco y negro'], { mono: [0.98, 1, 1.03], exp: 0.05, con: 0.2, white: 0.97 }],
+  // Noche
+  ['g-neon-rosa', 'Neón rosa', ['Noche'], { tint: 0.3, sat: 1.25, con: 0.18, sh: [0.02, -0.01, 0.06] }],
+  ['g-ciudad-azul', 'Ciudad azul', ['Noche'], { temp: -0.4, sat: 1.05, con: 0.2, exp: 0.04 }],
+  ['g-farolas', 'Farolas', ['Noche'], { temp: 0.45, sat: 1.05, con: 0.18, sh: [0, 0.01, 0.04] }],
+  ['g-medianoche', 'Medianoche', ['Noche'], { temp: -0.3, sat: 0.75, con: 0.15, exp: -0.08, sh: [-0.01, 0, 0.05] }],
+];
+for (const [id, name, groups, p] of GENERATED) {
+  luts.lazy(id, () => makeLut(name, recipe(p)));
+  BUILTIN_LUTS.push([id, name]);
+  for (const g of groups) {
+    const row = FILTER_GROUPS.find(([n]) => n === g);
+    if (row) row[1].push(id);
+    else FILTER_GROUPS.push([g, [id]]);
+  }
+}
 
 /** Parses an Adobe/Resolve .cube file (the common free LUT format). */
 export async function importCube(file: File): Promise<string> {
@@ -767,6 +951,31 @@ class ColorPass {
   }
 
   /** Processes one frame of the clip; returns a canvas to draw (or null if WebGL isn't available). */
+  private small = new WeakMap<object, ImageBitmap | 'pending'>();
+  /**
+   * Starts (once) a screen-size copy of a still photo shown at outW × outH, made off the main thread by
+   * createImageBitmap, so `run` can upload that instead of the full picture. Cheap to call on every redraw.
+   */
+  prepare(image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number) {
+    if (!isStill(image) || typeof createImageBitmap === 'undefined') return;
+    const have = this.small.get(image as object);
+    // 1.5× headroom for zooming the viewer a little; never more than the source
+    const k = Math.min(1, (1.5 * Math.max(outW / srcW, outH / srcH)));
+    if (k > 0.7) return; // not worth a copy
+    const rw = Math.round(srcW * k);
+    const rh = Math.round(srcH * k);
+    if (have === 'pending' || (have && have.width >= Math.min(srcW, outW) && have.height >= Math.min(srcH, outH))) return;
+    this.small.set(image as object, 'pending');
+    createImageBitmap(image as ImageBitmapSource, { resizeWidth: rw, resizeHeight: rh, resizeQuality: 'high' }).then(
+      (b) => {
+        const old = this.small.get(image as object);
+        if (old && old !== 'pending') old.close();
+        this.small.set(image as object, b);
+      },
+      () => this.small.delete(image as object),
+    );
+  }
+
   run(c: MediaClip, image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, t = 0): HTMLCanvasElement | null {
     try {
       if (!this.init()) return null;
@@ -789,7 +998,13 @@ class ColorPass {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     // a photo never changes: upload it once (a 12 MP picture took tens of ms per redraw on phones, so dragging a
     // mask or a layer stuttered). Videos and canvases change every frame: always uploaded.
-    const still = (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) || (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap);
+    const still = isStill(image);
+    // on screen a big photo is shown far smaller than it is: use the screen-size copy made in the background
+    // (`prepare`) when it's big enough — the first filter tap uploaded a 28 MP photo in ~0.4 s on a Galaxy S22
+    if (still) {
+      const sm = this.small.get(image as object);
+      if (sm && sm !== 'pending' && sm.width >= w && sm.height >= h) image = sm;
+    }
     if (!still || image !== this.uploaded) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image as TexImageSource);
       this.uploaded = still ? image : null;
@@ -878,6 +1093,10 @@ class ColorPass {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return this.canvas;
   }
+}
+
+function isStill(image: CanvasImageSource) {
+  return (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) || (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap);
 }
 
 export const colorPass = new ColorPass();

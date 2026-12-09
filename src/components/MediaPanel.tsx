@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckSquare, Copy, ListPlus, Music, Plus, Trash2, Upload } from 'lucide-react';
+import { MEDIA_SORTS, useSortedMedia, type MediaSortKey } from '../lib/mediaSort';
+import { setPrefs, usePrefs } from '../store/prefs';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, CheckSquare, Copy, Gauge, ListPlus, Music, Plus, Trash2, Upload } from 'lucide-react';
+import { needsProxy, setMediaProxy } from '../lib/proxies';
 import { useEditor } from '../store/editor';
 import { importFiles } from '../lib/importFiles';
 import { formatTime } from '../lib/util';
@@ -12,7 +15,10 @@ type Box = { x: number; y: number; w: number; h: number };
 
 export default function MediaPanel() {
   const touch = useCompact(); // phones: there's nothing to drag files from
-  const media = useEditor((s) => s.media);
+  const allMedia = useEditor((s) => s.media);
+  const sortKey = usePrefs((p) => p.mediaSort);
+  const sortDesc = usePrefs((p) => p.mediaSortDesc);
+  const media = useSortedMedia(allMedia, sortKey, sortDesc); // the order you see (selection order follows it)
   const photo = useEditor((s) => s.settings.mode === 'photo');
   const status = useEditor((s) => s.status);
   const selection = useEditor((s) => s.mediaSelection);
@@ -112,9 +118,83 @@ export default function MediaPanel() {
     window.addEventListener('pointerup', up);
   };
 
+  const fileInput = (
+    <input
+      ref={inputRef}
+      type="file"
+      multiple
+      accept="video/*,audio/*,image/*"
+      hidden
+      onChange={(e) => {
+        importFiles(Array.from(e.target.files ?? []));
+        e.target.value = '';
+      }}
+    />
+  );
+
+  // phones (item 24): a full-width grid like a gallery. The first tile imports, a tap picks (numbered, in order),
+  // the bar at the bottom adds them. No dashed box, no Copiar (there's no ⌘V), no desktop tips.
+  if (touch)
+    return (
+      <div className="panel-body mm-phone">
+        <div className="mm-grid">
+          <button className="mm-tile mm-import" title="Importar vídeos, música o fotos" onClick={() => inputRef.current?.click()}>
+            <Plus size={26} />
+            <span>Importar</span>
+          </button>
+          {media.map((m) => {
+            const n = sel.includes(m.id) ? ordered(sel).indexOf(m.id) + 1 : 0;
+            return (
+              <button key={m.id} className={`mm-tile ${n ? 'picked' : ''}`} data-media-id={m.id} onClick={() => setSelected(n ? sel.filter((x) => x !== m.id) : [...sel, m.id])}>
+                {m.kind === 'audio' ? (
+                  <span className="mm-audio">
+                    <Music size={24} />
+                  </span>
+                ) : (
+                  <img src={m.thumbnails[Math.floor(m.thumbnails.length / 3)] ?? m.thumbnails[0]} alt="" draggable={false} style={m.origin ? { objectFit: 'contain', padding: 6 } : undefined} />
+                )}
+                {m.kind !== 'image' && <span className="mm-dur">{formatTime(m.duration)}</span>}
+                {m.missing && <span className="mm-missing">Falta</span>}
+                <span className="mm-check">{n || ''}</span>
+              </button>
+            );
+          })}
+          {importing && <div className="mm-tile mm-loading">{status}</div>}
+        </div>
+        {sel.length > 0 && (
+          <div className="mm-bar">
+            <button className="icon-btn" title={sel.length > 1 ? `Quitar ${sel.length} del proyecto` : 'Quitar del proyecto'} onClick={() => (sel.forEach((id) => removeMedia(id)), setSelected([]))}>
+              <Trash2 size={18} />
+            </button>
+            <button className="btn primary mm-add" onClick={() => (addMediaClips(ordered(sel)), setSelected([]))}>
+              <ListPlus size={16} /> {photo ? 'Añadir a la foto' : `Añadir${sel.length > 1 ? ` (${sel.length})` : ''}`}
+            </button>
+          </div>
+        )}
+        {fileInput}
+      </div>
+    );
+
   return (
     <>
-      <div className="panel-title">Multimedia</div>
+      <div className="panel-title">
+        Multimedia
+        <span className="spacer" />
+        {allMedia.length > 1 && (
+          <span className="media-sort">
+            <select className="input" title="Ordenar por" value={sortKey} onChange={(e) => setPrefs({ mediaSort: e.target.value as MediaSortKey })}>
+              {MEDIA_SORTS.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <button className="icon-btn sm" title={sortDesc ? 'Descendente (pulsa para ascendente)' : 'Ascendente (pulsa para descendente)'} onClick={() => setPrefs({ mediaSortDesc: !sortDesc })}>
+              {sortDesc ? <ArrowDownWideNarrow size={14} /> : <ArrowUpNarrowWide size={14} />}
+            </button>
+          </span>
+        )}
+      </div>
       <div className="panel-body media-body" ref={bodyRef} onPointerDown={onBodyPointerDown}>
         <div
           className={`dropzone ${over ? 'over' : ''}`}
@@ -132,19 +212,9 @@ export default function MediaPanel() {
         >
           <Upload size={22} style={{ marginBottom: 6 }} />
           <div style={{ fontWeight: 600, color: 'var(--text)' }}>Importar</div>
-          <div className="hint">{touch ? 'Toca para elegir vídeos, música o fotos' : 'Arrastra aquí vídeos, música o fotos'}</div>
+          <div className="hint">Arrastra aquí vídeos, música o fotos</div>
         </div>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept="video/*,audio/*,image/*"
-          hidden
-          onChange={(e) => {
-            importFiles(Array.from(e.target.files ?? []));
-            e.target.value = '';
-          }}
-        />
+        {fileInput}
 
         {media.length > 0 && (
           // always visible (disabled when nothing is selected) so the grid doesn't jump while box-selecting
@@ -189,6 +259,15 @@ export default function MediaPanel() {
                       { label: photo ? 'Añadir a la foto' : ids.length > 1 ? `Añadir ${ids.length} a la línea de tiempo` : 'Añadir a la línea de tiempo', icon: <ListPlus size={14} />, onClick: () => addMediaClips(ids) },
                       { label: 'Copiar', icon: <Copy size={14} />, shortcut: '⌘C', onClick: () => copyMedia(ids) },
                       { label: 'Seleccionar todo', icon: <CheckSquare size={14} />, shortcut: '⌘A', onClick: () => setSelected(media.map((x) => x.id)) },
+                      ...(useEditor.getState().settings.proxies && ids.some((id) => { const x = media.find((y) => y.id === id); return !!x && needsProxy(x); })
+                        ? [
+                            {
+                              label: m.noProxy ? 'Usar proxy en este vídeo' : 'Editar con el original (sin proxy)',
+                              icon: <Gauge size={14} />,
+                              onClick: () => ids.forEach((id) => setMediaProxy(id, !!m.noProxy)),
+                            },
+                          ]
+                        : []),
                       { separator: true },
                       {
                         label: ids.length > 1 ? `Quitar ${ids.length} del proyecto` : 'Quitar del proyecto',

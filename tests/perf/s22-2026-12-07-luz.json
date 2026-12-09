@@ -1,0 +1,93 @@
+{
+ "date": "2026-12-07",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.5,
+ "results": [
+  {
+   "id": "retrato.open.content",
+   "value": 2703,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.open",
+   "value": 9433,
+   "unit": "ms",
+   "note": "bloqueo máx 1818 ms"
+  },
+  {
+   "id": "retrato.retouch.auto",
+   "value": 706,
+   "unit": "ms",
+   "note": "bloqueo máx 477 ms"
+  },
+  {
+   "id": "retrato.face.tab",
+   "value": 55,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.face.eyes",
+   "value": 11,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.tab",
+   "value": 34,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameAvg",
+   "value": 120.2,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.frameP95",
+   "value": 317.6,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.redrawsPerSec",
+   "value": 5.7,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.longTasks",
+   "value": 1560,
+   "unit": "ms",
+   "note": "11 tareas, máx 316 ms"
+  },
+  {
+   "id": "retrato.light.slider.afterLift",
+   "value": 335,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "retrato.light.slider.mem",
+   "value": 289.3,
+   "unit": "MB",
+   "note": "página; app 570 MB (gráficos 367)"
+  },
+  {
+   "id": "retrato.close",
+   "value": 9670,
+   "unit": "ms",
+   "note": "bloqueo máx 315 ms"
+  },
+  {
+   "id": "retrato.open.mem",
+   "value": 449.3,
+   "unit": "MB",
+   "note": "página; app 669 MB (gráficos 403)"
+  }
+ ]
+}

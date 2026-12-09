@@ -4,7 +4,7 @@ import { DEFAULT_TEXT_STYLE, useEditor } from '../store/editor';
 import { EFFECT_CATS, effectInfo, effectLabel, effectsIn, TEMPLATE_CATS, templatesIn, TEXT_EFFECTS, TEXT_TEMPLATES, type TextTemplate } from '../lib/textStyles';
 import { deletePreset, useTextFavs } from '../lib/textPresets';
 import { textThumb, useFontTick } from './textThumbs';
-import { effectThumb, previewAnim, templateThumb, Tile } from './TextEditor';
+import { effectThumb, previewAnim, templateAnim, templateThumb, Tile } from './TextEditor';
 import CaptionsPanel from './CaptionsPanel';
 import { VoiceOverPanel } from './TtsPanel';
 import type { TextClip } from '../types';
@@ -58,7 +58,8 @@ export default function TextPanel() {
 
   const sections: [Section, string, string[] | null][] = [
     ['add', 'Agregar texto', null],
-    ['mine', 'Tuyos', ['favs', 'presets']],
+    // phones: "Tuyos" is one list (favourites + your styles), no tabs inside tabs
+    ['mine', 'Tuyos', wide ? ['favs', 'presets'] : null],
     ['effects', 'Efectos de texto', EFFECT_CATS],
     ['templates', 'Plantillas de texto', TEMPLATE_CATS],
     ...(photo
@@ -135,7 +136,7 @@ export default function TextPanel() {
               <div className="te-grid wide">
                 <Tile id="default-text" wide img={textThumb(t('Texto predeterminado'), { ...DEFAULT_TEXT_STYLE })} label="Texto predeterminado" onClick={() => addAndShow(undefined, {})} />
               </div>
-              <p className="hint">Se añade en la aguja con un texto de ejemplo: escribe y se sustituye. Cambia su fuente, estilo, efectos, animaciones, voz… en el panel de la derecha, y muévelo arrastrándolo en el visor.</p>
+              {wide && <p className="hint">Se añade en la aguja con un texto de ejemplo: escribe y se sustituye. Cambia su fuente, estilo, efectos, animaciones, voz… en el panel de la derecha, y muévelo arrastrándolo en el visor.</p>}
             </>
           )}
           {section === 'effects' && (
@@ -148,11 +149,11 @@ export default function TextPanel() {
           {section === 'templates' && (
             <div className="te-grid wide">
               {(q ? TEXT_TEMPLATES.filter((p) => (t(p.label ?? p.name) + ' ' + t(p.text)).toLowerCase().includes(q.toLowerCase())) : templatesIn(templateCat)).map((p) => (
-                <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide img={templateThumb(p)} label={p.label ?? p.name} onClick={() => addTemplate(p)} />
+                <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide lazy={() => templateThumb(p)} anim={templateAnim(p)} label={p.label ?? p.name} onClick={() => addTemplate(p)} />
               ))}
             </div>
           )}
-          {section === 'mine' && <Mine which={mine} />}
+          {section === 'mine' && <Mine which={wide ? mine : 'all'} />}
           {section === 'voice' && <VoiceOverPanel />}
           {section === 'captions' && (
             <div className="tp-captions">
@@ -165,34 +166,39 @@ export default function TextPanel() {
   );
 }
 
-/** "Tuyos": what you starred, and your saved looks. */
-function Mine({ which }: { which: 'favs' | 'presets' }) {
+/** "Tuyos": what you starred, and your saved looks (phones: both in one list). */
+function Mine({ which }: { which: 'favs' | 'presets' | 'all' }) {
   const favs = useTextFavs((s) => s.favs);
   const presets = useTextFavs((s) => s.presets);
+  const presetGrid = (
+    <div className="te-grid wide">
+      {presets.map((p) => (
+        <div key={p.id} className="tp-preset">
+          <Tile id={p.id} wide img={textThumb(p.name, { ...DEFAULT_TEXT_STYLE, ...p.style })} label={p.name} onClick={() => addAndShow(p.name, p.style, p.anim)} />
+          <button className="icon-btn sm tp-del" title="Borrar este estilo" onClick={() => deletePreset(p.id)}>
+            <Trash2 size={13} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
   if (which === 'presets')
     return presets.length ? (
-      <div className="te-grid wide">
-        {presets.map((p) => (
-          <div key={p.id} className="tp-preset">
-            <Tile id={p.id} wide img={textThumb(p.name, { ...DEFAULT_TEXT_STYLE, ...p.style })} label={p.name} onClick={() => addAndShow(p.name, p.style, p.anim)} />
-            <button className="icon-btn sm tp-del" title="Borrar este estilo" onClick={() => deletePreset(p.id)}>
-              <Trash2 size={13} />
-            </button>
-          </div>
-        ))}
-      </div>
+      presetGrid
     ) : (
       <p className="hint">Aún no has guardado estilos. Selecciona un texto y pulsa «Guardar como predefinido» en el panel de la derecha.</p>
     );
   const effects = TEXT_EFFECTS.filter((e) => favs.includes(`effect:${e.id}`));
   const templates = TEXT_TEMPLATES.filter((p) => favs.includes(`template:${p.name}`));
-  if (!effects.length && !templates.length) return <p className="hint">Marca efectos y plantillas con la estrella (☆) para tenerlos aquí.</p>;
+  const all = which === 'all';
+  if (!effects.length && !templates.length && (!all || !presets.length))
+    return all ? <p className="tp-empty">☆ Aún nada tuyo</p> : <p className="hint">Marca efectos y plantillas con la estrella (☆) para tenerlos aquí.</p>;
   return (
     <>
-      {templates.length > 0 && (
+      {all && presets.length > 0 && presetGrid}      {templates.length > 0 && (
         <div className="te-grid wide">
           {templates.map((p) => (
-            <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide img={templateThumb(p)} label={p.label ?? p.name} onClick={() => addTemplate(p)} />
+            <Tile key={p.name} id={p.name} fav={`template:${p.name}`} wide lazy={() => templateThumb(p)} anim={templateAnim(p)} label={p.label ?? p.name} onClick={() => addTemplate(p)} />
           ))}
         </div>
       )}

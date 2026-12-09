@@ -13,7 +13,7 @@ import { baseClip, flipPhoto, loadPicture, moveLayer, openPhotoTool, toggleLayer
 import { exportImage } from '../../lib/exporter';
 import { pictureStats, quickAdjust } from '../../lib/autoAdjust';
 import { openEraser } from '../EraseDialog';
-import { openRetouch } from '../RetouchDialog';
+import { openRetouch } from '../RetouchLazy';
 import { openCutout } from '../CutoutDialog';
 import { ATTR_GROUPS } from '../../lib/attributes';
 

@@ -2,11 +2,16 @@ package app.orion.editor;
 
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
 
@@ -28,6 +33,21 @@ public class MainActivity extends BridgeActivity {
                             return true;
                         }
                         return super.onShowFileChooser(view, callback, params);
+                    }
+                }
+            );
+        // When Android kills the page's process (out of memory, e.g. a big photo tool), nobody handled it and the
+        // WebView closed the whole app. Now Leo starts again on a fresh WebView instead (projects are saved as you go).
+        getBridge()
+            .addWebViewListener(
+                new WebViewListener() {
+                    @Override
+                    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                        // the dead WebView can't be used again: out of the window now, destroyed with the old activity
+                        ViewGroup parent = (ViewGroup) view.getParent();
+                        if (parent != null) parent.removeView(view);
+                        new Handler(Looper.getMainLooper()).post(MainActivity.this::recreate);
+                        return true;
                     }
                 }
             );

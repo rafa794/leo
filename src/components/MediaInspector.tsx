@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import AiLoader from './AiLoader';
 import DesignEditor from './DesignEditor';
 import SmoothSlow from './SmoothSlow';
 import CanvasBackground from './CanvasBackground';
@@ -27,7 +28,8 @@ import { TRANSFORM_KEYS, hasKeyAt, keyTimes, srcTime, timelineTime, valueAt } fr
 import { BUILTIN_LUTS, FILTER_GROUPS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
 import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
 import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
-import { loadBase, lookThumb } from '../lib/lookPreview';
+import { dropFrames, loadSharpBase, lookFrames, lookThumb, peekThumb } from '../lib/lookPreview';
+import AnimatedThumb from './AnimatedThumb';
 import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb } from '../lib/aiEffects';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
@@ -522,9 +524,7 @@ function ClipToolsGroup({ clip }: { clip: MediaClip }) {
               Cancelar
             </button>
           </div>
-          <div className="progress">
-            <div style={{ width: `${Math.round(job.progress * 100)}%` }} />
-          </div>
+          <AiLoader progress={job.progress} onCancel={() => cancelReverse(clip.id)} />
         </>
       )}
     </Group>
@@ -568,9 +568,7 @@ function StabilizeGroup({ clip }: { clip: MediaClip }) {
             <span>Analizando el movimiento de la cámara…</span>
             <b>{Math.round(job.progress * 100)}%</b>
           </div>
-          <div className="progress" style={{ marginBottom: 8 }}>
-            <div style={{ width: `${Math.round(job.progress * 100)}%` }} />
-          </div>
+          <AiLoader progress={job.progress} />
           <div className="btn-row">
             <button className="btn small" onClick={() => cancelAnalysis(clip.id)}>
               Cancelar
@@ -1205,21 +1203,62 @@ function useLookBase(clip: MediaClip) {
     src = thumbs[i];
   }
   const [base, setBase] = useState<{ key: string; canvas: HTMLCanvasElement } | null>(null);
+  // the moment shown: the playhead's frame if it's on this clip (else its middle), to the half second
+  const inside = time >= clip.start && time < clip.start + clip.duration;
+  const at = Math.round((inside ? srcTime(clip, time) : clip.trimStart + (clip.duration * clip.speed) / 2) * 2) / 2;
+  const url = media && !media.missing ? media.url : undefined;
   useEffect(() => {
     let alive = true;
-    loadBase(src).then((canvas) => alive && setBase({ key: src ? `${clip.mediaId}:${src.length}:${src.slice(-24)}` : 'sample', canvas }));
+    // sharp tiles (item 15): the original photo / the real video frame, not the small timeline thumbnail
+    loadSharpBase(url, media?.kind, at, src).then((canvas) => alive && setBase({ key: url ? `${clip.mediaId}:hq:${at}` : src ? `${clip.mediaId}:${src.length}:${src.slice(-24)}` : 'sample', canvas }));
     return () => {
       alive = false;
     };
-  }, [src, clip.mediaId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, at, clip.mediaId]);
   return base;
 }
 
-function LookTile({ id, name, thumb, active, onClick, badge }: { id: string; name: string; thumb?: string; active: boolean; onClick: () => void; badge?: ReactNode }) {
+/**
+ * Makes a gallery's tiles in short slices (≤8 ms, then yields) instead of all of them inside one React render, which
+ * froze the phone ~750 ms when Filtros opened. Ready tiles come from the cache; the rest fill in a few per frame.
+ */
+function useLazyThumbs(base: { key: string; canvas: HTMLCanvasElement } | null, ids: string[], look: (id: string) => { lut?: Lut; effect?: ClipEffect }) {
+  const [, bump] = useState(0);
+  const lookRef = useRef(look);
+  lookRef.current = look;
+  const list = ids.join(',');
+  useEffect(() => {
+    if (!base) return;
+    let alive = true;
+    let i = 0;
+    let timer = 0;
+    const step = () => {
+      if (!alive) return;
+      const t0 = performance.now();
+      let made = 0;
+      while (i < ids.length && performance.now() - t0 < 8) {
+        const l = lookRef.current(ids[i++]);
+        if (peekThumb(base.key, l) === undefined) (lookThumb(base.canvas, base.key, l), made++);
+      }
+      if (made) bump((n) => n + 1);
+      if (i < ids.length) timer = window.setTimeout(step, 0);
+    };
+    timer = window.setTimeout(step, 0);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, list]);
+  return (id: string) => (base ? peekThumb(base.key, look(id)) : undefined);
+}
+
+function LookTile({ id, name, thumb, active, onClick, badge, anim }: { id: string; name: string; thumb?: string; active: boolean; onClick: () => void; badge?: ReactNode; anim?: { make: () => string[]; drop: () => void } }) {
   return (
     <button className={`look ${active ? 'active' : ''}`} data-look={id || 'none'} onClick={onClick} title={name}>
       <span className="look-img">
-        {thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="look-none">∅</span>}
+        {anim ? <AnimatedThumb still={thumb} make={anim.make} drop={anim.drop} /> : thumb ? <img src={thumb} alt="" draggable={false} /> : <span className="look-none">∅</span>}
         {badge}
       </span>
       <span className="look-name">{name}</span>
@@ -1258,7 +1297,7 @@ export function FiltersTab({ clip }: { clip: MediaClip }) {
   const groups: [string, string[]][] = [...FILTER_GROUPS, ['Todos', BUILTIN_LUTS.map(([id]) => id)]];
   if (importedLuts.size) groups.push(['Importados', [...importedLuts.keys()]]);
   const c = Math.min(cat, groups.length - 1);
-  const thumb = (id: string) => (base ? lookThumb(base.canvas, base.key, { lut: { id, name: '', intensity: 100 } as Lut }) : undefined);
+  const thumb = useLazyThumbs(base, groups[c][1], (id) => ({ lut: { id, name: '', intensity: 100 } as Lut }));
   return (
     <>
       <div className="chips look-cats">
@@ -1329,7 +1368,13 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
     .map(([g, ids]) => [g, ids.filter(fits)] as [string, string[]])
     .filter(([, ids]) => ids.length);
   const c = Math.min(cat, groups.length - 1);
-  const thumb = (id: string) => (base ? lookThumb(base.canvas, base.key, { effect: { id, intensity: effectDef(id)!.intensity, speed: 1 } }) : undefined);
+  // stills come in short slices (no freeze when the panel opens); animated effects move while on screen (item 16)
+  const fxOf = (id: string): ClipEffect => ({ id, intensity: effectDef(id)!.intensity, speed: 1 });
+  const thumb = useLazyThumbs(base, groups[c][1], (id) => ({ effect: fxOf(id) }));
+  const animOf = (id: string) =>
+    base && effectDef(id)?.animated && !photoMode
+      ? { make: () => lookFrames(base.canvas, base.key, { effect: fxOf(id) }), drop: () => dropFrames(base.key, { effect: fxOf(id) }) }
+      : undefined;
   // play a bit of the clip so the effect is seen moving
   const preview = () => {
     const t = useEditor.getState().time;
@@ -1358,7 +1403,7 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
       <div className="look-grid">
         <LookTile id="" name="Ninguno" active={!fx} onClick={() => choose('')} />
         {groups[c][1].map((id) => (
-          <LookTile key={id} id={id} name={effectDef(id)!.name} thumb={thumb(id)} active={fx?.id === id} onClick={() => choose(id)} />
+          <LookTile key={id} id={id} name={effectDef(id)!.name} thumb={thumb(id)} anim={animOf(id)} active={fx?.id === id} onClick={() => choose(id)} />
         ))}
       </div>
       {fx && def && (

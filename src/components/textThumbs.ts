@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { DEFAULT_TEXT_STYLE } from '../store/editor';
 import { fontWeight, loadFont, onFontLoaded } from '../lib/fonts';
 import { applyCase, decosLoaded, drawText, fontString, sampleClip } from '../lib/textDraw';
-import type { TextStyle } from '../types';
+import type { TextClip, TextStyle } from '../types';
 
 /**
  * Small pictures of a text look (templates, quick styles, effects, bubbles) drawn by the real text renderer, so a
@@ -12,12 +12,9 @@ import type { TextStyle } from '../types';
 const cache = new Map<string, string>();
 let canvas: HTMLCanvasElement | null = null;
 
-/** `maxFs`: the text's largest size as a share of the tile's height (0.36 leaves room for a sentence; «Aa» can go bigger). */
-export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 84, maxFs = 0.36): string {
+/** The canvas and a sample clip sized to fit the tile. */
+function prepare(text: string, style: Partial<TextStyle>, w: number, h: number, maxFs: number) {
   const st: TextStyle = { ...DEFAULT_TEXT_STYLE, ...style, x: 0.5, y: 0.5 };
-  const key = JSON.stringify([text, st, w, h, maxFs]);
-  const hit = cache.get(key);
-  if (hit) return hit;
   const ready = document.fonts?.check(`${fontWeight(st.fontFamily, st.bold)} 20px "${st.fontFamily}"`, text) ?? true;
   if (!ready) void loadFont(st.fontFamily, st.bold, text);
   canvas ??= document.createElement('canvas');
@@ -25,7 +22,6 @@ export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
   // as big as fits the tile (with room for a bubble around it)
   const H = canvas.height;
   const big = ['thought', 'shout', 'star', 'heart', 'circle', 'oval'];
@@ -40,11 +36,53 @@ export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 
   if ('letterSpacing' in ctx) spaced.letterSpacing = '0px';
   fs *= Math.min(1, (canvas.width * room) / widest, (room * 0.95) / (lines.length * fs * (st.lineHeight ?? 1.15)));
   clip.style.fontSize = fs;
-  drawText(ctx, canvas.width, H, clip, 50);
-  const url = canvas.toDataURL('image/png');
-  if (ready && decosLoaded(st)) cache.set(key, url); // (redrawn once its font / stickers arrive)
+  return { cv: canvas, ctx, clip, H, st, ready };
+}
+
+/** `maxFs`: the text's largest size as a share of the tile's height (0.36 leaves room for a sentence; «Aa» can go bigger). */
+export function textThumb(text: string, style: Partial<TextStyle>, w = 150, h = 84, maxFs = 0.36): string {
+  const key = JSON.stringify([text, { ...DEFAULT_TEXT_STYLE, ...style, x: 0.5, y: 0.5 }, w, h, maxFs]);
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { cv, ctx, clip, H, st, ready } = prepare(text, style, w, h, maxFs);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  drawText(ctx, cv.width, H, clip, 50);
+  const url = cv.toDataURL('image/png');
+  if (ready && decosLoaded(st)) {
+    // (redrawn once its font / stickers arrive) — capped: long galleries must not keep every tile forever
+    if (cache.size > 500) cache.delete(cache.keys().next().value!);
+    cache.set(key, url);
+  }
   return url;
 }
+
+/**
+ * Frames of a template's own animation (entrance, then its loop or a short hold), drawn by the real renderer
+ * (item 18). Made only for tiles on screen (`AnimatedThumb`); `dropTextFrames` forgets them.
+ */
+const frameCache = new Map<string, string[]>();
+const framesKey = (text: string, style: Partial<TextStyle>, anim: TextClip['anim'], w: number, h: number) => JSON.stringify([text, style, anim, w, h]);
+export function textFrames(text: string, style: Partial<TextStyle>, anim: TextClip['anim'], w = 180, h = 96): string[] {
+  const key = framesKey(text, style, anim, w, h);
+  const hit = frameCache.get(key);
+  if (hit) return hit;
+  const { cv, ctx, clip, H, st, ready } = prepare(text, style, w, h, 0.36);
+  clip.anim = anim ?? {};
+  const inDur = anim?.in?.dur ?? 0;
+  const times: number[] = [];
+  if (inDur) for (let i = 0; i < 6; i++) times.push((inDur * i) / 5);
+  const loop = anim?.loop?.dur ?? (anim?.loop ? 1.2 : 0);
+  if (loop) for (let i = 0; i < 6; i++) times.push(inDur + (loop * i) / 6);
+  else for (let i = 0; i < 4; i++) times.push(inDur + 0.2);
+  const out = times.map((t) => {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    drawText(ctx, cv.width, H, clip, t);
+    return cv.toDataURL('image/png');
+  });
+  if (ready && decosLoaded(st)) frameCache.set(key, out);
+  return out;
+}
+export const dropTextFrames = (text: string, style: Partial<TextStyle>, anim: TextClip['anim'], w = 180, h = 96) => frameCache.delete(framesKey(text, style, anim, w, h));
 
 /** Re-render when fonts arrive (tiles drawn before showed the fallback font). */
 export function useFontTick() {

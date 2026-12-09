@@ -88,3 +88,10 @@ Texts, shapes, tracking, stickers, music library, text-to-speech / voice-over. R
   (`generated`), on an audio track at the text's start; `text.tts` points to it (re-voicing replaces it).
   onnxruntime-web doesn't load its .wasm in `vite` dev when node_modules is a symlink (worktrees): test TTS on a build.
 - Text previews (tiles) sit on `--text-stage` (dark in every theme), like the video they'll be drawn on.
+
+### Voice-over recording (`lib/recordVoice.ts`)
+- Android's MediaRecorder WebM/MP4 has no duration in its header: `<audio>.duration` is `Infinity`, which made an endless
+  clip and crashed the app (item 11, Dec 2026). `stopRecording` decodes the blob (`decodeAudioData`) and imports a mono
+  WAV (`wav()` from `lib/tts.ts`) instead; falls back to the raw blob and refuses non-finite durations.
+- `useRecorder.saved` is the confirmation line shown in `RecordPanel` (VideoTools.tsx); `error` wins over it.
+- `fromRecord` (project.ts) turns a non-finite media duration into 1 s so old broken projects still open.

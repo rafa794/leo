@@ -12,12 +12,14 @@ export interface BusyTask {
   cancel?: () => void;
   /** nice to have (e.g. the smooth-preview copies): shown, but an export never waits for it */
   optional?: boolean;
+  /** a short job that briefly freezes the page (e.g. Retrato's save of a big photo): a loading cover over the editor */
+  cover?: boolean;
 }
 
 export const useBusy = create<{ tasks: BusyTask[] }>(() => ({ tasks: [] }));
 
-export function beginTask(id: string, label: string, cancel?: () => void, optional = false) {
-  useBusy.setState((s) => ({ tasks: [...s.tasks.filter((t) => t.id !== id), { id, label, progress: 0, cancel, optional }] }));
+export function beginTask(id: string, label: string, cancel?: () => void, optional = false, cover = false) {
+  useBusy.setState((s) => ({ tasks: [...s.tasks.filter((t) => t.id !== id), { id, label, progress: 0, cancel, optional, cover }] }));
 }
 
 export function updateTask(id: string, patch: Partial<Pick<BusyTask, 'label' | 'progress'>>) {

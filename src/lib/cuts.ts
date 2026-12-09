@@ -53,23 +53,40 @@ export function invertRanges(remove: [number, number][], from: number, to: numbe
 
 /**
  * Quiet stretches of a sound (mono samples): loudness measured in 20 ms windows against the loud parts of the clip
- * (so a soft speaker works too). `sensitivity` 0…1 (higher = more counts as silence), `minPause` seconds, `pad`
+ * (so a soft speaker works too), in the voice band, between the background and the voice. `sensitivity` 0…1 (higher = more counts as silence), `minPause` seconds, `pad`
  * seconds of air left around what stays. Returned in seconds from the start of the samples.
  */
 export function findSilences(samples: Float32Array, sampleRate: number, o: { sensitivity: number; minPause: number; pad: number }): [number, number][] {
   const win = Math.max(1, Math.round(sampleRate * 0.02));
   const n = Math.floor(samples.length / win);
   if (!n) return [];
+  // only the voice band (≈150 Hz – 4 kHz): rumble, wind and music bass don't hide the pauses between words
+  const hp = Math.exp((-2 * Math.PI * 150) / sampleRate);
+  const lp = 1 - Math.exp((-2 * Math.PI * 4000) / sampleRate);
+  let px = 0;
+  let hy = 0;
+  let ly = 0;
   const db = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     let sum = 0;
-    for (let j = i * win; j < (i + 1) * win; j++) sum += samples[j] * samples[j];
+    for (let j = i * win; j < (i + 1) * win; j++) {
+      const x = samples[j];
+      hy = hp * (hy + x - px);
+      px = x;
+      ly += lp * (hy - ly);
+      sum += ly * ly;
+    }
     db[i] = 10 * Math.log10(sum / win + 1e-12);
   }
-  // the loud reference: the 95th percentile of the windows
+  // «silence» = nobody talking, not digital zero: a level between the clip's background (10th percentile) and its
+  // voice (95th), so a pause over room noise, crowd or soft music still counts
   const sorted = Array.from(db).sort((a, b) => a - b);
   const loud = sorted[Math.floor(sorted.length * 0.95)];
-  const threshold = loud - (14 + 26 * (1 - o.sensitivity)); // 14…40 dB under the loud parts
+  const floor = sorted[Math.floor(sorted.length * 0.1)];
+  if (loud < -90) throw new Error('No se oye nada en este clip');
+  const gap = Math.max(0, loud - floor);
+  if (gap < 6) return []; // the same level all the time: no pauses to tell apart
+  const threshold = floor + gap * (0.15 + 0.4 * o.sensitivity);
   const out: [number, number][] = [];
   let startI = -1;
   const flush = (endI: number) => {

@@ -5,6 +5,7 @@ import { Check, Eraser, Redo2, RotateCcw, Type, Undo2, X } from 'lucide-react';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import { importFile } from '../lib/media';
+import { useToolMemory } from '../lib/toolMemory';
 
 let openFn: (() => void) | null = null;
 /** "Pincel" (Doodle): draw on the picture; the drawing becomes its own layer (a transparent picture the canvas' size). */
@@ -93,6 +94,9 @@ function along(pts: Pt[], gap: number, f: (p: Pt, ang: number, i: number) => voi
   }
 }
 
+/** A stroke in a canvas k times the picture's size. */
+const scaled = (s: Stroke, k: number): Stroke => (k === 1 ? s : { ...s, w: s.w * k, pts: s.pts.map((q) => ({ ...q, x: q.x * k, y: q.y * k })) });
+
 /** Draws one stroke (its own layer, so overlapping parts of the same stroke don't get darker). */
 export function drawStroke(ctx: Ctx, s: Stroke) {
   const { pts, w, color } = s;
@@ -108,10 +112,20 @@ export function drawStroke(ctx: Ctx, s: Stroke) {
     ctx.restore();
     return;
   }
+  // the stroke's own layer only as big as the stroke (+ room for its width, glow, arrow head, emojis): a layer of the
+  // whole picture on every finger move made Pincel 2 redraws/s on a Galaxy S22
+  const m = w * 6 + 8;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of pts) (x0 = Math.min(x0, q.x)), (y0 = Math.min(y0, q.y)), (x1 = Math.max(x1, q.x)), (y1 = Math.max(y1, q.y));
+  const CW = ctx.canvas.width, CH = ctx.canvas.height;
+  const lx = Math.max(0, Math.floor(x0 - m)), ly = Math.max(0, Math.floor(y0 - m));
+  const lw = Math.min(CW, Math.ceil(x1 + m)) - lx, lh = Math.min(CH, Math.ceil(y1 + m)) - ly;
+  if (lw <= 0 || lh <= 0) return;
   const layer = document.createElement('canvas');
-  layer.width = ctx.canvas.width;
-  layer.height = ctx.canvas.height;
+  layer.width = lw;
+  layer.height = lh;
   const g = layer.getContext('2d')!;
+  g.translate(-lx, -ly);
   g.lineCap = g.lineJoin = 'round';
   g.strokeStyle = g.fillStyle = color;
   g.lineWidth = w;
@@ -225,7 +239,8 @@ export function drawStroke(ctx: Ctx, s: Stroke) {
   }
   ctx.save();
   ctx.globalAlpha = s.brush === 'highlight' ? s.alpha * 0.55 : s.alpha;
-  ctx.drawImage(layer, 0, 0);
+  ctx.drawImage(layer, lx, ly);
+  layer.width = layer.height = 0;
   ctx.restore();
 }
 
@@ -251,6 +266,7 @@ export default function DrawDialog() {
 }
 
 function DrawEditor({ onClose }: { onClose: () => void }) {
+  useToolMemory();
   const settings = useEditor((s) => s.settings);
   const W = settings.width;
   const H = settings.height;
@@ -269,7 +285,10 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const bgRef = useRef<HTMLCanvasElement>(null);
-  const inkRef = useRef<HTMLCanvasElement>(null);
+  // the drawing at the picture's size stays off screen (saved as is); the screen shows a copy at its own size,
+  // so lifting the finger doesn't re-show a full-size layer (0.5 s on a Galaxy S22)
+  const inkRef = useRef<HTMLCanvasElement>(document.createElement('canvas'));
+  const viewRef = useRef<HTMLCanvasElement>(null);
   const liveRef = useRef<HTMLCanvasElement>(null);
   const cur = useRef<Stroke | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -278,7 +297,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
   // the picture as it is now (the viewer's frame), under the drawing
   useEffect(() => {
     const bg = bgRef.current!;
-    for (const c of [bg, inkRef.current!, liveRef.current!]) {
+    for (const c of [bg, inkRef.current!]) {
       c.width = W;
       c.height = H;
     }
@@ -305,12 +324,32 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     return () => ro.disconnect();
   }, [W, H]);
 
-  // replay every stroke
+  // the live layer: the size it is shown at (× pixel ratio), never more than the picture
   useEffect(() => {
-    const ctx = inkRef.current!.getContext('2d')!;
-    ctx.clearRect(0, 0, W, H);
-    for (const s of strokes) drawStroke(ctx, s);
-  }, [strokes, W, H]);
+    const k = Math.min(1, ((box.w || W) * (window.devicePixelRatio || 1)) / W);
+    for (const c of [liveRef.current!, viewRef.current!]) {
+      c.width = Math.max(1, Math.round(W * k));
+      c.height = Math.max(1, Math.round(H * k));
+    }
+    viewed.current = [];
+  }, [box.w, W, H]);
+  const ink = inkRef.current;
+  useEffect(() => () => void ((ink.width = 0), (ink.height = 0)), [ink]);
+
+  // replay the strokes: only the new one when a stroke was just added (lifting stays instant), all of them otherwise
+  const inked = useRef<Stroke[]>([]);
+  const viewed = useRef<Stroke[]>([]);
+  const replay = (c: HTMLCanvasElement, done: { current: Stroke[] }, list: Stroke[]) => {
+    const ctx = c.getContext('2d')!;
+    const prev = done.current;
+    const added = list.length === prev.length + 1 && prev.every((s, i) => list[i] === s);
+    if (!added) ctx.clearRect(0, 0, c.width, c.height);
+    for (const s of added ? list.slice(-1) : list) drawStroke(ctx, scaled(s, c.width / W));
+    done.current = list;
+  };
+  useEffect(() => {
+    replay(viewRef.current!, viewed, strokes); // the full-size drawing is made only when saving
+  }, [strokes, W, H, box.w]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const px = () => (size / 400) * Math.max(W, H); // size slider → pixels of the picture
   const point = (e: React.PointerEvent): Pt => {
@@ -318,17 +357,24 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
   };
   const drawLive = () => {
-    const ctx = liveRef.current!.getContext('2d')!;
-    ctx.clearRect(0, 0, W, H);
+    const live = liveRef.current!;
+    const ctx = live.getContext('2d')!;
+    ctx.clearRect(0, 0, live.width, live.height);
     const s = cur.current;
     if (!s) return;
+    const k = live.width / W;
     if (s.brush === 'eraser') {
-      // show the ink without the erased part: replay + erase on the ink itself
-      const ink = inkRef.current!.getContext('2d')!;
-      ink.clearRect(0, 0, W, H);
-      for (const x of strokes) drawStroke(ink, x);
-      drawStroke(ink, s);
-    } else drawStroke(ctx, s);
+      // show the ink without the erased part: replay + erase on the screen copy
+      const view = viewRef.current!;
+      const v = view.getContext('2d')!;
+      v.clearRect(0, 0, view.width, view.height);
+      for (const x of strokes) drawStroke(v, scaled(x, k));
+      drawStroke(v, scaled(s, k));
+      viewed.current = [];
+    } else {
+      // the live stroke at the screen's size (the picture's size was re-scaled by the screen on every finger move)
+      drawStroke(ctx, scaled(s, k));
+    }
   };
   const down = (e: React.PointerEvent) => {
     if (busy) return;
@@ -352,7 +398,8 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
   const up = () => {
     const s = cur.current;
     cur.current = null;
-    liveRef.current?.getContext('2d')!.clearRect(0, 0, W, H);
+    const live = liveRef.current;
+    live?.getContext('2d')!.clearRect(0, 0, live.width, live.height);
     if (!s) return;
     setStrokes((x) => [...x, s]);
     setRedo([]);
@@ -385,6 +432,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     if (!drawn) return onClose();
     setBusy(true);
     try {
+      replay(inkRef.current!, inked, strokes);
       const blob = await new Promise<Blob>((r) => inkRef.current!.toBlob((b) => r(b!), 'image/png'));
       const item = await importFile(new File([blob], 'Dibujo.png', { type: 'image/png' }));
       item.generated = true;
@@ -469,8 +517,8 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
             <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: Math.max(4, px() * (brush === 'eraser' ? 1.6 : 1) * (box.w / (W || 1))), height: Math.max(4, px() * (brush === 'eraser' ? 1.6 : 1) * (box.w / (W || 1))) }} />
           )}
           <canvas ref={bgRef} />
-          <canvas ref={inkRef} />
-          <canvas ref={liveRef} className="draw-ink" data-testid="draw-ink" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+          <canvas ref={viewRef} />
+          <canvas ref={liveRef} className="draw-ink" data-testid="draw-ink" data-loupe onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
         </div>
       </div>
       <div className="doodle-panel">

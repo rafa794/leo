@@ -258,7 +258,7 @@ export function BrushOverlay() {
   const onUp = () => (painting.current = null);
   const ring = (Math.min(bw, bh) * st.size * scale) / 100;
   return (
-    <div ref={wrap} className="photo-overlay brush-overlay" data-testid="brush-overlay" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={() => setPtr(null)}>
+    <div ref={wrap} className="photo-overlay brush-overlay" data-testid="brush-overlay" data-loupe onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={() => setPtr(null)}>
       <canvas ref={cv} style={{ width: size.w, height: size.h }} />
       {ptr && <span className="brush-ring" style={{ left: ptr.x, top: ptr.y, width: ring, height: ring }} />}
     </div>

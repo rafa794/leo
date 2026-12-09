@@ -9,7 +9,7 @@ export const ATTR_GROUPS: [AttrGroup, string, string][] = [
   ['effect', 'Efecto', ''],
   ['audio', 'Audio', 'Volumen, fundidos, silencio y voz IA'],
   ['anim', 'Animación', 'Entrada, salida y combinado'],
-  ['transform', 'Posición y tamaño', 'Escala, posición, giro y volteo'],
+  ['transform', 'Posición y tamaño', 'Escala, posición, giro y volteo, con sus zooms (fotogramas clave)'],
   ['blend', 'Mezcla', 'Opacidad y modo de fusión'],
   ['mask', 'Máscara', ''],
   ['background', 'Quitar fondo', 'IA y chroma key'],
@@ -56,7 +56,7 @@ export function applyAttributes(target: MediaClip, src: MediaClip, groups: AttrG
   for (const path of Object.keys(kf)) if (groups.some((g) => inGroup(path, g))) delete kf[path];
   for (const [path, keys] of Object.entries(src.keyframes ?? {})) {
     if (!keys?.length || !groups.some((g) => inGroup(path, g))) continue;
-    kf[path] = keys.map((k): Key => ({ t: c.trimStart + ((k.t - src.trimStart) / src.speed) * c.speed, v: k.v }));
+    kf[path] = keys.map((k): Key => ({ ...k, t: c.trimStart + ((k.t - src.trimStart) / src.speed) * c.speed })); // keeps each key's curve (e)
   }
   c.keyframes = Object.keys(kf).length ? kf : undefined;
   return c;

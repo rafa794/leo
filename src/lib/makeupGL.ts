@@ -1,0 +1,317 @@
+// The per-pixel makeup pass (foundation … shimmer) as one WebGL2 fragment shader: a line-by-line port of the loop in
+// `makeupFacePixels` (makeup.ts), which stays as the CPU fallback and the reference. The photo-only maps and the
+// masks are float textures uploaded only when their arrays change (they are memoised objects); per frame only the
+// region's pixels go up, the uniforms change and the face rect is read back with one readPixels (no getError).
+
+export type MakeupGLInput = {
+  d: Uint8ClampedArray;
+  w: number;
+  h: number;
+  imgX: number;
+  imgY: number;
+  rect: [number, number, number, number]; // x0, y0, x1, y1 in region pixels
+  lr: Float32Array;
+  lg: Float32Array;
+  lb: Float32Array;
+  skinMap: Float32Array | null;
+  minL: Float32Array | null;
+  g: (Float32Array | null)[]; // skin, under, contour, high, shadow, lips, lipLine, lens, lashBand
+  amt: number[]; // fd, cc, ct, hl, sh, lp, ll, ln, sm, la
+  skinL: number;
+  finish: 0 | 1 | 2; // satin, matte, gloss
+  cell: number;
+  hash: (x: number, y: number) => number;
+  col: Record<'F' | 'skinMean' | 'ctR' | 'HL' | 'L' | 'SH' | 'LP' | 'LL' | 'LN' | 'LA' | 'SM', ArrayLike<number>>;
+};
+
+const VS = `#version 300 es
+in vec2 p;
+void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+
+const FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D uPix, uLow, uM1, uM2, uM3, uHash;
+uniform ivec2 uOff, uCell0, uHashN;
+uniform vec2 uImg;
+uniform float uCell;
+uniform vec4 uA, uB, uC; // fd cc ct hl | sh lp ll ln | sm la skinL hasSkinMap
+uniform int uFinish;
+uniform vec3 uF, uSkinMean, uCtR, uHL, uL, uSH, uLP, uLL, uLN, uLA, uSM;
+out vec4 o;
+float lum(vec3 c) { return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; }
+float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+vec3 setLum(vec3 c, float l) {
+  vec3 r = c + (l - lum(c));
+  float L = lum(r), n = min(r.r, min(r.g, r.b)), x = max(r.r, max(r.g, r.b));
+  if (n < 0.0) r = L + (r - L) * (L / max(1e-6, L - n));
+  if (x > 1.0) r = L + (r - L) * ((1.0 - L) / max(1e-6, x - L));
+  return r;
+}
+vec3 pigment(vec3 col, float shade, vec3 C, float amt, float relief) {
+  if (amt <= 0.0) return col;
+  float s = clamp(shade, 0.35, 1.9);
+  float tl = clamp(lum(C) * (1.0 + (s - 1.0) * relief), 0.0, 1.0);
+  vec3 t = setLum(C, tl);
+  float fade = 0.35 * (1.0 - ss(0.5, 0.9, s)) + 0.4 * ss(1.2, 1.7, s);
+  t += (vec3(tl) - t) * fade;
+  return col + (t - col) * amt;
+}
+vec3 lipstick(vec3 col, float shade, vec3 C, float amt) {
+  if (amt <= 0.0) return col;
+  vec3 orig = col;
+  float dark = 1.0 - ss(0.04, 0.2, lum(C));
+  float s = clamp(1.0 + (shade - 1.0) * (1.0 - 0.7 * dark), 0.35, 1.9);
+  col = pigment(col, s, C, amt * (0.94 + 0.05 * dark), uFinish == 1 ? 0.55 : uFinish == 2 ? 0.95 : 0.8);
+  if (uFinish == 0) col += (orig - col) * (0.4 * ss(1.12, 1.6, s) * amt);
+  else if (uFinish == 2) col += (1.0 - col) * (0.75 * ss(1.04, 1.4, s) * amt);
+  else { float l = lum(col), k = 0.5 * ss(1.1, 1.5, s) * amt; col += (l * 0.97 - col) * k * 0.3; }
+  return col;
+}
+vec3 foundation(vec3 col, vec3 low, float amt) {
+  if (amt <= 0.0) return col;
+  float skinL = uC.z;
+  float k = 1.0 + (lum(uF) / max(0.05, skinL) - 1.0) * 0.75;
+  float tl = clamp((skinL + (lum(low) - skinL) * 0.4) * k, 0.0, 1.0);
+  vec3 t = setLum(uF, tl);
+  float ratio = min(1.2, tl / max(0.05, lum(low)));
+  vec3 det = clamp((col - low) * 0.8 * ratio, -0.07, 0.05);
+  return col + (t + det - col) * amt * 0.9;
+}
+void main() {
+  ivec2 q = ivec2(gl_FragCoord.xy) + uOff;
+  vec4 px = texelFetch(uPix, q, 0), lo = texelFetch(uLow, q, 0);
+  vec4 m1 = texelFetch(uM1, q, 0), m2 = texelFetch(uM2, q, 0);
+  vec2 m3 = texelFetch(uM3, q, 0).xy;
+  float mSkin = m1.x, mUnder = m1.y, mCt = m1.z, mHl = m1.w, mSh = m2.x, mLp = m2.y, mLl = m2.z, mLn = m2.w, mLa = m3.x;
+  if (mSkin + mUnder + mCt + mHl + mSh + mLp + mLl + mLn + mLa < 0.003) { o = px; return; }
+  vec3 col = px.rgb, low = lo.rgb;
+  float shade = lum(col) / max(0.03, lum(low));
+  if (mSkin > 0.0 && uC.w > 0.5) mSkin *= min(1.0, lo.w * 1.15);
+  if (mSkin > 0.0) col = foundation(col, low, uA.x * mSkin);
+  if (mUnder > 0.0) {
+    float a = uA.y * mUnder;
+    float target = max(lum(low), uC.z * 1.04);
+    vec3 t = setLum(uSkinMean, clamp(target * clamp(shade, 0.8, 1.25), 0.0, 1.0));
+    col += (t - col) * a * 0.7;
+  }
+  if (mCt > 0.0) { float a = min(1.25, uA.z * (0.55 + 0.7 * uA.z)) * mCt; col *= 1.0 + (uCtR - 1.0) * a; }
+  if (mHl > 0.0 && uA.w > 0.0) {
+    float a = uA.w * mHl * 0.38 * ss(0.6, 1.1, shade);
+    col += (uHL * uL - col) * a * max(vec3(0.0), 1.0 - col * 0.6);
+  }
+  if (mSh > 0.0 && uB.x > 0.0) col = pigment(col, shade, uSH, uB.x * mSh * 0.82, 0.65);
+  if (mLp > 0.0 && uB.y > 0.0) col = lipstick(col, shade, uLP, uB.y * mLp);
+  if (mLl > 0.0) col = pigment(col, shade, uLL, uB.z * mLl * 0.85, 0.6);
+  if (mLa > 0.0) {
+    float ll = max(0.05, lum(low)), mn = m3.y;
+    float dark = ss(0.08, 0.3, (ll - mn) / ll);
+    if (dark > 0.0) {
+      vec3 t = setLum(uLA, min(lum(col), mn * 0.55 + lum(uLA) * 0.3));
+      col += (t - col) * (uC.y * mLa * dark * 0.85);
+    }
+  }
+  if (mLn > 0.0) {
+    float a = uB.w * mLn * (1.0 - ss(0.65, 0.85, lum(col)));
+    vec3 t = setLum(uLN, clamp(lum(col) * 1.25 + 0.04, 0.0, 1.0));
+    col += (t - col) * a * 0.85;
+  }
+  if (uC.x > 0.0) {
+    float m = max(mSh, max(mHl * 0.8, uFinish == 2 ? mLp * 0.5 : 0.0));
+    if (m > 0.0) {
+      vec2 X = (uImg + vec2(q) + 0.5) / uCell;
+      vec2 c = floor(X);
+      vec3 hh = texelFetch(uHash, clamp(ivec2(c) - uCell0, ivec2(0), uHashN - 1), 0).xyz;
+      if (hh.x < 0.07) {
+        vec2 off = (hh.yz - 0.5) * 0.5 + 0.5;
+        float k = max(0.0, 1.0 - length(X - c - off) * 2.2) * uC.x * m * (0.6 + hh.x * 3.0);
+        col += (uSM - col) * min(1.0, k);
+      }
+      col += (uSM - col) * 0.035 * uC.x * m * ss(0.8, 1.2, shade);
+    }
+  }
+  o = vec4(clamp(col, 0.0, 1.0), px.a);
+}`;
+
+type G = {
+  gl: WebGL2RenderingContext;
+  prog: WebGLProgram;
+  tex: WebGLTexture[]; // pix, low, m1, m2, m3, hash, out
+  fbo: WebGLFramebuffer;
+  u: (n: string) => WebGLUniformLocation | null;
+  keys: unknown[][]; // identities of what each texture holds
+  outSize: [number, number];
+};
+let GS: G | null | undefined;
+
+function setup(): G | null {
+  if (GS !== undefined) return GS;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const gl = canvas.getContext('webgl2', { antialias: false, depth: false, alpha: true, premultipliedAlpha: false });
+    if (!gl) return (GS = null);
+    const sh = (type: number, code: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, code);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader');
+      return s;
+    };
+    const prog = gl.createProgram()!;
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+    gl.bindAttribLocation(prog, 0, 'p');
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link');
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const tex = Array.from({ length: 7 }, () => {
+      const t = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const [k, v] of [
+        [gl.TEXTURE_MIN_FILTER, gl.NEAREST],
+        [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+        [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+      ])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      return t;
+    });
+    const locs = new Map<string, WebGLUniformLocation | null>();
+    const u = (n: string) => {
+      if (!locs.has(n)) locs.set(n, gl.getUniformLocation(prog, n));
+      return locs.get(n)!;
+    };
+    ['uPix', 'uLow', 'uM1', 'uM2', 'uM3', 'uHash'].forEach((n, i) => gl.uniform1i(u(n), i));
+    canvas.addEventListener('webglcontextlost', () => (GS = undefined));
+    return (GS = { gl, prog, tex, fbo: gl.createFramebuffer()!, u, keys: [[], [], [], [], [], [], []], outSize: [0, 0] });
+  } catch (e) {
+    console.warn('makeup: WebGL2 pass not available', e);
+    return (GS = null);
+  }
+}
+
+/** Compiles the shader ahead (it cost ~0.4 s on the first slider move on phones). */
+export const warmMakeupGL = () => void setup();
+
+/**
+ * Frees the GPU memory of a full-size pass (Retrato's save): every texture back to 1 × 1. A 12 MP face region left
+ * ~250 MB of float textures behind, and the WebView was killed for memory (Galaxy S22, Dec 2026).
+ */
+export function releaseMakeupGL() {
+  const g = GS;
+  if (!g) return;
+  const { gl } = g;
+  for (let i = 0; i < g.tex.length; i++) {
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, g.tex[i]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    g.keys[i] = [];
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  g.outSize = [1, 1];
+}
+
+const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** Interleaves up to 4 float maps (missing = 0) into one RGBA32F texture, only when one of them changed. */
+function upFloat(g: G, unit: number, w: number, h: number, maps: (Float32Array | null)[], comps: 2 | 4) {
+  const key = [w, h, ...maps];
+  if (same(g.keys[unit], key)) return;
+  const { gl } = g;
+  const n = w * h, a = new Float32Array(n * comps);
+  maps.forEach((m, c) => {
+    if (m) for (let i = 0; i < n; i++) a[i * comps + c] = m[i];
+  });
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, g.tex[unit]);
+  gl.texImage2D(gl.TEXTURE_2D, 0, comps === 4 ? gl.RGBA32F : gl.RG32F, w, h, 0, comps === 4 ? gl.RGBA : gl.RG, gl.FLOAT, a);
+  g.keys[unit] = key;
+}
+
+/** Runs the pass on the GPU, in place on `inp.d`. False = not possible here (the caller runs the CPU loop). */
+export function makeupPixelsGL(inp: MakeupGLInput): boolean {
+  const g = setup();
+  if (!g) return false;
+  const { gl } = g;
+  const { w, h, d } = inp;
+  const [x0, y0, x1, y1] = inp.rect;
+  const rw = x1 - x0, rh = y1 - y0;
+  if (rw <= 0 || rh <= 0) return true;
+  if (Math.max(w, h) > (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)) return false;
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  // the region's pixels (change every frame: the skin pass under them may have moved)
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, g.tex[0]);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
+  upFloat(g, 1, w, h, [inp.lr, inp.lg, inp.lb, inp.skinMap], 4);
+  upFloat(g, 2, w, h, inp.g.slice(0, 4), 4);
+  upFloat(g, 3, w, h, inp.g.slice(4, 8), 4);
+  upFloat(g, 4, w, h, [inp.minL ? inp.g[8] : null, inp.minL], 2);
+  // the shimmer's random numbers per grid cell, computed with the CPU's own hash (GPU sin() is not precise enough)
+  const cell = inp.cell;
+  const cx0 = Math.floor((inp.imgX + 0.5) / cell) - 1, cy0 = Math.floor((inp.imgY + 0.5) / cell) - 1;
+  const hw = Math.floor((inp.imgX + w) / cell) + 2 - cx0, hh = Math.floor((inp.imgY + h) / cell) + 2 - cy0;
+  const hk = [cell, cx0, cy0, hw, hh];
+  if (!same(g.keys[5], hk)) {
+    const a = new Float32Array(hw * hh * 4);
+    for (let j = 0; j < hh; j++)
+      for (let i = 0; i < hw; i++) {
+        const cx = cx0 + i, cy = cy0 + j, o = (j * hw + i) * 4;
+        a[o] = inp.hash(cx, cy);
+        a[o + 1] = inp.hash(cx + 7, cy);
+        a[o + 2] = inp.hash(cx, cy + 7);
+      }
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, g.tex[5]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, hw, hh, 0, gl.RGBA, gl.FLOAT, a);
+    g.keys[5] = hk;
+  }
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  for (let i = 0; i < 6; i++) {
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, g.tex[i]);
+  }
+  // render target: an RGBA8 texture the size of the face rect (straight alpha, rows top-down = image rows)
+  gl.activeTexture(gl.TEXTURE6);
+  gl.bindTexture(gl.TEXTURE_2D, g.tex[6]);
+  if (g.outSize[0] !== rw || g.outSize[1] !== rh) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, rw, rh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    g.outSize = [rw, rh];
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, g.tex[6], 0);
+  gl.useProgram(g.prog);
+  const { u } = g, A = inp.amt, C = inp.col;
+  gl.uniform2i(u('uOff'), x0, y0);
+  gl.uniform2i(u('uCell0'), cx0, cy0);
+  gl.uniform2i(u('uHashN'), hw, hh);
+  gl.uniform2f(u('uImg'), inp.imgX, inp.imgY);
+  gl.uniform1f(u('uCell'), cell);
+  gl.uniform4f(u('uA'), A[0], A[1], A[2], A[3]);
+  gl.uniform4f(u('uB'), A[4], A[5], A[6], A[7]);
+  gl.uniform4f(u('uC'), A[8], A[9], inp.skinL, inp.skinMap && inp.g[0] ? 1 : 0);
+  gl.uniform1i(u('uFinish'), inp.finish);
+  for (const k of ['F', 'skinMean', 'ctR', 'HL', 'L', 'SH', 'LP', 'LL', 'LN', 'LA', 'SM'] as const) gl.uniform3f(u('u' + k[0].toUpperCase() + k.slice(1)), C[k][0], C[k][1], C[k][2]);
+  gl.viewport(0, 0, rw, rh);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (gl.isContextLost()) return false;
+  const px = new Uint8Array(rw * rh * 4);
+  gl.readPixels(0, 0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  for (let j = 0; j < rh; j++) d.set(px.subarray(j * rw * 4, (j + 1) * rw * 4), ((y0 + j) * w + x0) * 4);
+  return true;
+}
+
+/** A closed tool: the whole GPU context goes (set up again on next use). */
+export function dropMakeupGL() {
+  const g = GS;
+  GS = undefined;
+  if (g) (g.gl.getExtension('WEBGL_lose_context') as { loseContext(): void } | null)?.loseContext();
+}

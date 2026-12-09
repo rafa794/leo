@@ -15,7 +15,8 @@ import {
 import { drawText, sampleClip, textBox } from '../lib/textDraw';
 import { toggleFav, useTextFavs, savePreset } from '../lib/textPresets';
 import type { TextClip, TextStyle } from '../types';
-import { textThumb, useFontTick } from './textThumbs';
+import { dropTextFrames, textFrames, textThumb, useFontTick } from './textThumbs';
+import AnimatedThumb from './AnimatedThumb';
 import { Group, KeyBtns, Prop } from './MediaInspector';
 import Range from './Range';
 import TrackPanel from './TrackPanel';
@@ -124,11 +125,11 @@ function FavStar({ id }: { id: string }) {
   );
 }
 
-export function Tile({ img, label, active, onClick, id, fav, children, wide }: { img?: string; label?: string; active?: boolean; onClick: () => void; id?: string; fav?: string; children?: ReactNode; wide?: boolean }) {
+export function Tile({ img, lazy, anim, label, active, onClick, id, fav, children, wide }: { img?: string; /** drawn only on screen (long galleries) */ lazy?: () => string; /** animated while on screen */ anim?: { make: () => string[]; drop: () => void }; label?: string; active?: boolean; onClick: () => void; id?: string; fav?: string; children?: ReactNode; wide?: boolean }) {
   return (
     <button className={`te-tile ${active ? 'active' : ''} ${wide ? 'wide' : ''}`} data-tile={id} onClick={onClick} title={label}>
       <span className="te-tile-pic">
-        {img ? <img src={img} alt="" draggable={false} /> : children}
+        {lazy || anim ? <AnimatedThumb still={img ?? lazy} make={anim?.make} drop={anim?.drop} className="te-at" /> : img ? <img src={img} alt="" draggable={false} /> : children}
         {fav && <FavStar id={fav} />}
       </span>
       {label && <span className="te-tile-name">{label}</span>}
@@ -137,7 +138,7 @@ export function Tile({ img, label, active, onClick, id, fav, children, wide }: {
 }
 
 /** The text itself. A text just added shows its sample selected: typing replaces it. */
-function TextBox({ clip }: { clip: TextClip }) {
+function TextBox({ clip, rows = 3 }: { clip: TextClip; rows?: number }) {
   const updateClip = useEditor((s) => s.updateClip);
   const checkpoint = useEditor((s) => s.checkpoint);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -153,7 +154,7 @@ function TextBox({ clip }: { clip: TextClip }) {
     <textarea
       ref={ref}
       className="input te-input"
-      rows={3}
+      rows={rows}
       translate="no"
       value={clip.text}
       data-testid="text-input"
@@ -740,6 +741,9 @@ export function EffectPanel({ clip }: { clip: TextClip }) {
 }
 
 export const templateThumb = (t: TextTemplate) => textThumb(tr(t.text), t.style, 180, 96);
+/** A template tile moves (its own entrance / loop) while it's on screen (item 18). */
+export const templateAnim = (t: TextTemplate) =>
+  t.anim?.in || t.anim?.loop ? { make: () => textFrames(tr(t.text), t.style, t.anim, 180, 96), drop: () => dropTextFrames(tr(t.text), t.style, t.anim, 180, 96) } : undefined;
 
 /** A template on an existing text: its whole look and animations; the words and the place stay. */
 export function applyTemplate(clip: TextClip, t: TextTemplate) {
@@ -753,7 +757,6 @@ function TemplatePanel({ clip }: { clip: TextClip }) {
   const setCat = (c: string) => setCat0((lastTemplateCat = c));
   return (
     <>
-      <p className="hint">Cambia el aspecto de tu texto (se queda lo que has escrito).</p>
       <div className="chips look-cats">
         {TEMPLATE_CATS.map((c) => (
           <button key={c} className={`chip ${c === cat ? 'active' : ''}`} onClick={() => setCat(c)}>
@@ -763,7 +766,7 @@ function TemplatePanel({ clip }: { clip: TextClip }) {
       </div>
       <div className="te-grid wide">
         {templatesIn(cat).map((t) => (
-          <Tile key={t.name} id={t.name} fav={`template:${t.name}`} img={templateThumb(t)} label={t.label ?? t.name} wide onClick={() => applyTemplate(clip, t)} />
+          <Tile key={t.name} id={t.name} fav={`template:${t.name}`} lazy={() => templateThumb(t)} anim={templateAnim(t)} label={t.label ?? t.name} wide onClick={() => applyTemplate(clip, t)} />
         ))}
       </div>
     </>
@@ -1008,7 +1011,7 @@ export function TextSheet({ clip, initialTab }: { clip: TextClip; initialTab?: T
   return (
     <div className="text-editor phone">
       {clip.caption && <p className="hint">Subtítulo automático: los cambios de estilo se aplican a todos los subtítulos.</p>}
-      <TextBox clip={clip} />
+      <TextBox clip={clip} rows={1} />
       <div className="main-tabs te-tabs">
         {tabs.map(([id, label]) => (
           <button key={id} className={tab === id ? 'active' : ''} data-text-tab={id} onClick={() => setTab(id)}>

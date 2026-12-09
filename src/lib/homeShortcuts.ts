@@ -50,7 +50,7 @@ export async function runShortcut(id: ShortcutId, files: File[], opened: () => v
   opened();
   const clip = baseClipId();
   if (!clip) return;
-  if (id === 'retouch') (await import('../components/RetouchDialog')).openRetouch(clip, 'auto');
+  if (id === 'retouch') (await import('../components/RetouchLazy')).openRetouch(clip, 'auto');
   else if (id === 'cutout') (await import('../components/CutoutDialog')).openCutout(clip);
   else if (id === 'enhance') {
     const { autoFix } = await import('../components/photo/photoMenu');

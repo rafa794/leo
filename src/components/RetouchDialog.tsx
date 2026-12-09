@@ -1,42 +1,205 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useLeaveTool } from '../lib/leaveTool';
 import {
-  ArrowUpDown, Check, ChevronsUp, Circle, CircleDot, Diamond, Droplet, Expand, Eye, Lightbulb, Maximize2, Minimize2, Minus, MoveHorizontal, MoveVertical,
+  ArrowUpDown, Check, ChevronDown, ChevronUp, ChevronsUp, Circle, CircleDot, Diamond, Droplet, Expand, Eye, Lightbulb, Maximize2, Minimize2, MoveHorizontal, MoveVertical,
   RotateCw, ScanFace, Undo2, Redo2, Shrink, Smile, Sparkle, Sparkles, Sun, Triangle, UserRound, Users, Waves, WandSparkles, X, Zap, type LucideIcon,
-  Brush, Feather, Gem, Palette, Paintbrush, PenLine, PenTool, ScanEye, SunMedium,
+  Brush, Feather, Gem, Hand, Palette, PenLine, ScanEye, SunMedium,
 } from 'lucide-react';
-import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, type DrawPad, SHADOW_STYLES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
-import { MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, litCss, eyeGeo, eyeSpace, lookParams, mouthFrame, mouthGeo, type MakeupParams } from '../lib/makeup';
+import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
+import FaceStudio, { type FacePad } from './FaceStudio';
+import { drawFaceArt, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
+import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
 import Range from './Range';
 import { useBack } from '../lib/backButton';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
-import { upscaleCanvas } from '../lib/aiUpscale';
 import AiLoader from './AiLoader';
+import { beginTask, endTask, updateTask } from '../lib/busy';
 import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
 import { replacePicture, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, RETOUCH_PRESET_AUTO, detectFaces, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, renderRetouchAsync, detectFaces, isFaceModelCached, releaseRetouchMemory, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { warmMakeupGL } from '../lib/makeupGL';
 import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
 import { portraitMasks } from '../ai/segmenter';
+import { useToolMemory } from '../lib/toolMemory';
+import { onToolRelease, releaseToolMemory } from '../lib/toolMemory';
+
+/** ms per pixel of the last full-size save (Retrato / Maquillaje), to move the loader's percentage; ~0.3 µs/px on a Galaxy S22 */
+function saveRate(set?: number): number {
+  try {
+    if (set != null) localStorage.setItem('orion.retouchSaveRate', String(set));
+    const v = Number(localStorage.getItem('orion.retouchSaveRate'));
+    return v > 0 ? v : 0.0003;
+  } catch {
+    return set ?? 0.0003;
+  }
+}
 
 export type RetouchTab = 'auto' | 'face' | 'skin' | 'makeup' | 'light';
 
 let openFn: ((clipId: string, tab: RetouchTab) => void) | null = null;
-/** Face retouch (Retrato IA, Rostro, Piel, Maquillaje) for a photo clip. */
+let pendingOpen: [string, RetouchTab] | null = null; // asked before the (lazily loaded) dialog was mounted
+/** Face retouch (Retrato IA, Rostro, Piel, Maquillaje) for a photo clip. Call it through `RetouchLazy` from the app. */
 export function openRetouch(clipId: string, tab: RetouchTab = 'auto') {
-  openFn?.(clipId, tab);
+  if (openFn) openFn(clipId, tab);
+  else pendingOpen = [clipId, tab];
+}
+
+/**
+ * Faces found in the background as soon as a photo is open in the editor (`prefetchFaces`, from RetouchLazy), so
+ * Retrato opens with them ready instead of «Buscando caras…». Only when the face model is already downloaded.
+ */
+type Found = { full: HTMLCanvasElement; faces: Face[] };
+const facePrefetch = new Map<string, Promise<Found>>();
+// the prefetch is ~2 s of main-thread work (face model, look tiles, makeup maps): it steps aside while the user is
+// tapping (it froze the first Filtros open on a Galaxy S22 by ~0.8 s) and goes on 2 s after the last touch
+let lastInput = 0;
+const noteInput = () => (lastInput = performance.now());
+if (typeof window !== 'undefined') for (const t of ['pointerdown', 'click', 'keydown']) window.addEventListener(t, noteInput, { capture: true, passive: true });
+let wanted = false; // Retrato / Maquillaje is waiting for the faces: no more stepping aside
+// a tool sheet open (Filtros, Ajustar…) counts as busy too: its own tiles / redraws come first
+const quietUntil = () => (wanted ? 0 : document.querySelector('.m-sheet') ? performance.now() + 150 : lastInput + 2000);
+const whenQuiet = async () => {
+  while (performance.now() < quietUntil()) await new Promise((r) => setTimeout(r, 150));
+};
+const faceKey = (clip: MediaClip, media: { id: string }) => `${clip.id}|${media.id}`;
+export async function prefetchFaces(clipId: string) {
+  const s = useEditor.getState();
+  const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
+  const media = clip && s.media.find((m) => m.id === clip.mediaId);
+  if (!clip || !media || media.kind !== 'image') return;
+  const k = faceKey(clip, media);
+  if (facePrefetch.has(k) || !(await isFaceModelCached())) return;
+  if (facePrefetch.size > 3) facePrefetch.clear();
+  wanted = false;
+  const job = sourceFrame(clip, media, 0).then(async (full) => (await whenQuiet(), { full, faces: await detectFaces(full) }));
+  facePrefetch.set(k, job);
+  job.then(
+    async ({ full, faces }) => {
+      await whenQuiet();
+      warmMakeupGL();
+      // one face: her look tiles too (same canvas size and keys as the dialog), so Maquillaje opens with them
+      if (faces.length !== 1) return;
+      const sc = Math.min(1, 1280 / Math.max(full.width, full.height));
+      const small = document.createElement('canvas');
+      small.width = Math.round(full.width * sc);
+      small.height = Math.round(full.height * sc);
+      const sctx = small.getContext('2d', { willReadFrequently: true })!;
+      sctx.imageSmoothingQuality = 'high';
+      sctx.drawImage(full, 0, 0, small.width, small.height);
+      void renderTiles(lookJobs(small, faces[0], `look|${k}|0|${small.width}`), tileStore, () => true, quietUntil, () => {}).then(async () => {
+        await whenQuiet();
+        // and the makeup's photo-only data (masks, skin / lips / lash maps) at the dialog's two preview sizes: those
+        // caches are keyed by region + face + pixels, so the dialog's first frames find them ready
+        const half = document.createElement('canvas');
+        half.width = Math.round(small.width / 2);
+        half.height = Math.round(small.height / 2);
+        half.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, half.width, half.height);
+        renderRetouch(half, oneFace(faces[0]), WARM_ALL);
+        await tick();
+        await whenQuiet();
+        renderRetouch(small, oneFace(faces[0]), WARM_ALL);
+      });
+    },
+    () => facePrefetch.delete(k),
+  );
+}
+
+/** the same array for the same face: the face-mask cache is keyed by the array */
+const faceLists = new WeakMap<Face, Face[]>();
+const oneFace = (f: Face) => {
+  let l = faceLists.get(f);
+  if (!l) faceLists.set(f, (l = [f]));
+  return l;
+};
+const tick = () => new Promise((r) => setTimeout(r, 0));
+/**
+ * Style / look tiles, one by one, without stealing frames from the finger (phones): it waits while the photo is being
+ * edited (`busyUntil`), takes tiles already made for the same face from `cache`, and shows new ones in batches
+ * (one re-render of the whole dialog every ~150 ms instead of one per tile).
+ */
+/** Every product on: warms all the makeup's data at once. */
+const WARM_ALL: RetouchParams = { foundation: 0.5, concealer: 0.5, contour: 0.5, highlight: 0.5, shadow: 0.5, lips: 0.5, lipLiner: 0.5, lashes: 0.5 };
+/** Tiles made, across openings of Retrato (keys carry the photo). */
+const tileStore = new Map<string, string>();
+/** A tile as a JPEG blob URL, encoded off the main thread (toDataURL cost ~12 ms per tile on phones). */
+const jpegUrl = (c: HTMLCanvasElement, q: number) =>
+  new Promise<string>((res) => c.toBlob((b) => res(b ? URL.createObjectURL(b) : c.toDataURL('image/jpeg', q)), 'image/jpeg', q));
+
+/** The look tiles of one face: each look on a small crop of her own face (eyebrows to chin). */
+function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string) {
+  const f = scaleFace(f0, small.width, small.height);
+  const b = f.box;
+  // eyebrows to chin: where the makeup is (a whole head is too small to see it)
+  const side = 0.78 * Math.max(b.w, b.h);
+  const x0 = b.x + b.w / 2 - side / 2, y0 = b.y + b.h * 0.6 - side / 2;
+  const T = 160, k = T / side;
+  const crop = document.createElement('canvas');
+  crop.width = crop.height = T;
+  const cctx = crop.getContext('2d', { willReadFrequently: true })!;
+  cctx.imageSmoothingQuality = 'high';
+  cctx.drawImage(small, x0, y0, side, side, 0, 0, T, T);
+  const points = new Float32Array(f.points.length);
+  for (let i = 0; i < points.length; i++) points[i] = (f.points[i] - (i % 2 ? y0 : x0)) * k;
+  const face: Face = { points, width: T, height: T, box: { x: (b.x - x0) * k, y: (b.y - y0) * k, w: b.w * k, h: b.h * k } };
+  return MAKEUP_LOOKS.map((l) => ({ key: l.id, cache: `${sig}|${l.id}`, make: () => jpegUrl(renderRetouch(crop, oneFace(face), lookParams(l, 1), document.createElement('canvas')), 0.85) }));
+}
+
+async function renderTiles(jobs: { key: string; cache: string; make: () => string | Promise<string> }[], cache: Map<string, string>, alive: () => boolean, busyUntil: () => number, show: (part: Record<string, string>) => void, first?: { n: number; done: () => void }) {
+  let part: Record<string, string> = {};
+  const todo = jobs.filter((j) => {
+    const hit = cache.get(j.cache);
+    if (hit) part[j.key] = hit;
+    return !hit;
+  });
+  // `first`: the first n tiles (the ones on screen) appear together, then `done()` (the loader can go); the rest follow
+  const need = first ? jobs.slice(0, first.n).map((j) => j.cache) : [];
+  let fired = !first;
+  const check = () => {
+    if (fired || !need.every((c) => cache.has(c))) return false;
+    fired = true;
+    first!.done();
+    return true;
+  };
+  if (Object.keys(part).length || !todo.length) show(part);
+  part = {};
+  check();
+  // let the panel paint its first frame, then make the tiles in one go and show them TOGETHER (no trickle); only a
+  // very slow device (> 700 ms) shows what is ready meanwhile
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  let last = performance.now();
+  for (const j of todo) {
+    while (alive() && performance.now() < busyUntil()) await new Promise((r) => setTimeout(r, 80));
+    if (!alive()) return;
+    if (cache.size > 600) (cache.forEach((u) => u.startsWith('blob:') && URL.revokeObjectURL(u)), cache.clear());
+    const url = await j.make();
+    if (!alive()) return;
+    cache.set(j.cache, url);
+    part[j.key] = url;
+    if (!fired && need.every((c) => cache.has(c))) (show(part), (part = {}), check(), (last = performance.now()));
+    else if (fired && performance.now() - last > 700) (show(part), (part = {}), (last = performance.now()));
+    await tick(); // never one long freeze: the finger and the screen keep their frames
+  }
+  if (alive() && Object.keys(part).length) show(part);
 }
 
 /** The settings that are amounts (sliders), not colours / styles / strokes. */
 type Num = { [K in keyof RetouchParams]-?: NonNullable<RetouchParams[K]> extends number ? K : never }[keyof RetouchParams];
-type Key = Num | 'auto' | 'look' | 'paint' | 'eyeArt' | 'lipArt';
+type Key = Num | 'auto' | 'look' | 'paint';
 type Section = 'retouch' | 'face' | 'light' | 'makeup';
 type FacePart = 'head' | 'face' | 'brows' | 'eyes' | 'nose' | 'lips';
 // [param, label, bipolar (−100…100), icon]
-type Item = [Key, string, boolean, LucideIcon];
+type ItemIcon = LucideIcon | ((props: { size?: number }) => React.ReactNode);
+type Item = [Key, string, boolean, ItemIcon];
+/** an eyebrow (lucide has none; a dash read as «minus»): a tapered arch, thicker at the start */
+const BrowIcon = ({ size = 24 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M2.6 15.4c2.4-3.9 6.3-6.2 10.6-6.4 3.6-.2 6.6 1.1 8.4 3.6.2.3-.1.6-.4.5-2.3-1-4.8-1.4-7.6-1.1-3.8.4-7.2 1.9-10.3 4.1-.5.3-1-.2-.7-.7z" />
+  </svg>
+);
 const ITEMS: Record<Exclude<Section, 'face'>, Item[]> = {
   retouch: [
     ['auto', 'Automático', false, WandSparkles],
@@ -56,6 +219,7 @@ const ITEMS: Record<Exclude<Section, 'face'>, Item[]> = {
   // in the order makeup is put on
   makeup: [
     ['look', 'Looks', false, Sparkles],
+    ['faceArt', 'Maquillar a mano', false, Hand],
     ['foundation', 'Base', false, Droplet],
     ['concealer', 'Corrector', false, ScanEye],
     ['contour', 'Contorno', false, Triangle],
@@ -63,14 +227,12 @@ const ITEMS: Record<Exclude<Section, 'face'>, Item[]> = {
     ['blush', 'Colorete', false, Circle],
     ['shadow', 'Sombras', false, Palette],
     ['liner', 'Delineado', false, PenLine],
-    ['eyeArt', 'Dibujar delineado', false, PenTool],
     ['lashes', 'Pestañas', false, Feather],
     ['lips', 'Labios', false, Smile],
     ['lipLiner', 'Perfilador', false, Diamond],
-    ['lipArt', 'Dibujar labios', false, Paintbrush],
     ['lenses', 'Lentillas', false, CircleDot],
     ['shimmer', 'Purpurina', false, Gem],
-    ['brows', 'Cejas', false, Minus],
+    ['browMakeup', 'Cejas', false, BrowIcon],
     ['paint', 'Pincel', false, Brush],
   ],
 };
@@ -90,7 +252,7 @@ const FACE: Record<FacePart, Item[]> = {
     ['browHeight', 'Altura', true, MoveVertical],
     ['browTilt', 'Inclinación', true, RotateCw],
     ['browDistance', 'Separación', true, MoveHorizontal],
-    ['brows', 'Definir', false, Minus],
+    ['brows', 'Definir', false, BrowIcon],
   ],
   eyes: [
     ['eyes', 'Tamaño', true, Eye],
@@ -132,6 +294,7 @@ export default function RetouchDialog() {
   const [open, setOpen] = useState<{ clipId: string; tab: RetouchTab } | null>(null);
   useEffect(() => {
     openFn = (clipId, tab) => setOpen({ clipId, tab });
+    if (pendingOpen) (setOpen({ clipId: pendingOpen[0], tab: pendingOpen[1] }), (pendingOpen = null));
     return () => {
       openFn = null;
     };
@@ -140,6 +303,7 @@ export default function RetouchDialog() {
 }
 
 function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: RetouchTab; onClose: () => void }) {
+  useToolMemory();
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const [sec, setSec] = useState<Section>(fromTab(tab0));
@@ -164,10 +328,30 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   // which face to work on and look at closely (null = all of them, whole photo); one face → it at once
   const [only, setOnly] = useState<number | null>(null);
   const [zoomed, setZoomed] = useState(false);
-  const used = faces && only !== null && faces[only] ? [faces[only]] : faces;
+  // phones: the photo fills the screen; the header and the controls float on it (their heights keep the face clear)
+  const [more, setMore] = useState(false);
+  const headRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [insets, setInsets] = useState({ top: 0, bottom: 0 });
+  useLayoutEffect(() => {
+    if (!compact) return;
+    const measure = () => {
+      const top = headRef.current?.offsetHeight ?? 0, bottom = dockRef.current?.offsetHeight ?? 0;
+      setInsets((o) => (Math.abs(o.top - top) < 2 && Math.abs(o.bottom - bottom) < 2 ? o : { top, bottom }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (headRef.current) ro.observe(headRef.current);
+    if (dockRef.current) ro.observe(dockRef.current);
+    return () => ro.disconnect();
+  }, [compact]);
+  // memoised: the face masks are cached per faces array, a new array each render rebuilt them on every frame
+  const used = useMemo(() => (faces && only !== null && faces[only] ? oneFace(faces[only]) : faces), [faces, only]); // oneFace: the same array the background warm-up used
   // each look drawn on this photo's own face (a small square crop), so you see what you get before picking
   const [lookThumbs, setLookThumbs] = useState<Record<string, string>>({});
   // and the eye's styles (liner, lashes, eyeshadow, lenses) on the photo's own eye
+  /** the looks' thumbnails are drawn: the loader waits for them, so the tab never opens with empty tiles */
+  const [looksReady, setLooksReady] = useState(false);
   const [eyeThumbs, setEyeThumbs] = useState<Record<string, string>>({});
   const [status, setStatus] = useState('Buscando caras…');
   const [dl, setDl] = useState<number | null>(null);
@@ -176,6 +360,50 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const fullRef = useRef<HTMLCanvasElement | null>(null); // the photo, full size
   const smallRef = useRef<HTMLCanvasElement | null>(null); // a ≤ 1280 px copy for the live preview
   const viewRef = useRef<HTMLCanvasElement>(null);
+  // Warm-up: on entering Maquillaje, every product's photo-only data (masks, skin / lips / lash maps, at the quick
+  // and the full preview size) is computed once in the background, so the first touch of any slider is already fast.
+  const warmed = useRef('');
+  useEffect(() => {
+    const small = smallRef.current;
+    if (sec !== 'makeup' || !small || !used?.length) return;
+    const key = `${faces?.indexOf(used[0])}|${small.width}`;
+    if (warmed.current === key) return;
+    const all = WARM_ALL;
+    const t = window.setTimeout(() => {
+      warmed.current = key;
+      if (!halfRef.current || halfRef.current.src !== small) {
+        const c = document.createElement('canvas');
+        c.width = Math.round(small.width / 2);
+        c.height = Math.round(small.height / 2);
+        c.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, c.width, c.height);
+        halfRef.current = { src: small, c };
+      }
+      renderRetouch(halfRef.current.c, used, all);
+      window.setTimeout(() => renderRetouch(small, used, all), 60);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [sec, used]); // eslint-disable-line react-hooks/exhaustive-deps
+  // «Maquillar a mano»: her whole face cut from the full picture, redrawn live with everything applied
+  const [pad, setPad] = useState<FacePad | null>(null);
+  const [studio, setStudio] = useState<{ tool?: StudioTool; tutorial?: boolean } | null>(null);
+  const studioShown = !!(studio && pad); // the studio covers the whole screen: the photo under it needn't be redrawn
+  const lastChange = useRef(0);
+  const fingers = useRef(0); // pointers down anywhere: the full-quality frame waits for them to lift
+  useEffect(() => {
+    const down = () => void fingers.current++;
+    const up = () => void (fingers.current = Math.max(0, fingers.current - 1));
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => (window.removeEventListener('pointerdown', down, true), window.removeEventListener('pointerup', up, true), window.removeEventListener('pointercancel', up, true));
+  }, []);
+  const halfRef = useRef<{ src: HTMLCanvasElement; c: HTMLCanvasElement } | null>(null);
+  const [padTick, setPadTick] = useState(0);
+  const padDue = useRef('');
+  const editUntil = useRef(0); // tiles wait while the photo is being edited (slider / stroke)
+  const lightBuf = useRef<HTMLCanvasElement | null>(null); // Luz's working copy (see draw)
+  useEffect(() => () => void (lightBuf.current && (lightBuf.current.width = lightBuf.current.height = 0)), []);
+  const tileCache = useRef(tileStore); // tiles already made, per photo + face (+ colour when it matters); kept between openings
   const thumbs = useMemo(() => {
     const small = smallRef.current;
     if (!faces || !small) return [] as string[];
@@ -196,26 +424,30 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     let alive = true;
     (async () => {
       try {
-        const full = await sourceFrame(clip, media, useEditor.getState().time);
+        wanted = true;
+        const pre = media.kind === 'image' ? await facePrefetch.get(faceKey(clip, media))?.catch(() => null) : null;
+        if (!alive) return;
+        const full = pre?.full ?? (await sourceFrame(clip, media, useEditor.getState().time));
         if (!alive) return;
         fullRef.current = full;
         const k = Math.min(1, 1280 / Math.max(full.width, full.height));
         const small = document.createElement('canvas');
         small.width = Math.round(full.width * k);
         small.height = Math.round(full.height * k);
-        const sctx = small.getContext('2d')!;
+        const sctx = small.getContext('2d', { willReadFrequently: true })!;
         sctx.imageSmoothingQuality = 'high';
         sctx.drawImage(full, 0, 0, small.width, small.height);
         smallRef.current = small;
         viewRef.current!.width = small.width;
         viewRef.current!.height = small.height;
         viewRef.current!.getContext('2d')!.drawImage(small, 0, 0);
-        const found = await detectFaces(full, (l, t) => setDl(t && l < t ? l / t : null));
+        const found = pre?.faces ?? (await detectFaces(full, (l, t) => setDl(t && l < t ? l / t : null)));
+        if (!pre) warmMakeupGL();
         if (!alive) return;
         setDl(null);
         setFaces(found);
         // one face: it is the one retouched; the photo opens whole and centred (tap the face to look closely)
-        if (found.length === 1) setOnly(0);
+        if (found.length === 1) (setOnly(0), compact && setZoomed(true)); // phones: you make up looking at her face
         setStatus(found.length ? '' : 'No se ha encontrado ninguna cara en esta foto. La Luz sí funciona; el resto necesita una cara visible.');
       } catch (e) {
         if (alive) setStatus(e instanceof Error ? e.message : 'No se pudo analizar la foto');
@@ -231,46 +463,75 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const small = smallRef.current;
     const view = viewRef.current;
     if (!small || !view || !used) return;
+    editUntil.current = performance.now() + 300;
+    if (studioShown) return;
     const ctx = view.getContext('2d')!;
     if (compare || !used.length) {
       ctx.drawImage(small, 0, 0);
       return;
     }
-    const raf = requestAnimationFrame(() => {
-      const out = used.length ? renderRetouch(small, used, p) : small;
+    // While a slider is being dragged (changes < 400 ms apart) the picture is redrawn from a half-size copy, so it
+    // follows the finger on phones; the full-quality frame comes once the finger rests (same result, just sharper).
+    const now = performance.now();
+    const dragging = now - lastChange.current < 400;
+    lastChange.current = now;
+    let live = true;
+    const draw = (src: HTMLCanvasElement, lagMs = 0) => paint(renderRetouch(src, used, p, undefined, skinHint(), lagMs));
+    // the full-quality frame in short slices (a tap's frame froze the screen ~350 ms on phones); a newer change drops it
+    const drawSoft = async (src: HTMLCanvasElement) => {
+      const out = await renderRetouchAsync(() => live, src, used, p, undefined, skinHint());
+      if (out && live) paint(out);
+    };
+    const paint = (out: HTMLCanvasElement) => {
       ctx.clearRect(0, 0, view.width, view.height);
-      ctx.drawImage(out, 0, 0);
-      if (hasLight(p)) applyLight(view, used, p, hairRef.current?.small ?? null, hairRef.current?.person ?? null);
+      if (hasLight(p)) {
+        // Luz at the size of what was drawn (the half-size copy while a finger drags), not of the screen: it is a
+        // per-pixel pass and was 4 redraws/s on a Galaxy S22 on the full view. `out` may be cached: lit on a copy
+        const lb = (lightBuf.current ??= document.createElement('canvas'));
+        if (lb.width !== out.width || lb.height !== out.height) (lb.width = out.width), (lb.height = out.height);
+        const lx = lb.getContext('2d', { willReadFrequently: true })!;
+        lx.clearRect(0, 0, lb.width, lb.height);
+        lx.drawImage(out, 0, 0);
+        applyLight(lb, used, p, hairRef.current?.small ?? null, hairRef.current?.person ?? null);
+        ctx.drawImage(lb, 0, 0, view.width, view.height);
+      } else ctx.drawImage(out, 0, 0, view.width, view.height);
+    };
+    let full = 0;
+    const raf = requestAnimationFrame(() => {
+      // a single tap (a look, a colour) also answers at once from the quick copy; full quality follows
+      if (!dragging && small.width * small.height < 400_000) return draw(small);
+      if (!halfRef.current || halfRef.current.src !== small) {
+        const c = document.createElement('canvas');
+        c.width = Math.round(small.width / 2);
+        c.height = Math.round(small.height / 2);
+        c.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, c.width, c.height);
+        halfRef.current = { src: small, c };
+      }
+      draw(halfRef.current.c, dragging ? 100 : 0); // mid-drag the smoothing may follow in ~100 ms steps
+      // full quality as soon as the finger lifts (never while it is still on the screen: no hitch mid-drag)
+      const later = () => (full = window.setTimeout(() => (fingers.current > 0 ? later() : void drawSoft(small)), fingers.current > 0 ? 30 : 0));
+      later();
     });
-    return () => cancelAnimationFrame(raf);
-  }, [p, faces, only, compare, hairTick]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => ((live = false), cancelAnimationFrame(raf), clearTimeout(full));
+  }, [p, faces, only, compare, hairTick, studioShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const small = smallRef.current;
     const f0 = used?.[0];
-    if (sec !== 'makeup' || !small || !f0) return;
+    // not only in Maquillaje: drawn in the background as soon as the faces are known, so the tab opens with them
+    if (!small || !f0) return;
     let alive = true;
     void (async () => {
-      const f = scaleFace(f0, small.width, small.height);
-      const b = f.box;
-      // eyebrows to chin: where the makeup is (a whole head is too small to see it)
-      const side = 0.78 * Math.max(b.w, b.h);
-      const x0 = b.x + b.w / 2 - side / 2, y0 = b.y + b.h * 0.6 - side / 2;
-      const T = 160, k = T / side;
-      const crop = document.createElement('canvas');
-      crop.width = crop.height = T;
-      const cctx = crop.getContext('2d')!;
-      cctx.imageSmoothingQuality = 'high';
-      cctx.drawImage(small, x0, y0, side, side, 0, 0, T, T);
-      const points = new Float32Array(f.points.length);
-      for (let i = 0; i < points.length; i++) points[i] = (f.points[i] - (i % 2 ? y0 : x0)) * k;
-      const face: Face = { points, width: T, height: T, box: { x: (b.x - x0) * k, y: (b.y - y0) * k, w: b.w * k, h: b.h * k } };
-      const out: Record<string, string> = {};
-      for (const l of MAKEUP_LOOKS) {
-        if (!alive) return;
-        out[l.id] = renderRetouch(crop, [face], lookParams(l, 1), document.createElement('canvas')).toDataURL('image/jpeg', 0.85);
-        setLookThumbs({ ...out });
-        await new Promise((r) => setTimeout(r, 0)); // keep the dialog responsive
-      }
+      const sig = `look|${clip ? faceKey(clip, media ?? { id: '' }) : ''}|${faces?.indexOf(f0)}|${small.width}`;
+      let first = true;
+      await renderTiles(
+        lookJobs(small, f0, sig),
+        tileCache.current,
+        () => alive,
+        () => editUntil.current,
+        (part) => (setLookThumbs((o) => (first ? part : { ...o, ...part })), (first = false)),
+        { n: 8, done: () => alive && setLooksReady(true) },
+      );
+      if (alive) setLooksReady(true);
     })();
     return () => {
       alive = false;
@@ -282,7 +543,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   useEffect(() => {
     const small = smallRef.current;
     const f0 = used?.[0];
-    if (!small || !f0 || !eyeItem || !['liner', 'lashes', 'shadow', 'lenses', 'lipLiner', 'lips', 'foundation', 'concealer', 'contour', 'highlight', 'blush', 'shimmer'].includes(eyeItem as string)) return;
+    if (!small || !f0 || !eyeItem || !['liner', 'lashes', 'shadow', 'lenses', 'lipLiner', 'lips', 'foundation', 'concealer', 'contour', 'highlight', 'blush', 'shimmer', 'browMakeup'].includes(eyeItem as string)) return;
     const faceItem = ['foundation', 'contour', 'highlight', 'blush'].includes(eyeItem as string);
     let alive = true;
     void (async () => {
@@ -296,6 +557,14 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         cw = ch = Math.max(b.w, b.h) * 1.08;
         x0 = b.x + b.w / 2 - cw / 2;
         y0 = b.y + b.h * 0.5 - ch / 2;
+      } else if (eyeItem === 'browMakeup') {
+        // both brows, with the eyes under them
+        const bl = [70, 300, 105, 334].map((i) => ({ x: f.points[i * 2], y: f.points[i * 2 + 1] }));
+        const cx = (bl[0].x + bl[1].x) / 2, cy = (bl[2].y + bl[3].y) / 2;
+        cw = Math.hypot(bl[1].x - bl[0].x, bl[1].y - bl[0].y) * 1.25;
+        ch = cw * 0.5625;
+        x0 = cx - cw / 2;
+        y0 = cy - ch * 0.38;
       } else if (eyeItem === 'concealer') {
         // both eyes and the under-eye area, where concealer shows
         const cx = (eyes[0].I.x + eyes[0].O.x + eyes[1].I.x + eyes[1].O.x) / 4, cy = (eyes[0].I.y + eyes[0].O.y + eyes[1].I.y + eyes[1].O.y) / 4;
@@ -322,7 +591,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const crop = document.createElement('canvas');
       crop.width = TW;
       crop.height = TH;
-      const cctx = crop.getContext('2d')!;
+      const cctx = crop.getContext('2d', { willReadFrequently: true })!;
       cctx.imageSmoothingQuality = 'high';
       cctx.drawImage(small, x0, y0, cw, ch, 0, 0, TW, TH);
       const points = new Float32Array(f.points.length);
@@ -332,7 +601,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const styles = PRODUCT_STYLES[eyeItem as string]?.styles ?? [];
       const variants: [string, MakeupParams][] = [
         ...styles.map((st) => [`ps:${eyeItem}:${st.id}`, st.p] as [string, MakeupParams]),
-        ...((faceItem || eyeItem === 'lips' || eyeItem === 'shimmer'
+        ...((faceItem || eyeItem === 'lips' || eyeItem === 'shimmer' || eyeItem === 'browMakeup'
           ? []
           : eyeItem === 'liner'
           ? LINER_STYLES.map(([id]) => [`liner:${id}`, { liner: 1, linerStyle: id, linerColor: p.linerColor }])
@@ -347,113 +616,202 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
                   ])
                 : LENS.map((c) => [`lens:${c}`, { lenses: 0.9, lensColor: c }])) as [string, MakeupParams][]),
       ];
-      const out: Record<string, string> = {};
-      for (const [key, params] of variants) {
-        if (!alive) return;
-        out[key] = renderRetouch(crop, [face], params, document.createElement('canvas')).toDataURL('image/jpeg', 0.88);
-        setEyeThumbs((o) => ({ ...o, ...out }));
-        await new Promise((r) => setTimeout(r, 0));
-      }
+      const sig = `tile|${clip ? faceKey(clip, media ?? { id: '' }) : ''}|${faces?.indexOf(f0)}|${small.width}`;
+      await renderTiles(
+        // ready-made styles and lens colours never change; liner / lashes / shadow / lip-liner tiles follow the colour
+        variants.map(([key, params]) => ({
+          key,
+          cache: `${sig}|${key}${key.startsWith('ps:') || key.startsWith('lens:') ? '' : `|${eyeKey}`}`,
+          make: () => jpegUrl(renderRetouch(crop, oneFace(face), params, document.createElement('canvas')), 0.88),
+        })),
+        tileCache.current,
+        () => alive,
+        () => editUntil.current,
+        (part) => Object.keys(part).length && setEyeThumbs((o) => ({ ...o, ...part })),
+      );
     })();
     return () => {
       alive = false;
     };
   }, [eyeItem, eyeKey, faces, only]); // eslint-disable-line react-hooks/exhaustive-deps
-  // «Dibujar delineado» / «Dibujar labios»: her eye / mouth zoomed, redrawn live with everything applied
-  const [pad, setPad] = useState<DrawPad | null>(null);
-  const [padTick, setPadTick] = useState(0);
-  const [artEye, setArtEye] = useState<0 | 1>(0);
-  const [artSharp, setArtSharp] = useState(false);
-  const padBase = useRef<{ crop: HTMLCanvasElement; face: Face; other?: { crop: HTMLCanvasElement; face: Face }; key: string } | null>(null);
+  const padBase = useRef<{ crop: HTMLCanvasElement; face: Face; rect: SkinHint['rect']; key: string } | null>(null);
+  /** the hair the selfie model found (so «Solo en la piel» stays off it), for a canvas showing `rect` of the photo */
+  const skinHint = (rect?: SkinHint['rect']): SkinHint | null => (hairRef.current?.small ? { hair: hairRef.current.small, rect } : null);
+  const padWanted = !!studio || eyeItem === 'faceArt';
   useEffect(() => {
     const small = smallRef.current;
     const f0 = used?.[0];
-    if (!small || !f0 || (eyeItem !== 'eyeArt' && eyeItem !== 'lipArt')) {
+    if (!small || !f0 || sec !== 'makeup') {
       setPad(null);
-      padBase.current = null; // or coming back finds the same key, skips setPad and shows the drawn eye
+      padBase.current = null;
       return;
     }
-    const src = fullRef.current ?? small; // the full picture: the big drawing view must stay sharp
-    const key = `${eyeItem}|${faces?.indexOf(f0)}|${src.width}|${artEye}|${artSharp}`;
-    const cut = (f: Face, x0: number, y0: number, cw: number, TW: number) => {
-      const TH = Math.round(TW * 0.5625), k = TW / cw;
+    const src = fullRef.current ?? small; // the full picture: the big view must stay sharp
+    const key = `${faces?.indexOf(f0)}|${src.width}`;
+    if (padBase.current?.key !== key && !padWanted && padDue.current !== key) {
+      // only the small «Maquillar a mano» thumbnail needs it yet: cut it after the panel has opened
+      const t = window.setTimeout(() => ((padDue.current = key), setPadTick((n) => n + 1)), 250);
+      return () => clearTimeout(t);
+    }
+    if (padBase.current?.key !== key) {
+      const f = scaleFace(f0, src.width, src.height);
+      const b = f.box;
+      // forehead to chin with room round it, 4:5 (whole face big; zoom in for detail)
+      const cw = Math.max(b.w * 1.45, b.h * 1.3 * 0.8), ch = cw * 1.25;
+      const x0 = b.x + b.w / 2 - cw / 2, y0 = b.y + b.h * 0.47 - ch / 2;
+      const TW = Math.round(Math.min(1100, Math.max(560, cw))), TH = Math.round(TW * 1.25), k = TW / cw;
       const crop = document.createElement('canvas');
       crop.width = TW;
       crop.height = TH;
-      const cctx = crop.getContext('2d')!;
+      const cctx = crop.getContext('2d', { willReadFrequently: true })!;
       cctx.imageSmoothingQuality = 'high';
-      cctx.drawImage(src, x0, y0, cw, cw * 0.5625, 0, 0, TW, TH);
+      cctx.drawImage(src, x0, y0, cw, ch, 0, 0, TW, TH);
       const points = new Float32Array(f.points.length);
       for (let i = 0; i < points.length; i++) points[i] = (f.points[i] - (i % 2 ? y0 : x0)) * k;
-      const b = f.box;
       const face: Face = { points, width: TW, height: TH, box: { x: (b.x - x0) * k, y: (b.y - y0) * k, w: b.w * k, h: b.h * k } };
-      return { crop, face, sharpen: { x: x0, y: y0, w: cw } };
-    };
-    if (padBase.current?.key !== key) {
-      const f = scaleFace(f0, src.width, src.height);
-      let side: 'right' | 'left' | undefined;
-      let main: ReturnType<typeof cut>, other: ReturnType<typeof cut> | undefined;
-      if (eyeItem === 'eyeArt') {
-        const eyes = [eyeGeo(f, 'right'), eyeGeo(f, 'left')];
-        const big = (eyes[0].ew >= eyes[1].ew ? 0 : 1) ^ artEye; // the bigger eye first; «Cambiar de ojo» flips it
-        const at = (g: (typeof eyes)[number], TW: number) => {
-          const cw = g.ew * 2.3;
-          return cut(f, (g.I.x + g.O.x) / 2 - cw / 2, (g.I.y + g.O.y) / 2 - cw * 0.5625 * 0.6, cw, TW);
-        };
-        side = eyes[big].side;
-        main = at(eyes[big], 1120);
-        other = at(eyes[1 - big], 400); // the other eye, small: the mirror, live
-      } else {
-        const mf = mouthFrame(f);
-        const cw = mf.mw * 1.9;
-        main = cut(f, mf.c.x - cw / 2, mf.c.y - (cw * 0.5625) / 2, cw, 1120);
-      }
-      padBase.current = { ...main, other, key };
-      // the eye / mouth is often small in the photo (blurry when enlarged): sharpen it once with the AI upscaler
-      // (Real-ESRGAN, a tiny crop: a second or two on the CPU), then the big view redraws with it
-      const sharp = main.sharpen;
-      void (async () => {
-        try {
-          if (!artSharp || sharp.w >= main.crop.width * 0.8) return; // optional («Nitidez IA»), and only when it lacks pixels
-          const raw = document.createElement('canvas');
-          raw.width = Math.max(8, Math.round(sharp.w));
-          raw.height = Math.max(8, Math.round(sharp.w * 0.5625));
-          raw.getContext('2d')!.drawImage(src, sharp.x, sharp.y, sharp.w, sharp.w * 0.5625, 0, 0, raw.width, raw.height);
-          const big = await upscaleCanvas(raw, sharp.w * 2 >= main.crop.width ? 2 : 4, { budgetMs: 30000 });
-          if (padBase.current?.key !== key) return;
-          const c = padBase.current.crop.getContext('2d')!;
-          c.imageSmoothingQuality = 'high';
-          c.drawImage(big, 0, 0, padBase.current.crop.width, padBase.current.crop.height);
-          setPadTick((n) => n + 1);
-        } catch {
-          /* no model / offline / too slow: the plain enlargement stays */
-        }
-      })();
-      // the mouth is an «eye» for the drawing engine (mouthGeo): studio lip strokes live in its space
-      const g = side ? eyeGeo(main.face, side) : mouthGeo(main.face);
-      const toSpace = (x: number, y: number): [number, number] => eyeSpace(g, { x, y });
-      const L = faceLightOn(main.crop, main.face);
-      setPad({ url: '', w: main.crop.width, h: main.crop.height, toSpace, side, geo: g, colour: (hex: string) => litCss(hex, L), swap: eyeItem === 'eyeArt' ? () => setArtEye((e) => (e ? 0 : 1)) : undefined, sharp: artSharp, setSharp: setArtSharp });
+      padBase.current = { crop, face, key, rect: { x: x0 / src.width, y: y0 / src.height, w: cw / src.width, h: ch / src.height } };
+      const L = faceLightOn(crop, face);
+      // her skin's tone: the cheeks under the eyes, through the face's light
+      const fs = faceSpace(face);
+      const cd = cctx.getImageData(0, 0, TW, TH).data;
+      const acc = [0, 0, 0];
+      let nn = 0;
+      for (const a of [-0.45, 0.45])
+        for (let dy = -0.04; dy <= 0.04; dy += 0.02)
+          for (let dx = -0.08; dx <= 0.08; dx += 0.04) {
+            const q = fs.from(a + dx, 0.3 + dy);
+            const x = Math.round(q.x), y = Math.round(q.y);
+            if (x < 0 || y < 0 || x >= TW || y >= TH) continue;
+            for (let c = 0; c < 3; c++) acc[c] += cd[(y * TW + x) * 4 + c] / 255;
+            nn++;
+          }
+      // de-lit, a very fair skin goes past 255 in red: scale it down whole (keeps its hue) instead of clipping red,
+      // which made «Su tono de piel» greener than her skin
+      const raw = acc.map((v, c) => v / Math.max(1, nn) / Math.max(0.6, L[c]));
+      const top = Math.max(1, ...raw);
+      const skinHex = nn ? hexOf(raw.map((v) => v / top)) : '#d9b49a';
+      const ix = Math.max(0, -x0 * k), iy = Math.max(0, -y0 * k);
+      const inside = { x: ix, y: iy, w: Math.min(TW, (src.width - x0) * k) - ix, h: Math.min(TH, (src.height - y0) * k) - iy };
+      setPad({ url: '', w: TW, h: TH, face, colour: (hex: string) => litCss(hex, L), skinHex, inside });
     }
+    if (!padWanted) return;
+    editUntil.current = performance.now() + 300;
+    let alive = true;
+    let refineT = 0;
     const raf = requestAnimationFrame(() => {
       const base = padBase.current;
       if (!base) return;
-      const url = renderRetouch(base.crop, [base.face], p, document.createElement('canvas')).toDataURL('image/jpeg', 0.9);
-      const otherUrl = base.other ? renderRetouch(base.other.crop, [base.other.face], p, document.createElement('canvas')).toDataURL('image/jpeg', 0.85) : undefined;
-      setPad((o) => (o ? { ...o, url, otherUrl } : o));
+      // JPEG encoded off the main thread (toBlob), not toDataURL: the finger keeps its frames on phones
+      const t0 = performance.now();
+      const fast = padStroke(base, p);
+      const pic = fast ?? renderRetouch(base.crop, oneFace(base.face), p, document.createElement('canvas'), skinHint(base.rect));
+      padLast.current = { pic, p, key: base.key, memo: padLast.current?.key === base.key ? padLast.current.memo : {} };
+      if (studio && !padLast.current.memo.ll) primePadMemo();
+      if (studio && fast && refineWanted(p)) {
+        // the quick stroke lands over liner / lips drawn before it; once the finger rests, the real order comes back
+        // (full render in slices, dropped as soon as a finger touches or anything changes)
+        const q = p;
+        const ok = () => alive && !document.querySelector('[data-painting]');
+        refineT = window.setTimeout(async () => {
+          const out = await renderRetouchAsync(ok, base.crop, oneFace(base.face), q, document.createElement('canvas'), skinHint(base.rect));
+          if (!out || !ok()) return;
+          if (padLast.current) padLast.current.pic = out;
+          setPad((o) => {
+            if (o?.pic && o.pic !== out) o.pic.width = o.pic.height = 0;
+            return o ? { ...o, url: `live:${++padN.current}`, pic: out } : o;
+          });
+        }, 1200);
+      }
+      const pw = window as unknown as { __orionPadMs?: number[] };
+      (pw.__orionPadMs ??= []).push(Math.round(performance.now() - t0));
+      // the canvas itself goes to the studio (the JPEG round trip was half of the wait after a stroke, ≈0.25 s on a phone)
+      // and is kept, so opening the studio shows it without rendering again; the JPEG is only for the small thumbnail
+      setPad((o) => {
+        if (o?.pic && o.pic !== pic) o.pic.width = o.pic.height = 0;
+        return o ? { ...o, url: studio ? `live:${++padN.current}` : o.url, pic, orig: base.crop, hint: skinHint(base.rect) } : o;
+      });
+      if (studio) return;
+      pic.toBlob(
+        (blob) => {
+          if (!alive || !blob) return;
+          const url = URL.createObjectURL(blob);
+          const old = padUrl.current;
+          padUrl.current = url;
+          setPad((o) => (o ? { ...o, url } : o));
+          if (old) setTimeout(() => URL.revokeObjectURL(old), 2000);
+        },
+        'image/jpeg',
+        0.9,
+      );
     });
-    return () => cancelAnimationFrame(raf);
-  }, [eyeItem, p, faces, only, padTick, artEye, artSharp]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf);
+      clearTimeout(refineT);
+    };
+  }, [sec, padWanted, p, faces, only, hairTick, padTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ── «Maquillar a mano»: a new stroke is painted over the last render, not the whole pad rendered again (≈0.5 s on a
+  // Galaxy S22 after every lift). The same engine and memo as the studio's live preview (drawFaceArt + FaceArtMemo,
+  // only the stroke's box), at the pad's full size: what the finger saw is what stays. Anything else changed (undo, a
+  // slider, a look) → the full render.
+  const padLast = useRef<{ pic: HTMLCanvasElement; p: RetouchParams; key: string; memo: FaceArtMemo } | null>(null);
+  const padStroke = (base: { crop: HTMLCanvasElement; face: Face; rect: SkinHint['rect']; key: string }, q: RetouchParams): HTMLCanvasElement | null => {
+    const L = padLast.current;
+    if (!L || L.key !== base.key || !L.pic.width) return null;
+    const a = L.p.faceArtStrokes ?? [], b = q.faceArtStrokes ?? [];
+    if (b.length <= a.length || a.some((s, i) => s !== b[i])) return null;
+    const ka = Object.keys(L.p) as (keyof RetouchParams)[], kb = Object.keys(q) as (keyof RetouchParams)[];
+    if (ka.length !== kb.length || kb.some((k) => k !== 'faceArtStrokes' && q[k] !== L.p[k])) return null;
+    const hl = handLight();
+    if (!hl) return null;
+    const W = L.pic.width, H = L.pic.height;
+    const out = document.createElement('canvas');
+    out.width = W;
+    out.height = H;
+    const ox = out.getContext('2d', { willReadFrequently: true })!;
+    ox.drawImage(L.pic, 0, 0);
+    const work = (padWork.current ??= document.createElement('canvas'));
+    work.width = W;
+    work.height = H;
+    const wx = work.getContext('2d', { willReadFrequently: true })!;
+    wx.drawImage(L.pic, 0, 0);
+    L.memo.d = undefined; // the picture's pixels changed; its maps, masks and light did not
+    drawFaceArt(wx, base.face, { faceArt: q.faceArt ?? 1, faceArtStrokes: b.slice(a.length) } as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo);
+    ox.drawImage(work, 0, 0); // only the painted pixels (alpha = coverage), like the live preview
+    return out;
+  };
+  const padWork = useRef<HTMLCanvasElement | null>(null);
+  /** anything else drawn (it may sit over the new stroke in the real render) */
+  const refineWanted = (q: RetouchParams) => Object.entries(q).some(([k, v]) => k !== 'faceArtStrokes' && k !== 'faceArt' && (Array.isArray(v) ? v.length > 0 : !!v));
+  /** the full-size maps worked out while nothing happens (one invisible stroke over the face), not on the first lift */
+  const primePadMemo = () =>
+    window.setTimeout(() => {
+      const L = padLast.current, base = padBase.current;
+      if (L && base && !handLight()) primeHandLight(base.crop, base.face);
+      const hl = handLight();
+      if (!L || !base || L.key !== base.key || L.memo.ll || !hl || !L.pic.width) return;
+      const work = (padWork.current ??= document.createElement('canvas'));
+      work.width = L.pic.width;
+      work.height = L.pic.height;
+      const wx = work.getContext('2d', { willReadFrequently: true })!;
+      wx.drawImage(L.pic, 0, 0);
+      const pts: number[] = [];
+      for (let v = -0.3; v <= 1.0001; v += 0.1) pts.push(0, v);
+      drawFaceArt(wx, base.face, { faceArt: 1, faceArtStrokes: [{ k: 'sponge', c: '#d9b49a', w: 1.4, o: 0.001, pts }] } as unknown as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo);
+    }, 600);
+  const padUrl = useRef('');
+  const padN = useRef(0);
+  useEffect(() => () => void (padUrl.current && URL.revokeObjectURL(padUrl.current)), []);
   // "Brillo del pelo": the hair map, found once (the selfie model of "Quitar fondo")
   useEffect(() => {
-    if (!((p.hairGlow ?? 0) || (p.backlight ?? 0)) || hairRef.current || !smallRef.current) return;
+    if (!((p.hairGlow ?? 0) || (p.backlight ?? 0) || padWanted || p.faceArtStrokes?.some((s) => s.s)) || hairRef.current || !smallRef.current) return;
     hairRef.current = { small: null, person: null };
     void portraitMasks(smallRef.current).then((m) => {
       hairRef.current = { small: m?.hair ?? null, person: m?.person ?? null };
       setHairTick((n) => n + 1);
       if (!m && p.hairGlow) setStatus('No se ha encontrado pelo en esta foto.');
     });
-  }, [p.hairGlow, p.backlight]);
+  }, [p.hairGlow, p.backlight, padWanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k: Num, v: number) => setP((o) => ({ ...o, [k]: v }));
   // undo (↶ and the phone's back button): one step per slider drag / colour
@@ -506,11 +864,22 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       ? auto
       : k === 'look'
         ? look ? lookAmt : 0
-        : k === 'paint' || k === 'eyeArt' || k === 'lipArt'
-          ? (p[k === 'paint' ? 'paintStrokes' : k === 'eyeArt' ? 'eyeArtStrokes' : 'lipArtStrokes']?.length ? Math.round((p[k] ?? 1) * 100) : 0)
+        : k === 'paint' || k === 'faceArt'
+          ? (p[k === 'paint' ? 'paintStrokes' : 'faceArtStrokes']?.length || (k === 'faceArt' && (p.eyeArtStrokes?.length || p.lipArtStrokes?.length)) ? Math.round((p[k] ?? 1) * 100) : 0)
           : Math.round(((p[k] as number | undefined) ?? 0) * 100);
   // a look: its products at `amt` %, the rest of the kit cleared (Rostro / Piel / Luz untouched)
-  const applyLook = (id: string, amt: number) => {
+  const applyLook = (id: string | null, amt: number) => {
+    if (id === null) {
+      // «Ninguno»: no look at all, every product a look sets goes off
+      setLookId(null);
+      setLookAmt(0);
+      setP((o) => {
+        const n: Record<string, unknown> = { ...o };
+        for (const k of LOOK_KEYS) n[k] = undefined;
+        return n as typeof o;
+      });
+      return;
+    }
     const l = MAKEUP_LOOKS.find((x) => x.id === id);
     if (!l) return;
     setLookId(id);
@@ -541,20 +910,59 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const apply = async () => {
     if (!clip || !media || !fullRef.current || !used || (!used.length && !hasLight(p))) return;
     setBusy(true);
+    editUntil.current = Infinity; // the style tiles still being made wait (they took 2 s of the save on a Galaxy S22)
+    const full = fullRef.current;
+    const clipId = clip.id, m = media, faces0 = used, p0 = p;
+    const hint = (rect?: SkinHint['rect']) => skinHint(rect);
+    const hair = hairRef.current?.small ?? null, person = hairRef.current?.person ?? null;
+    // the save runs in the background (a card with its progress): Retrato closes at once and the photo changes by
+    // itself a few seconds later (7 s of waiting on a 28 MP photo, Galaxy S22, most of it the JPEG)
+    const id = `retouch-${clipId}-${Date.now()}`;
+    beginTask(id, 'Aplicando retoque…', undefined, false, true); // a loading cover: the editor has short freezes meanwhile
+    onClose();
+    let out: HTMLCanvasElement = full;
     try {
-      let out = used.length ? renderRetouch(fullRef.current, used, p, document.createElement('canvas')) : fullRef.current;
-      if (hasLight(p)) {
-        const c = document.createElement('canvas');
-        c.width = out.width;
-        c.height = out.height;
-        c.getContext('2d')!.drawImage(out, 0, 0);
-        out = applyLight(c, used, p, hairRef.current?.small ?? null, hairRef.current?.person ?? null);
+      await new Promise((r) => setTimeout(r, 120)); // the editor paints without Retrato first
+      // full size, one go, as little memory as possible (several full-size copies at once made Android kill the
+      // WebView on a 28 MP photo): the preview's caches go first, then only the faces' area is redone (bakeRetouch)
+      releaseToolMemory(); // also the preview's GPU contexts, the prefetched photo and idle AI models
+      const lit = (c: HTMLCanvasElement) => applyLight(c, faces0, p0, hair, person);
+      // a big picture: the light (smooth by nature) worked out on a ≤3.9 MP copy, on the GPU, and its change added back
+      // (3 s on the CPU at full size on a Galaxy S22; 1 s even on the 8 MP copy of the retouch)
+      const light = { run: (c: HTMLCanvasElement) => (c.width * c.height > 4_000_000 ? addSmallChange(c, 3_900_000, lit, true) : lit(c)), used: false };
+      const t0 = performance.now();
+      // the loader's percentage moves while the bake runs: its length is guessed from the last save (ms per pixel)
+      const px = full.width * full.height;
+      const expect = Math.max(1500, saveRate() * px);
+      const timer = setInterval(() => updateTask(id, { progress: Math.min(0.85, 0.02 + (0.83 * (performance.now() - t0)) / expect) }), 150);
+      try {
+        if (faces0.length) out = await bakeRetouchAsync(full, faces0, p0, hint, hasLight(p0) ? light : undefined);
+      } finally {
+        clearInterval(timer);
       }
-      await replacePicture(clip.id, media, out, 'retocada', 'Retoque aplicado');
-      onClose();
+      performance.measure('save.bake', { start: t0 }); // read by scripts/perf.mjs
+      if (faces0.length) saveRate((performance.now() - t0) / px);
+      updateTask(id, { progress: 0.86 });
+      await tick();
+      if (hasLight(p0) && !light.used) {
+        if (out === full) {
+          // the photo itself is never changed: Luz on a copy
+          out = document.createElement('canvas');
+          out.width = full.width;
+          out.height = full.height;
+          out.getContext('2d', { willReadFrequently: true })!.drawImage(full, 0, 0);
+        }
+        out = out.width * out.height > 4_000_000 ? await addSmallChangeAsync(out, 3_900_000, lit, true) : lit(out); // in place
+      }
+      updateTask(id, { progress: 0.9 });
+      const t1 = performance.now();
+      await replacePicture(clipId, m, out, 'retocada', 'Retoque aplicado', false, {}, out !== full); // freed once encoded
+      performance.measure('save.replace', { start: t1 });
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : 'No se pudo aplicar el retoque');
-      setBusy(false);
+      if (out !== full) out.width = out.height = 0;
+      useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo aplicar el retoque');
+    } finally {
+      endTask(id);
     }
   };
 
@@ -586,6 +994,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     setPick((o) => ({ ...o, [key]: k }));
     setOpenItem(k);
     if (k === 'auto' && auto === 0) setAutoAmt(100);
+    if (k === 'faceArt') setStudio({}); // «Maquillar a mano» goes straight to the full-screen studio
   };
   const detail = !compact && sec === 'makeup' && openItem ? items.find((i) => i[0] === openItem) : undefined;
   // the picked face, with some room around it, in the small copy's pixels
@@ -613,14 +1022,15 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       lookThumbs={lookThumbs}
       eyeThumbs={eyeThumbs}
       pad={pad}
+      openStudio={(tool, tutorial) => setStudio({ tool, tutorial })}
       setLook={(id) => (remember(), applyLook(id, lookAmt || 70))}
     />
   );
   const canApply = !!faces && (faces.length > 0 || hasLight(p)) && !busy;
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="modal erase-modal retouch-modal portrait" data-testid="retouch">
-        <div className="portrait-head">
+      <div className={`modal erase-modal retouch-modal portrait ${compact ? 'portrait-float' : ''}`} data-testid="retouch" style={compact ? ({ '--dock': `${insets.bottom}px` } as CSSProperties) : undefined}>
+        <div className="portrait-head" ref={headRef}>
           <button className="icon-btn" onClick={() => void finish()} title="Cerrar (se guarda)" data-testid="retouch-close" disabled={busy}>
             <X size={20} />
           </button>
@@ -642,8 +1052,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
           </button>
 
         </div>
-        <div className="portrait-stage">
+        <div className="portrait-stage" onPointerDown={() => more && setMore(false)}>
           <ZoomStage
+            insets={compact ? insets : undefined}
             w={smallRef.current?.width ?? 1}
             h={smallRef.current?.height ?? 1}
             pad={0}
@@ -669,6 +1080,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             <canvas
               ref={viewRef}
               className={paintMode ? 'mk-paint' : ''}
+              data-loupe={paintMode ? '' : 'off'}
               onPointerDown={(e) => {
                 if (!paintMode || e.button !== 0 || !faces?.length) return;
                 e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -722,9 +1134,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
               ))}
             </div>
           )}
-          {(!faces || busy) && <AiLoader key={busy ? 'apply' : 'faces'} progress={busy ? undefined : dl !== null ? dl * 0.9 : undefined} />}
+          {(!faces || busy || (!!used?.[0] && !looksReady)) && <AiLoader key={busy ? 'apply' : 'faces'} progress={busy ? undefined : dl !== null ? dl * 0.9 : undefined} />}
           {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
         </div>
+        {/* phones: everything below floats on the photo, in one compact dock */}
+        <DockOrNot dock={compact} dockRef={dockRef} more={more}>
         <div className="portrait-sections">
           {SECTIONS.map(([id, label]) => (
             <button key={id} className={sec === id ? 'active' : ''} data-retouch-tab={id} onClick={() => (setSec(id), setOpenItem(null))}>
@@ -765,13 +1179,20 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             </label>
             <div className="portrait-items">
               {items.map(([k, label, , Icon]) => (
-                <button key={k} className={`portrait-item ${k === ck ? 'active' : ''} ${valueOf(k) !== 0 ? 'on' : ''}`} data-item={k} onClick={() => (setPick((o) => ({ ...o, [key]: k })), k === 'auto' && auto === 0 && setAutoAmt(100))}>
+                <button key={k} className={`portrait-item ${k === ck ? 'active' : ''} ${valueOf(k) !== 0 ? 'on' : ''}`} data-item={k} onClick={() => (setPick((o) => ({ ...o, [key]: k })), k === 'auto' && auto === 0 && setAutoAmt(100), k === 'faceArt' && setStudio({}))}>
                   <Icon size={24} />
                   <span>{label}</span>
                 </button>
               ))}
             </div>
-            {sec === 'makeup' && makeupOptions}
+            {sec === 'makeup' && (
+              <>
+                <div className="portrait-opts">{makeupOptions}</div>
+                <button className="portrait-more" onClick={() => setMore(!more)} title={more ? 'Menos opciones' : 'Más opciones: estilos, colores, textura…'}>
+                  {more ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {more ? 'Menos' : 'Más'}
+                </button>
+              </>
+            )}
           </>
         ) : sec !== 'makeup' ? (
           // computers: every setting is a row with its own slider
@@ -810,7 +1231,33 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             ))}
           </div>
         )}
+        </DockOrNot>
       </div>
+      {studio && pad && (
+        <FaceStudio
+          pad={pad}
+          p={p}
+          change={change}
+          onClose={() => setStudio(null)}
+          palettes={{ ...STUDIO_PALETTES, sponge: [...STUDIO_PALETTES.sponge] }}
+          startTool={studio.tool}
+          startTutorial={studio.tutorial}
+          lookThumbs={lookThumbs}
+        />
+      )}
     </div>
   );
 }
+
+/** Phones: the controls in one floating dock over the photo («Más» opens the rest); computers: as they are. */
+function DockOrNot({ dock, dockRef, more, children }: { dock: boolean; dockRef: RefObject<HTMLDivElement | null>; more: boolean; children: ReactNode }) {
+  if (!dock) return <>{children}</>;
+  return (
+    <div className={`portrait-dock ${more ? 'more' : ''}`} ref={dockRef}>
+      {children}
+    </div>
+  );
+}
+
+// Retrato closed: the prefetched full-size photo goes (faces are found again next time)
+onToolRelease(() => facePrefetch.clear());

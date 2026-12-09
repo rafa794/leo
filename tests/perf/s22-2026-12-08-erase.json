@@ -1,0 +1,57 @@
+{
+ "date": "2026-12-08",
+ "device": "SM-S901B",
+ "android": "16",
+ "build": "0.1.11 (0239029, release APK, debuggable WebView)",
+ "minutes": 0.2,
+ "results": [
+  {
+   "id": "photo.erase.open",
+   "value": 765,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.stroke.frameAvg",
+   "value": 13.8,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.stroke.frameP95",
+   "value": 44,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.stroke.redrawsPerSec",
+   "value": 65.7,
+   "unit": "/s",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.stroke.longTasks",
+   "value": 319,
+   "unit": "ms",
+   "note": "2 tareas, máx 217 ms"
+  },
+  {
+   "id": "photo.erase.stroke.afterLift",
+   "value": 0,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.close",
+   "value": 10,
+   "unit": "ms",
+   "note": ""
+  },
+  {
+   "id": "photo.erase.open.mem",
+   "value": 278.7,
+   "unit": "MB",
+   "note": "página; app 526 MB (gráficos 278)"
+  }
+ ]
+}

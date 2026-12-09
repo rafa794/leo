@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ClipboardPaste, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { ATTR_GROUPS, type AttrGroup } from '../lib/attributes';
+import { shortcutOf } from '../lib/keymap';
 
 let openFn: ((ids: string[]) => void) | null = null;
 /** Opens the "Pegar atributos" dialog for these clips. */
@@ -41,7 +42,7 @@ export default function PasteAttributes() {
           </button>
         </div>
         {!src ? (
-          <p className="hint">Primero copia los atributos de un clip (clic derecho → Copiar atributos, o ⌥⌘C).</p>
+          <p className="hint">Primero copia los atributos de un clip (clic derecho → Copiar atributos, o {shortcutOf('copyAttrs')}).</p>
         ) : (
           <>
             <p className="hint" style={{ marginTop: 0 }}>

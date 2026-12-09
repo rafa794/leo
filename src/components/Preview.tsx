@@ -23,7 +23,8 @@ import { animated, newRecording, recordValues, valueAt, type Recording } from '.
 
 const STAGE_PAD = 14;
 const HANDLE_CSS = 12; // corner handle size in screen pixels
-const MAX_BACKING = 4096;
+// biggest canvas side: computers 8192 (only the on-screen part is drawn while zoomed, so it stays cheap), phones 4096
+const MAX_BACKING = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4096 : 8192;
 const MAX_VIEW_ZOOM = 8;
 let lastCtrlWheel = 0; // Safari sends a pinch both ways: use one
 const TWIST_SNAP = 1; // degrees around 0° / 90° / 180° where the trackpad twist sticks
@@ -205,7 +206,17 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   /** canvas pixels per screen pixel, zoom included (handles keep the same size on screen) */
   const hk = k / view.z;
   const viewRef = useRef(view);
-  viewRef.current = view;
+  const viewPending = useRef(0);
+  if (!viewPending.current) viewRef.current = view;
+  /** Pinch / pan steps arrive faster than frames: keep the newest in the ref and re-render once per frame. */
+  const setViewSoon = (v: { z: number; x: number; y: number }) => {
+    viewRef.current = v;
+    if (viewPending.current) return;
+    viewPending.current = requestAnimationFrame(() => {
+      viewPending.current = 0;
+      setView(viewRef.current);
+    });
+  };
   const clampView = (v: { z: number; x: number; y: number }) => {
     const z = clamp(v.z, 1, MAX_VIEW_ZOOM);
     const lx = (cssW * (z - 1)) / 2;
@@ -224,6 +235,24 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     player.handlePx = HANDLE_CSS * hk;
     player.invalidate();
   }, [cw, ch, hk]);
+  // zoomed in: only the part of the (big, sharp) canvas that is on screen gets drawn each frame, so playing at any
+  // speed while pinching costs about the same as without zoom (it lagged drawing up to 4096 px per frame)
+  useEffect(() => {
+    if (view.z <= 1) player.visible = null;
+    else {
+      const sx = cw / cssW;
+      const sy = ch / cssH;
+      // the stage, seen from the untransformed canvas box (both centred), undoing translate + scale
+      const lx = (d: number) => cssW / 2 + (d - view.x) / view.z;
+      const ly = (d: number) => cssH / 2 + (d - view.y) / view.z;
+      const x0 = Math.max(0, Math.floor(lx(-stage.w / 2) * sx) - 4);
+      const x1 = Math.min(cw, Math.ceil(lx(stage.w / 2) * sx) + 4);
+      const y0 = Math.max(0, Math.floor(ly(-stage.h / 2) * sy) - 4);
+      const y1 = Math.min(ch, Math.ceil(ly(stage.h / 2) * sy) + 4);
+      player.visible = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+    }
+    player.invalidate();
+  }, [view, cw, ch, cssW, cssH, stage.w, stage.h]);
 
   const toCanvas = (ev: { clientX: number; clientY: number }): Pt => {
     const canvas = canvasRef.current!;
@@ -516,12 +545,14 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     const py = clientY - (r.top + r.height / 2) + v.y;
     const z = clamp(v.z * factor, 1, MAX_VIEW_ZOOM);
     const f = z / v.z;
-    setView(clampView({ z, x: px - (px - v.x) * f, y: py - (py - v.y) * f }));
+    setViewSoon(clampView({ z, x: px - (px - v.x) * f, y: py - (py - v.y) * f }));
   };
   const zoomRef = useRef(zoomViewAt);
   zoomRef.current = zoomViewAt;
   const clampRef = useRef(clampView);
   clampRef.current = clampView;
+  const setViewSoonRef = useRef(setViewSoon);
+  setViewSoonRef.current = setViewSoon;
   useEffect(() => {
     const el = stageRef.current!;
     let lastWheel = 0;
@@ -536,7 +567,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
           zoomRef.current(e.clientX, e.clientY, pinch ? Math.exp(-clamp(e.deltaY, -30, 30) * 0.012) : Math.exp(-clamp(e.deltaY, -50, 50) * 0.004));
         } else if (viewRef.current.z > 1) {
           const v = viewRef.current;
-          setView(clampRef.current({ z: v.z, x: v.x - e.deltaX, y: v.y - e.deltaY }));
+          setViewSoonRef.current(clampRef.current({ z: v.z, x: v.x - e.deltaX, y: v.y - e.deltaY }));
         }
         return;
       }

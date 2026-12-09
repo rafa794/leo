@@ -17,8 +17,10 @@
  */
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { fetchModel, hasModel, type Progress } from './modelCache';
-import { Liquify, sourceSize, warpPixels } from './liquify';
-import { applyMakeup, hasMakeup, type MakeupParams } from './makeup';
+import { dropWarpGL, Liquify, releaseWarpGL, sourceSize, warpPixels } from './liquify';
+import { applyMakeup, applyMakeupSteps, runSteps, forgetMakeupMemos, hasMakeup, type MakeupParams } from './makeup';
+import { dropMakeupGL, releaseMakeupGL } from './makeupGL';
+import type { SkinHint } from './faceArt';
 import {
   FACE_OVAL,
   LEFT_BROW,
@@ -55,6 +57,7 @@ import {
   type Raster,
   type Vec,
 } from './faceMesh';
+import { onToolRelease } from './toolMemory';
 
 export type { Face } from './faceMesh';
 export { scaleFace } from './faceMesh';
@@ -680,7 +683,7 @@ const shadeParams = (p: RetouchParams): Shade => ({
   whiten: v(p, 'whiten'),
   bright: v(p, 'brighten', -1),
   blush: v(p, 'blush'),
-  brows: v(p, 'brows'),
+  brows: 0, // «Definir» is drawn by the brow engine with the makeup (faceArt.ts: tints her hairs, fills the gaps)
   blushC: hexToRgb(p.blushColor, DEFAULT_BLUSH_COLOR),
   acne: v(p, 'acne'),
 });
@@ -731,9 +734,11 @@ export function shadePixel(col: number[], a: number[], b: number[], base: number
   const bl = P.blush * b[1] * Math.min(1, a[0] * 2);
   if (bl > 0) {
     const l = lum(col[0], col[1], col[2]);
-    const m = [0, 1, 2].map((c) => col[c] + (P.blushC[c] - col[c]) * 0.7);
-    setLum(m, l * 0.98, t);
-    for (let c = 0; c < 3; c++) col[c] += (t[c] - col[c]) * 0.55 * bl;
+    // Stronger towards the top: low values stay soft, the maximum is a bold, clearly visible flush.
+    const m = [0, 1, 2].map((c) => col[c] + (P.blushC[c] - col[c]) * (0.7 + 0.3 * bl));
+    setLum(m, l * (0.98 - 0.1 * bl), t);
+    const k = Math.min(1, bl * (0.55 + 0.6 * bl));
+    for (let c = 0; c < 3; c++) col[c] += (t[c] - col[c]) * k;
   }
   const bw = P.brows * b[2];
   if (bw > 0) {
@@ -1011,7 +1016,7 @@ void main() {
   float bl = p2.z * b.g * min(1.0, a.r * 2.0);
   if (bl > 0.0) {
     float l = lum(col);
-    col += (setLum(mix(col, blushC, 0.7), l * 0.98) - col) * 0.55 * bl;
+    col += (setLum(mix(col, blushC, 0.7 + 0.3 * bl), l * (0.98 - 0.1 * bl)) - col) * min(1.0, bl * (0.55 + 0.6 * bl));
   }
   float bw = p2.w * b.b;
   if (bw > 0.0) col *= 1.0 - 0.35 * bw * (1.0 - 0.6 * lum(col));
@@ -1037,7 +1042,8 @@ function setupGL(): RetouchGL | null {
   if (RG !== undefined) return RG;
   try {
     const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true, antialias: false });
+    // no preserveDrawingBuffer: the result is read with readPixels right after drawing (a 2nd full-size buffer less)
+    const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: false, antialias: false });
     if (!gl) return (RG = null);
     const sh = (type: number, code: string) => {
       const s = gl.createShader(type)!;
@@ -1155,8 +1161,38 @@ function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): H
   uniforms(g.fin, w, h);
   gl.viewport(0, 0, w, h);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  if (gl.getError() !== gl.NO_ERROR) return null;
-  return canvas;
+  if (gl.isContextLost()) return null; // (no getError: it stalls the GPU pipeline)
+  // read the result straight out (one readPixels) into a CPU canvas: drawing the WebGL canvas into a 2D one and
+  // reading that back cost ~200 ms per frame on Android phones
+  // only the masks' region changes: read that back, the rest is the photo as it was
+  const kx = w / masks.picW, ky = h / masks.picH;
+  const rx = Math.max(0, Math.floor(masks.x0 * kx) - 2), ry = Math.max(0, Math.floor(masks.y0 * ky) - 2);
+  const rw = Math.min(w, Math.ceil((masks.x0 + masks.w / masks.s) * kx) + 2) - rx, rh = Math.min(h, Math.ceil((masks.y0 + masks.h / masks.s) * ky) + 2) - ry;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const octx = out.getContext('2d', { willReadFrequently: true })!;
+  octx.drawImage(src, 0, 0);
+  if (rw <= 0 || rh <= 0) return out;
+  // in bands of rows: reading the whole face region at once held two more full-size copies (bytes + ImageData) when
+  // the face fills the photo (Galaxy S22 killed Leo while saving, Dec 2026); the pixels are the same
+  const band = Math.max(1, Math.min(rh, Math.floor(8_000_000 / (rw * 4))));
+  const px = new Uint8Array(rw * band * 4);
+  const row = rw * 4;
+  for (let y0 = 0; y0 < rh; y0 += band) {
+    const bh = Math.min(band, rh - y0);
+    const part = bh === band ? px : px.subarray(0, rw * bh * 4);
+    gl.readPixels(rx, h - ry - y0 - bh, rw, bh, gl.RGBA, gl.UNSIGNED_BYTE, part);
+    const img = octx.createImageData(rw, bh), d = img.data;
+    for (let y = 0; y < bh; y++) d.set(part.subarray((bh - 1 - y) * row, (bh - y) * row), y * row); // GL rows are bottom-up
+    for (let i = 3; i < d.length; i += 4) {
+      const a = d[i];
+      if (a === 255) continue;
+      if (a) for (let c = 1; c <= 3; c++) d[i - c] = Math.min(255, (d[i - c] * 255) / a); // un-premultiply
+    }
+    octx.putImageData(img, rx, ry + y0);
+  }
+  return out;
 }
 
 function colourCPU(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement {
@@ -1173,46 +1209,398 @@ function colourCPU(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): 
 }
 
 /** Forces the CPU path (tests / comparisons). */
-export const retouchDebug = { forceCPU: false };
+export const retouchDebug = { forceCPU: false, /** see BIG_PASS (tests lower it) */ bigPass: 8_000_000 };
 
 /**
  * Draws `src` with the retouch into `out` (created if missing; resized to src's size) and returns it.
  * `faces` may come from any size of the same picture (they are scaled). Fast enough to re-run while a slider moves
  * on a preview-size canvas; the same call on the full photo gives the final result.
  */
-export function renderRetouch(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, out?: HTMLCanvasElement): HTMLCanvasElement {
+const colourCache = new WeakMap<HTMLCanvasElement, { masks: FaceMasks; key: string; w: number; h: number; out: HTMLCanvasElement; at: number }>();
+/**
+ * `lagMs` (slider drags only): the skin / colour pass may be up to that old — the makeup still follows every frame and
+ * the smoothing catches up in steps (a look's intensity slider reran the GPU pass every frame, ~30 ms on phones).
+ * The frame drawn when the finger lifts must not pass it, so it is exact.
+ *
+ * `once` (the full-size bake when Retrato closes): nothing is cached, and each step frees its canvases, GPU textures
+ * and makeup maps as soon as the next step has what it needs, so only one step's full-size buffers live at a time.
+ * Freeing only at the end let Leo climb from ~320 MB to ~1.1 GB while saving a 12 MP photo and Android killed it
+ * (Galaxy S22, Dec 2026).
+ */
+export function renderRetouch(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, out?: HTMLCanvasElement, hint?: SkinHint | null, lagMs = 0, once = false, noWarp = false): HTMLCanvasElement {
+  return runSteps(renderRetouchSteps(src, faces, p, out, hint, lagMs, once, noWarp));
+}
+/**
+ * renderRetouch in short slices (≤ ~12 ms each, one per frame gap): the full-quality preview frame after a tap (a style,
+ * a colour) took ~350 ms in one go on a Galaxy S22. Resolves null if `alive()` turns false (a newer frame is wanted).
+ * Same pixels as renderRetouch.
+ */
+export async function renderRetouchAsync(alive: () => boolean, ...args: Parameters<typeof renderRetouch>): Promise<HTMLCanvasElement | null> {
+  const g = renderRetouchSteps(...args);
+  let t = performance.now();
+  for (;;) {
+    const n = g.next();
+    if (n.done) return n.value;
+    if (performance.now() - t > 12) {
+      await new Promise((res) => setTimeout(res, 0));
+      if (!alive()) return null;
+      t = performance.now();
+    }
+  }
+}
+type Extra = { run: (c: HTMLCanvasElement) => HTMLCanvasElement; used: boolean };
+/** renderRetouch in steps: yields after the colour pass and inside the makeup (a save can pause); same pixels */
+function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, out?: HTMLCanvasElement, hint?: SkinHint | null, lagMs = 0, once = false, noWarp = false, extra?: Extra): Generator<void, HTMLCanvasElement> {
   const w = src.width, h = src.height;
+  let pic: HTMLCanvasElement = src;
+  // a big full-size save: colour + makeup at ≤ BIG_PASS pixels, only their change added back at full size
+  const lean = once && !noWarp && faces.length > 0 && w * h > retouchDebug.bigPass && (hasColour(p) || hasMakeup(p));
+  if (lean) pic = yield* smallChangeSteps(src, retouchDebug.bigPass, leanRun(faces, p, hint ?? null, extra), false);
+  /** `once`: a used-up intermediate canvas loses its pixels at once (not at the next garbage collection) */
+  const drop = (c: HTMLCanvasElement) => {
+    if (once && c !== src && c !== out) c.width = c.height = 0;
+  };
+  const masks = !lean && faces.length && hasColour(p) ? buildMasks(faces) : null;
+  if (masks) {
+    // the skin / colour pass only depends on the photo, the face and the colour settings: moving a makeup or shape
+    // slider reuses it instead of running the GPU pass (and its slow readback on phones) on every frame
+    const key = JSON.stringify(shadeParams(p)) + (retouchDebug.forceCPU ? 'cpu' : '');
+    const hit = colourCache.get(src);
+    const same = hit && hit.masks === masks && hit.w === w && hit.h === h;
+    if (!once && same && (hit.key === key || performance.now() - hit.at < lagMs)) pic = hit.out;
+    else {
+      // small pictures (style / look tiles) on the CPU: same maths, and no GPU round trip, which costs more than the
+      // whole pass at that size on phones
+      const res = (!retouchDebug.forceCPU && w * h > 160_000 && colourGL(src, masks, p)) || colourCPU(src, masks, p);
+      pic = res; // a fresh CPU canvas (never mutated: the makeup works on a copy)
+      if (once) {
+        colourCache.delete(src);
+        releaseColourGL(); // the photo's full-size texture + drawing buffer
+      } else colourCache.set(src, { masks, key, w, h, out: pic, at: performance.now() });
+    }
+  }
+  yield;
+  // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
+  if (!lean && faces.length && hasMakeup(p)) {
+    // once: no `pixSrc` (its memos are two more face-size copies, useless for a one-off save)
+    const made = yield* applyMakeupSteps(copyCanvas(pic), faces, p, hint, src, once ? undefined : pic);
+    drop(pic);
+    pic = made;
+    if (once) {
+      releaseMakeupGL();
+      forgetMakeupMemos();
+    }
+  }
+  if (noWarp) return pic === src ? copyCanvas(src) : pic;
+  // the output is only allocated now: one full-size buffer less during the steps above
   const o = out ?? document.createElement('canvas');
   if (o.width !== w) o.width = w;
   if (o.height !== h) o.height = h;
   const ctx = o.getContext('2d')!;
-  let pic: HTMLCanvasElement = src;
-  const masks = faces.length && hasColour(p) ? buildMasks(faces) : null;
-  if (masks) pic = (!retouchDebug.forceCPU && colourGL(src, masks, p)) || colourCPU(src, masks, p);
-  // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
-  if (faces.length && hasMakeup(p)) pic = applyMakeup(pic === src || !(pic.getContext('2d')) ? copyCanvas(pic) : pic, faces, p);
   const field = faces.length ? geometryField(faces, p, w, h) : null;
   if (field && !field.isIdentity()) {
     if (retouchDebug.forceCPU) {
       // warp on the CPU too
-      const sctx = (pic === src ? copyCanvas(src) : pic).getContext('2d', { willReadFrequently: true })!;
+      const sc = pic === src ? copyCanvas(src) : pic;
+      const sctx = sc.getContext('2d', { willReadFrequently: true })!;
       const sd = sctx.getImageData(0, 0, w, h);
+      drop(sc);
       const od = ctx.createImageData(w, h);
       warpPixels(sd.data, w, h, od.data, w, h, field);
       ctx.putImageData(od, 0, 0);
       return o;
     }
-    return field.render(pic, o, 1);
+    yield;
+    field.render(pic, o, 1);
+    drop(pic);
+    if (once) releaseWarpGL();
+    return o;
   }
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(pic, 0, 0);
+  drop(pic);
   return o;
+}
+
+/**
+ * Retrato's save at full size with as little memory as possible: only the faces' area (with room round it) goes
+ * through the passes and is pasted onto a copy of the photo. Skin, makeup and the shape changes only touch that
+ * area; the crop is used only if the shape field is still at its edges (no seam), else the whole photo is done.
+ * A 28 MP portrait (113 MB per full-size copy) made Android kill the WebView while saving (Galaxy S22, Dec 2026).
+ * `hintFor(rect)`: the skin hint for that part of the photo (fractions; undefined = all of it).
+ */
+/**
+ * `extra`: a smooth whole-picture pass (Luz) that may be folded into the small-copy pass of a big photo; `extra.used`
+ * tells the caller it was (else the caller runs it itself).
+ */
+type HintFor = (rect?: { x: number; y: number; w: number; h: number }) => SkinHint | null;
+export function bakeRetouch(full: HTMLCanvasElement, faces: Face[], p: RetouchParams, hintFor: HintFor = () => null, extra?: Extra): HTMLCanvasElement {
+  return runSteps(bakeRetouchSteps(full, faces, p, hintFor, extra));
+}
+function* bakeRetouchSteps(full: HTMLCanvasElement, faces: Face[], p: RetouchParams, hintFor: HintFor = () => null, extra?: Extra): Generator<void, HTMLCanvasElement> {
+  const W = full.width, H = full.height;
+  // the output only when it is needed (renderRetouch makes its own as late as it can)
+  const whole = () => renderRetouchSteps(full, faces, p, undefined, hintFor(), 0, true, false, extra);
+  if (!faces.length) return yield* whole();
+  const fs = faces.map((f) => scaleFace(f, W, H));
+  // hand-painted strokes can be anywhere on the picture: the crop grows to hold them (the whole photo at full size
+  // took ~1.5 GB and Android killed Leo while saving, Galaxy S22, Dec 2026)
+  const paint = p.paintStrokes ?? [];
+  for (const room of [0.5, 1]) {
+    let x0 = W, y0 = H, x1 = 0, y1 = 0;
+    for (const { box: b } of fs) {
+      const m = room * Math.max(b.w, b.h);
+      x0 = Math.min(x0, b.x - m);
+      y0 = Math.min(y0, b.y - m);
+      x1 = Math.max(x1, b.x + b.w + m);
+      y1 = Math.max(y1, b.y + b.h + m);
+    }
+    for (const st of paint) {
+      const r = (st.r * W) * 2 + 4; // the stroke's radius and its blur
+      for (let i = 0; i + 1 < st.pts.length; i += 2) {
+        x0 = Math.min(x0, st.pts[i] * W - r);
+        y0 = Math.min(y0, st.pts[i + 1] * H - r);
+        x1 = Math.max(x1, st.pts[i] * W + r);
+        y1 = Math.max(y1, st.pts[i + 1] * H + r);
+      }
+    }
+    x0 = Math.max(0, Math.floor(x0));
+    y0 = Math.max(0, Math.floor(y0));
+    x1 = Math.min(W, Math.ceil(x1));
+    y1 = Math.min(H, Math.ceil(y1));
+    const cw = x1 - x0, ch = y1 - y0;
+    if (cw * ch > W * H * 0.7) break; // most of the photo anyway
+    const cf: Face[] = fs.map((f) => {
+      const points = new Float32Array(f.points.length);
+      for (let i = 0; i < points.length; i++) points[i] = f.points[i] - (i % 2 ? y0 : x0);
+      return { points, width: cw, height: ch, box: { ...f.box, x: f.box.x - x0, y: f.box.y - y0 } };
+    });
+    const field = geometryField(cf, p, cw, ch);
+    if (field && !field.isIdentity() && !stillAtEdges(field, [x0 > 0, y0 > 0, x1 < W, y1 < H])) continue;
+    const crop = document.createElement('canvas');
+    crop.width = cw;
+    crop.height = ch;
+    crop.getContext('2d', { willReadFrequently: true })!.drawImage(full, x0, y0, cw, ch, 0, 0, cw, ch);
+    // the painted strokes in the crop's own fractions
+    const cp: RetouchParams = paint.length
+      ? { ...p, paintStrokes: paint.map((st) => ({ ...st, r: (st.r * W) / cw, pts: st.pts.map((v, i) => (i % 2 ? (v * H - y0) / ch : (v * W - x0) / cw)) })) }
+      : p;
+    const res = yield* renderRetouchSteps(crop, cf, cp, undefined, hintFor({ x: x0 / W, y: y0 / H, w: cw / W, h: ch / H }), 0, true);
+    yield;
+    crop.width = crop.height = 0;
+    const out = document.createElement('canvas');
+    out.width = W;
+    out.height = H;
+    const ctx = out.getContext('2d')!;
+    ctx.drawImage(full, 0, 0);
+    ctx.drawImage(res, x0, y0);
+    res.width = res.height = 0;
+    return out;
+  }
+  return yield* whole();
+}
+
+/** True when the shape field moves nothing (< 0.5 px) on the given edges [left, top, right, bottom]. */
+function stillAtEdges(f: Liquify, sides: [boolean, boolean, boolean, boolean]) {
+  const { d, gw, gh } = f;
+  for (let j = 0; j < gh; j++)
+    for (let i = 0; i < gw; i++) {
+      const edge = (sides[0] && i === 0) || (sides[1] && j === 0) || (sides[2] && i === gw - 1) || (sides[3] && j === gh - 1);
+      if (edge && Math.hypot(d[(j * gw + i) * 2], d[(j * gw + i) * 2 + 1]) > 0.5) return false;
+    }
+  return true;
+}
+
+/** The colour pass's GPU memory back to 1 × 1 (after a full-size pass: the photo's texture with its mipmaps). */
+function releaseColourGL() {
+  const g = RG;
+  if (!g) return;
+  const { gl } = g;
+  for (const t of [g.src, g.small]) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  g.smallSize = [1, 1];
+  g.canvas.width = g.canvas.height = 1;
+}
+
+/**
+ * Frees what the preview may hold before a full-size pass: the GPU textures of the colour / makeup / warp passes and
+ * the makeup's cached maps (they are rebuilt on the next preview frame if the tool stays open).
+ */
+export function releaseRetouchMemory() {
+  releaseColourGL();
+  releaseMakeupGL();
+  releaseWarpGL();
+  forgetMakeupMemos();
 }
 
 function copyCanvas(src: HTMLCanvasElement) {
   const c = document.createElement('canvas');
   c.width = src.width;
   c.height = src.height;
-  c.getContext('2d')!.drawImage(src, 0, 0);
+  // CPU-backed: the makeup passes read it back many times (on Android a GPU canvas makes every getImageData a slow readback)
+  c.getContext('2d', { willReadFrequently: true })!.drawImage(src, 0, 0);
   return c;
+}
+
+// a closed tool: the preview's GPU textures and makeup maps (rebuilt on next use)
+onToolRelease(() => {
+  releaseRetouchMemory();
+  // and the GPU contexts themselves (their drawing buffers live in the app's GPU memory, which Android killed first)
+  dropRetouchGL();
+  dropMakeupGL();
+  dropWarpGL();
+});
+
+function dropRetouchGL() {
+  const g = RG;
+  RG = undefined;
+  if (g) (g.gl.getExtension('WEBGL_lose_context') as { loseContext(): void } | null)?.loseContext();
+}
+
+/*
+ * BIG_PASS (`retouchDebug.bigPass`): most pixels the colour + makeup passes work on in a full-size save. Their maps
+ * (a dozen float maps of the face's area, masks, layers) cost ~100 bytes a pixel: a 12 MP selfie went past 1.5 GB and
+ * Android killed Leo (Galaxy S22, Dec 2026).
+ */
+
+/**
+ * Colour + makeup of a big photo: done on a copy of ≤ BIG_PASS pixels, then only what they CHANGED is scaled up
+ * (bilinear) and added to the full-size photo, band by band. The photo's own detail stays full size (the change is
+ * smooth: makeup colour, skin evening); the shape changes are done afterwards at full size, as usual.
+ */
+const leanRun = (faces: Face[], p: RetouchParams, hint: SkinHint | null, extra?: Extra) => function* (small: HTMLCanvasElement): Generator<void, HTMLCanvasElement> {
+  const done = yield* renderRetouchSteps(small, faces.map((f) => scaleFace(f, small.width, small.height)), p, undefined, hint, 0, true, true);
+  // one more smooth pass (Luz) done on the same small copy, so its change rides along for free
+  if (!extra) return done;
+  extra.used = true;
+  return extra.run(done);
+};
+
+/**
+ * bakeRetouch without long freezes: the same steps (bakeRetouchSteps), paused every ~40 ms so the editor stays usable
+ * while a save runs in the background (3.9 s, then 1.4 s frozen on a Galaxy S22). Same pixels as bakeRetouch.
+ */
+export async function bakeRetouchAsync(...args: Parameters<typeof bakeRetouch>): Promise<HTMLCanvasElement> {
+  return runStepsAsync(bakeRetouchSteps(...args));
+}
+
+async function runStepsAsync<T>(g: Generator<void, T>): Promise<T> {
+  let t = performance.now();
+  for (;;) {
+    const n = g.next();
+    if (n.done) return n.value;
+    if (performance.now() - t > 40) {
+      await new Promise((res) => setTimeout(res, 0));
+      t = performance.now();
+    }
+  }
+}
+
+/**
+ * A whole-picture pass done on a copy of at most `maxPx` pixels, its change (signed) added back to the full picture,
+ * upscaled, band by band: for smooth changes (colour, light) the full-size pass cost seconds and hundreds of MB on
+ * phones. `run` may change the small canvas in place or return another one. `inPlace`: write into `src` itself.
+ */
+export function addSmallChange(src: HTMLCanvasElement, maxPx: number, run: SmallRun, inPlace = false): HTMLCanvasElement {
+  const g = smallChangeSteps(src, maxPx, run, inPlace);
+  for (;;) {
+    const n = g.next();
+    if (n.done) return n.value;
+  }
+}
+/** addSmallChange with a pause (a macrotask) every ~40 ms of work */
+export async function addSmallChangeAsync(src: HTMLCanvasElement, maxPx: number, run: SmallRun, inPlace = false): Promise<HTMLCanvasElement> {
+  const g = smallChangeSteps(src, maxPx, run, inPlace);
+  let t = performance.now();
+  for (;;) {
+    const n = g.next();
+    if (n.done) return n.value;
+    if (performance.now() - t > 40) {
+      await new Promise((res) => setTimeout(res, 0));
+      t = performance.now();
+    }
+  }
+}
+/** a small-copy pass: plain, or in steps (a generator: the async form pauses inside it) */
+type SmallRun = (small: HTMLCanvasElement) => HTMLCanvasElement | Generator<void, HTMLCanvasElement>;
+function* smallChangeSteps(src: HTMLCanvasElement, maxPx: number, run: SmallRun, inPlace: boolean): Generator<void, HTMLCanvasElement> {
+  const W = src.width, H = src.height;
+  const k = Math.sqrt(maxPx / (W * H));
+  const sw = Math.max(1, Math.round(W * k)), sh = Math.max(1, Math.round(H * k));
+  const small = document.createElement('canvas');
+  small.width = sw;
+  small.height = sh;
+  const sx = small.getContext('2d', { willReadFrequently: true })!;
+  sx.imageSmoothingQuality = 'high';
+  sx.drawImage(src, 0, 0, sw, sh);
+  const before = sx.getImageData(0, 0, sw, sh).data;
+  yield;
+  const r = run(small);
+  const done = typeof (r as Generator).next === 'function' ? yield* (r as Generator<void, HTMLCanvasElement>) : (r as HTMLCanvasElement);
+  yield;
+  const after = done.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, sw, sh).data;
+  if (done !== small) done.width = done.height = 0;
+  small.width = small.height = 0;
+  // the change, signed, 3 channels
+  const delta = new Int16Array(sw * sh * 3);
+  for (let i = 0, j = 0; i < before.length; i += 4, j += 3) {
+    delta[j] = after[i] - before[i];
+    delta[j + 1] = after[i + 1] - before[i + 1];
+    delta[j + 2] = after[i + 2] - before[i + 2];
+  }
+  let out = src;
+  if (!inPlace) {
+    out = document.createElement('canvas');
+    out.width = W;
+    out.height = H;
+  }
+  const octx = out.getContext('2d', { willReadFrequently: true })!;
+  const sctx = src.getContext('2d', { willReadFrequently: true })!;
+  // the columns' sample positions once (the per-pixel maths was most of the time on a 28 MP photo)
+  const XA = new Int32Array(W), XB = new Int32Array(W), TX = new Float32Array(W);
+  for (let x = 0; x < W; x++) {
+    const fx = Math.min(sw - 1, Math.max(0, (x + 0.5) * (sw / W) - 0.5));
+    XA[x] = Math.floor(fx) * 3;
+    XB[x] = Math.min(sw - 1, Math.floor(fx) + 1) * 3;
+    TX[x] = fx - Math.floor(fx);
+  }
+  // one row of the change, upscaled across: reused while the small row stays the same
+  const rowA = new Float32Array(W * 3), rowB = new Float32Array(W * 3);
+  const fillRow = (row: Float32Array, sy: number) => {
+    const base = sy * sw * 3;
+    for (let x = 0, j = 0; x < W; x++, j += 3) {
+      const a = base + XA[x], b = base + XB[x], t = TX[x];
+      row[j] = delta[a] + (delta[b] - delta[a]) * t;
+      row[j + 1] = delta[a + 1] + (delta[b + 1] - delta[a + 1]) * t;
+      row[j + 2] = delta[a + 2] + (delta[b + 2] - delta[a + 2]) * t;
+    }
+  };
+  let haveA = -1, haveB = -1;
+  const BAND = 64;
+  for (let y0 = 0; y0 < H; y0 += BAND) {
+    yield;
+    const bh = Math.min(BAND, H - y0);
+    const id = sctx.getImageData(0, y0, W, bh), d = id.data;
+    for (let y = 0; y < bh; y++) {
+      const fy = Math.min(sh - 1, Math.max(0, (y0 + y + 0.5) * (sh / H) - 0.5));
+      const ya = Math.floor(fy), yb = Math.min(sh - 1, ya + 1), ty = fy - ya;
+      if (haveA !== ya) {
+        if (haveB === ya) rowA.set(rowB);
+        else fillRow(rowA, ya);
+        haveA = ya;
+      }
+      if (haveB !== yb) (fillRow(rowB, yb), (haveB = yb));
+      for (let x = 0, j = 0, q = y * W * 4; x < W; x++, j += 3, q += 4) {
+        d[q] += rowA[j] + (rowB[j] - rowA[j]) * ty; // Uint8ClampedArray clamps and rounds
+        d[q + 1] += rowA[j + 1] + (rowB[j + 1] - rowA[j + 1]) * ty;
+        d[q + 2] += rowA[j + 2] + (rowB[j + 2] - rowA[j + 2]) * ty;
+      }
+    }
+    octx.putImageData(id, 0, y0);
+  }
+  return out;
 }

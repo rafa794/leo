@@ -115,6 +115,13 @@ const maskCanvas = document.createElement('canvas');
 const maskCtx = maskCanvas.getContext('2d')!;
 const outCanvas = document.createElement('canvas');
 const outCtx = outCanvas.getContext('2d')!;
+// the model looks at 256 px: it gets a ≤ SEG_MAX px copy, never the full picture (a 28 MP photo sent to MediaPipe on
+// every redraw took the phone's page past 2 GB and Android killed it — «Efectos IA» closed Leo)
+const SEG_MAX = 512;
+const segCanvas = document.createElement('canvas');
+const segCtx = segCanvas.getContext('2d')!;
+// a still picture (photo) is segmented once: same image object → same mask
+let stillSrc: object | null = null;
 let maskData: ImageData | null = null;
 
 const smooth = (e0: number, e1: number, x: number) => {
@@ -133,39 +140,52 @@ export function cutout(source: TexImageSource, width: number, height: number): H
     return null;
   }
   if (!width || !height) return null;
-  lastTs = Math.max(lastTs + 1, Math.round(performance.now()));
-  let result;
-  try {
-    result = segmenter.segmentForVideo(source, lastTs);
-  } catch {
-    return null;
-  }
-  const bg = result.confidenceMasks?.[0];
-  if (!bg) {
+  const still = typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap || source instanceof HTMLImageElement;
+  if (!(still && source === stillSrc)) {
+    stillSrc = null;
+    const k = Math.min(1, SEG_MAX / Math.max(width, height));
+    const sw = Math.max(1, Math.round(width * k));
+    const sh = Math.max(1, Math.round(height * k));
+    if (segCanvas.width !== sw || segCanvas.height !== sh) {
+      segCanvas.width = sw;
+      segCanvas.height = sh;
+    }
+    segCtx.drawImage(source as CanvasImageSource, 0, 0, sw, sh);
+    lastTs = Math.max(lastTs + 1, Math.round(performance.now()));
+    let result;
+    try {
+      result = segmenter.segmentForVideo(segCanvas, lastTs);
+    } catch {
+      return null;
+    }
+    const bg = result.confidenceMasks?.[0];
+    if (!bg) {
+      result.close();
+      return null;
+    }
+    const mw = bg.width;
+    const mh = bg.height;
+    const conf = bg.getAsFloat32Array();
+    if (maskCanvas.width !== mw || maskCanvas.height !== mh || !maskData) {
+      maskCanvas.width = mw;
+      maskCanvas.height = mh;
+      maskData = maskCtx.createImageData(mw, mh);
+    }
+    const d = maskData.data;
+    let sum = 0;
+    for (let i = 0; i < conf.length; i++) {
+      const a = smooth(0.25, 0.75, 1 - conf[i]);
+      sum += a;
+      d[i * 4] = 255;
+      d[i * 4 + 1] = 255;
+      d[i * 4 + 2] = 255;
+      d[i * 4 + 3] = a * 255;
+    }
     result.close();
-    return null;
+    lastPerson = sum / conf.length;
+    maskCtx.putImageData(maskData, 0, 0);
+    if (still) stillSrc = source;
   }
-  const mw = bg.width;
-  const mh = bg.height;
-  const conf = bg.getAsFloat32Array();
-  if (maskCanvas.width !== mw || maskCanvas.height !== mh || !maskData) {
-    maskCanvas.width = mw;
-    maskCanvas.height = mh;
-    maskData = maskCtx.createImageData(mw, mh);
-  }
-  const d = maskData.data;
-  let sum = 0;
-  for (let i = 0; i < conf.length; i++) {
-    const a = smooth(0.25, 0.75, 1 - conf[i]);
-    sum += a;
-    d[i * 4] = 255;
-    d[i * 4 + 1] = 255;
-    d[i * 4 + 2] = 255;
-    d[i * 4 + 3] = a * 255;
-  }
-  result.close();
-  lastPerson = sum / conf.length;
-  maskCtx.putImageData(maskData, 0, 0);
 
   if (outCanvas.width !== width || outCanvas.height !== height) {
     outCanvas.width = width;

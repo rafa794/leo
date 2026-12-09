@@ -270,10 +270,12 @@ export function sampleRaster(r: Raster, x: number, y: number): number {
   const fx = (x - r.x0) * r.s - 0.5, fy = (y - r.y0) * r.s - 0.5;
   if (fx < -1 || fy < -1 || fx > r.w || fy > r.h) return 0;
   const i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j;
-  const g = (a: number, b: number) => (a < 0 || b < 0 || a >= r.w || b >= r.h ? 0 : r.data[b * r.w + a]);
-  return (
-    ((g(i, j) * (1 - tx) + g(i + 1, j) * tx) * (1 - ty) + (g(i, j + 1) * (1 - tx) + g(i + 1, j + 1) * tx) * ty) / 255
-  );
+  // (no closure: this runs for every pixel of every mask, an allocation per call was slow on phones)
+  const w = r.w, h = r.h, d = r.data;
+  const inX0 = i >= 0 && i < w, inX1 = i + 1 >= 0 && i + 1 < w, inY0 = j >= 0 && j < h, inY1 = j + 1 >= 0 && j + 1 < h;
+  const a00 = inX0 && inY0 ? d[j * w + i] : 0, a10 = inX1 && inY0 ? d[j * w + i + 1] : 0;
+  const a01 = inX0 && inY1 ? d[(j + 1) * w + i] : 0, a11 = inX1 && inY1 ? d[(j + 1) * w + i + 1] : 0;
+  return ((a00 * (1 - tx) + a10 * tx) * (1 - ty) + (a01 * (1 - tx) + a11 * tx) * ty) / 255;
 }
 
 /**

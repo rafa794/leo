@@ -13,6 +13,12 @@ hygiene, traps). The rest is split by area in `docs/agents/` — **read only the
 | commands, scripts, where a file lives | `docs/agents/commands-and-map.md` |
 | phone editor layout rules, coffee / donations | `docs/agents/phone-and-donations.md` |
 | running the test suites, releases, roadmap | `docs/agents/testing-and-releases.md` |
+| phone speed: measuring every feature, `npm run perf`, baseline numbers | `docs/agents/performance.md` |
+
+**Open work on the phone video editor (Dec 2026)**: `docs/feedback/2026-12-video/README.md` lists 27 issues /
+requests with screenshots, the maintainer's decisions and an up-to-date **Estado** (done ✅ / pending). Read it before
+touching the phone editor, mark items done there **as you go** (not only at the end), and write what you learn in the
+area file — another agent (Claude or GitHub Copilot) may pick up the work at any moment.
 
 When you learn something new, write it in the area file it belongs to (not here, unless every agent needs it).
 
@@ -22,14 +28,22 @@ When you learn something new, write it in the area file it belongs to (not here,
 **How the maintainer likes to work**
 - Before a big feature, ask a few **multiple-choice questions** (scope, options, trade-offs), then build ALL of it.
 - While developing: typecheck + now and then a unit test for the newest feature; the full suites only before a release.
-- He tests on his phone (Leo Dev) and in the Mac app; **publish (push, tag, GitHub Release) only when he asks**.
+- He tests on his phone and in the Mac app; **publish (push, tag, GitHub Release) only when he asks**.
+- **One Android app only, always the newest build** (his rule, Dec 2026): he must never end up with "Leo" and "Leo Dev"
+  side by side. Any APK he installs — from GitHub Releases or built locally — is "Leo" (`app.orion.editor`, signed with
+  the release key in `~/.orion-signing`) and installs over the previous one with the latest code. Don't hand him a
+  separate dev app.
 - He often sends screenshots of other apps (CapCut, Hypic, InShot): copy the *behaviour* with free / open tools,
   never their assets, names or look one-to-one. Say clearly what can't be done for free (e.g. generative AI).
 - Report honestly what was tested and what wasn't (e.g. "not tried on a real phone").
-- He watches his Claude quota: when a conversation gets long enough that re-reading it is costly, suggest moving
-  to a fresh conversation (or start one) with a short hand-over of where things stand.
+- He watches his Claude quota: suggest moving to a fresh conversation (or start one) with a short hand-over of
+  where things stand **when a task is finished, or once the context passes ~150k tokens**, whichever comes first.
 - Read as little as possible: only the code the change needs (grep + small line ranges, never whole files), and keep
   command output short (`| head`, `| tail`, `grep`, `>/dev/null`, counts instead of lists). Do exactly what he asks.
+- **Sessions (Claude Code app)**: one session per task, titled `Área · tarea · n` in Spanish, where `n` is its place in
+  the family tree (`1` = top-level, `1.2` = 2nd child of 1, `1.2.1` = its child; e.g. `Maquillaje · Dibujar labios · 1.1`) and filed in the sidebar group of its area (Foto, Maquillaje, Vídeo, Efectos e IA, Textos y música,
+  Publicar y web, Promo, General). Start new sessions "fresh" with a short brief (never a fork of a long chat),
+  rename yours if it has no such title, and offer to archive it when the task is done.
 
 ---
 

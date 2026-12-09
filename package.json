@@ -1,7 +1,7 @@
 {
   "name": "leo",
   "private": true,
-  "version": "0.1.11",
+  "version": "0.1.12",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -30,12 +30,20 @@
     "test:app": "vite build && playwright test",
     "test:all": "vitest run && vite build && playwright test",
     "test:mac-app": "ORION_APP=release/mac-arm64/Leo.app/Contents/MacOS/Leo playwright test",
+    "perf": "node scripts/perf.mjs",
     "site:build": "node scripts/licenses.mjs && vite build --base=/app/ --outDir site-dist/app --emptyOutDir && node scripts/build-site.mjs",
     "site:preview": "npx --yes wrangler@4 pages dev site-dist",
     "android:release": "node scripts/licenses.mjs && vite build && cap sync android && cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../release/Leo-android.apk",
+    "android:bundle": "node scripts/licenses.mjs && vite build && cap sync android && cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew bundleRelease && cp app/build/outputs/bundle/release/app-release.aab ../release/Leo-android.aab",
+    "android:dev": "node scripts/release.mjs --apk-dev",
     "android:live": "node scripts/android-live.mjs",
     "android:install": "npm run android:release && node scripts/android-install.mjs",
     "promo:shots": "vite build && node scripts/promo-shots.mjs",
+    "promo:makeup": "vite build && node scripts/promo-makeup.mjs",
+    "release": "node scripts/release.mjs",
+    "validate": "node scripts/release.mjs --validate",
+    "i18n:missing": "node scripts/i18n-missing.mjs",
+    "i18n:apply": "node scripts/i18n-missing.mjs --apply",
     "stats": "node scripts/download-stats.mjs"
   },
   "dependencies": {

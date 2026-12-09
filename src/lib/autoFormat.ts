@@ -36,10 +36,8 @@ export function initAutoFormat() {
     const size = originalSize();
     if (!size) return;
     if (size.width === s.settings.width && size.height === s.settings.height) return;
-    // after the current update finishes
-    queueMicrotask(() => {
-      useEditor.getState().setSettings({ width: size.width, height: size.height });
-      useEditor.getState().setStatus(`Formato del vídeo original: ${size.width}×${size.height}`);
-    });
+    // after the current update finishes. Silently: the «Formato del vídeo original: W×H» note popped up on every
+    // new project and the maintainer asked to remove it (Dec 2026) — the format chip at the top already shows it.
+    queueMicrotask(() => useEditor.getState().setSettings({ width: size.width, height: size.height }));
   });
 }

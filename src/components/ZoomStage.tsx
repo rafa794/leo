@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Maximize, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { GripVertical, Maximize, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 /**
  * A picture you can zoom into while you work on it (Remodelar, Retrato / Maquillaje, Borrar…): two fingers pinch and
@@ -19,6 +19,8 @@ export default function ZoomStage({
   focus,
   dragPan,
   extra,
+  insets,
+  anchor,
 }: {
   w: number;
   h: number;
@@ -35,12 +37,22 @@ export default function ZoomStage({
   dragPan?: boolean;
   /** more buttons for the zoom bar (e.g. hold to compare), also shown in full screen */
   extra?: ReactNode;
+  /** px of the stage covered by floating controls (phone Retrato): the picture fits, and a face centres, in the rest */
+  insets?: { top: number; bottom: number };
+  /** 'bottom': the picture sits on the stage's lower edge (right above a tool bar) and the zoom bar rides on its top */
+  anchor?: 'bottom';
 }) {
+  const inT = insets?.top ?? 0, inB = insets?.bottom ?? 0;
   const outer = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0, left: 0, top: 0 });
   const [view, setView] = useState({ z: 1, tx: 0, ty: 0 });
+  const pend = useRef<{ z: number; tx: number; ty: number } | null>(null);
+  const raf = useRef(0);
+  /** the zoom bar moved by its grip (px from where it sits), kept for the session */
+  const [barOff, setBarOff] = useState<{ x: number; y: number }>(() => (window as unknown as { __orionZoomBar?: { x: number; y: number } }).__orionZoomBar ?? { x: 0, y: 0 });
+  const barDrag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const viewRef = useRef(view);
-  viewRef.current = view;
+  if (!raf.current) viewRef.current = view; // a pinch's pending frame wins over the last render
   const pts = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; mx: number; my: number; z: number; tx: number; ty: number; a: number } | null>(null);
   // full screen: the stage alone, the photo centred on black (the browser's own full screen too where it exists)
@@ -70,18 +82,18 @@ export default function ZoomStage({
     const el = outer.current!;
     const fit = () => {
       const W = el.clientWidth - pad * 2;
-      const H = el.clientHeight - pad * 2;
+      const H = el.clientHeight - pad * 2 - inT - inB;
       if (W <= 0 || H <= 0 || !w || !h) return;
       const k = Math.min(W / w, H / h);
       const bw = Math.floor(w * k);
       const bh = Math.floor(h * k);
-      setBox({ w: bw, h: bh, left: (el.clientWidth - bw) / 2, top: (el.clientHeight - bh) / 2 });
+      setBox({ w: bw, h: bh, left: (el.clientWidth - bw) / 2, top: anchor === 'bottom' ? el.clientHeight - inB - pad - bh : inT + (el.clientHeight - inT - inB - bh) / 2 });
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [w, h, pad]);
+  }, [w, h, pad, inT, inB]);
 
   const set = (z: number, tx: number, ty: number) => {
     z = Math.min(8, Math.max(1, z));
@@ -99,8 +111,16 @@ export default function ZoomStage({
       tx = Math.min(maxX, Math.max(minX, tx));
       ty = Math.min(maxY, Math.max(minY, ty));
     }
-    setView({ z, tx, ty });
-    onZoom?.(z);
+    // one React update per frame at most (a pinch fires many moves per frame on phones)
+    pend.current = { z, tx, ty };
+    viewRef.current = pend.current;
+    if (!raf.current)
+      raf.current = requestAnimationFrame(() => {
+        raf.current = 0;
+        const v = pend.current!;
+        setView(v);
+        onZoom?.(v.z);
+      });
   };
   /** zoom by `f` keeping the screen point (cx, cy) (relative to the stage) in place */
   const zoomAt = (f: number, cx: number, cy: number) => {
@@ -117,12 +137,14 @@ export default function ZoomStage({
     if (!focus) return set(1, 0, 0);
     const el = outer.current!;
     const k = box.w / w;
-    const z = Math.min(8, Math.max(1, 0.6 * Math.min(el.clientWidth / (focus.w * k), el.clientHeight / (focus.h * k))));
-    if (z < 1.35) return set(1, 0, 0); // hardly closer: the whole picture, centred, reads better
+    const visH = el.clientHeight - inT - inB;
+    // with floating controls the face fills more of what is left (phones: you make up looking at her face)
+    const z = Math.min(8, Math.max(1, (insets ? 0.85 : 0.6) * Math.min(el.clientWidth / (focus.w * k), visH / (focus.h * k))));
+    if (z < 1.35 && !insets) return set(1, 0, 0); // hardly closer: the whole picture, centred, reads better
     const cx = (focus.x + focus.w / 2) * k * z;
     const cy = (focus.y + focus.h / 2) * k * z;
-    set(z, el.clientWidth / 2 - box.left - cx, el.clientHeight / 2 - box.top - cy);
-  }, [fkey, box.w]); // eslint-disable-line react-hooks/exhaustive-deps
+    set(z, el.clientWidth / 2 - box.left - cx, inT + visH / 2 - box.top - cy);
+  }, [fkey, box.w, box.top]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // mouse panning: a drag where clicks don't paint (dragPan), and anywhere with the middle button or Space held
   const space = useRef(false);
@@ -241,7 +263,39 @@ export default function ZoomStage({
         {children}
       </div>
       {/* zoom you can see (not everyone knows the pinch / ⌘ + wheel): − · % (presets) · + | fit · extras · full screen */}
-      <div className="zoom-btns" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        className="zoom-btns"
+        style={{
+          ...(anchor === 'bottom' && !full ? { top: Math.max(64, box.top >= 120 ? box.top - 50 : box.top + 10), bottom: 'auto' } : {}),
+          translate: `${barOff.x}px ${barOff.y}px`,
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <span
+          className="zoom-grip"
+          title="Arrastra para mover"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            barDrag.current = { x: e.clientX, y: e.clientY, ox: barOff.x, oy: barOff.y };
+          }}
+          onPointerMove={(e) => {
+            const d = barDrag.current;
+            if (!d) return;
+            const el = outer.current!, bar = e.currentTarget.parentElement!;
+            const r = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+            // stays inside the stage
+            const nx = d.ox + e.clientX - d.x, ny = d.oy + e.clientY - d.y;
+            const cx = Math.min(Math.max(nx, barOff.x + r.left - b.left), barOff.x + r.right - b.right);
+            const cy = Math.min(Math.max(ny, barOff.y + r.top - b.top), barOff.y + r.bottom - b.bottom);
+            setBarOff({ x: cx, y: cy });
+          }}
+          onPointerUp={() => {
+            barDrag.current = null;
+            (window as unknown as { __orionZoomBar?: { x: number; y: number } }).__orionZoomBar = barOff;
+          }}
+        >
+          <GripVertical size={15} />
+        </span>
         <button title="Alejar" disabled={view.z <= 1} onClick={() => zoomAt(1 / 1.5, outer.current!.clientWidth / 2, outer.current!.clientHeight / 2)}>
           <ZoomOut size={16} />
         </button>
