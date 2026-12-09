@@ -54,6 +54,7 @@ const keys = new WeakMap<File, string>();
 const decoded = new Map<string, ImageBitmap>(); // `${key}:${i}` → picture, oldest first
 const decoding = new Set<string>();
 let worker: Worker | null = null;
+const quickKeys = new Set<string>(); // caches that are still the quick key-frame pass
 
 function hash(s: string) {
   let h = 2166136261;
@@ -91,12 +92,29 @@ async function loadIndex(key: string): Promise<Index | null> {
   }
 }
 
+function dropDecoded(key: string) {
+  for (const id of [...decoded.keys()]) if (id.startsWith(`${key}:`)) (decoded.get(id)?.close(), decoded.delete(id));
+}
+
 function getWorker() {
   if (worker) return worker;
   worker = new Worker(new URL('./scrubCache.worker.ts', import.meta.url), { type: 'module' });
   worker.onmessage = async (e: MessageEvent<CacheOut>) => {
     const m = e.data;
-    if (m.type === 'done') {
+    if (m.type === 'quick') {
+      // key frames over the whole video: use them until the full cache is done
+      const index = await loadIndex(m.key + '-q');
+      const base = baseOf(m.key);
+      const cur = states.get(m.key);
+      if (index && (cur?.kind !== 'ready' || quickKeys.has(m.key)) && (active.get(base) === m.key || states.get(active.get(base) ?? '')?.kind !== 'ready')) {
+        quickKeys.add(m.key);
+        dropDecoded(m.key); // the pictures' numbers change with each new index
+        states.set(m.key, { kind: 'ready', index });
+        active.set(base, m.key);
+      }
+    } else if (m.type === 'done') {
+      if (quickKeys.delete(m.key)) dropDecoded(m.key);
+      void opfs().then((d) => Promise.all(['.json', '.bin'].map((x) => d.removeEntry(`${PREFIX}${m.key}-q${x}`).catch(() => {}))));
       const index = await loadIndex(m.key);
       states.set(m.key, index ? { kind: 'ready', index } : { kind: 'failed' });
       if (index) cacheStats.ready++;

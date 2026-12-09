@@ -21,6 +21,7 @@ type In =
 export type CacheOut =
   | { type: 'progress'; key: string; p: number }
   | { type: 'done'; key: string; count: number; bytes: number }
+  | { type: 'quick'; key: string }
   | { type: 'failed'; key: string; reason: string };
 
 let paused = false;
@@ -49,6 +50,19 @@ async function build(key: string, file: File, width: number, perSecond: number, 
   const ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.imageSmoothingQuality = 'high'; // made once in the background: the good filter costs nothing that matters
   const rotation = track.rotation;
+  const draw = (frame: VideoFrame) => {
+    if (rotation) {
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate((rotation * Math.PI) / 180);
+      const side = rotation % 180 !== 0;
+      ctx.drawImage(frame, -(side ? h : w) / 2, -(side ? w : h) / 2, side ? h : w, side ? w : h);
+      ctx.restore();
+    } else ctx.drawImage(frame, 0, 0, w, h);
+  };
+  // Quick pass first (a long video takes minutes to decode whole): only key frames, spread over the whole video, so a
+  // drag right after importing already has a picture every few seconds. Not paused by scrubbing (it takes seconds).
+  await quickPass(key, track, config, duration, draw, canvas, `${prefix}${key}-q`, dir, w, h).catch(() => {});
 
   const fileHandle = await dir.getFileHandle(binName, { create: true });
   const out = await fileHandle.createSyncAccessHandle();
@@ -64,14 +78,7 @@ async function build(key: string, file: File, width: number, perSecond: number, 
       const t = frame.timestamp / 1e6;
       if (t + 1e-3 >= next) {
         next = Math.max(next + step, t + step * 0.5);
-        if (rotation) {
-          ctx.save();
-          ctx.translate(w / 2, h / 2);
-          ctx.rotate((rotation * Math.PI) / 180);
-          const side = rotation % 180 !== 0;
-          ctx.drawImage(frame, -(side ? h : w) / 2, -(side ? w : h) / 2, side ? h : w, side ? w : h);
-          ctx.restore();
-        } else ctx.drawImage(frame, 0, 0, w, h);
+        draw(frame);
         // WebP: about a third smaller than JPEG at the same look (JPEG where it can't be made)
         const blob = canvas.convertToBlob({ type: 'image/webp', quality });
         writing = writing.then(async () => {
@@ -124,6 +131,92 @@ async function build(key: string, file: File, width: number, perSecond: number, 
       /* closed */
     }
     await dir.removeEntry(binName).catch(() => {});
+    throw e;
+  } finally {
+    try {
+      decoder.close();
+    } catch {
+      /* closed */
+    }
+  }
+}
+
+const QUICK = 256; // pictures of the quick pass (a power of two: visited coarse to fine)
+const bitrev = (i: number, bits: number) => { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); return r; };
+
+async function quickPass(
+  key: string,
+  track: NonNullable<Awaited<ReturnType<Input['getPrimaryVideoTrack']>>>,
+  config: VideoDecoderConfig,
+  duration: number,
+  draw: (f: VideoFrame) => void,
+  canvas: OffscreenCanvas,
+  name: string,
+  dir: FileSystemDirectoryHandle,
+  w: number,
+  h: number,
+) {
+  if (duration < 60) return; // short videos: the full pass is quick enough
+  const sink = new EncodedPacketSink(track);
+  let got: VideoFrame | null = null;
+  const decoder = new VideoDecoder({ output: (f) => (got?.close(), (got = f)), error: () => {} });
+  decoder.configure(config);
+  const out = await (await dir.getFileHandle(name + '.bin', { create: true })).createSyncAccessHandle();
+  out.truncate(0);
+  const index: [number, number, number][] = [];
+  let offset = 0;
+  let mime = '';
+  const small = new OffscreenCanvas(Math.max(2, Math.round(w / 4) * 2), Math.max(2, Math.round(h / 4) * 2));
+  const seen = new Set<number>();
+  // written so far as a usable cache: after 16, 32, 64… pictures, each time spread over the whole video
+  const publish = () => {
+    const sorted = [...index].sort((a, b) => a[0] - b[0]);
+    const j = (dir.getFileHandle(name + '.json', { create: true }) as Promise<FileSystemFileHandle>).then(async (fh) => {
+      const a = await fh.createSyncAccessHandle();
+      const text = new TextEncoder().encode(JSON.stringify({ v: 2, w, h, quick: true, mime, index: sorted }));
+      a.truncate(0);
+      a.write(text, { at: 0 });
+      a.flush();
+      a.close();
+    });
+    return j.then(() => post({ type: 'quick', key }));
+  };
+  try {
+    for (let n = 0; n < QUICK; n++) {
+      if (cancelled.has(key)) throw new Error('cancelled');
+      const i = bitrev(n, 8);
+      const p = await sink.getKeyPacket(((i + 0.5) * duration) / QUICK, { verifyKeyPackets: false });
+      if (!p || seen.has(p.timestamp)) continue;
+      seen.add(p.timestamp);
+      decoder.decode(p.toEncodedVideoChunk());
+      await decoder.flush(); // a key frame needs nothing else; flush also resets for the next jump
+      if (!got) continue;
+      const f: VideoFrame = got;
+      got = null;
+      // half size, JPEG: several times faster to make than full-size WebP (fast drags show them small anyway)
+      draw(f);
+      f.close();
+      small.getContext('2d')!.drawImage(canvas, 0, 0, small.width, small.height);
+      const b = await small.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
+      mime ||= b.type;
+      const bytes = new Uint8Array(await b.arrayBuffer());
+      out.write(bytes, { at: offset });
+      index.push([+p.timestamp.toFixed(4), offset, bytes.length]);
+      offset += bytes.length;
+      if ([16, 32, 64, 128].includes(index.length)) {
+        out.flush();
+        await publish();
+      }
+    }
+    out.flush();
+    out.close();
+    if (index.length) await publish();
+  } catch (e) {
+    try {
+      out.close();
+    } catch {
+      /* closed */
+    }
     throw e;
   } finally {
     try {

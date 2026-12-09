@@ -1,6 +1,7 @@
 import { userBusy, whenFree } from './foreground';
 import { prefs } from '../store/prefs';
-import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input } from 'mediabunny';
+import type { ThumbIn, ThumbOut } from './thumbs.worker';
+import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, EncodedPacketSink, Input } from 'mediabunny';
 import type { MediaItem, MediaKind } from '../types';
 import { uid, withTimeout } from './util';
 import { isAnimated } from './animatedImage';
@@ -65,7 +66,47 @@ function canvasToDataUrl(src: CanvasImageSource, w: number, h: number, type: 'im
   return c.toDataURL(type, 0.7);
 }
 
+/** Thumbnails made in a worker (thumbs.worker.ts), one at a time between drags; null if the worker can't. */
+async function workerThumbnails(file: File, times: number[], onFrame?: (sofar: string[]) => void): Promise<string[] | null> {
+  if (typeof Worker === 'undefined' || typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined') return null;
+  let w: Worker;
+  try {
+    w = new Worker(new URL('./thumbs.worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return null;
+  }
+  const ask = (m: ThumbIn) =>
+    withTimeout(
+      new Promise<ThumbOut>((r) => {
+        w.onmessage = (e: MessageEvent<ThumbOut>) => r(e.data);
+        w.postMessage(m);
+      }),
+      6000,
+    );
+  try {
+    if ((await ask({ type: 'open', file })).type !== 'ready') return null;
+    const out: string[] = [];
+    for (const t of times) {
+      await whenFree(); // never in the way of the preview
+      const r = await ask({ type: 'thumb', t });
+      if (r.type === 'failed') return out.length ? out : null;
+      if (r.type === 'thumb' && r.url) {
+        out.push(r.url);
+        onFrame?.(out);
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  } finally {
+    w.terminate();
+  }
+}
+
 async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT, onFrame?: (sofar: string[]) => void): Promise<string[]> {
+  const times0 = Array.from({ length: count }, (_, i) => (duration * (i + 0.5)) / count);
+  const fromWorker = await workerThumbnails(file, times0, onFrame);
+  if (fromWorker?.length) return fromWorker;
 
   try {
     const input = openInput(file);
@@ -74,21 +115,20 @@ async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT
     const sink = new CanvasSink(track, { height: 60, poolSize: 1 });
     const times = Array.from({ length: count }, (_, i) => (duration * (i + 0.5)) / count);
     const out: string[] = [];
-    const it = sink.canvasesAtTimestamps(times)[Symbol.asyncIterator]();
-    try {
-      for (;;) {
-        // never in the way of the preview: wait while the playhead is dragged or the video plays
-        await whenFree();
-        // a decoder that doesn't answer in time → use the <video> fallback below
-        const r = await withTimeout(it.next(), 6000);
-        if (r.done) break;
-        if (r.value) {
-          out.push(canvasToDataUrl(r.value.canvas, r.value.canvas.width, r.value.canvas.height));
-          onFrame?.(out);
-        }
+    // One picture at a time, at the key frame nearest each time (a single frame to decode, not a whole GOP), and
+    // nothing decoded ahead: an async iterator kept decoding while the playhead was dragged right after an import
+    // (Galaxy S22, 21-min 1080p video: ~1.5 s of main-thread drawImage / frame copies in the first 4 s).
+    const keys = new EncodedPacketSink(track);
+    for (const t of times) {
+      // never in the way of the preview: wait while the playhead is dragged or the video plays
+      await whenFree();
+      const kp = await keys.getKeyPacket(t, { verifyKeyPackets: false }).catch(() => null);
+      // a decoder that doesn't answer in time → use the <video> fallback below
+      const r = await withTimeout(sink.getCanvas(kp ? kp.timestamp : t), 6000);
+      if (r) {
+        out.push(canvasToDataUrl(r.canvas, r.canvas.width, r.canvas.height));
+        onFrame?.(out);
       }
-    } finally {
-      void it.return?.(undefined);
     }
     return out;
   } catch {
