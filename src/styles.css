@@ -154,7 +154,7 @@ body.resizing canvas, body.resizing iframe { pointer-events: none; }
 
 /* ---------- inspector ---------- */
 .field { margin-bottom: 12px; }
-.field label, .field-label { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+.field label { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
 .field label b { color: var(--text); font-weight: 600; }
 .section { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 4px; }
 .section h4 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
@@ -274,7 +274,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .playhead::before { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--hi); }
 .playhead .knob { position: absolute; top: 0; left: -7px; width: 14px; height: 16px; background: var(--hi); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); pointer-events: auto; cursor: ew-resize; }
 .snap-line { position: absolute; top: 0; bottom: 0; width: 1px; background: #facc15; z-index: 7; pointer-events: none; }
-.tl-empty { position: absolute; left: 20px; top: 60px; color: var(--muted); pointer-events: none; }
 
 /* ---------- modal ---------- */
 .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 50; }
@@ -313,7 +312,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 
 /* compound clips & multi-select */
 .tl-clip.compound { background: repeating-linear-gradient(135deg, #3d4fa8 0 10px, #36479a 10px 20px); }
-.tl-clip.muted-clip .label::after { content: ''; }
 .media-item.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .media-item .check { position: absolute; left: 5px; bottom: 22px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 11px; font-weight: 800; }
 .media-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
@@ -356,7 +354,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .lib-btn.add:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); }
 .lib-btn:disabled { opacity: .7; cursor: default; }
 .credits-box { margin-top: 14px; padding: 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); }
-.lib-cat { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin-bottom: 6px; }
 .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
 .sticker { aspect-ratio: 1; border-radius: 8px; border: 1px solid transparent; background: var(--panel-2); cursor: pointer; padding: 6px; display: grid; place-items: center; }
 .sticker:hover { border-color: var(--accent); background: var(--panel-3); }
@@ -372,13 +369,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 
 /* keyframes */
 .icon-btn.sm { width: 24px; height: 24px; }
-.kf-bar { margin-bottom: 10px; }
-.kf-row { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
-.kf-label { flex: 1; color: var(--muted); font-size: 12px; }
-.kf-toggle { width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); display: grid; place-items: center; cursor: pointer; }
-.kf-toggle:hover:not(:disabled) { color: var(--key); border-color: var(--key); }
-.kf-toggle.on { color: var(--key); border-color: var(--key); background: color-mix(in srgb, var(--key) 12%, transparent); }
-.kf-toggle:disabled { opacity: 0.35; cursor: default; }
 .tl-clip .kf { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: #fde047; border: 1px solid #000; transform: rotate(45deg); z-index: 3; cursor: pointer; }
 .tl-clip .kf:hover { background: #fff; }
 .tl-clip .kf.eased { border-radius: 3px; } /* has a curve (Aceleración…) */
@@ -489,10 +479,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .app.compact .transport .res { display: none; }
 .app.compact .transport .right-side .icon-btn { display: none; }
 .app.compact .missing-banner { top: 48px; }
-.mobile-nav { display: flex; justify-content: space-around; align-items: stretch; background: var(--panel); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); overflow-x: auto; scrollbar-width: none; }
-.mobile-nav button { flex: 1; min-width: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; background: none; border: none; color: var(--muted); font-size: 10.5px; cursor: pointer; }
-.mobile-nav button.active { color: var(--accent); }
-.mobile-nav button.ready:not(.active) { color: var(--text); }
 .sheet { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); height: min(62vh, calc(100% - 120px)); background: var(--panel); border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 40px rgba(0,0,0,.5); z-index: 30; display: flex; flex-direction: column; overflow: hidden; }
 .sheet .sheet-grip { display: grid; place-items: center; height: 22px; color: var(--muted); cursor: pointer; flex: none; }
 .sheet .sheet-content { flex: 1; min-height: 0; }
@@ -514,7 +500,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .app.compact .project-name { text-align: left; max-width: 170px; }
 .app.compact .tl-toolbar { overflow-x: auto; scrollbar-width: none; }
 .app.compact .tl-crumbs .hint { display: none; }
-.mobile-nav button { min-width: 0; padding: 0 2px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app { grid-template-columns: minmax(0, 1fr); width: 100%; overflow: hidden; }
 .app > * { min-width: 0; }
 
@@ -553,7 +538,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .lic-text { margin: 4px 0 8px 20px; padding: 10px; background: var(--panel-2); border-radius: 6px; max-height: 260px; overflow: auto; font-size: 11px; line-height: 1.45; white-space: pre-wrap; user-select: text; }
 
 /* ---------- about / support ---------- */
-.support-btn { color: #fbbf24; }
 .modal.about { width: min(440px, 100%); position: relative; }
 .about-close { position: absolute; top: 10px; right: 10px; z-index: 6; } /* above the thank-you screen and its confetti */
 .about-top { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
@@ -681,20 +665,14 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 /* "Borrar objetos" (beta) */
 .erase-modal { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .beta { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; background: rgba(168, 85, 247, .18); color: #c084fc; }
-.erase-stage { position: relative; display: grid; place-items: center; background: #000; border-radius: 10px; overflow: hidden; min-height: 160px; }
-.erase-stage canvas { grid-area: 1 / 1; max-width: 100%; max-height: min(56vh, 520px); width: auto; height: auto; display: block; }
 .erase-mask { opacity: .5; touch-action: none; }
-.erase-mask.hidden-strokes { opacity: 0; }
 .erase-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .erase-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .erase-tools .chips { margin: 0; }
 .erase-size { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 160px; font-size: 12px; color: var(--muted); }
 .erase-size .range { flex: 1; }
-.erase-modes { margin: 2px 0 4px; flex-wrap: wrap; }
 .clone-origin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none; }
 .clone-origin::after { content: ''; position: absolute; inset: 8px; background: #fff; border-radius: 50%; }
-.erase-quality { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--muted); }
-.erase-quality .hint { flex-basis: 100%; margin: 0; }
 .seg { display: inline-flex; background: var(--panel-3); border-radius: 8px; padding: 2px; gap: 2px; }
 .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer; }
 .seg button.on { background: var(--accent); color: var(--on-accent); }
@@ -818,14 +796,11 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .te-font.active { border-color: var(--accent); }
 .te-format { display: flex; align-items: center; gap: 2px; margin-bottom: 10px; flex-wrap: wrap; }
 .te-format .icon-btn.active { color: var(--accent); background: var(--panel-3); }
-.te-case { font-weight: 800; font-size: 12px; }
-.te-sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
 .te-quick { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; padding-bottom: 2px; }
 .te-quick::-webkit-scrollbar { display: none; }
 .te-quick-btn { flex: none; width: 56px; height: 44px; border-radius: 8px; border: 2px solid transparent; background: var(--panel-2); padding: 0; cursor: pointer; overflow: hidden; }
 .te-quick-btn:hover { border-color: var(--accent); }
 .te-quick-btn img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.te-subs { margin-bottom: 12px; }
 .te-colors { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding: 3px 2px 6px; margin-bottom: 8px; }
 .te-colors::-webkit-scrollbar { display: none; }
 .te-swatch { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--text); background: var(--panel-2); position: relative; }
@@ -953,14 +928,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .cinema-scrub i { position: absolute; left: 0; top: 5px; height: 4px; border-radius: 2px; background: var(--accent); }
 
 /* desktop start: "¿Qué quieres editar?" (empty editor) */
-.start-choice { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 20px; }
-.start-choice > b { font-size: 17px; }
-.start-cards { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
-.start-card { width: 220px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 16px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
-.start-card svg { color: var(--accent); }
-.start-card b { font-size: 15px; }
-.start-card span { font-size: 12px; color: var(--muted); line-height: 1.4; }
-.start-card:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .app.cinema .transport .panel-toggle { display: none; }
 
 /* ---------- start screen (computers), outside the editors: like the language screen ---------- */
@@ -1061,9 +1028,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .collage-layouts button { width: 52px; padding: 3px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; }
 .collage-layouts button.on { border-color: var(--accent); }
 .collage-layouts .collage-prev span { background: var(--muted); }
-.home-mini { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
-.home-mini-card { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
-.home-mini-card:hover { border-color: var(--accent); }
 .retouch-controls { display: grid; gap: 6px; margin-top: 10px; }
 .retouch-row .num { width: 34px; text-align: right; font-weight: 500; font-size: 12px; color: var(--text); }
 .retouch-colors { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
@@ -1075,7 +1039,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .photo-panel { overflow: hidden; }
 .photo-panel > .panel-title { gap: 8px; }
 .photo-panel .tool-body, .photo-panel .tool-list { overflow-y: auto; flex: 1; min-height: 0; padding: 4px 14px 14px; }
-.photo-panel > .left-content, .photo-panel .sticker-panel { min-height: 0; }
+.photo-panel > .left-content { min-height: 0; }
 .tool-target { font-size: 11px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--border); border-radius: 99px; padding: 1px 8px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-section { margin-bottom: 12px; }
 .tool-section-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 6px 2px 6px; }
@@ -1184,7 +1148,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .portrait { display: flex; flex-direction: column; gap: 8px; }
 .portrait-head { display: flex; align-items: center; gap: 6px; }
 .portrait-head b { flex: 1; text-align: center; font-size: 15px; }
-.portrait-ok { color: var(--accent); }
 .portrait-sections, .portrait-parts { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; justify-content: center; }
 .portrait-sections::-webkit-scrollbar, .portrait-parts::-webkit-scrollbar { display: none; }
 .portrait-sections button, .portrait-parts button { flex: none; border: none; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 10px; border-radius: 99px; cursor: pointer; }
@@ -1203,8 +1166,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 @media (max-width: 820px) {
   .modal-back:has(> .modal.portrait) { padding: 0; }
   .modal.portrait { width: 100vw; max-width: none; height: 100dvh; max-height: none; border-radius: 0; padding: calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom)); }
-  .portrait .erase-stage { flex: 1; min-height: 0; border-radius: 0; }
-  .portrait .erase-stage canvas { max-height: 100%; }
 }
 /* Quitar fondo (photos) */
 .cutout-stage { background: repeating-conic-gradient(#3a3a3a 0 25%, #2a2a2a 0 50%) 0 0 / 22px 22px; }
@@ -1321,7 +1282,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .zoom-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; background: var(--bg); }
 .zoom-inner { position: absolute; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--line); }
 .zoom-inner > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.zoom-reset { position: absolute; right: 10px; top: 10px; z-index: 4; display: inline-flex; align-items: center; gap: 6px; border: none; border-radius: 99px; padding: 6px 10px; background: rgba(0,0,0,.6); color: #fff; font: inherit; font-size: 12px; cursor: pointer; }
 
 /* ---- full-screen photo tools (Remodelar, Retrato, Borrar…): picture on top, minimal controls under it ---- */
 .tool-tiles { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: safe center; }
@@ -1396,16 +1356,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .sq-chips button.active { color: var(--text); font-weight: 600; }
 .sq-chips button.active .sq-dot { border-color: var(--text); color: var(--accent); }
 .sq-hint { margin: 0; text-align: center; color: var(--muted); font-size: 12.5px; }
-.sq-card { border-radius: 16px; background: var(--panel-2); padding: 4px 16px; }
-.sq-card div { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; font-size: 14px; }
-.sq-card div + div { border-top: 1px solid var(--line); }
-.sq-card b { color: var(--muted); font-weight: 600; }
-.sq-go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 14px; border: none; border-radius: 14px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
-.sq-go:disabled { background: var(--panel-2); color: var(--muted); cursor: default; }
-.vt-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.vt-seg button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
-.vt-seg button small { color: var(--muted); font-size: 11px; }
-.vt-seg button.active { border-color: var(--accent); color: var(--accent); }
 .vt-formats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; overflow: hidden; }
 .vt-formats button { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 7px; border: 1px solid transparent; border-radius: 12px; background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
 .vt-formats button b { font-size: 13px; }
@@ -1414,7 +1364,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .vt-formats button:disabled { opacity: .45; }
 .vt-box { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; }
 .vt-box i { display: block; max-width: 100%; max-height: 100%; border: 2px solid currentColor; border-radius: 4px; }
-.vt-shape { display: block; height: 30px; border: 2px solid currentColor; border-radius: 4px; }
 .vt-phrases { display: flex; flex-wrap: wrap; gap: 6px; max-height: 30vh; overflow-y: auto; }
 .vt-phrases button { border: 1px solid var(--border); background: var(--panel-2); color: var(--text); border-radius: 10px; padding: 6px 10px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .vt-phrases button.cut { text-decoration: line-through; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); opacity: .8; }
@@ -1509,7 +1458,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
   .doodle > .doodle-panel { position: absolute; left: 0; top: 0; bottom: 0; width: 300px; max-width: none; margin: 0; overflow-y: auto; padding: 14px; gap: 14px; background: var(--panel); border-right: 1px solid var(--border); justify-content: flex-start; }
   .doodle > :not(.doodle-panel) { position: absolute; left: 300px; right: 0; top: 0; bottom: 0; min-width: 0; min-height: 0; }
   .doodle-panel .doodle-sliders { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .doodle-panel .doodle-brushes, .doodle-panel .tool-tiles, .doodle-panel .erase-tools-row, .doodle-panel .erase-modes { flex-wrap: wrap; overflow: visible; justify-content: flex-start; }
+  .doodle-panel .doodle-brushes, .doodle-panel .tool-tiles, .doodle-panel .erase-tools-row { flex-wrap: wrap; overflow: visible; justify-content: flex-start; }
   /* Quitar fondo / Borrador, Retrato */
   .modal-back:has(> .modal.portrait) { inset: var(--tool-top, 0) 0 0 var(--tool-left, 0); padding: 0; display: block; place-items: start; justify-items: start; background: var(--bg); border-top: 1px solid var(--border); z-index: 60; }
   .modal.portrait { position: relative; width: 300px !important; max-width: 300px; height: 100%; max-height: none; margin: 0; border: none; border-right: 1px solid var(--border); border-radius: 0; box-shadow: none; background: var(--panel); padding: 12px; overflow-y: auto; }
@@ -1544,10 +1493,8 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .mk-chips button:disabled { opacity: .35; cursor: default; }
 .mk-art { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .mk-hint { font-size: 12px; color: var(--muted); padding: 0 8px; }
-.mk-pad { width: min(100%, 360px); aspect-ratio: 560 / 300; border-radius: 12px; align-self: center; touch-action: none; cursor: crosshair; }
-.te-swatch.mk-auto { background: conic-gradient(#f3d9c8, #c48a65, #6b3f28, #f3d9c8); color: #fff; font-size: 11px; font-weight: 700; text-shadow: 0 0 3px #000; }
 canvas.mk-paint { cursor: none; touch-action: none; }
-@media (max-width: 820px) { .mk-pad { width: min(100%, 300px); } .portrait .mk-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
+@media (max-width: 820px) { .portrait .mk-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
 @media (min-width: 821px) { .modal.portrait .mk-tiles, .modal.portrait .mk-looks { flex-wrap: wrap; overflow: visible; } }
 
 /* Retrato on computers: Retoque / Rostro / Luz = one row per setting; Maquillaje = an even grid of products, each opens its page */
@@ -1639,8 +1586,6 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .mk-tiles:is(.mk-styles-foundation, .mk-styles-contour, .mk-styles-highlight, .mk-styles-blush) .mk-tile-ph { aspect-ratio: 1; height: auto; object-fit: cover; }
 .mk-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 8px 8px 0; }
 .mk-fams button { padding: 4px 9px; font-size: 12px; border-radius: 8px; }
-.mk-photo-pad { position: relative; overflow: hidden; background: #000; }
-.mk-photo-pad img, .mk-photo-pad .mk-studio-pic { width: 100%; height: 100%; display: block; object-fit: cover; pointer-events: none; user-select: none; }
 .mk-seg { display: flex; gap: 2px; padding: 3px; margin: 2px 8px 4px; background: var(--panel-2); border-radius: 10px; }
 .mk-seg button { flex: 1; border: none; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px; border-radius: 8px; cursor: pointer; }
 .mk-seg button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
@@ -1649,9 +1594,6 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .mk-colour-name b { color: var(--text); font-weight: 600; }
 
 /* «Dibujar delineado» full screen (EyeArtStudio): her eye big, the tools in a column (computers) or below (phones) */
-.mk-pad-open { position: relative; padding: 0; border: 1px solid var(--border); background: var(--panel-2); overflow: hidden; cursor: zoom-in; }
-.mk-pad-open img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.mk-pad-cta { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; }
 .mk-studio { position: fixed; inset: 0; z-index: 2500; background: var(--bg, #0e0e10); display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr); color: var(--text); }
 .mk-studio-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--border); background: var(--panel); }
 .mk-studio-top button { background: none; border: none; color: var(--text); padding: 6px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; }
@@ -1748,8 +1690,6 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .portrait-dock:not(.more) .portrait-opts > :is(.mk-tiles, .mk-looks, .retouch-colors, .mk-art) ~ * { display: none !important; }
 .portrait-dock .portrait-opts :is(.mk-tiles, .mk-looks) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .portrait-dock .mk-art { flex-direction: row; align-items: center; gap: 10px; }
-.portrait-dock:not(.more) .mk-art > :not(.mk-photo-pad):not(.mk-pad):not(.mk-tut-open) { display: none; }
-.portrait-dock .mk-photo-pad { width: 150px; flex: none; }
 .portrait-more { align-self: center; flex: none; display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; padding: 2px 14px; border: none; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
 
 /* Phone drawing studios: a bigger pad, the tools in a shorter strip with one row per group */
@@ -1814,14 +1754,12 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 /* entry points in Retrato › Maquillaje */
 .mk-byhand, .mk-tut-open { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 12px; margin: 4px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .mk-byhand:hover, .mk-tut-open:hover { border-color: var(--accent); }
-.mk-pad.fs-pad { max-height: 260px; margin: 0 auto; }
 @media (max-width: 820px) {
   .fs-groups { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 10px; }
   .fs-group { flex: none; }
   .fs-group .mk-label { padding: 2px 4px 0; font-size: 10px; }
   .fs-coach, .fs-picker { top: 6px; padding: 8px 10px 10px; }
   .fs-coach p { font-size: 12.5px; }
-  .mk-pad.fs-pad { max-height: 180px; }
 }
 
 /* a short busy job's loading cover over the whole editor (ExportJobs, BusyTask.cover) */

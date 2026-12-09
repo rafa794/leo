@@ -88,9 +88,6 @@
 .mt-toggle::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .mt-toggle.on { background: var(--hi); }
 .mt-toggle.on::after { transform: translateX(18px); background: var(--hi-contrast); }
-.mt-multibar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 8; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; background: var(--menu); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); font-size: 12px; }
-.mt-multibar span { flex: 1; color: var(--muted); }
-.mt-multibar .btn { display: inline-flex; align-items: center; gap: 5px; }
 .mt-thumbs { display: flex; height: 100%; overflow: hidden; border-radius: 6px; pointer-events: none; }
 .mt-thumbs img { height: 100%; object-fit: cover; flex: none; }
 .mt-label { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.7); position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 16px); pointer-events: none; }
@@ -162,10 +159,6 @@
 .m-sheet-body .panel-title { display: none; }
 .m-sheet-body .panel-body { padding: 12px 14px; }
 .m-sheet-body .left-tabs { display: none; }
-.m-formats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; }
-.m-formats button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
-.m-formats button.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.m-formats b { font-size: 16px; }
 /* Formato on the phone (item 21): a row of ratio tiles */
 .m-ratios { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 6px; }
 .m-ratios::-webkit-scrollbar { display: none; }
@@ -268,14 +261,10 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-rotate button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 4px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-size: 11.5px; text-align: center; cursor: pointer; }
 .m-rotate button:active { color: var(--accent); }
 .m-canvas-bg { padding: 12px 4px 4px; display: grid; gap: 8px; }
-.m-mini-row { display: flex; gap: 8px; padding: 0 16px; margin-top: 10px; } .m-mini-row .home-mini-card { flex: 1; justify-content: center; }
 
 /* "Recortar" in the photo editor: the grid is on the viewer, this bar replaces the tools */
 .m-crop-bar { grid-row: 4 / 6; justify-content: flex-end; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--panel); }
-.m-crop-bar .m-crop-ratios { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.m-crop-bar .m-crop-ratios .chip { flex: none; }
 .m-crop-row { display: flex; align-items: center; gap: 6px; }
-.m-crop-ok { color: var(--accent); }
 
 /* photo editor: tool panels docked under the picture (it shrinks but stays visible), title in the middle + ✓ */
 .m-app .m-sheet.dock { position: static; grid-row: 4 / 6; height: auto; max-height: 46vh; border-radius: 0; box-shadow: none; animation: none; border-top: 1px solid var(--border); }
