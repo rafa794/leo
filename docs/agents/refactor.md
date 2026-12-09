@@ -46,4 +46,28 @@ changing how fluid the app feels**.
 Each phase: own commit(s), all checks above, note here what was done.
 
 ## Done
-- (nothing yet)
+### Phase 1 — styles and buttons (9 Dec 2026, 3 local commits after `d46c907`)
+- **Dead CSS**: the 40 classes above re-checked (src, tests, electron, scripts, template-built names) and their rules
+  deleted (75 rules; 3 selector lists trimmed).
+- **Duplicate selectors merged** with a postcss script: a later block moves into the first one (or the other way) only
+  when no rule in between with the **same specificity** sets a related property (shorthand / longhand / logical
+  families). 28 merges; ~30 duplicates stay on purpose because the cascade needs them (`.modal`, `.app`, scrollbars,
+  `.mk-studio-*` inside `@media`…). Longhands overridden by a later shorthand in the same block were dropped.
+- **`.cta`** (in `styles.css` next to `.btn` / `.icon-btn`): the one pill call-to-action, with `:hover` and
+  `:disabled` (panel-2 / muted). `.cta.sm` = compact. Replaced `erase-go`, `vt-go`, `integrate-go`, `lasso-ok`,
+  `cp-ok`, `mk-studio-done`, `mk-byhand-open` (all `data-testid`s kept). `ccp-ok` (an icon button) became
+  `icon-btn active`. `.mk-studio-top button` rules now skip `.cta` (they used to win on hover).
+- **Tab strips**: `.segmented`, `.subtabs`, `.set-tabs` share one rule for buttons, `:hover` and `.active`; each keeps
+  only its own padding / font-size.
+- **Utility classes** (top of `styles.css`): `.ellipsis`, `.hrow` (flex row, centred, gap 8), `.fit-cover` (block
+  img 100 % cover), `.overlay-fill` (absolute full-size, no pointer events), and spacing / text helpers that replaced
+  75 static inline styles: `.m0 .mt0 .mb0 .mt8 .mt10 .mb6 .mb10 .wfull .flex-none .text-danger` (these use
+  `!important` so they keep the strength the inline style had). Use them instead of new `style={{…}}`.
+- Checked: tsc clean, unit 166/166 and e2e 38/38 after each commit; Android «Leo» built and installed on the emulator
+  (video editor, photo editor, Integrar, Borrar objetos, Configuración compared with a build of `d46c907`). Not seen on
+  the emulator: the makeup studio (the gallery picker didn't take the tap there). «Borrar objetos» shows a black photo
+  on the emulator in **both** builds (pre-existing, probably no GPU).
+- Not done / follow-ups: `.cp-row` is used by **two** components (ColourPicker and CaptionsPanel) and both CSS files
+  style it — rename one. Remaining dynamic inline styles are real (positions, sizes, colours computed at runtime).
+- Savings: `styles.css` 2 055 → 1 972 lines (194.1 → 185.6 KB), `mobile.css` 409 → 384 lines (38.9 → 37.2 KB);
+  `src/` diff +162 / −273 lines.
