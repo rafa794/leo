@@ -215,7 +215,7 @@ export default function AudioPanel() {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div className="chips mb10">
+          <div className="chips look-cats mb10">
             {tags.map(([label, q]) => (
               <button
                 key={q}

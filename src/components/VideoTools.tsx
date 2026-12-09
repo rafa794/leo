@@ -368,7 +368,7 @@ export function RecordPanel() {
         {count ? <b className="vt-count">{count}</b> : rec ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
       </button>
       <p className="vt-note" translate="no">
-        {error ?? (rec ? `● ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}` : saved ?? 'Cuenta atrás 3-2-1; el vídeo avanza en silencio mientras hablas')}
+        {error ?? (rec ? `● ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}` : saved ?? ' ')}
       </p>
     </div>
   );
