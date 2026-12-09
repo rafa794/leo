@@ -40,3 +40,25 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
 - **Testing AI pieces**: onnxruntime-web doesn't load in `vite` dev from a worktree; test on a build (`vite build` +
   `vite preview`), where `window.__orion` (localhost with a port only) exposes test helpers. A background browser tab
   throttles timers: MediaPipe / workers look "stuck" there.
+
+## Mejorar voz (Dec 2026)
+
+Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the bottom bar for clips with audio. Desktop: the «Mejorar voz» group in the inspector's Audio tab. Both use `VoiceEnhancePanel` in `components/VideoTools.tsx`.
+- **Non-destructive**: it is the clip's `audioFx` (`'enhance'` | `'enhance-pro'`, in `types.ts`), so it is already saved by
+  `lib/project.ts`, and it goes through the same path as «Aislar voz»: `ai/voice.ts` → `ai/voice.worker.ts`. Because it uses
+  that same field, it **replaces** any voice-changer effect on the clip (robot etc.). The voice changers themselves were not touched.
+- **Normal**: light RNNoise (85 % denoised and 15 % original) → `lib/voiceEnhance.ts` `enhanceChain`: a 24 dB/oct high-pass at 80 Hz →
+  a downward expander (the room tail and hiss between words, at most −12 dB, with the threshold set from the noise floor) → EQ (−2.5 dB at 300 Hz,
+  +3 dB at 3.5 kHz, a +2 dB shelf at 10 kHz) → a de-esser (cuts only the 5 kHz+ band, at most −8 dB) → a 3:1 compressor at −20 dBFS → BS.1770
+  gated loudness to **−14 LUFS** → a look-ahead peak limiter at −1 dBFS. All pure TypeScript, so it runs in the worker and in tests.
+- **Potente**: RNNoise, then **GTCRN** (MIT, `public/models/gtcrn/gtcrn_simple.onnx`, **0.5 MB, it ships with the app**: there is no download,
+  and it works offline). It is the streaming ONNX export by sherpa-onnx. It runs on a 16 kHz mono mix (exact ÷3/×3 sinc resampling in `voiceEnhance.ts`),
+  STFT 512/256 with a sqrt-Hann window and one frame per `session.run` with 3 caches (`ai/gtcrn.ts`). The air above 7.5 kHz is taken back from the
+  RNNoise voice, then the same chain runs. GTCRN was chosen over DeepFilterNet because it is tiny, has a simple I/O and is light on phones.
+- **Whole-file processing**: the loudness and noise floor are measured over the whole processed range, so `decodeWithFx` (export) takes
+  the preview's cached range (`Entry.done`) and cuts its window out of it. Preview and export sound the same, and the export never re-normalises a chunk.
+- **Long job**: it is registered in `lib/busy.ts` (`enhance:<media>|<fx>|…`), with progress and cancel. Cancel terminates the voice worker,
+  drops the jobs that are still processing and sets the clip back to «Original». The panel shows `AiLoader`, which has 2 new props: `note`, used for the Potente
+  phone message, and `onHide` («Seguir editando»).
+- Test: `tests/unit/voiceEnhance.test.ts` covers the loudness meter, −14 LUFS, the ceiling, the expander, the resampler and a real GTCRN run with
+  onnxruntime-node.

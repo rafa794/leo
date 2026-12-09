@@ -385,3 +385,5 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 /* video editor: docked panels (texts, stickers, clip tools…) float over the timeline at about half the screen; the
    preview behind keeps its size (the photo editor keeps them under the picture) */
 .m-app:not(.photo) .m-sheet.dock { position: fixed; left: 0; right: 0; bottom: 0; height: 50vh; max-height: none; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }
+/* «Crear clip combinado» hides the tools bar: the timeline takes its place */
+.m-app.compound { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 46px calc(var(--mt-h, 190px) + 68px) env(safe-area-inset-bottom); }

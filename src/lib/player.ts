@@ -27,6 +27,8 @@ type FxVoice = { node: AudioBufferSourceNode; gain: GainNode; startCtx: number; 
  * Clips with a voice effect play their processed audio through Web Audio instead.
  */
 class PreviewEngine {
+  /** Plays the timeline without sound (voice-over: the mic must not pick up the video). */
+  silent = false;
   private canvas: HTMLCanvasElement | null = null;
   private elements = new Map<string, HTMLMediaElement>();
   private images = new Map<string, HTMLImageElement>();
@@ -330,7 +332,7 @@ class PreviewEngine {
       const keepPitch = !leaf.clip.changePitch;
       const pm = el as HTMLMediaElement & { preservesPitch?: boolean };
       if (pm.preservesPitch !== keepPitch) pm.preservesPitch = keepPitch;
-      const vol = Math.min(1, Math.max(0, leafGain(leaf, time)));
+      const vol = this.silent ? 0 : Math.min(1, Math.max(0, leafGain(leaf, time)));
       el.volume = vol;
 
       // voice effect: play the processed audio via Web Audio and mute the element

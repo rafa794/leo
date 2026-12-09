@@ -1353,6 +1353,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .vt-loader { position: fixed; inset: 0; z-index: 70; }
 .vt-record { align-items: center; }
 .vt-rec { width: 72px; height: 72px; border-radius: 50%; border: 4px solid var(--text); background: #e5484d; color: #fff; display: grid; place-items: center; cursor: pointer; }
+.vt-count { font-size: 34px; font-weight: 800; line-height: 1; }
 .vt-rec.on { animation: vt-pulse 1.2s ease-in-out infinite; }
 @keyframes vt-pulse { 50% { box-shadow: 0 0 0 10px rgba(229,72,77,.25); } }
 .vt-meter { width: 160px; height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
@@ -1821,6 +1822,8 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .ai-step { display: inline-block; animation: ai-step-in .35s ease-out; }
 @keyframes ai-step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .ai-tip { position: relative; max-width: min(320px, 82%); margin-top: 14px; text-align: center; font-size: 13px; line-height: 1.4; color: #fff; opacity: .88; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); animation: ai-tip-in .6s ease-out; }
+.ai-note { position: relative; max-width: min(320px, 82%); margin: 8px 0 0; text-align: center; font-size: 13px; color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
+.ai-cancel + .ai-cancel { margin-top: 8px; }
 .ai-tip small { display: block; margin-bottom: 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
 @keyframes ai-tip-in { from { opacity: 0; transform: translateY(8px); } to { opacity: .88; transform: none; } }
 /* while a loader shows, everything behind it is blurred (the loader is portalled to body, outside #root) */
@@ -1952,10 +1955,6 @@ button:has(> .gift-bow) { position: relative; }
 /* ---- phone text sheet (item 31): text box + ✓ on top, one row of tabs, plain-text sub-tabs, 4 square tiles ---- */
 .text-editor.phone .te-top { display: flex; align-items: center; gap: 8px; }
 .text-editor.phone .te-top .te-input { flex: 1; min-width: 0; margin: 0; }
-.text-editor.phone .te-tabs button { font-size: 13.5px; padding: 10px 7px 8px; flex: none; }
-.text-editor.phone .look-cats { gap: 2px; margin-bottom: 8px; align-items: center; }
-.text-editor.phone .look-cats .chip { background: none; border: none; padding: 4px 8px; font-size: 13px; color: var(--muted); font-weight: 600; border-radius: 6px; }
-.text-editor.phone .look-cats .chip.active { color: var(--text); background: var(--panel-2); }
 .text-editor.phone .te-cat-search { display: inline-flex; align-items: center; }
 .te-grid.sq { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .te-grid.sq .te-tile-pic { aspect-ratio: 1; border-radius: 8px; background: var(--text-stage); }
@@ -1964,5 +1963,18 @@ button:has(> .gift-bow) { position: relative; }
 .live-thumb { display: block; width: 100%; height: 100%; }
 .live-thumb canvas { width: 100%; height: 100%; display: block; }
 .te-default { font-weight: 700; font-size: 13px; color: #fff; }
-.text-editor.phone .te-tabs { flex-wrap: nowrap; }
 .te-grid.sq .te-default { font-size: 11px; text-align: center; line-height: 1.15; padding: 0 4px; }
+
+/* ---- phone standard for every tab row (Rafa, 10 dic 2026; the Texto panel is the model) ----
+   1st level (.main-tabs): one row of words, the active one underlined in the accent colour.
+   2nd level (categories .look-cats, .subtabs, .fs-tabs, .gp-tabs): plain words, the active one bright on a soft
+   background — no outlined pills. */
+@media (max-width: 760px) {
+  .main-tabs, .fs-tabs, .gp-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .main-tabs button { flex: none; font-size: 13.5px; padding: 10px 7px 8px; }
+  .look-cats, .subtabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 2px; margin-bottom: 8px; align-items: center; background: none; padding: 0; border-radius: 0; }
+  .look-cats .chip, .subtabs button, .fs-tabs button, .gp-tabs button {
+    flex: none; background: none; border: none; box-shadow: none; padding: 5px 9px; font-size: 13px; font-weight: 600; color: var(--muted); border-radius: 6px; white-space: nowrap;
+  }
+  .look-cats .chip.active, .subtabs button.active, .fs-tabs button.active, .gp-tabs button.active { color: var(--text); background: var(--panel-2); border-color: transparent; box-shadow: none; }
+}

@@ -10,7 +10,8 @@ const TIPS = loadingTips();
  * `progress` 0…1 when known; undefined = still working (the number creeps on towards 97 % and never goes back).
  */
 /** `label`: what is being done (default «Cargando…»); the percentage always shows */
-export default function AiLoader({ progress, onCancel, label }: { progress?: number; onCancel?: () => void; label?: string }) {
+/** `note`: a short line under the percentage (shown together with the tips); `onHide`: «Seguir editando» (the job keeps going) */
+export default function AiLoader({ progress, onCancel, label, note, onHide }: { progress?: number; onCancel?: () => void; label?: string; note?: string; onHide?: () => void }) {
   // no label given: rotating steps (a new one every ~1.6 s) and a random tip that changes every ~4.5 s
   // blur the app itself (the loader lives outside it): backdrop-filter didn't blur the picture in Android's WebView
   // layout effect: set before the first paint (a plain effect showed one sharp frame first)
@@ -60,11 +61,17 @@ export default function AiLoader({ progress, onCancel, label }: { progress?: num
       <div className="ai-text">
         <span key={text} className="ai-step">{text}</span> <b translate="no">{Math.round(shown * 100)} %</b>
       </div>
+      {note && <p className="ai-note">{note}</p>}
       {!label && (
         <div key={tip} className="ai-tip">
           <small>Consejo</small>
           {TIPS[tip]}
         </div>
+      )}
+      {onHide && (
+        <button className="ai-cancel" onClick={onHide}>
+          Seguir editando
+        </button>
       )}
       {onCancel && (
         <button className="ai-cancel" onClick={onCancel}>

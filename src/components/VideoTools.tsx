@@ -6,6 +6,7 @@ import { MAIN_TRACK, useEditor } from '../store/editor';
 import type { AudioFx, MediaClip } from '../types';
 import { player } from '../lib/player';
 import { useFxStatus } from '../ai/voice';
+import { useBusy } from '../lib/busy';
 import { getLang } from '../i18n';
 import { prefs } from '../store/prefs';
 import {
@@ -259,6 +260,58 @@ export function VoicePanel({ clip }: { clip: MediaClip }) {
   );
 }
 
+/* ---------- Mejorar voz ---------- */
+const ENHANCE: [AudioFx, string, string, React.ReactNode][] = [
+  ['none', 'Original', 'El audio tal cual', <Ban size={22} key="n" />],
+  ['enhance', 'Normal', 'Rápido: menos ruido y eco, voz más clara, volumen igualado', <Mic size={22} key="e" />],
+  ['enhance-pro', 'Potente', 'Con IA: limpia mejor los ruidos difíciles (va un poco más lenta)', <Sparkles size={22} key="p" />],
+];
+/** «Mejorar voz»: studio voice, non-destructive (it is the clip's voice effect; preview and export use it). */
+export function VoiceEnhancePanel({ clip }: { clip: MediaClip }) {
+  const fx = clip.audioFx ?? 'none';
+  const on = fx === 'enhance' || fx === 'enhance-pro';
+  const st = useFxStatus(clip.mediaId, on ? fx : undefined);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => setHidden(false), [fx]);
+  const cancel = () => {
+    const t = useBusy.getState().tasks.find((x) => x.id.startsWith(`enhance:${clip.mediaId}|${fx}|`));
+    t?.cancel?.();
+  };
+  const pick = (id: AudioFx) => useEditor.getState().setAudioFx([clip.id], id);
+  const other = !on && fx !== 'none';
+  return (
+    <div className="vt" data-testid="vt-enhance">
+      <div className="vt-tiles scroll">
+        {ENHANCE.map(([id, label, , icon]) => (
+          <button key={id} className={(id === 'none' ? !on : fx === id) ? 'active' : ''} data-enhance={id} onClick={() => pick(id === 'none' && other ? fx : id)}>
+            {icon}
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="vt-note">
+        {st?.status === 'processing'
+          ? `Mejorando la voz… ${Math.round(st.progress * 100)} %`
+          : st?.status === 'error'
+            ? 'No se pudo procesar el audio (máximo 30 min por clip)'
+            : on
+              ? `✓ ${ENHANCE.find((e) => e[0] === fx)?.[2] ?? ''}`
+              : other
+                ? 'Este clip ya tiene un efecto de voz: al mejorar la voz se quita'
+                : 'Voz de estudio: elige Normal o Potente'}
+      </p>
+      {st?.status === 'processing' && !hidden && (
+        <AiLoader
+          progress={st.progress}
+          note={fx === 'enhance-pro' ? 'Esta IA funciona en tu móvil, sin internet: va un poco más lenta.' : undefined}
+          onHide={() => setHidden(true)}
+          onCancel={cancel}
+        />
+      )}
+    </div>
+  );
+}
+
 /* ---------- Curva de velocidad ---------- */
 function CurveIcon({ pts }: { pts: [number, number][] }) {
   const d = pts.map(([u, v], i) => `${i ? 'L' : 'M'}${(u * 44 + 2).toFixed(1)},${(26 - (Math.log(v) / Math.log(3)) * 11 - 2).toFixed(1)}`).join(' ');
@@ -292,7 +345,7 @@ export function CurvePanel({ clip }: { clip: MediaClip }) {
 
 /* ---------- Grabar voz ---------- */
 export function RecordPanel() {
-  const { rec, t0, level, error, saved } = useRecorder();
+  const { rec, t0, level, error, saved, count } = useRecorder();
   const [, tick] = useState(0);
   const raf = useRef(0);
   useEffect(() => {
@@ -311,11 +364,11 @@ export function RecordPanel() {
       <div className="vt-meter">
         <i style={{ transform: `scaleX(${level})` }} />
       </div>
-      <button className={`vt-rec ${rec ? 'on' : ''}`} data-testid="vt-rec" onClick={() => void (rec ? stopRecording() : startRecording())} title={rec ? 'Parar' : 'Grabar'}>
-        {rec ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
+      <button className={`vt-rec ${rec ? 'on' : ''}`} data-testid="vt-rec" onClick={() => void (count ? cancelRecording() : rec ? stopRecording() : startRecording())} title={rec ? 'Parar' : 'Grabar'}>
+        {count ? <b className="vt-count">{count}</b> : rec ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
       </button>
       <p className="vt-note" translate="no">
-        {error ?? (rec ? `● ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}` : saved ?? 'El vídeo suena mientras hablas; la voz se pone donde empezaste')}
+        {error ?? (rec ? `● ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}` : saved ?? 'Cuenta atrás 3-2-1; el vídeo avanza en silencio mientras hablas')}
       </p>
     </div>
   );

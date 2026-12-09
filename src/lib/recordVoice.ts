@@ -5,7 +5,8 @@ import { importFile } from './media';
 import { wav } from './tts';
 
 /**
- * «Grabar voz» (voice-over with the microphone): the video plays while you talk, so you narrate over it; when you
+ * «Grabar voz» (voice-over with the microphone): after a 3-2-1 countdown the video plays SILENTLY while you talk (so
+ * the mic doesn't pick up the soundtrack), so you narrate over it; when you
  * stop, the recording lands on an audio track exactly where you started. Nothing leaves the device.
  */
 interface RecState {
@@ -15,15 +16,18 @@ interface RecState {
   level: number; // 0…1 mic level for the meter
   error: string | null;
   saved: string | null; // confirmation after a recording lands on the timeline
+  count: number; // 3-2-1 countdown before recording (0 = none)
 }
-export const useRecorder = create<RecState>(() => ({ rec: null, startedAt: 0, t0: 0, level: 0, error: null, saved: null }));
+export const useRecorder = create<RecState>(() => ({ rec: null, startedAt: 0, t0: 0, level: 0, error: null, saved: null, count: 0 }));
 
 let stream: MediaStream | null = null;
 let chunks: Blob[] = [];
 let meter = 0;
 
+let counting = 0;
 export async function startRecording() {
-  if (useRecorder.getState().rec) return;
+  if (useRecorder.getState().rec || useRecorder.getState().count) return;
+  player.pause();
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch {
@@ -48,8 +52,17 @@ export async function startRecording() {
     useRecorder.setState({ level: Math.min(1, m * 1.4) });
     meter = requestAnimationFrame(tick);
   };
+  // 3-2-1 like CapCut, then record and play the timeline muted
+  const id = ++counting;
+  for (let n = 3; n > 0; n--) {
+    useRecorder.setState({ count: n, error: null, saved: null });
+    await new Promise((r) => setTimeout(r, 1000));
+    if (id !== counting) return; // cancelled during the countdown
+  }
+  useRecorder.setState({ count: 0 });
   const at = useEditor.getState().time;
   rec.start(250);
+  player.silent = true;
   useRecorder.setState({ rec, startedAt: at, t0: performance.now(), error: null, saved: null });
   meter = requestAnimationFrame(tick);
   player.play();
@@ -61,6 +74,7 @@ export async function stopRecording() {
   if (!rec) return;
   cancelAnimationFrame(meter);
   player.pause();
+  player.silent = false;
   const done = new Promise<void>((r) => (rec.onstop = () => r()));
   rec.stop();
   await done;
@@ -115,6 +129,13 @@ async function toWav(blob: Blob): Promise<Blob> {
 }
 
 export function cancelRecording() {
+  if (useRecorder.getState().count) {
+    counting++;
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    useRecorder.setState({ count: 0 });
+  }
+  player.silent = false;
   const { rec } = useRecorder.getState();
   if (!rec) return;
   cancelAnimationFrame(meter);

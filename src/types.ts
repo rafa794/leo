@@ -205,7 +205,7 @@ interface BaseClip {
 }
 
 /** voice clean-up (AI) or a voice changer (lib/voiceChanger.ts) */
-export type AudioFx = 'none' | 'isolate' | 'remove-voice' | 'robot' | 'chipmunk' | 'deep' | 'monster' | 'echo' | 'cave' | 'radio' | 'phone';
+export type AudioFx = 'none' | 'isolate' | 'remove-voice' | 'enhance' | 'enhance-pro' | 'robot' | 'chipmunk' | 'deep' | 'monster' | 'echo' | 'cave' | 'radio' | 'phone';
 
 /** A nested timeline ("clip combinado"). Its clips use local times starting at 0. */
 export interface CompoundContent {

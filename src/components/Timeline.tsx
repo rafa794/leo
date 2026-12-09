@@ -151,6 +151,7 @@ const ClipView = memo(function ClipView(props: {
     if (clip.muted || clip.volume === 0) fx.push('🔇 Sin audio');
     if (clip.audioFx === 'isolate') fx.push('Voz aislada');
     if (clip.audioFx === 'remove-voice') fx.push('Sin voz');
+    if (clip.audioFx === 'enhance' || clip.audioFx === 'enhance-pro') fx.push('Voz mejorada');
   }
   const name = clip.type === 'text' ? clip.text : clip.type === 'compound' ? ((clip.compound?.clips.length ?? 0) === 1 ? 'Clip combinado · 1 clip' : `Clip combinado · ${clip.compound?.clips.length ?? 0} clips`) : media?.name;
   // "Voz aislada 42 %" while the AI works on it

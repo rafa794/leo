@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { openPhotoTool } from '../lib/photoEdit';
 import { useCompact } from '../store/layout';
-import { BeatsPanel, CurvePanel, SilencePanel, TranscriptPanel, VoicePanel } from './VideoTools';
+import { BeatsPanel, CurvePanel, SilencePanel, VoiceEnhancePanel, TranscriptPanel, VoicePanel } from './VideoTools';
 import { useEditor, MIN_CLIP, MAIN_TRACK, defaultAdjust } from '../store/editor';
 import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
@@ -876,6 +876,9 @@ function AudioTab({ clip }: { clip: MediaClip }) {
         <p className="hint m0">
           Con ◆ puedes bajar la música en un momento (cuando habla alguien) y volver a subirla.
         </p>
+      </Group>
+      <Group title="Mejorar voz">
+        <VoiceEnhancePanel clip={clip} />
       </Group>
       <Group title="Voz">
         <VoicePanel clip={clip} />

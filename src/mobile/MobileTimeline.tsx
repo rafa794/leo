@@ -3,7 +3,7 @@ import { partnersOf, setLinkMode } from '../lib/links';
 import { beatTimes } from '../lib/videoTools';
 import { BeatDots, Waveform } from '../components/Timeline';
 import { openCoverPicker } from '../lib/cover';
-import { openCompoundPicker, useCompoundPicker } from "./CompoundPicker";
+import { useCompoundPicker } from './CompoundPicker';
 import { compoundThumbAt } from '../lib/timeline';
 import TimeReadout from '../components/TimeReadout';
 import { prefs, setPrefs, usePrefs } from '../store/prefs';
@@ -624,19 +624,6 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
                 <small>{attach ? 'Se mueven y se borran con el clip de abajo' : 'Se quedan donde están'}</small>
               </span>
               <i className={`mt-toggle ${attach ? 'on' : ''}`} />
-            </button>
-            <button
-              className="mt-sheet-row"
-              onClick={() => {
-                setLinks(false);
-                openCompoundPicker();
-              }}
-            >
-              <ListChecks size={18} />
-              <span>
-                <b>Crear clip combinado</b>
-                <small>Junta varios clips en uno</small>
-              </span>
             </button>
           </div>
         </>

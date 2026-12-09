@@ -41,3 +41,5 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
 
 - **Confirm / cancel on phones (Rafa, Dec 2026)**: «Listo» / «Hecho» / «Crear» = a ✓ icon button, cancel = ✕. No big blue
   buttons with long labels, and as little text as possible on phone screens.
+
+- **Tab rows (Rafa, 10 dic 2026)**: every phone tab row looks like the Texto panel — 1st level `.main-tabs` (words, active underlined), categories `.chips.look-cats` / `.subtabs` / `.fs-tabs` / `.gp-tabs` as plain words with the active one on a soft background (no outlined pills). One CSS block at the end of `styles.css` (`@media (max-width: 760px)`). Use these classes for new tab rows; `.chips` without `look-cats` is for option choices (speeds, formats), not tabs.

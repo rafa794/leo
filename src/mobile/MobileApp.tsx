@@ -52,14 +52,14 @@ import { openCutout } from '../components/CutoutDialog';
 import { openLiquify } from '../components/LiquifyDialog';
 import { EnhancePanel, UpscaleBox, UpscaleCover } from '../components/PhotoTools';
 import { IntegrateCover, IntegratePanel } from '../components/photo/Integrate';
-import { BeatsPanel, CurvePanel, RecordPanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel, clipUnderPlayhead } from '../components/VideoTools';
+import { BeatsPanel, CurvePanel, RecordPanel, VoiceEnhancePanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel, clipUnderPlayhead } from '../components/VideoTools';
 import { REFRAME_FORMATS, swapWithMain } from '../lib/videoTools';
 import { FramesPanel, TexturesPanel } from '../components/photo/Looks';
 import CanvasPanel from './CanvasPanel';
 import { MobileCropBar } from '../components/photo/Crop';
 import './mobile.css';
 import CoverPicker from './CoverPicker';
-import CompoundPicker, { useCompoundPicker } from './CompoundPicker';
+import CompoundPicker, { openCompoundPicker, useCompoundPicker } from './CompoundPicker';
 import { useCoverPicker } from '../lib/cover';
 import { finishCover } from '../lib/cover';
 import { t as tr } from '../i18n';
@@ -79,7 +79,7 @@ type Sheet =
   | { kind: 'ptool'; tool: NonNullable<PhotoTool>; title: string }
   | { kind: 'search'; title: string }
   | { kind: 'design'; title: string }
-  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'curve'; title: string };
+  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve'; title: string };
 
 type Tool = { id: string; label: string; icon: ReactNode; run: () => void; disabled?: boolean; /** a thin line before it: a new group */ sep?: boolean };
 
@@ -334,6 +334,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'stickers', label: 'Stickers', icon: <Sticker size={22} />, run: () => openLeft('stickers', 'Stickers') },
     { id: 'captions', label: 'Subtítulos', icon: <Captions size={22} />, run: () => openLeft('captions', 'Subtítulos') },
     { id: 'format', label: 'Formato', icon: <RectangleHorizontal size={22} />, run: () => setSheet({ kind: 'format', title: 'Formato' }) },
+    { id: 'compound', label: 'Combinar', icon: <Combine size={22} />, run: openCompoundPicker },
     { id: 'reframe', label: 'Reencuadre', icon: <Proportions size={22} />, run: () => setSheet({ kind: 'reframe', title: 'Reencuadre' }) },
     {
       id: 'silence-root',
@@ -489,6 +490,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           ...(hasAudio || media?.type === 'audio'
             ? [
                 { id: 'voice', label: 'Voz', icon: <AudioWaveform size={22} />, run: () => setSheet({ kind: 'vt', tool: 'voice', title: 'Efectos de voz' }) },
+                { id: 'enhance', label: 'Mejorar voz', icon: <Mic size={22} />, run: () => setSheet({ kind: 'vt', tool: 'enhance', title: 'Mejorar voz' }) },
                 { id: 'silence', label: 'Silencios', icon: <Scissors size={22} />, run: () => setSheet({ kind: 'vt', tool: 'silence', title: 'Quitar silencios' }) },
                 { id: 'transcript', label: 'Transcripción', icon: <FileText size={22} />, run: () => setSheet({ kind: 'vt', tool: 'transcript', title: 'Editar por transcripción' }) },
                 { id: 'beats', label: 'Ritmo', icon: <Activity size={22} />, run: () => setSheet({ kind: 'vt', tool: 'beats', title: 'Ritmo' }) },
@@ -529,7 +531,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           ...editTools,
         ];
   // "Eliminar" two places after "Dividir" (easy to reach), not at the end of the bar
-  const NOT_IN_PHOTOS = new Set(['swap', 'curve', 'voice', 'silence', 'transcript', 'beats', 'split', 'speed', 'anim', 'track', 'text-anim', 'text-track', 'text-tts', 'freeze', 'reverse', 'extract', 'vol', 'cut', 'copy', 'paste']);
+  const NOT_IN_PHOTOS = new Set(['swap', 'curve', 'voice', 'enhance', 'silence', 'transcript', 'beats', 'split', 'speed', 'anim', 'track', 'text-anim', 'text-track', 'text-tts', 'freeze', 'reverse', 'extract', 'vol', 'cut', 'copy', 'paste']);
   const isBase = sel?.trackId === MAIN_TRACK;
   const clipTools = (() => {
     const list = photo ? clipTools0.filter((t) => !NOT_IN_PHOTOS.has(t.id) && !(isBase && (t.id === 'del' || t.id === 'dup'))) : clipTools0;
@@ -776,6 +778,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
                 sheet.tool === 'transcript' ? <TranscriptPanel key={media.id} clip={media} />
                 : sheet.tool === 'beats' ? <BeatsPanel clip={media} />
                 : sheet.tool === 'voice' ? <VoicePanel clip={media} />
+                : sheet.tool === 'enhance' ? <VoiceEnhancePanel clip={media} />
                 : <CurvePanel clip={media} />
               ) : (
                 <p className="hint">Selecciona un clip.</p>
