@@ -9,6 +9,7 @@ import {
   Brush, Check, ArrowLeft, Frame, FlipVertical2, Hand, ImagePlus, Paintbrush, RotateCcw, RotateCw, Smile, SplitSquareHorizontal, UserRound, ZoomIn, Scan, Star, Layout, PaintBucket, TriangleRight, MoveDiagonal, Combine, Proportions, Spline, AudioWaveform, FileText, Activity, ArrowLeftRight,
   BarChart3, Pipette, PenLine, Ruler, Scaling, SunMedium, Search, ArrowLeftToLine, ArrowRightToLine, Unlink,
   Link2,
+  Lightbulb,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import Range from '../components/Range';
@@ -53,6 +54,7 @@ import { openCutout } from '../components/CutoutDialog';
 import { openLiquify } from '../components/LiquifyDialog';
 import { EnhancePanel, UpscaleBox, UpscaleCover } from '../components/PhotoTools';
 import { IntegrateCover, IntegratePanel } from '../components/photo/Integrate';
+import RelightPanel from '../components/RelightPanel';
 import { BeatsPanel, CurvePanel, RecordPanel, VoiceEnhancePanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel } from '../components/VideoTools';
 import { REFRAME_FORMATS, swapWithMain } from '../lib/videoTools';
 import { FramesPanel, TexturesPanel } from '../components/photo/Looks';
@@ -81,7 +83,7 @@ type Sheet =
   | { kind: 'search'; title: string }
   | { kind: 'design'; title: string }
   | { kind: 'avatar'; title: string }
-  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve'; title: string };
+  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve' | 'light'; title: string };
 
 type Tool = { id: string; label: string; icon: ReactNode; run: () => void; disabled?: boolean; /** a thin line before it: a new group */ sep?: boolean };
 
@@ -509,6 +511,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             ? [
                 { id: 'freeze', label: 'Congelar', icon: <Snowflake size={22} />, run: () => void freezeFrame(), disabled: !inside },
                 { id: 'reverse', label: 'Revertir', icon: <Rewind size={22} />, run: () => void reverseClip(sel.id) },
+                { id: 'relight', label: 'Iluminación', icon: <Lightbulb size={22} />, run: () => setSheet({ kind: 'vt', tool: 'light', title: 'Iluminación' }) },
               ]
             : []),
           ...(hasAudio && media?.type !== 'audio' ? [{ id: 'extract', label: 'Extraer audio', icon: <AudioLines size={22} />, run: () => st.extractAudio([sel.id]) }] : []),
@@ -767,6 +770,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
                 : sheet.tool === 'beats' ? <BeatsPanel clip={media} />
                 : sheet.tool === 'voice' ? <VoicePanel clip={media} />
                 : sheet.tool === 'enhance' ? <VoiceEnhancePanel clip={media} />
+                : sheet.tool === 'light' ? <RelightPanel clip={media} />
                 : <CurvePanel clip={media} />
               ) : (
                 <p className="hint">Selecciona un clip.</p>

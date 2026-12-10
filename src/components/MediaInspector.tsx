@@ -36,6 +36,7 @@ import { player } from '../lib/player';
 import { clamp } from '../lib/util';
 import { buzz, isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
 import Range from './Range';
+import RelightPanel from './RelightPanel';
 import { setMaskEdit } from './MaskOverlay';
 import TrackPanel from './TrackPanel';
 import { canTrack } from '../lib/tracker';
@@ -420,6 +421,11 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
         </Group>
       )}
       {clip.type === 'video' && <StabilizeGroup clip={clip} />}
+      {clip.type === 'video' && !multi && (
+        <Group title="Iluminación" id="relight">
+          <RelightPanel clip={clip} />
+        </Group>
+      )}
 
       <Group title="Mezcla" clip={clip} paths={['opacity']} onReset={() => store.updateClip(clip.id, { opacity: 1, blend: undefined, keyframes: stripKeys(clip, ['opacity']) })}>
         <Prop clip={clip} path="opacity" label="Opacidad" min={0} max={1} scale={100} unit="%" keys={false} />

@@ -148,6 +148,10 @@ async function runDetect(input: HTMLCanvasElement | HTMLImageElement | ImageBitm
   }
 }
 
+/** The raw landmarks (normalized 0…1) of the faces in a small picture, no tiling: for per-frame video analysis. */
+export const detectLandmarks = (img: HTMLCanvasElement | ImageBitmap, onProgress?: Progress) =>
+  runDetect(img, onProgress).then((l) => l.filter((f) => f.length >= 468));
+
 /** Two detections of the same face (tiles overlap): their centres are closer than half the bigger one. */
 export const sameFace = (a: Face['box'], b: Face['box']) =>
   Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2) < 0.5 * Math.max(a.w, b.w);

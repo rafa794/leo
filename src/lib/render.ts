@@ -10,6 +10,7 @@ import { effectDef } from './effects';
 import { animated } from './keyframes';
 import { colorPass, needsColorPass } from './gl';
 import { stabAt } from './stabilize';
+import { relightFrame } from './relight';
 import { UPSCALE_FROM, upscalePass } from './upscale';
 import { prefs } from '../store/prefs';
 import { enterInner, frameBack, frameFront, innerPath, mapHits, shapeFramePath } from './frames';
@@ -361,6 +362,11 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     const eh = Math.max(1, Math.round(src.height * k));
     const cut = cutout(src.image as TexImageSource, ew, eh);
     if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : src.image, cut, ew, eh, time - clip.start);
+  }
+  // «Iluminación»: light on the faces analysed for this clip (lib/relight.ts)
+  if (clip.relight?.on && clip.relight.data) {
+    const lit = relightFrame(clip, image, src.width, src.height, fit, clip.trimStart + (time - clip.start) * clip.speed);
+    if (lit) image = lit;
   }
   colorPass.prepare(image, src.width, src.height, w, h);
   if (needsColorPass(clip)) {
