@@ -15,6 +15,12 @@ const MIME = {
 // The app was called "Orion" before it became Leo. Its data (projects in IndexedDB, settings, cached AI models) lives
 // in the "Orion" profile folder and under the app://orion origin: keep both, or people would open Leo to an empty
 // project list. A --user-data-dir given on the command line (throwaway test profiles) still wins.
+// Item 12 (Dec 2026): V8's default old-space cap (~4 GB) is far below a big Mac's RAM. Give the renderer 3/4 of the
+// system memory (min 4 GB, no upper cap, like a native app) so long 4K/5K projects don't hit "out of memory" like a browser tab would.
+{
+  const mb = Math.round(Math.max(4096, require("node:os").totalmem() / 1048576 * 0.75));
+  app.commandLine.appendSwitch('js-flags', `--max-old-space-size=${mb}`);
+}
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'Orion'));
 
 // app://orion/… serves the built editor (a real origin, so workers, WebAssembly and IndexedDB work). Keep the

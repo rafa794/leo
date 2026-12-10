@@ -347,3 +347,12 @@ swipes 2.5 s after «Añadir»; the CPU profile (`Profiler.start`) showed the cu
 - `warmScrub` opens the live scrub decoder when a video is added; cache build waits 0.5 s (was 2.5 s).
 - Result (S22, 21:36 video, first import): distinct pictures per fast drag 1–3 → 4–12; quick pass starts at 2.4 s.
   A second open uses the stored cache from the start.
+
+## 5K preview and memory (Dec 2026, feedback items 11–12)
+
+- Preview **proxies are ON by default** (`settings.proxies !== false`, `lib/proxies.ts`): any video > 1080p (or long /
+  high-bitrate) gets a 720p (phone 540p) background copy that the player and scrubber decode instead of the original.
+  Decoding 5312×4648 HEVC/H.264 frame by frame was the cause of the stutter. Export always uses the originals.
+  Projects that switched proxies off (`false`) keep them off; old projects (`undefined`) now get them.
+- Electron sets `--max-old-space-size` to 3/4 of the system RAM (min 4 GB, no upper cap; 32 GB Mac → 24 GB). Video frames, GPU textures and WebCodecs buffers live outside this heap and were never capped by it in `electron/main.cjs`.
+  Android already has `android:largeHeap="true"`. Not measured on a real 5K file yet.

@@ -25,8 +25,8 @@ export const useProxies = create<{ urls: Record<string, string>; files: Record<s
 
 const root = () => navigator.storage?.getDirectory?.();
 
-/** Proxies are on unless the project switched them off. */
-export const proxiesOn = () => !!useEditor.getState().settings.proxies;
+/** Proxies are on unless the project switched them off (default ON since Dec 2026: 4K/5K preview stays fluid). */
+export const proxiesOn = () => useEditor.getState().settings.proxies !== false;
 
 /** Worth a proxy: a video bigger than the proxy size AND heavy to decode: > 1080p (4K), long (> 5 min) or a high
  * bitrate (> 12 Mbit/s ≈ 1080p60). An ordinary 1080p30 clip plays fine everywhere and doesn't get one. */
@@ -148,7 +148,7 @@ async function syncProxies() {
   try {
     for (;;) {
       const st = useEditor.getState();
-      if (!st.settings.proxies || stopped) break;
+      if (st.settings.proxies === false || stopped) break;
       const urls = useProxies.getState().urls;
       const todo = st.media.filter((m) => needsProxy(m) && !m.noProxy && !urls[m.id] && !failed.has(m.id));
       if (!todo.length) break;
@@ -220,5 +220,5 @@ useEditor.subscribe((s) => {
   if (s.media === lastMedia && s.settings.proxies === lastOn) return;
   lastMedia = s.media;
   lastOn = s.settings.proxies;
-  if (s.settings.proxies) setTimeout(() => void syncProxies(), 1500);
+  if (s.settings.proxies !== false) setTimeout(() => void syncProxies(), 1500);
 });
