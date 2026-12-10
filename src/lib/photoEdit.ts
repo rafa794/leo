@@ -11,7 +11,7 @@ import { replacePicture } from './objectRemoval';
  */
 
 export type PhotoGroup = 'edit' | 'adjust' | 'retouch' | 'erase' | 'cutout' | 'looks' | 'frames' | 'stickers' | 'text' | 'textures' | 'draw' | 'media' | 'search';
-export type PhotoTool = 'crop' | 'straighten' | 'resize' | 'adjust' | 'levels' | 'curves' | 'replace' | 'brush' | 'upscale' | 'bg' | 'mask' | 'canvas' | 'lienzo' | 'integrate' | 'rotate' | null;
+export type PhotoTool = 'crop' | 'straighten' | 'resize' | 'adjust' | 'levels' | 'curves' | 'replace' | 'brush' | 'upscale' | 'bg' | 'mask' | 'canvas' | 'lienzo' | 'integrate' | 'rotate' | 'expand' | null;
 
 interface PhotoUi {
   group: PhotoGroup;

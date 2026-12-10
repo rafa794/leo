@@ -7,6 +7,7 @@ import {
   FlipHorizontal2, Spline, BarChart3, PaintBucket, Search,
   Ruler,
   Zap,
+  Expand,
 } from 'lucide-react';
 import { useEditor, MAIN_TRACK } from '../../store/editor';
 import { useLayout } from '../../store/layout';
@@ -18,6 +19,7 @@ import CanvasPanel from '../../mobile/CanvasPanel';
 import { IntegratePanel } from './Integrate';
 import { quickEnhanceClip } from '../../lib/aiUpscale';
 import { UpscaleBox } from '../PhotoTools';
+import { ExpandPanel } from './Expand';
 import { openEraser } from '../EraseDialog';
 import { openRetouch } from '../RetouchLazy';
 import { openCutout } from '../CutoutDialog';
@@ -69,6 +71,7 @@ const TOOL_TITLES: Record<NonNullable<PhotoTool>, string> = {
   replace: 'Sustituir color',
   brush: 'Pincel de ajustes',
   upscale: 'Mejorar calidad con IA',
+  expand: 'Ampliar con IA',
   bg: 'Quitar fondo',
   mask: 'Máscara',
   canvas: 'Fondo del lienzo',
@@ -232,6 +235,7 @@ export default function PhotoRail() {
       [
         { id: 'mask', label: 'Máscara', icon: <CircleDashed size={sz} />, run: tool('mask'), hint: 'Círculo, corazón, estrella, degradado…' },
         { id: 'canvas', label: 'Fondo del lienzo', icon: <Pipette size={sz} />, run: tool('canvas'), hint: 'Color, foto desenfocada o transparente' },
+        { id: 'expand', label: 'Ampliar con IA', icon: <Expand size={sz} />, run: tool('expand'), badge: 'IA', hint: 'Cambia la forma y la IA rellena los bordes' },
       ],
     ],
   ];
@@ -360,6 +364,7 @@ export function PhotoToolBody({ tool: t, clip }: { tool: NonNullable<PhotoTool>;
     : t === 'levels' ? <LevelsPanel clip={clip} />
     : t === 'curves' ? <CurvesPanel clip={clip} />
     : t === 'replace' ? <ReplacePanel clip={clip} />
+    : t === 'expand' ? <ExpandPanel key={clip.id} clip={clip} />
     : t === 'upscale' ? <div className="tool-body"><UpscaleBox clip={clip} /></div>
     : t === 'bg' ? <div className="tool-body"><VideoBackground clip={clip} /></div>
     : t === 'mask' ? <div className="tool-body"><VideoMask clip={clip} /></div>
