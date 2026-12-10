@@ -67,3 +67,19 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   `lib/loadingTips.ts` `LOADING_STEPS`). The makeup / face steps now show only in Retrato. Subtitles show a **real** percentage:
   `whisper.worker.ts` reports progress through a `WhisperTextStreamer` (each 30 s window that moves 20 s, plus the timestamp reached inside it),
   and `CaptionsPanel` `overall()` maps the stages (audio 0–3 %, download 3–30 %, listening 30–100 %).
+
+## Desenfoque de movimiento — frame echo (Dec 2026)
+
+- Effect `motionecho` («Efectos › Básicos › Desenfoque de movimiento», code 0, `echo: true`) is NOT a shader: `lib/frameEcho.ts`
+  keeps a short history per clip of its coloured frames (output of the WebGL pass, ≤ 1920 px, ≤ 14 frames / 0.26 s)
+  and blends a few of them with 2D `drawImage` (running weighted average). Hooked in `drawMedia` (`render.ts`) right
+  after the colour pass.
+- Settings on `ClipEffect`: `intensity` = «Desenfoque» (trail length, up to `MAX_SPAN` 0.2 s, keyframable), `mix` =
+  «Mezcla», `dir` = «Ambas / Hacia delante / Hacia atrás», `times` = «Veces» 1–4. `echoPlan()` (pure, unit-tested)
+  says which past moments to blend; frames are picked at FIXED time offsets so a phone dropping preview frames and a
+  60 fps export blend the same moments.
+- Limits: the history only builds while playing / exporting (a seek or a jump > 0.25 s resets it, so a just-scrubbed
+  frame has no echo). «Hacia delante» / «Ambas» need later frames, so the picture is shown late by the trail
+  (≤ 0.2 s / ≤ 0.1 s). Paused slider edits replace the current frame, so the effect stays visible while tuning.
+- The old directional shader blur (code 60) is still there as «Desenfoque horizontal» (id `motionblur`, kept so old
+  projects don't change) and «Desenfoque vertical».

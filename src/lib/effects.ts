@@ -16,6 +16,8 @@ export interface EffectDef {
   /** the 4 numbers of the shader family (lib/effectsGlsl.ts) */
   p?: [number, number, number, number];
   /** drawn on top by code (lib/fxOverlay.ts): camera / film decorations */
+  /** «Desenfoque de movimiento» (lib/frameEcho.ts): blends neighbouring frames instead of a shader pass */
+  echo?: boolean;
   overlay?: 'rec' | 'vhs' | 'date' | 'film' | 'super8' | 'polaroid' | 'slide' | 'camera';
 }
 
@@ -137,7 +139,8 @@ export const EFFECTS: EffectDef[] = [
   { id: 'edgeblur', name: 'Bordes desenfocados', code: 65, intensity: 70 },
   { id: 'dreamy', name: 'Ensueño', code: 64, intensity: 70 },
   { id: 'starfilter', name: 'Filtro estrella', code: 71, intensity: 70 },
-  { id: 'motionblur', name: 'Desenfoque de movimiento', code: 60, intensity: 50, p: [0, 0, 0, 0] },
+  { id: 'motionecho', name: 'Desenfoque de movimiento', code: 0, intensity: 50, echo: true, motion: true },
+  { id: 'motionblur', name: 'Desenfoque horizontal', code: 60, intensity: 50, p: [0, 0, 0, 0] },
   { id: 'motionblurv', name: 'Desenfoque vertical', code: 60, intensity: 50, p: [90, 0, 0, 0] },
   { id: 'vigblack', name: 'Viñeta negra', code: 116, intensity: 70, p: [0, 0, 0, 0] },
   { id: 'vigwhite', name: 'Viñeta blanca', code: 116, intensity: 70, p: [1, 1, 1, 0] },
@@ -213,7 +216,7 @@ export const EFFECTS: EffectDef[] = [
 ];
 
 export const EFFECT_GROUPS: [string, string[]][] = [
-  ['Básicos', ['blur', 'zoomblur', 'pixel', 'glow', 'bars', 'motionblur', 'motionblurv']],
+  ['Básicos', ['blur', 'zoomblur', 'pixel', 'glow', 'bars', 'motionecho', 'motionblur', 'motionblurv']],
   ['Glitch', ['glitch', 'glitchblocks', 'jpeg', 'nosignal', 'static', 'tvroll', 'rgb', 'rgbv', 'rgbdiag', 'rgbpulse', 'scan']],
   ['Distorsión', ['swirl', 'swirlmove', 'sway', 'wave', 'wavesh', 'wavesv', 'tiltx', 'tilty', 'spin3d', 'bulge', 'pinch', 'ripple', 'heat', 'jelly', 'stretch', 'planet', 'zigzag', 'shatter']],
   ['Dividir', ['split2', 'split2v', 'split', 'split4', 'split6', 'split9', 'split16', 'splitmulti', 'mirror', 'mirrorv', 'mirrorr', 'mirrorb', 'mirrord', 'kaleido', 'kaleido6', 'kaleido8', 'kaleido12', 'kaleidospin', 'pop4', 'pop9']],
