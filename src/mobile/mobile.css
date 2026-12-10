@@ -222,8 +222,12 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .cap-look { flex: 0 0 84px; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 0; border: none; background: none; color: var(--text); font-size: 11px; cursor: pointer; }
 .cap-look img { width: 84px; height: 46px; object-fit: cover; border-radius: 8px; background: var(--panel-2); outline: 2px solid transparent; outline-offset: 1px; }
 .cap-look.active img { outline-color: var(--hi); }
-.cap-adv summary { font-size: 13px; color: var(--muted); padding: 6px 0; cursor: pointer; }
-.cap-adv[open] { display: flex; flex-direction: column; gap: 6px; }
+.cap-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.cap-chips .chip { flex: none; }
+.cap-adv-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; background: none; border: 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; padding: 10px 0 6px; }
+.cap-adv-toggle svg { transition: transform .2s; }
+.cap-adv-toggle.open svg { transform: rotate(180deg); }
+.cap-adv { display: flex; flex-direction: column; gap: 6px; }
 .m-sheet-body .te-foot { background: var(--panel); }
 
 /* home: "Editar vídeo" / "Editar foto" side by side */

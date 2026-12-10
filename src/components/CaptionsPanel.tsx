@@ -1,7 +1,7 @@
 import { saveFile } from '../lib/platform';
 import AiLoader from './AiLoader';
-import { useState } from 'react';
-import { Download, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronDown, Download, Sparkles, Trash2 } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
 import { CaptionTemplateGrid, CAPTION_COLOURS } from './CaptionLooks';
@@ -26,6 +26,9 @@ const STAGE_LABEL: Record<CaptionProgress['stage'], string> = {
   transcribe: 'Transcribiendo (puede tardar un poco)…',
 };
 
+/** phones: the sheet's ✓ generates (no big button). Returns true when the sheet may close. */
+export let captionsDone: (() => boolean) | null = null;
+
 export default function CaptionsPanel() {
   const clips = useEditor((s) => s.clips);
   const addCaptions = useEditor((s) => s.addCaptions);
@@ -41,12 +44,16 @@ export default function CaptionsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<'all' | 'main'>('all');
   const phone = useCompact();
+  const [adv, setAdv] = useState(false);
+  const [doneKey, setDoneKey] = useState('');
 
   const captions = clips.filter((c): c is TextClip => c.type === 'text' && !!c.caption).sort((a, b) => a.start - b.start);
   const hasAudio = clips.some((c) => c.type === 'video' || c.type === 'audio');
 
+  const key = JSON.stringify([model, language, maxWords, look, emojis, keywords, source]);
   const run = async () => {
     setError(null);
+    setDoneKey(key);
     try {
       const items = await generateCaptions({ model, language, maxWords, source }, setProgress);
       if (!items.length) setError('No se ha detectado voz en el audio.');
@@ -67,6 +74,14 @@ export default function CaptionsPanel() {
       setProgress(null);
     }
   };
+
+  // ✓ on phones: generate with these options; close once they are already applied (or nothing to do)
+  captionsDone = () => {
+    if (progress || !hasAudio || (captions.length && doneKey === key)) return true;
+    void run();
+    return false;
+  };
+  useEffect(() => () => void (captionsDone = null), []);
 
   const downloadSrt = () => {
     const blob = new Blob([captionsToSrt(captions)], { type: 'text/plain' });
@@ -132,36 +147,41 @@ export default function CaptionsPanel() {
         </div>
         <div className="cap-row">
           <span>Idioma</span>
-          <select className="input" value={language} onChange={(e) => setLanguage(e.target.value)}>
-            {LANGUAGES.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.label}
-              </option>
-            ))}
-          </select>
+        </div>
+        <div className="cap-chips">
+          {LANGUAGES.map((l) => (
+            <button key={l.id} className={`chip ${language === l.id ? 'active' : ''}`} onClick={() => setLanguage(l.id)}>
+              {l.label}
+            </button>
+          ))}
         </div>
         <CaptionTemplateGrid value={look} onPick={(t) => setLook(t.id)} />
         {extras}
-        <details className="cap-adv">
-          <summary>Opciones avanzadas</summary>
-          <div className="cap-row">
-            <span>Modelo</span>
-            <select className="input" value={model} onChange={(e) => (setModel(e.target.value), saveWhisperModel(e.target.value))}>
+        <button className={`cap-adv-toggle ${adv ? 'open' : ''}`} onClick={() => setAdv(!adv)}>
+          <span>Opciones avanzadas</span>
+          <ChevronDown size={16} />
+        </button>
+        {adv && (
+          <div className="cap-adv">
+            <div className="cap-row">
+              <span>Modelo</span>
+            </div>
+            <div className="cap-chips">
               {WHISPER_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
+                <button key={m.id} className={`chip ${model === m.id ? 'active' : ''}`} onClick={() => (setModel(m.id), saveWhisperModel(m.id))}>
                   {m.label}
-                </option>
+                </button>
               ))}
-            </select>
+            </div>
+            <div className="cap-row">
+              <span>
+                Palabras <b>{maxWords}</b>
+              </span>
+              <Range min={1} max={10} value={maxWords} onChange={(e) => setMaxWords(Number(e.target.value))} />
+            </div>
           </div>
-          <div className="cap-row">
-            <span>
-              Palabras <b>{maxWords}</b>
-            </span>
-            <Range min={1} max={10} value={maxWords} onChange={(e) => setMaxWords(Number(e.target.value))} />
-          </div>
-        </details>
-        {generate}
+        )}
+        {progress && generate}
         {!hasAudio && <p className="hint">Añade primero un vídeo o audio.</p>}
         {error && <p className="text-danger">{error}</p>}
         {list}
