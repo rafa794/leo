@@ -190,6 +190,25 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
             }}
           />
           {unit && <i>{unit}</i>}
+          <span className="num-step">
+            {[1, -1].map((dir) => (
+              <button
+                key={dir}
+                type="button"
+                tabIndex={-1}
+                title={dir > 0 ? 'Subir un paso (⇧ = ×10)' : 'Bajar un paso (⇧ = ×10)'}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  set(shown + (step ?? 1) * (e.shiftKey ? 10 : 1) * dir, true);
+                  setText(null);
+                }}
+              >
+                <svg viewBox="0 0 8 5" width="8" height="5" aria-hidden>
+                  <path d={dir > 0 ? 'M0 5 4 0 8 5Z' : 'M0 0 4 5 8 0Z'} fill="currentColor" />
+                </svg>
+              </button>
+            ))}
+          </span>
         </span>
       </div>
     </div>

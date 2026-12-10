@@ -54,7 +54,7 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
 17. ✅ **Desktop timeline: volume line drag** — dragging the volume line on a clip to 200 % needs a huge mouse move for a
     small change. The line must follow the pointer 1:1 (stay under the cursor while dragging).
 
-18. **Inspector number fields: step buttons** — desktop inspector (Transformación: Escala, Posición, Girar…) only
+18. ✅ **Inspector number fields: step buttons** (small ▲/▼ inside each field, ⇧ = ×10) — desktop inspector (Transformación: Escala, Posición, Girar…) only
     steps with the keyboard arrows. Add small ▲ / ▼ (or − / +) buttons to nudge the value one step.
 
 Not now: a quick «add transition» button when no clip is selected (CapCut doesn't have it either).
