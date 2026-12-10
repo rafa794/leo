@@ -12,7 +12,7 @@ interface LayoutState {
   previewH: number;
 }
 
-export type LeftTab = 'media' | 'audio' | 'text' | 'stickers' | 'captions' | 'transitions';
+export type LeftTab = 'media' | 'audio' | 'text' | 'stickers' | 'captions' | 'transitions' | 'translate';
 /** On narrow screens (phones, small windows) panels open as sheets from the bottom. */
 const COMPACT_QUERY = '(max-width: 820px)';
 
