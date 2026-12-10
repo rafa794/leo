@@ -147,6 +147,7 @@ const ClipView = memo(function ClipView(props: {
     if (clip.speed !== 1) fx.push(`${clip.speed}x`);
     if (clip.removeBg) fx.push('Sin fondo');
     if (clip.stab?.on && clip.stab.data) fx.push('Estabilizado');
+    if (clip.relight?.on && clip.relight.data) fx.push('Iluminación');
     if (clip.reversedFrom) fx.push('Revertido');
     if (clip.crop) fx.push('Recortado');
     if (clip.muted || clip.volume === 0) fx.push('🔇 Sin audio');

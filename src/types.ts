@@ -1,3 +1,4 @@
+import type { FaceTrack } from './lib/faceTrack';
 export type MediaKind = 'video' | 'audio' | 'image';
 
 export interface MediaItem {
@@ -168,6 +169,18 @@ export interface StabData {
   motion: number[];
 }
 
+/** «Iluminación» (video relighting): a light preset on the faces found in the clip. */
+export type RelightPreset = 'facial' | 'ambiente' | 'creativo';
+export interface Relight {
+  on: boolean;
+  preset: RelightPreset;
+  /** 0…100 */
+  strength: number;
+  /** where the light comes from, degrees round the face (0 = above, −90 = left, 90 = right) */
+  angle: number;
+  data?: FaceTrack;
+}
+
 /** Estabilizador: smooths the camera path and crops a little so borders never show. */
 export interface Stabilization {
   on: boolean;
@@ -254,6 +267,8 @@ export interface MediaClip extends BaseClip {
   motion?: import('./lib/motionMath').ClipMotion;
   removeBg: boolean;
   stab?: Stabilization;
+  /** «Iluminación»: light on the faces, from faces analysed once per clip (lib/relight.ts) */
+  relight?: Relight;
   /** "Recortar": part of the picture kept, as fractions cut from each side (0..0.9) */
   crop?: { l: number; t: number; r: number; b: number };
   /** clip turned into its reversed copy ("Revertir"): what it was, to undo it */

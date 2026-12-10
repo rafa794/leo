@@ -213,3 +213,15 @@ Tests: `tests/unit/motionMath.test.ts`.
   drop their frames when they leave. Never compute every tile inside a render (it froze the phone).
 - Filters: generated looks are recipes (`GENERATED` in `lib/gl.ts`), built on first use (`LazyLuts.lazy`). Add new ones
   there (own names, never copied presets). Tiles use `loadSharpBase` (original photo / real frame).
+
+- **Iluminación (video relight, Dec 2026, like CapCut Relight)**: `lib/relight.ts` + `lib/faceTrack.ts` (pure, tested in
+  `tests/unit/faceTrack.test.ts`) + `lib/relightGL.ts` + `components/RelightPanel.tsx` (desktop inspector group
+  «Iluminación»; phone clip bar «Iluminación» → `vt` sheet `light`). Picking a preset (Facial / Ambiente / Creativo)
+  starts a one-off background job (busy card, cancel): ~6 frames/s of the clip at 480 px go through the MediaPipe face
+  landmarker (`detectLandmarks` in `faceRetouch.ts`, no tiling), each face reduced to the photo «Luz de cara» ellipse
+  (centre, radii, tilt, in units of the frame WIDTH), then linked into ≤4 tracks, gaps ≤4 samples bridged, smoothed
+  ±2 samples. Stored on the clip (`clip.relight.data`, saved with the project; pieces of a cut get it too). `render.ts`
+  interpolates the faces at the source time and draws the light in one WebGL2 pass at ≤ the shown size (preview and
+  export identical); no WebGL2 → clip drawn without the light. Sliders: Intensidad, Dirección (−120…120°). The job
+  `await whenFree()` per frame, so playback never stutters (phones just analyse slower). Not done: hair / person map
+  (the photo Contraluz / Brillo del pelo) — only the face light.

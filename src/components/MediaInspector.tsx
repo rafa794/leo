@@ -37,6 +37,7 @@ import { player } from '../lib/player';
 import { clamp } from '../lib/util';
 import { buzz, isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
 import Range from './Range';
+import RelightPanel from './RelightPanel';
 import { setMaskEdit } from './MaskOverlay';
 import TrackPanel from './TrackPanel';
 import { canTrack } from '../lib/tracker';
@@ -424,6 +425,11 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
       {clip.type === 'video' && !multi && (
         <Group title="Seguimiento de cámara">
           <CameraFollowPanel key={clip.id} clip={clip} />
+        </Group>
+      )}
+      {clip.type === 'video' && !multi && (
+        <Group title="Iluminación" id="relight">
+          <RelightPanel clip={clip} />
         </Group>
       )}
 
