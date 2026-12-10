@@ -97,6 +97,26 @@ test('color sliders change the value', async () => {
   expect(v).toBeGreaterThan(0);
 });
 
+test('«Seguimiento de cámara»: draw a box on a frame, the clip gets zoom + position keyframes, «Quitar» removes them', async () => {
+  await clips().first().click({ position: { x: 30, y: 30 } });
+  await tab('Vídeo').click();
+  const panel = page.getByTestId('vt-follow');
+  await panel.scrollIntoViewIfNeeded();
+  await panel.locator('[data-follow="box"]').click();
+  const frame = panel.locator('.vt-follow-frame');
+  await expect(frame).toHaveAttribute('style', /url\("?data:image/, { timeout: 30_000 });
+  const b = (await frame.boundingBox())!;
+  await page.mouse.move(b.x + b.width * 0.35, b.y + b.height * 0.35);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.65, { steps: 5 });
+  await page.mouse.up();
+  await panel.getByTestId('follow-go').click();
+  await expect(panel.getByText('Quitar', { exact: true })).toBeVisible({ timeout: 90_000 });
+  expect(await clips().first().locator('.kf').count()).toBeGreaterThan(1);
+  await panel.getByText('Quitar', { exact: true }).click();
+  await expect(panel.getByText('Quitar', { exact: true })).toHaveCount(0);
+});
+
 /** A tiny copy of the viewer's pixels (to see that a filter / effect really changes the picture). */
 const viewerPixels = () =>
   page.locator('.stage canvas').first().evaluate((c: HTMLCanvasElement) => {

@@ -163,6 +163,21 @@ Timeline, keyframes, playback / scrubbing, transitions, video tools, import, pho
   canvas and scale 1 = fitted: a source TALLER than the target can only move vertically, so it tracks `y` too.
 - `REFRAME_FORMATS` has 8 formats with a `hint`; the panel is a 4-column grid (`.vt-formats`), no scrolling.
 
+### Seguimiento de cámara (Dec 2026)
+- CapCut-style camera tracking on a **video clip**: the clip's `transform.x / y` (and `transform.scale` with «Mantener su
+  tamaño») keyframes make the "camera" follow a subject. `lib/cameraFollow.ts` (job, busy card + cancel), pure maths
+  in `lib/reframeMath.ts` (`followCamera`, `pickSubject`, `fillGaps`; tests `tests/unit/cameraFollow.test.ts`), panel
+  `CameraFollowPanel` in `components/VideoTools.tsx`.
+- Modes: **Cara** = MediaPipe Face Detector (BlazeFace short range, ~0.2 MB, CPU; `ensureFaceDetector` in
+  `ai/detector.ts`) at 6 fps (4 fps if > 20 s); **Cuerpo** = the object detector's `person` boxes (aim a bit above the
+  centre); **Recuadro** = the user draws a box on a frame of the clip (rendered alone, untransformed, at the playhead)
+  and the OpenCV point tracker of «Seguimiento» (`stabilize.worker` `track`) follows it at 15 fps (10 if long).
+  The clip is analysed **alone, untransformed** (`soloJob`), so box / detections are source fractions.
+- Subject = biggest at first, then nearest to the previous one (a jump > 0.25 = someone else → held). Path smoothed
+  (`smoothPath`, k = 0.5 + 0.45·Suavidad), scale = cover × Zoom (never shows the edges), thinned with `thinKeys`.
+  «Quitar» drops those keys and resets x / y / scale to 0 / 0 / 1. One undo step (updateClip commits).
+- UI: desktop inspector group «Seguimiento de cámara» (video clips, single selection); phone clip tool «Seguir cámara».
+
 ## Phone timeline switches (Dec 2026)
 - `lib/links.ts` has a module-level `linkMode` that only the phone timeline sets (`setLinkMode`, from prefs
   `audioLink` / `attachToMain`; restored to computer defaults on unmount). `audio: false` makes `withLinked`,

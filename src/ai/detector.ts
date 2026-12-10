@@ -132,3 +132,27 @@ export function fuse(boxes: Float32Array, dets: (Detection[] | undefined)[], anc
   }
   return out;
 }
+
+/* ---------- faces (MediaPipe Face Detector, BlazeFace short range, Apache 2.0, ~0.2 MB, CPU) ---------- */
+const FACE_URL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite';
+let faceLoading: Promise<import('@mediapipe/tasks-vision').FaceDetector> | null = null;
+export function ensureFaceDetector() {
+  faceLoading ??= (async () => {
+    const { FaceDetector } = await import('@mediapipe/tasks-vision');
+    const fileset = await FilesetResolver.forVisionTasks(`${import.meta.env.BASE_URL}mediapipe-wasm`);
+    return FaceDetector.createFromOptions(fileset, { baseOptions: { modelAssetPath: FACE_URL, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.45 });
+  })().catch((e) => {
+    faceLoading = null;
+    throw e;
+  });
+  return faceLoading;
+}
+
+/** Faces in a picture, as boxes in its pixels (centre + size). */
+export function detectFaceBoxes(d: import('@mediapipe/tasks-vision').FaceDetector, image: HTMLCanvasElement): Detection[] {
+  return d.detect(image).detections.flatMap((x) => {
+    const b = x.boundingBox;
+    if (!b) return [];
+    return [{ cat: 'face', score: x.categories[0]?.score ?? 1, cx: b.originX + b.width / 2, cy: b.originY + b.height / 2, w: b.width, h: b.height }];
+  });
+}

@@ -2053,3 +2053,7 @@ button:has(> .gift-bow) { position: relative; }
 .av-clip span { flex: 1; min-width: 0; }
 .av-clip small { color: var(--muted); }
 .av-clip.active { border-color: var(--accent); color: var(--accent); }
+.vt-follow-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vt-follow-frame { position: relative; width: 100%; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--panel-2) center / contain no-repeat; touch-action: none; cursor: crosshair; overflow: hidden; }
+.vt-follow-frame i { position: absolute; border: 2px solid var(--hi); border-radius: 4px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); pointer-events: none; }
+.vt-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }

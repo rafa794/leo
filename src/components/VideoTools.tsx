@@ -26,6 +26,7 @@ import {
   type Phrase,
 } from '../lib/videoTools';
 import { cancelRecording, startRecording, stopRecording, useRecorder } from '../lib/recordVoice';
+import { cancelFollow, clearFollow, clipFrame, followSubject, useFollowJobs, type FollowMode } from '../lib/cameraFollow';
 
 /**
  * Panels of the video editor's new tools, minimal like the photo editor (icons, one or two sliders, one action),
@@ -413,3 +414,109 @@ export function ReframePanel() {
   );
 }
 
+
+/* ---------- Seguimiento de cámara ---------- */
+const FOLLOW_MODES: [FollowMode, string, string][] = [
+  ['face', 'Cara', 'Sigue la cara más grande'],
+  ['body', 'Cuerpo', 'Sigue a la persona más grande'],
+  ['box', 'Recuadro', 'Dibuja un recuadro sobre lo que quieres seguir'],
+];
+export function CameraFollowPanel({ clip }: { clip: MediaClip }) {
+  const [mode, setMode] = useState<FollowMode>('face');
+  const [zoom, setZoom] = useState(1.6);
+  const [smooth, setSmooth] = useState(0.6);
+  const [keepSize, setKeepSize] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [frame, setFrame] = useState<{ url: string; at: number; ar: number } | null>(null);
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const p = useFollowJobs((s) => s.jobs[clip.id]);
+  const busy = p !== undefined;
+  const has = !!(clip.keyframes?.['transform.x'] || clip.keyframes?.['transform.y']);
+  useEffect(() => {
+    if (mode !== 'box') return;
+    let alive = true;
+    const at = Math.max(0, Math.min(clip.duration - 0.05, useEditor.getState().time - clip.start));
+    void clipFrame(clip, at).then((c) => alive && c && setFrame({ url: c.toDataURL('image/jpeg', 0.8), at, ar: c.width / c.height }));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, clip.id]);
+  const pt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+  };
+  const go = async () => {
+    setErr(null);
+    const b = box && { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, w: Math.abs(box.x1 - box.x0), h: Math.abs(box.y1 - box.y0) };
+    try {
+      await followSubject(clip.id, { mode, zoom, smooth, keepSize, box: b && b.w > 0.01 && b.h > 0.01 ? b : undefined, boxAt: frame?.at });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const slider = (label: string, v: number, set: (n: number) => void, min: number, max: number, step: number, show: string) => (
+    <label className="vt-row" title={label}>
+      <span>{label}</span>
+      <Range min={min} max={max} step={step} value={v} onChange={(e) => set(Number(e.target.value))} />
+      <b translate="no">{show}</b>
+    </label>
+  );
+  return (
+    <div className="vt" data-testid="vt-follow">
+      {busy && (
+        <div className="vt-loader">
+          <AiLoader progress={p} onCancel={() => cancelFollow(clip.id)} />
+        </div>
+      )}
+      <div className="vt-formats vt-follow-modes">
+        {FOLLOW_MODES.map(([id, label, hint]) => (
+          <button key={id} className={mode === id ? 'active' : ''} data-follow={id} title={hint} disabled={busy} onClick={() => setMode(id)}>
+            <b>{label}</b>
+          </button>
+        ))}
+      </div>
+      {mode === 'box' && (
+        <div
+          className="vt-follow-frame"
+          style={frame ? { backgroundImage: `url(${frame.url})`, aspectRatio: String(frame.ar), width: `min(100%, ${(30 * frame.ar).toFixed(1)}vh)` } : undefined}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const q = pt(e);
+            drag.current = q;
+            setBox({ x0: q.x, y0: q.y, x1: q.x, y1: q.y });
+          }}
+          onPointerMove={(e) => {
+            if (!drag.current) return;
+            const q = pt(e);
+            setBox({ x0: drag.current.x, y0: drag.current.y, x1: q.x, y1: q.y });
+          }}
+          onPointerUp={() => (drag.current = null)}
+        >
+          {box && (
+            <i
+              style={{ left: `${Math.min(box.x0, box.x1) * 100}%`, top: `${Math.min(box.y0, box.y1) * 100}%`, width: `${Math.abs(box.x1 - box.x0) * 100}%`, height: `${Math.abs(box.y1 - box.y0) * 100}%` }}
+            />
+          )}
+        </div>
+      )}
+      {slider('Zoom', zoom, setZoom, 1, 3, 0.05, `${Math.round(zoom * 100)} %`)}
+      {slider('Suavidad', smooth, setSmooth, 0, 1, 0.05, `${Math.round(smooth * 100)} %`)}
+      <label className="vt-check">
+        <input type="checkbox" checked={keepSize} onChange={(e) => setKeepSize(e.target.checked)} /> Mantener su tamaño (acerca y aleja)
+      </label>
+      <div className="btn-row">
+        <button className="btn small primary" data-testid="follow-go" disabled={busy || (mode === 'box' && !box)} onClick={() => void go()}>
+          Seguir
+        </button>
+        {has && (
+          <button className="btn small" disabled={busy} onClick={() => clearFollow(clip.id)}>
+            Quitar
+          </button>
+        )}
+      </div>
+      <p className="vt-note">{err ?? (mode === 'box' ? 'Dibuja un recuadro sobre lo que quieres seguir.' : 'La cámara se acerca y sigue al sujeto; luego puedes retocar los ◆.')}</p>
+    </div>
+  );
+}
