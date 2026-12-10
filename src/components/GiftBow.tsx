@@ -10,6 +10,7 @@ const GIFTS: Record<string, GiftTier> = {
   // pink: on-device AI
   aifx: 'pink', bg: 'pink', cutout: 'pink', erase: 'pink', upscale: 'pink', captions: 'pink', transcript: 'pink',
   portrait: 'pink', retouch: 'pink', face: 'pink', skin: 'pink', liquify: 'pink', auto: 'pink', silence: 'pink',
+  'silence-root': 'pink', avatar: 'pink', follow: 'pink', motion: 'pink',
   isolate: 'pink', voice: 'pink', track: 'pink', reframe: 'pink', integrate: 'pink', extract: 'pink', light: 'pink',
   // silver: the classic «Pro» extras
   effects: 'silver', filters: 'silver', looks: 'silver', curve: 'silver', curves: 'silver', mask: 'silver',
