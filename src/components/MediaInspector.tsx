@@ -1282,6 +1282,39 @@ function LookTile({ id, name, thumb, active, onClick, badge, anim }: { id: strin
   );
 }
 
+/** «Desenfoque de movimiento» (lib/frameEcho.ts): Mezcla, Dirección and Veces. */
+function EchoControls({ clip, fx }: { clip: MediaClip; fx: ClipEffect }) {
+  const set = (p: Partial<ClipEffect>) => {
+    const s = useEditor.getState();
+    s.checkpoint();
+    s.updateClip(clip.id, { effect: { ...fx, ...p } }, false);
+  };
+  const dir = fx.dir ?? 'back';
+  const times = fx.times ?? 2;
+  return (
+    <>
+      <Prop clip={clip} path="effect.mix" label="Mezcla" min={0} max={100} keys={false} />
+      <div className="prop-head"><span>Dirección</span></div>
+      <div className="chips mb10">
+        {([['both', 'Ambas'], ['fwd', 'Hacia delante'], ['back', 'Hacia atrás']] as const).map(([v, l]) => (
+          <button key={v} className={`chip ${dir === v ? 'active' : ''}`} onClick={() => set({ dir: v })}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="prop-head"><span>Veces</span></div>
+      <div className="chips mb10">
+        {([[1, 'Una'], [2, 'Dos'], [3, 'Tres'], [4, 'Cuatro']] as const).map(([v, l]) => (
+          <button key={v} className={`chip ${times === v ? 'active' : ''}`} onClick={() => set({ times: v })}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <p className="hint">Mezcla los fotogramas vecinos al reproducir y al exportar. Tras saltar a otro punto, el rastro aparece en cuanto el vídeo avanza unos fotogramas.</p>
+    </>
+  );
+}
+
 /** Copies this clip's filter or effect to every video / photo clip. */
 function applyLookToAll(clip: MediaClip, what: 'lut' | 'effect') {
   const st = useEditor.getState();
@@ -1403,7 +1436,7 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
   const choose = (id: string) => {
     if (!id) return store.updateClip(clip.id, { effect: undefined, keyframes: stripKeys(clip, ['effect.intensity', 'effect.speed']) });
     const d = effectDef(id)!;
-    const e: ClipEffect = { id, intensity: fx?.id === id ? fx.intensity : d.intensity, speed: fx?.speed ?? 1 };
+    const e: ClipEffect = { id, intensity: fx?.id === id ? fx.intensity : d.intensity, speed: fx?.speed ?? 1, ...(d.echo ? { mix: fx?.mix ?? 60, dir: fx?.dir ?? 'back', times: fx?.times ?? 2 } : {}) };
     store.updateClip(clip.id, { effect: e });
     if (d.animated && !photoMode) preview();
   };
@@ -1424,8 +1457,9 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
       </div>
       {fx && def && (
         <Group title={`Efecto: ${def.name}`} clip={clip} paths={['effect.intensity']} onReset={() => choose('')}>
-          <Prop clip={clip} path="effect.intensity" label="Intensidad" min={0} max={100} />
+          <Prop clip={clip} path="effect.intensity" label={def.echo ? 'Desenfoque' : 'Intensidad'} min={0} max={100} />
           {def.animated && !photoMode && <Prop clip={clip} path="effect.speed" label="Velocidad" min={0.25} max={3} step={0.05} decimals={2} unit="x" keys={false} />}
+          {def.echo && <EchoControls clip={clip} fx={fx} />}
         </Group>
       )}
       {fx && (

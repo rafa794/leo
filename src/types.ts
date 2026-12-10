@@ -195,6 +195,10 @@ export interface ClipEffect {
   id: string; // see EFFECTS in lib/effects.ts
   intensity: number; // 0..100
   speed: number; // 0.25..3 (animated effects)
+  /** «Desenfoque de movimiento» (lib/frameEcho.ts): echo strength 0..100, which side, how many echoes 1..4 */
+  mix?: number;
+  dir?: 'both' | 'fwd' | 'back';
+  times?: number;
 }
 
 interface BaseClip {

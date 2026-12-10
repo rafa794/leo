@@ -7,6 +7,7 @@ import { cutout } from '../ai/segmenter';
 import { drawAiFx } from './aiEffects';
 import { drawFxOverlay } from './fxOverlay';
 import { effectDef } from './effects';
+import { frameEcho } from './frameEcho';
 import { animated } from './keyframes';
 import { colorPass, needsColorPass } from './gl';
 import { stabAt } from './stabilize';
@@ -370,6 +371,12 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
       const a = clip.adjust;
       fallbackFilter = `brightness(${100 + a.brightness}%) contrast(${100 + a.contrast}%) saturate(${100 + a.saturation}%) `;
     }
+  }
+  // «Desenfoque de movimiento»: blended with this clip's neighbouring frames (lib/frameEcho.ts)
+  if (clip.effect && clip.effect.intensity > 0 && effectDef(clip.effect.id)?.echo) {
+    const iw = (image as { width: number }).width || src.width;
+    const ih = (image as { height: number }).height || src.height;
+    image = frameEcho(clip.id, image, iw, ih, time, clip.effect);
   }
 
   ctx.save();
