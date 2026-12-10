@@ -28,6 +28,7 @@ uniform int repOn; uniform vec3 repFrom, repTo; uniform float repRange, repSoft;
 uniform vec2 px;          // 1 / size
 uniform vec2 size;        // processed size in pixels
 uniform float temp, tint, sat, bri, con, hil, sha, whi, bla, vib, fade, vig, shp;
+uniform float mAmt; uniform vec3 mS[3]; uniform vec3 mD[3];
 uniform float expo, clar, dhz, grn; uniform int hslOn; uniform vec3 hsl[8]; // hue shift, saturation, lightness per colour band
 uniform float lutAmt, lutSize;
 uniform int keyOn; uniform vec3 keyCol; uniform float keySim, keySoft;
@@ -376,6 +377,14 @@ void main() {
   vec4 s = fx > 0 ? fetch(st) : texture(tex, uv);
   vec3 c = s.rgb;
   float a = s.a;
+  if (mAmt > 0.0) { // «Igualar color»: per-zone stats transfer in (Y, B−Y, R−Y) — twin of applyMatch() in colorMatch.ts
+    float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec3 v = vec3(y, c.b - y, c.r - y);
+    float zs = 1.0 - smoothstep(0.05, 0.5, y), zh = smoothstep(0.5, 0.95, y), zm = max(0.0, 1.0 - zs - zh);
+    vec3 o = zs * (v * mS[0] + mD[0]) + zm * (v * mS[1] + mD[1]) + zh * (v * mS[2] + mD[2]);
+    float R = o.z + o.x, B = o.y + o.x, G = (o.x - 0.2126 * R - 0.0722 * B) / 0.7152;
+    c = mix(c, clamp(vec3(R, G, B), 0.0, 1.0), mAmt);
+  }
   if (shp > 0.0) {
     vec3 b = (texture(tex, st + vec2(px.x, 0)).rgb + texture(tex, st - vec2(px.x, 0)).rgb + texture(tex, st + vec2(0, px.y)).rgb + texture(tex, st - vec2(0, px.y)).rgb) * 0.25;
     c += (c - b) * shp * 3.0;
@@ -879,7 +888,7 @@ export function needsColorPass(c: MediaClip) {
   const a = c.adjust;
   const adj =
     a.temp || a.tint || a.saturation || a.brightness || a.contrast || a.highlights || a.shadows || a.whites || a.blacks || a.vibrance || a.fade || a.vignette || a.sharpen ||
-    a.exposure || a.clarity || a.dehaze || a.grain || hslActive(a) || toneActive(a) || !!a.replace;
+    a.exposure || (a.match && a.match.amount > 0) || a.clarity || a.dehaze || a.grain || hslActive(a) || toneActive(a) || !!a.replace;
   return !!(adj || (c.lut && c.lut.intensity > 0 && luts.has(c.lut.id)) || c.chroma?.on || c.mask || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)));
 }
 
@@ -924,7 +933,7 @@ class ColorPass {
     const loc = gl.getAttribLocation(prog, 'p');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT', 'fxP', 'tone', 'toneOn', 'repOn', 'repFrom', 'repTo', 'repRange', 'repSoft'])
+    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'mAmt', 'mS', 'mD', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT', 'fxP', 'tone', 'toneOn', 'repOn', 'repFrom', 'repTo', 'repRange', 'repSoft'])
       this.u[n] = gl.getUniformLocation(prog, n);
     this.tex = gl.createTexture();
     this.uploaded = null;
@@ -1028,6 +1037,12 @@ class ColorPass {
     gl.uniform1f(u.vig, k(a.vignette));
     gl.uniform1f(u.shp, k(a.sharpen));
     gl.uniform1f(u.expo, k(a.exposure ?? 0));
+    const cm = a.match;
+    gl.uniform1f(u.mAmt, cm ? k(cm.amount) : 0);
+    if (cm) {
+      gl.uniform3fv(u.mS, cm.s);
+      gl.uniform3fv(u.mD, cm.d);
+    }
     gl.uniform1f(u.clar, k(a.clarity ?? 0));
     gl.uniform1f(u.dhz, k(a.dehaze ?? 0));
     gl.uniform1f(u.grn, k(a.grain ?? 0));

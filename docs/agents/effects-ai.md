@@ -98,3 +98,15 @@ track at 0 s; «Bajar la voz original» sets the other video/audio clips' volume
   front by hand and calls `model.generate`.
 - NLLB was ruled out (CC-BY-NC). `cancelTranscribe()` in `ai/captions.ts` kills the Whisper worker for cancel.
 - Tested: unit test `tests/unit/translateRoute.test.ts`; es→en and en→pt translated in Node with the pinned models.
+
+## «Igualar color» (colour match, Dec 2026)
+
+- Math in `src/lib/colorMatch.ts`: Reinhard-style mean/std transfer in a linear (Y, B−Y, R−Y) space (cheap Lab
+  stand-in the shader can invert exactly), per tonal zone (shadows / mids / highlights, smoothstep weights). Scales are
+  clamped (Y 0.5–2, chroma 0.3–3) so noise doesn't blow up; empty zones copy a neighbour's shift.
+- Stored as `adjust.match = { amount, s[9], d[9], ref }` — inside `adjust`, so it is persisted, undone, copied by
+  «Aplicar a todos» / «Copiar ajustes» for free. The shader (`gl.ts`, `mAmt/mS/mD`) applies it first, before the other
+  adjustments; `applyMatch()` is its CPU twin (keep them in sync; unit test `tests/unit/colorMatch.test.ts`).
+- UI: `ColorMatchGroup` in `MediaInspector.tsx` (top of «Ajustar»). Reference = module-level clip id; targets = the
+  selection if the clip is in it. Frames come from `loadSharpBase` (5 per video, 1 per photo). «Pegar ajustes» copies
+  `adjust` + `lut`.

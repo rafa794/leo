@@ -30,6 +30,7 @@ import { TRANSFORM_KEYS, hasKeyAt, keyTimes, srcTime, timelineTime, valueAt } fr
 import { BUILTIN_LUTS, FILTER_GROUPS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
 import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
 import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
+import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
 import { dropFrames, loadSharpBase, lookFrames, lookThumb, peekThumb } from '../lib/lookPreview';
 import AnimatedThumb from './AnimatedThumb';
 import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb } from '../lib/aiEffects';
@@ -1182,6 +1183,7 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
           </button>
         ))}
       </div>
+      <ColorMatchGroup clip={clip} />
       <Group title="Ajustar" clip={clip} paths={ADJ_PATHS} onReset={() => (setLastQuick(null), store.updateClip(clip.id, { adjust: defaultAdjust(), keyframes: stripKeys(clip, prefixed(clip, 'adjust.')) }))}>
         {ADJ.map(([k, label, min, max]) => (
           <Prop key={k} clip={clip} path={`adjust.${k}`} label={label} min={min} max={max} />
@@ -1222,6 +1224,96 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
 /* =================== Filtros / Efectos =================== */
 
 /** The picture the gallery tiles are made from: this clip at the playhead (or its middle). */
+/* ---- «Igualar color» + «Copiar / Pegar ajustes» (item 14 of docs/feedback/2026-12-ai) ---- */
+let matchRef: string | null = null;
+let copiedLook: { adjust: MediaClip['adjust']; lut?: MediaClip['lut'] } | null = null;
+
+/** The clips to act on: the selection if this clip is in it, else just this clip (visual clips only). */
+function targetsOf(clip: MediaClip) {
+  const st = useEditor.getState();
+  const ids = st.selectedIds.includes(clip.id) ? st.selectedIds : [clip.id];
+  return st.clips.filter((c) => ids.includes(c.id) && (c.type === 'video' || c.type === 'image')) as MediaClip[];
+}
+
+function ColorMatchGroup({ clip }: { clip: MediaClip }) {
+  const store = useEditor.getState();
+  const [ref, setRef] = useState(matchRef);
+  const [busy, setBusy] = useState(false);
+  const refClip = useEditor((s) => s.clips.find((c) => c.id === ref)) as MediaClip | undefined;
+  const refName = useEditor((s) => s.media.find((x) => x.id === refClip?.mediaId)?.name) ?? 'clip';
+  const loader = (c: MediaClip) => {
+    const media = useEditor.getState().media.find((m) => m.id === c.mediaId);
+    const url = media && !media.missing ? media.url : undefined;
+    return (t: number) => loadSharpBase(url, media?.kind, t, media?.thumbnails?.[0]);
+  };
+  const stats = (c: MediaClip) => sampleClip(loader(c), c.trimStart, c.duration * c.speed, c.type === 'image' ? 1 : 5).then(matchStats);
+  const run = async () => {
+    if (!refClip) return;
+    const targets = targetsOf(clip).filter((c) => c.id !== refClip.id);
+    if (!targets.length) return;
+    setBusy(true);
+    try {
+      const r = await stats(refClip);
+      const st = useEditor.getState();
+      st.checkpoint();
+      for (const c of targets) {
+        const m = { ...matchTransfer(await stats(c), r, c.adjust.match?.amount ?? 100), ref: refName };
+        const cur = useEditor.getState().clips.find((x) => x.id === c.id) as MediaClip | undefined;
+        if (cur) st.updateClip(c.id, { adjust: { ...cur.adjust, match: m } }, false);
+      }
+      st.setStatus(targets.length > 1 ? `Color igualado en ${targets.length} clips` : 'Color igualado');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const m = clip.adjust.match;
+  const copy = () => {
+    copiedLook = { adjust: structuredClone(clip.adjust), lut: clip.lut ? { ...clip.lut } : undefined };
+    store.setStatus('Ajustes copiados');
+  };
+  const paste = () => {
+    if (!copiedLook) return;
+    store.checkpoint();
+    const ts = targetsOf(clip);
+    ts.forEach((c) => store.updateClip(c.id, { adjust: structuredClone(copiedLook!.adjust), lut: copiedLook!.lut ? { ...copiedLook!.lut } : undefined }, false));
+    store.setStatus(ts.length > 1 ? `Ajustes pegados en ${ts.length} clips` : 'Ajustes pegados');
+  };
+  return (
+    <div className="color-match" data-testid="color-match">
+      <div className="row gap">
+        <button className="btn sm" onClick={copy} title="Copia color, ajustes y filtro de este clip">Copiar ajustes</button>
+        <button className="btn sm" onClick={paste} disabled={!copiedLook} title="Pega los ajustes copiados en este clip (o en todos los seleccionados)">Pegar ajustes</button>
+      </div>
+      <p className="label m0">Igualar color</p>
+      <div className="row gap">
+        <button className={`btn sm ${ref === clip.id ? 'on' : ''}`} onClick={() => setRef((matchRef = clip.id))} title="El color de este clip será el modelo a imitar">
+          Usar como referencia
+        </button>
+        <button className="btn sm" disabled={!refClip || ref === clip.id || busy} onClick={() => void run()} title="Analiza varios fotogramas y ajusta este clip (o los seleccionados) para que se parezca a la referencia">
+          {busy ? 'Analizando…' : 'Igualar a la referencia'}
+        </button>
+      </div>
+      <p className="hint m0">
+        {refClip ? <>Referencia: <span translate="no">{refName}</span></> : 'Elige un clip con el color que te gusta y pulsa «Usar como referencia»; después selecciona los otros clips y pulsa «Igualar».'}
+      </p>
+      {m && (
+        <>
+          <label className="label m0">Intensidad {Math.round(m.amount)} %</label>
+          <Range
+            min={0}
+            max={100}
+            value={m.amount}
+            onPointerDown={() => store.checkpoint()}
+            onDoubleClick={() => store.updateClip(clip.id, { adjust: { ...clip.adjust, match: { ...m, amount: 100 } } }, false)}
+            onChange={(e) => store.updateClip(clip.id, { adjust: { ...clip.adjust, match: { ...m, amount: Number(e.target.value) } } }, false)}
+          />
+          <button className="btn sm" onClick={() => store.updateClip(clip.id, { adjust: { ...clip.adjust, match: undefined } })}>Quitar igualado</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function useLookBase(clip: MediaClip) {
   const media = useEditor((s) => s.media.find((m) => m.id === clip.mediaId));
   const time = useEditor.getState().time;
