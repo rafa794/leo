@@ -6,7 +6,7 @@ Pending list, nothing fixed yet. Mark items ✅ here as they get done.
    - «Idioma» is a native dropdown (opens Android's picker) → use an in-app list / tabs.
    - «Opciones avanzadas» is a desktop-style expanding block, and there's another dropdown under it.
    - «Generar subtítulos» is the big blue button at the bottom → use the sheet's ✓ (visible), like the avatar.
-2. **Traductor de vídeo**: he couldn't find it inside Subtítulos. He wants it **as its own tool outside
+2. ✅ **Traductor de vídeo** (own tool: phone bar «Traductor» sheet run with ✓; desktop left tab «Traductor»; removed from Subtítulos): he couldn't find it inside Subtítulos. He wants it **as its own tool outside
    Subtítulos** (phone bottom bar), not hidden in another one.
 3. ✅ **Gift bows** (`components/GiftBow.tsx`, `GIFTS`): add a bow (pink or white) to **Avatar**, **Silencios**,
    **Seguir cámara** and **Movimiento IA**.
