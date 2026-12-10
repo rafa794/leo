@@ -75,8 +75,9 @@ Only for test runs / publishing / planning (the maintainer asks for these explic
 
 ## 12. Roadmap / ideas (ask before starting big ones)
 
-**Where things stand (1 Dec 2026, version 0.1.9)** — things to know or finish next:
-- 0.1.8 and 0.1.9 were published with the APK only: the website's desktop buttons 404 until a full release (see §9).
+**Where things stand (10 Dec 2026, version 0.1.13)** — things to know or finish next:
+- 0.1.13 is a full release (APK + every desktop installer + website): all download buttons work again.
+- No native iPhone app (needs Apple's paid program): the website sends iPhones to the web app in Safari.
 - The 0.1.9 photo / AI tools were checked in a desktop browser and an Electron build, not yet on a real phone:
   watch the Android WebView (MediaPipe GPU delegate, memory with big photos, ONNX speed on one thread).
 - Face retouch strengths were tuned on a small face only: adjust them on real portraits (`shadePixel` and the
