@@ -28,7 +28,7 @@ export default function ExportJobs() {
   if (exp)
     return (
       <div className="busy-cover" role="status">
-        <AiLoader key={exp.id} progress={exp.progress || undefined} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} onCancel={() => cancelExport(exp.id)} />
+        <AiLoader key={exp.id} progress={exp.progress} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} note={exp.label} onCancel={() => cancelExport(exp.id)} />
       </div>
     );
   return (
