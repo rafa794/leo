@@ -513,6 +513,8 @@ export const useEditor = create<EditorState>((set, get) => {
         if (!(kind === 'video' && opts.start === undefined && !opts.trackId && !opts.overlay)) chain[kind] = { start: placed.start + placed.duration, trackId: placed.trackId };
       }
       set({ tracks, clips, selectedIds: added, focusArea: 'timeline' });
+      // the computer timeline fits everything after media is ADDED (only then: never after cuts, pastes, texts…)
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('orion:media-added'));
     },
 
     createCompound: () => {

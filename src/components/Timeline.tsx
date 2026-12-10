@@ -985,13 +985,19 @@ export default function Timeline() {
   };
   const fitRef = useRef(fit);
   fitRef.current = fit;
-  // after clips are added (or a project opens), fit everything if it no longer fits the visible width
-  const prevCount = useRef(-1);
+  // Fit everything (if it no longer fits the visible width) ONLY right after media is added to the timeline.
+  // Cutting, duplicating, pasting, texts, extracting audio… also add clips but must keep the user's zoom, and an
+  // opened project keeps the zoom it was saved with (lib/project.ts).
+  const mediaAdded = useRef(false);
   useEffect(() => {
-    const before = prevCount.current;
-    if (!viewW) return;
-    prevCount.current = clips.length;
-    if (clips.length > before && clips.length && duration * zoom > viewW - PAD * 2 - 40) fitRef.current();
+    const on = () => (mediaAdded.current = true);
+    window.addEventListener('orion:media-added', on);
+    return () => window.removeEventListener('orion:media-added', on);
+  }, []);
+  useEffect(() => {
+    if (!viewW || !mediaAdded.current) return;
+    mediaAdded.current = false;
+    if (clips.length && duration * zoom > viewW - PAD * 2 - 40) fitRef.current();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clips.length, viewW > 0]);
   useEffect(() => {

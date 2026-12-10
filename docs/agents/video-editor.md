@@ -188,6 +188,11 @@ Tests: `tests/unit/motionMath.test.ts`.
   «Quitar» drops those keys and resets x / y / scale to 0 / 0 / 1. One undo step (updateClip commits).
 - UI: desktop inspector group «Seguimiento de cámara» (video clips, single selection); phone clip tool «Seguir cámara».
 
+## Computer timeline zoom (Dec 2026)
+- Auto «Ajustar a la ventana» happens ONLY after `addMediaClips` (it dispatches `orion:media-added`; `Timeline.tsx`
+  fits on the next clip-count change if the project no longer fits). Cuts, duplicates, pastes, texts, extracted
+  audio and opening a project never touch the zoom (projects restore their saved `zoom`). Maintainer's rule.
+
 ## Phone timeline switches (Dec 2026)
 - `lib/links.ts` has a module-level `linkMode` that only the phone timeline sets (`setLinkMode`, from prefs
   `audioLink` / `attachToMain`; restored to computer defaults on unmount). `audio: false` makes `withLinked`,
