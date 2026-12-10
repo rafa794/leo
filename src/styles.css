@@ -989,6 +989,8 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 
 /* ---- Ajustar: one-tap adjustments + HSL ---- */
 .quick-adjust { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; margin-bottom: 10px; }
+.color-match { display: grid; gap: 6px; margin-bottom: 10px; }
+.color-match .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .quick-adj { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 11.5px; cursor: pointer; text-align: center; }
 .quick-adj:hover { border-color: var(--accent); }
 .quick-adj.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel-2)); }

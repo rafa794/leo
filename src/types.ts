@@ -103,6 +103,17 @@ export interface Adjustments {
   curves?: Curves;
   /** "Sustituir color": one colour range turned into another */
   replace?: ReplaceColor;
+  /** «Igualar color» result (lib/colorMatch.ts); optional */
+  match?: ColorMatch;
+}
+
+/** Colour match grade: out = in * s + d per tonal zone (shadows, mids, highs) × channel (Y, B−Y, R−Y); amount 0…100 */
+export interface ColorMatch {
+  amount: number;
+  s: number[];
+  d: number[];
+  /** name of the reference clip, shown in the panel */
+  ref?: string;
 }
 
 export interface Levels {
