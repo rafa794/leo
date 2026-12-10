@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import AiLoader from './AiLoader';
 import DesignEditor from './DesignEditor';
+import AvatarPanel from './AvatarPanel';
 import SmoothSlow from './SmoothSlow';
 import CanvasBackground from './CanvasBackground';
 import PhotoTools from './PhotoTools';
@@ -189,6 +190,17 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
         </span>
       </div>
     </div>
+  );
+}
+
+/** «Avatar que habla»: its look and voice (only for avatars). */
+function AvatarGroup({ clip }: { clip: MediaClip }) {
+  const isAvatar = useEditor((s) => !!s.media.find((m) => m.id === clip.mediaId)?.avatar);
+  if (!isAvatar) return null;
+  return (
+    <Group title="Avatar">
+      <AvatarPanel key={clip.id} clip={clip} />
+    </Group>
   );
 }
 
@@ -397,6 +409,7 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
       )}
       {clip.type === 'video' && !multi && <ClipToolsGroup clip={clip} />}
       {clip.type === 'image' && !multi && <DesignEditor clip={clip} />}
+      {clip.type === 'image' && !multi && <AvatarGroup clip={clip} />}
       {clip.type === 'image' && !multi && (
         <Group title="Herramientas">
           <div className="btn-row">

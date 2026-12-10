@@ -37,6 +37,8 @@ interface MediaRecord {
   noProxy?: boolean;
   /** a sticker drawn by code: what to redraw it with (MediaItem.design) — was lost on reload before 0.1.11 */
   design?: MediaItem['design'];
+  /** «Avatar que habla» (MediaItem.avatar): look + mouth track */
+  avatar?: MediaItem['avatar'];
   /** animated WebP / GIF sticker (MediaItem.animated) */
   animated?: boolean;
   stored: boolean;
@@ -151,6 +153,7 @@ function toRecord(m: MediaItem, stored: boolean): MediaRecord {
     noProxy: m.noProxy,
     design: m.design,
     animated: m.animated,
+    avatar: m.avatar,
     stored,
   };
 }
@@ -424,6 +427,7 @@ function fromRecord(r: MediaRecord, file: File, url: string, missing: boolean): 
     noProxy: r.noProxy,
     design: r.design,
     animated: r.animated,
+    avatar: r.avatar,
   } as MediaItem;
   if (missing) {
     m.missing = true;

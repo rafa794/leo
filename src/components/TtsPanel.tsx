@@ -34,7 +34,7 @@ const remembered = () => {
 };
 
 /** The chosen voice and speed (the last voice used is remembered). */
-function useVoice(initial?: string, initialSpeed = 1) {
+export function useVoice(initial?: string, initialSpeed = 1) {
   const start =
     voiceById(initial ?? remembered()) ??
     VOICES.find((v) => v.lang === getLang()) ??
@@ -53,7 +53,7 @@ function useVoice(initial?: string, initialSpeed = 1) {
 }
 
 /** The voice bank: languages, voices (hear them with ▶, star them), speed. */
-function VoicePicker({
+export function VoicePicker({
   voice,
   pick,
   speed,
@@ -181,7 +181,7 @@ function VoicePicker({
   );
 }
 
-function Progress({
+export function Progress({
   job,
 }: {
   job: { stage: "download" | "speak"; p: number };
@@ -201,7 +201,7 @@ function Progress({
   );
 }
 
-const Licence = ({ voice }: { voice: Voice }) => (
+export const Licence = ({ voice }: { voice: Voice }) => (
   <>
     <p className="hint">{`Cada voz se descarga una vez (${voice.mb} MB) y luego funciona sin internet. Todo se crea en tu dispositivo.`}</p>
     <p className="hint">{`Voz «${voice.name}»: licencia ${voice.license} (Piper, voces libres; créditos en Licencias).`}</p>

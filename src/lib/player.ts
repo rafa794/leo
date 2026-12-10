@@ -5,6 +5,7 @@ import { useEditor, projectDuration } from '../store/editor';
 import { onFontLoaded } from './fonts';
 import { onGlTransitions } from './glTransition';
 import { animFrame } from './animatedImage';
+import { avatarFrame } from './avatars';
 import type { Clip, MediaClip, Track } from '../types';
 import { renderFrame, setVisibleArea, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame } from './scrub';
@@ -404,6 +405,11 @@ class PreviewEngine {
       }
       this.shownImage.set(clip.id, img);
       const m = useEditor.getState().media.find((x) => x.id === clip.mediaId);
+      if (m?.avatar) {
+        // «Avatar que habla»: drawn for this moment of its clip (eyes, mouth, head), the same code as the export
+        const f = avatarFrame(m.avatar, this.desiredSrc(key, true), `p:${key}`);
+        return { image: f, width: img.naturalWidth, height: img.naturalHeight };
+      }
       if (m?.animated) {
         // animated sticker: the frame for this moment of the clip (its own time, so preview = export)
         const f = animFrame(m.url, this.desiredSrc(key, true));

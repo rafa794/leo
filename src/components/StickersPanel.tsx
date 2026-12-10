@@ -12,6 +12,7 @@ import { DESIGN_SUBS, DESIGNS, designReady, renderDesign, type Design } from '..
 import { t } from '../i18n';
 import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
+import AvatarPanel from './AvatarPanel';
 import { isLineKind, newShapeStyle, SHAPES, shapePath, type ShapeDef } from '../lib/shapes';
 
 /**
@@ -21,7 +22,7 @@ import { isLineKind, newShapeStyle, SHAPES, shapePath, type ShapeDef } from '../
  * (lib/stickerStore.ts). Click = at the playhead; drag = onto the timeline.
  */
 
-type Section = 'temas' | 'gatos' | 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
+type Section = 'avatar' | 'temas' | 'gatos' | 'mine' | 'recent' | 'tienda' | 'fechas' | 'redes' | 'deportes' | 'memes' | 'formas' | 'popular' | 'chars' | 'icons' | 'n' | 'f' | 'o' | 'offline';
 const DESIGN_SECTIONS = new Set<Section>(['tienda', 'fechas', 'redes', 'deportes', 'formas']);
 let lastSection: Section | null = null; // first open: Populares on phones (item 19), the shop on computers
 let lastCat = '';
@@ -246,6 +247,7 @@ export default function StickersPanel() {
   }, [catalog, q, section, cat, recentIds, byId, pack]);
 
   const all: [Section, string][] = [
+    ...(photoMode ? [] : [['avatar', 'Avatar que habla'] as [Section, string]]),
     ['temas', 'Temas'],
     ['mine', 'Mis stickers'],
     ['recent', 'Recientes'],
@@ -324,7 +326,7 @@ export default function StickersPanel() {
     </>
   );
 
-  const loading = !catalog && !DESIGN_SECTIONS.has(section) && section !== 'mine' && section !== 'offline' && section !== 'memes';
+  const loading = !catalog && !DESIGN_SECTIONS.has(section) && section !== 'avatar' && section !== 'mine' && section !== 'offline' && section !== 'memes';
   return (
     <>
       <div className="panel-title">Stickers</div>
@@ -336,7 +338,9 @@ export default function StickersPanel() {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Buscar stickers (rebajas, gol, risa, perro…)')} data-testid="sticker-search" />
           </div>
           {loading && <p className="hint">Cargando el catálogo…</p>}
-          {section === 'mine' && !q ? (
+          {section === 'avatar' && !q ? (
+            <AvatarPanel />
+          ) : section === 'mine' && !q ? (
             <>
               <button className="btn small block" onClick={() => file.current?.click()} data-testid="mine-add">
                 <Plus size={13} /> Añadir los tuyos (PNG, GIF, WebP de WhatsApp…)

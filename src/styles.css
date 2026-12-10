@@ -2038,3 +2038,18 @@ button:has(> .gift-bow) { position: relative; }
 .hf-photo-btns { display: flex; gap: 10px; justify-content: center; }
 .hf-big { width: auto; height: auto; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 12px; background: var(--panel); font-size: 12px; display: flex; align-items: center; }
 .hf-msg { margin-top: 14px; text-align: center; }
+
+/* «Avatar que habla» (components/AvatarPanel.tsx) */
+.av-panel { display: flex; flex-direction: column; gap: 8px; }
+.av-top { display: grid; place-items: center; }
+.av-preview { width: 132px; height: 132px; border-radius: 12px; background: var(--text-stage); }
+.av-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.av-tile { aspect-ratio: 1; padding: 4px; border-radius: 10px; border: 2px solid transparent; background: var(--panel-2); cursor: pointer; }
+.av-tile img { width: 100%; height: 100%; display: block; pointer-events: none; }
+.av-tile:hover { background: var(--panel-3); }
+.av-tile.active { border-color: var(--accent); }
+.av-clips { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+.av-clip { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.av-clip span { flex: 1; min-width: 0; }
+.av-clip small { color: var(--muted); }
+.av-clip.active { border-color: var(--accent); color: var(--accent); }

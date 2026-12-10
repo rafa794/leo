@@ -28,6 +28,8 @@ export interface MediaItem {
   animated?: boolean;
   /** a sticker drawn by code (lib/stickerDesigns.ts): what it was drawn with, so it can be redrawn with other text / colours */
   design?: { id: string; text?: string; colors: string[] };
+  /** «Avatar que habla»: a character drawn by Leo that moves its lips to a voice (lib/avatars.ts); the picture is its poster */
+  avatar?: import('./lib/avatars').AvatarSpec;
   /** keep this video out of the project's proxies (lib/proxies.ts) */
   noProxy?: boolean;
 }

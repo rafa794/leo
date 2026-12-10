@@ -2,6 +2,7 @@ import { prefs } from '../store/prefs';
 import { textAssetsReady } from './textDraw';
 import { glAssetsReady } from './glTransition';
 import { animFrame, animsReady } from './animatedImage';
+import { avatarFrame, releaseAvatarSlot } from './avatars';
 import {
   AudioBufferSource,
   BufferTarget,
@@ -160,6 +161,16 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[]):
     img.src = media.url;
     await img.decode();
     const src = { image: img, width: img.naturalWidth, height: img.naturalHeight };
+    if (media.avatar) {
+      // talking avatar: each moment drawn by code (times are the clip's own seconds), one canvas per layer
+      const spec = media.avatar;
+      const slot = `x:${clip.id}:${Math.random()}`;
+      let i = 0;
+      return {
+        next: async () => ({ image: avatarFrame(spec, times[Math.min(i++, times.length - 1)] ?? 0, slot), width: img.naturalWidth, height: img.naturalHeight }),
+        close: () => releaseAvatarSlot(slot),
+      };
+    }
     if (media.animated) {
       // animated sticker: the frame of each moment (times are the clip's own seconds), decoded before starting
       await animsReady([media.url]);
@@ -276,7 +287,7 @@ export async function exportVideo(
     const f0 = Math.ceil(Math.max(0, l.v0) * fps - 1e-6);
     const f1 = Math.ceil(l.v1 * fps - 1e-6);
     const times: number[] = [];
-    for (let f = f0; f < f1; f++) times.push(m.animated ? l.src0 + (f / fps - l.t0) * l.rate : Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
+    for (let f = f0; f < f1; f++) times.push(m.animated || m.avatar ? l.src0 + (f / fps - l.t0) * l.rate : Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
     pullers.set(l.key, { p: await createPuller(l.clip, m, times), f0, f1 });
   }
   const pool = new Map<string, HTMLCanvasElement>();
@@ -422,7 +433,7 @@ export async function renderFrames(
       const b = Math.min(f1, Math.ceil(l.v1 * fps - 1e-6));
       if (b <= a) continue;
       const times: number[] = [];
-      for (let f = a; f < b; f++) times.push(m.animated ? l.src0 + (f / fps - l.t0) * l.rate : Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
+      for (let f = a; f < b; f++) times.push(m.animated || m.avatar ? l.src0 + (f / fps - l.t0) * l.rate : Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
       pullers.set(l.key, { p: await createPuller(l.clip, m, times), a, b });
     }
     await textAssetsReady(clips);

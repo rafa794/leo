@@ -171,9 +171,9 @@ export async function previewVoice(v: Voice) {
  * "Voz en off": reads `text` with this voice and puts the sound on an audio track at the playhead — nothing appears
  * on screen. The sound is stored inside the project.
  */
-export async function voiceOver(text: string, v: Voice, speed: number) {
+export async function voiceOver(text: string, v: Voice, speed: number): Promise<string | undefined> {
   const st = useEditor.getState();
-  if (!text.trim()) return st.setStatus('Escribe primero el texto');
+  if (!text.trim()) return void st.setStatus('Escribe primero el texto');
   const start = st.time;
   const task = 'tts-voiceover';
   beginTask(task, 'Creando la voz en off', undefined);
@@ -190,6 +190,7 @@ export async function voiceOver(text: string, v: Voice, speed: number) {
     useEditor.getState().updateMedia(mediaId, { generated: true });
     useEditor.getState().addMediaClips([mediaId], { start });
     useEditor.getState().setStatus(`Voz en off creada: ${v.name}`);
+    return useEditor.getState().selectedIds[0];
   } catch (e) {
     useEditor.getState().setStatus(`No se pudo crear la voz: ${e instanceof Error ? e.message : String(e)}`);
   } finally {

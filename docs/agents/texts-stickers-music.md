@@ -130,3 +130,30 @@ Texts, shapes, tracking, stickers, music library, text-to-speech / voice-over. R
   `readSheet()` finds the squares (Otsu + connected parts, no OpenCV), maps every box with a homography, keeps ink darker
   than 55 % of the paper and traces it. Checked in the browser (template round trip with a rotated "photo", drawn «A»
   in the built font); not tried with a real photo / on a phone yet.
+
+## «Avatar que habla» (Dec 2026)
+
+A 2D character drawn by Leo that moves its lips to a voice. No generative AI, no downloads, CPU-light.
+- **Where**: Stickers → «Avatar que habla» (computers, first section; hidden in photo projects), phone bottom bar
+  «Avatar», and with an avatar selected: inspector group «Avatar» / phone tool «Avatar» (same `components/AvatarPanel.tsx`).
+  Tabs Personaje · Voz · Colores · Extras · Fondo · Gesto; a live babbling preview at the top.
+- **Voice** (create mode): «Escribir» = `voiceOver()` (Piper, it now returns the new clip id) then the avatar;
+  «Grabar» = the normal `RecordPanel`, and when `useRecorder.saved` changes the new recording (selected clip) gets an
+  avatar; «Del proyecto» = any audio / video clip with sound on the timeline (`voiceClips()`).
+- **Lip-sync** (`lib/lipSync.ts`, pure, `tests/unit/lipSync.test.ts`): 50 frames/s, 512-point FFT at ~16 kHz; loudness
+  relative to the clip's 95th percentile → openness (fast attack, slow release), bands 150–900 / 900–2500 / 3500–7800 Hz
+  → viseme (Rest, A, E, O, U, S), majority-of-5 + 60 ms minimum hold. One byte per frame (viseme << 5 | open 0–31),
+  base64 in `MediaItem.avatar.mouth`, retimed for the clip's speed. `mouthAt()` blends the two nearest frames.
+- **Drawing** (`lib/avatars.ts`): 12 own characters (6 people with varied skin / hair, gato, perro, zorro, panda,
+  robot, monstruo) in a 512 space, rendered at `AV_SIZE` 640. bg / body / head / front layers are cached per look; each
+  frame only moves the head (sines of the clip time, a nod while talking) and draws eyes, brows and mouth. Blinks are at
+  fixed moments of the clip time (`blinkAt`), so preview = scrub = export. Accessories, expressions and the 3 backgrounds
+  are in the same file.
+- **Timeline**: the media is an image (a poster PNG, `generated`) with `avatar` = look + mouth (saved by
+  `lib/project.ts`). `player.ts` (`source`) and `exporter.ts` (`createPuller`) call `avatarFrame(spec, clipTime, slot)`
+  (one canvas per slot) like animated stickers; export times aren't clamped to the media length (blinks go on). The
+  avatar is on its own overlay track, lasts as long as its voice and is **linked** (`clip.link`) to that clip, so they
+  move / cut / delete together. Look changes make a new media (debounced, one undo step per burst, `restyleAvatar`);
+  «Sincronizar con este audio» re-listens (`resyncAvatar`), e.g. after trimming the voice.
+- Limits: visemes come from the sound, not from words, so it's a cartoon approximation (good for narration, not for
+  close-up realism). Not tried on a real phone yet (see the commit / hand-over for what was checked).

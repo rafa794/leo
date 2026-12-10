@@ -1164,3 +1164,25 @@ test('stickers: a big store in groups, searchable in any language, and "Mis stic
   await expect(page.locator('.sticker-mine')).toHaveCount(0);
   await page.locator('.left-tab[data-left-tab="media"]').click();
 });
+
+test('«Avatar que habla»: a character lip-syncs to a clip of the project, linked to it, and changes its look', async () => {
+  await page.locator('.left-tab[data-left-tab="stickers"]').click();
+  await page.locator('[data-sticker-section="avatar"]').click();
+  await expect(page.getByTestId('avatar-panel')).toBeVisible();
+  await page.locator('[data-avatar-char="robot"]').click();
+  await page.locator('[data-avatar-tab="voice"]').click();
+  await page.locator('[data-avatar-source="clip"]').click();
+  const voice = page.locator('.av-clip').first();
+  await voice.click();
+  const before = await page.locator('.tl-clip').count();
+  await page.getByTestId('avatar-make').click();
+  await expect.poll(() => page.locator('.tl-clip').count(), { timeout: 30_000 }).toBe(before + 1);
+  const avatar = page.locator('.tl-clip', { hasText: 'Avatar' });
+  await expect(avatar).toHaveCount(1);
+  // the inspector shows the avatar's own panel; a new look makes a new picture (one undo step)
+  await expect(page.locator('.panel.right [data-testid="avatar-panel"]')).toBeVisible();
+  await page.locator('.panel.right [data-avatar-tab="expr"]').click();
+  await page.locator('.panel.right [data-avatar-expr="happy"]').click();
+  await expect(page.locator('.panel.right [data-avatar-expr="happy"]')).toHaveClass(/active/);
+  await page.locator('.left-tab[data-left-tab="media"]').click();
+});

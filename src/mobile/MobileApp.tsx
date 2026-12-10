@@ -44,6 +44,7 @@ import { baseClip, closePhotoTool, flipPhoto, openPhotoTool, turnPhoto, usePhoto
 import { PhotoToolBody } from '../components/photo/PhotoRail';
 import ToolSearch from '../components/ToolSearch';
 import DesignEditor from '../components/DesignEditor';
+import AvatarPanel from '../components/AvatarPanel';
 import { lookEntries, type SearchEntry } from '../lib/toolSearch';
 import { effectDef } from '../lib/effects';
 import { BUILTIN_LUTS, FILTER_GROUPS } from '../lib/gl';
@@ -79,6 +80,7 @@ type Sheet =
   | { kind: 'ptool'; tool: NonNullable<PhotoTool>; title: string }
   | { kind: 'search'; title: string }
   | { kind: 'design'; title: string }
+  | { kind: 'avatar'; title: string }
   | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve'; title: string };
 
 type Tool = { id: string; label: string; icon: ReactNode; run: () => void; disabled?: boolean; /** a thin line before it: a new group */ sep?: boolean };
@@ -283,6 +285,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const visual = media && media.type !== 'audio';
   // a sticker drawn by Leo (its text and colours can be changed): «Sticker» first in its tools
   const designed = useEditor((s) => !!media && !!s.media.find((m) => m.id === media.mediaId)?.design);
+  const isAvatar = useEditor((s) => !!media && !!s.media.find((m) => m.id === media.mediaId)?.avatar);
   const inside = useEditor((s) => !!sel && s.time >= sel.start && s.time < sel.start + sel.duration); // a boolean: re-renders only when it flips
   const clipTool = (only: MainTab, title: string, sub?: VideoTab) => () => setSheet({ kind: 'clip', only, sub, title });
 
@@ -314,6 +317,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'text', label: 'Texto', icon: <Type size={22} />, run: () => quickText() },
     { id: 'overlay', label: 'Superposición', icon: <Layers size={22} />, run: () => add('overlay') },
     { id: 'stickers', label: 'Stickers', icon: <Sticker size={22} />, run: () => openLeft('stickers', 'Stickers') },
+    { id: 'avatar', label: 'Avatar', icon: <UserRound size={22} />, run: () => (useEditor.getState().select([]), setSheet({ kind: 'avatar', title: 'Avatar que habla' })) },
     { id: 'captions', label: 'Subtítulos', icon: <Captions size={22} />, run: () => openLeft('captions', 'Subtítulos') },
     { id: 'format', label: 'Formato', icon: <RectangleHorizontal size={22} />, run: () => setSheet({ kind: 'format', title: 'Formato' }) },
     { id: 'compound', label: 'Combinar', icon: <Combine size={22} />, run: openCompoundPicker },
@@ -464,6 +468,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         ]
       : [
           common[0],
+          ...(isAvatar ? [{ id: 'avatar-edit', label: 'Avatar', icon: <UserRound size={22} />, run: () => setSheet({ kind: 'avatar', title: 'Avatar' }) }] : []),
           ...(designed ? [{ id: 'design', label: 'Sticker', icon: <Sticker size={22} />, run: () => setSheet({ kind: 'design', title: 'Sticker' }) }] : []),
           ...(visual ? [{ id: 'basic', label: 'Transformar', icon: <Move size={22} />, run: clipTool('video', 'Transformar', 'basic') }] : []),
           ...(media?.type !== 'image' ? [{ id: 'speed', label: 'Velocidad', icon: <Gauge size={22} />, run: clipTool('speed', 'Velocidad') }] : []),
@@ -746,6 +751,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             {sheet.kind === 'text' && (sel?.type === 'text' ? <TextSheet key={`${sel.id}-${sheet.tab}`} clip={sel} initialTab={sheet.tab} onDone={() => setSheet(null)} /> : <p className="hint">Selecciona un texto.</p>)}
             {sheet.kind === 'frames' && <FramesPanel />}
             {sheet.kind === 'textures' && <TexturesPanel />}
+            {sheet.kind === 'avatar' && <AvatarPanel key={isAvatar ? media?.id : 'new'} clip={isAvatar ? media : undefined} />}
             {sheet.kind === 'design' && (media ? <DesignEditor clip={media} /> : <p className="hint">Selecciona un sticker.</p>)}
             {sheet.kind === 'search' && <ToolSearch entries={searchEntries()} />}
             {sheet.kind === 'ptool' && (media ? <PhotoToolBody tool={sheet.tool} clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
