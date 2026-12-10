@@ -422,6 +422,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .look { display: flex; flex-direction: column; gap: 4px; padding: 0; border: none; background: none; color: var(--muted); font-size: 11px; cursor: pointer; min-width: 0; text-align: center; }
 .look-img { display: grid; place-items: center; aspect-ratio: 8 / 5; border-radius: 8px; overflow: hidden; background: var(--panel-2); border: 2px solid transparent; }
+.look-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .look-none { font-size: 22px; color: var(--muted); }
 .look:hover .look-img { border-color: var(--border); }
 .look.active .look-img { border-color: var(--accent); }
