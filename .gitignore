@@ -26,3 +26,5 @@ tools/leo-stats/
 
 # local perf run logs (npm run perf > perf*.log)
 perf*.log
+
+tests/app/media/

@@ -2,6 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('orionApp', {
+  /** set only by the end-to-end tests (ORION_E2E=1): exposes window.__orion for checking results */
+  e2e: process.env.ORION_E2E === '1',
   setLanguage: (lang) => ipcRenderer.send('orion:lang', String(lang)),
   /** trackpad twist (macOS): degrees turned since the last call, counter-clockwise positive */
   onRotateGesture: (cb) => {

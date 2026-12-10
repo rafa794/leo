@@ -25,7 +25,7 @@ test.beforeAll(async () => {
   // ORION_APP=release/mac-arm64/Leo.app/Contents/MacOS/Leo tests the packaged app instead of the dev build
   const packaged = process.env.ORION_APP;
   app = await electron.launch(
-    packaged ? { executablePath: resolve(ROOT, packaged), args: [`--user-data-dir=${profile}`] } : { args: [ROOT, `--user-data-dir=${profile}`], cwd: ROOT },
+    packaged ? { executablePath: resolve(ROOT, packaged), args: [`--user-data-dir=${profile}`], env: { ...process.env, ORION_E2E: '1' } as Record<string, string> } : { args: [ROOT, `--user-data-dir=${profile}`], cwd: ROOT, env: { ...process.env, ORION_E2E: '1' } as Record<string, string> },
   );
   // exported videos go to a temp folder instead of a save dialog
   await app.evaluate(({ session }, dir) => {
