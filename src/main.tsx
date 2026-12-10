@@ -42,10 +42,10 @@ createRoot(document.getElementById('root')!).render(
 
 // Helpers for debugging from the browser console (dev server, or a local build: `vite preview` on localhost)
 if (import.meta.env.DEV || (location.hostname === 'localhost' && location.port !== '') || (window as unknown as { orionApp?: { e2e?: boolean } }).orionApp?.e2e) { // (the Android app is https://localhost with no port: not there)
-  Promise.all([import('./store/editor'), import('./lib/importFiles'), import('./lib/player'), import('./lib/objectRemoval'), import('./lib/photoMode'), import('./components/HomeScreen'), import('./lib/smoothSlow'), import('./lib/aiUpscale')]).then(
-    ([s, i, p, o, ph, h, sm, up]) => {
+  Promise.all([import('./store/editor'), import('./lib/importFiles'), import('./lib/player'), import('./lib/objectRemoval'), import('./lib/photoMode'), import('./components/HomeScreen'), import('./lib/smoothSlow'), import('./lib/aiUpscale'), import('./lib/busy')]).then(
+    ([s, i, p, o, ph, h, sm, up, bz]) => {
       Object.assign(window, {
-        __orion: { store: s.useEditor, importFiles: i.importFiles, player: p.player, eraseOnCanvas: o.eraseOnCanvas, newPhotoProject: ph.newPhotoProject, home: h.useHome, smooth: sm.smoothSlowMotion, upscale: up.upscalePhotoClip },
+        __orion: { store: s.useEditor, importFiles: i.importFiles, player: p.player, eraseOnCanvas: o.eraseOnCanvas, newPhotoProject: ph.newPhotoProject, home: h.useHome, smooth: sm.smoothSlowMotion, upscale: up.upscalePhotoClip, busy: bz },
       });
     },
   );

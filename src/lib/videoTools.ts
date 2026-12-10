@@ -325,7 +325,7 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
   const detector = await ensureDetector();
   reframeAbort = new AbortController();
   const signal = reframeAbort.signal;
-  beginTask('reframe', 'Reencuadrando', cancelReframe);
+  beginTask('reframe', 'Reencuadrando', cancelReframe, false, true);
   const W = f.w;
   const H = f.h;
   const updates = new Map<string, Partial<MediaClip>>();

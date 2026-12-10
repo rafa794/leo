@@ -79,7 +79,7 @@ export async function followSubject(clipId: string, o: FollowOptions): Promise<v
   const abort = new AbortController();
   running.set(clipId, abort);
   const taskId = `follow-${clipId}`;
-  beginTask(taskId, 'Seguimiento de cámara', () => cancelFollow(clipId));
+  beginTask(taskId, 'Seguimiento de cámara', () => cancelFollow(clipId), false, true);
   setJob(clipId, 0);
   const prog = (p: number) => {
     setJob(clipId, p);

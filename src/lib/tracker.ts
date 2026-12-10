@@ -109,7 +109,7 @@ export async function trackObject(clipId: string, box: Box, at: number, followSc
   const id = nextId++;
   running.set(clipId, { id, abort });
   const taskId = `track-${clipId}`;
-  beginTask(taskId, 'Siguiendo un objeto', () => cancelTracking(clipId));
+  beginTask(taskId, 'Siguiendo un objeto', () => cancelTracking(clipId), false, true);
   setJob(clipId, 0);
   try {
     // AI: people / objects found in the frames keep the box on the one you chose (it may not be available offline)

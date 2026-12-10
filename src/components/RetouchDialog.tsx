@@ -903,7 +903,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // the save runs in the background (a card with its progress): Retrato closes at once and the photo changes by
     // itself a few seconds later (7 s of waiting on a 28 MP photo, Galaxy S22, most of it the JPEG)
     const id = `retouch-${clipId}-${Date.now()}`;
-    beginTask(id, 'Aplicando retoque…', undefined, false, true); // a loading cover: the editor has short freezes meanwhile
+    beginTask(id, 'Aplicando retoque…'); // in the background (top bar's jobs pill)
     onClose();
     let out: HTMLCanvasElement = full;
     try {

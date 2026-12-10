@@ -5,7 +5,7 @@ import { useBack } from '../lib/backButton';
 import { Brush, Droplets, Grid3x3, Sparkles, Stamp, Wand2, X, Eraser, LassoSelect } from "lucide-react";
 import { ToolHead, ToolTiles, type Tile } from "./ToolHead";
 import ZoomStage from "./ZoomStage";
-import AiLoader from "./AiLoader";
+import AiLoader, { JobProgress } from "./AiLoader";
 import Range from "./Range";
 import { useEditor } from "../store/editor";
 import type { MediaClip } from "../types";
@@ -979,7 +979,7 @@ function EraseEditor({
                   Cancelar
                 </button>
               </div>
-              <AiLoader context="photo" progress={job.progress} onCancel={() => cancelErase(clip.id)} />
+              <JobProgress label="Borrando objetos en el vídeo…" progress={job.progress} onCancel={() => cancelErase(clip.id)} />
             </>
           )}
           {error && <p className="hint erase-error">{error}</p>}
