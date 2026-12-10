@@ -4,6 +4,7 @@ import { useEditor } from '../store/editor';
 import { AV_SIZE, AVATAR_ACCS, AVATAR_BGS, AVATAR_CHARS, AVATAR_EXPRS, HAIR_COLORS, SKIN_TONES, drawAvatar, type AvatarSpec } from '../lib/avatars';
 import { createAvatar, lastAvatarLook, resyncAvatar, restyleAvatar, voiceClips } from '../lib/avatarStore';
 import { useBusy } from '../lib/busy';
+import { useCompact } from '../store/layout';
 import { newCanvas } from '../lib/canvas';
 import { voiceOver } from '../lib/tts';
 import { useRecorder } from '../lib/recordVoice';
@@ -18,6 +19,19 @@ import { useTts } from '../lib/tts';
  * timeline) and it lands on its own track, moving its lips to that voice. With an avatar selected the same panel
  * changes its look (a new picture per change, debounced) or listens to another voice.
  */
+
+/** The phone sheet's ✓ (MobileApp): makes the avatar; false = keep the sheet open. */
+export let avatarDone: (() => boolean) | null = null;
+const strip = (s: AvatarSpec): AvatarSpec => ({ ...s, mouth: undefined, audioClipId: undefined, text: undefined });
+
+function Tile({ label, on, src, onClick, data }: { label: string; on: boolean; src: string; onClick: () => void; data: Record<string, string> }) {
+  return (
+    <button className={`av-tile ${on ? 'active' : ''}`} title={label} onClick={onClick} {...data}>
+      <img src={src} alt={label} draggable={false} />
+      <span>{label}</span>
+    </button>
+  );
+}
 
 type Tab = 'char' | 'voice' | 'colors' | 'extras' | 'bg' | 'expr';
 type Source = 'text' | 'mic' | 'clip';
@@ -120,17 +134,34 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
     lastSaved.current = saved;
   }, [saved, source, edit, own]);
 
+  const ready = source === 'text' ? !!text.trim() : source === 'clip' ? !!pick : false;
   const make = async () => {
     setWorking(true);
     try {
-      if (source === 'text') {
+      if (source === 'text' && text.trim()) {
         const id = await voiceOver(text, choice.voice, choice.speed);
         if (id) await createAvatar(id, own, text);
-      } else if (source === 'clip' && pick) await createAvatar(pick, own);
+      } else if (pick) await createAvatar(pick, own);
     } finally {
       setWorking(false);
     }
   };
+
+  // phones: the sheet's ✓ makes the avatar (no big button). Without a voice yet it opens «Voz» instead of closing.
+  const compact = useCompact();
+  avatarDone = () => {
+    if (edit || source === 'mic' || busy || working) return true;
+    // typed text → that voice; otherwise the chosen (or first) clip with sound on the timeline
+    if (ready || pick) {
+      void make();
+      return true;
+    }
+    setTab('voice');
+    useEditor.getState().setStatus('Escribe lo que dirá, graba tu voz o elige un audio');
+    return false;
+  };
+  useEffect(() => () => void (avatarDone = null), []);
+  const look = (patch: Partial<AvatarSpec>) => thumb({ ...strip(spec), ...patch });
 
   const tabs: [Tab, string][] = [
     ['char', 'Personaje'],
@@ -215,22 +246,18 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
       )}
 
       {tab === 'extras' && (
-        <div className="chips">
+        <div className="av-grid">
           {AVATAR_ACCS.map(([id, label]) => (
-            <button key={id} className={`chip ${(spec.acc ?? (spec.char === 'abuela' ? 'gafas' : '')) === id ? 'active' : ''}`} data-avatar-acc={id} onClick={() => set({ acc: id })}>
-              {label}
-            </button>
+            <Tile key={id} label={label} on={(spec.acc ?? (spec.char === 'abuela' ? 'gafas' : '')) === id} data={{ 'data-avatar-acc': id }} src={look({ acc: id })} onClick={() => set({ acc: id })} />
           ))}
         </div>
       )}
 
       {tab === 'bg' && (
         <>
-          <div className="chips">
+          <div className="av-grid">
             {AVATAR_BGS.map(([id, label]) => (
-              <button key={id} className={`chip ${(spec.bg ?? 'none') === id ? 'active' : ''}`} data-avatar-bg={id} onClick={() => set({ bg: id })}>
-                {label}
-              </button>
+              <Tile key={id} label={label} on={(spec.bg ?? 'none') === id} data={{ 'data-avatar-bg': id }} src={look({ bg: id })} onClick={() => set({ bg: id })} />
             ))}
           </div>
           {(spec.bg ?? 'none') !== 'none' && (
@@ -245,11 +272,9 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
       )}
 
       {tab === 'expr' && (
-        <div className="chips">
+        <div className="av-grid">
           {AVATAR_EXPRS.map(([id, label]) => (
-            <button key={id} className={`chip ${(spec.expr ?? 'neutral') === id ? 'active' : ''}`} data-avatar-expr={id} onClick={() => set({ expr: id })}>
-              {label}
-            </button>
+            <Tile key={id} label={label} on={(spec.expr ?? 'neutral') === id} data={{ 'data-avatar-expr': id }} src={look({ expr: id })} onClick={() => set({ expr: id })} />
           ))}
         </div>
       )}
@@ -266,7 +291,7 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
 
       {tab === 'voice' && !edit && (
         <>
-          <div className="chips">
+          <div className="subtabs">
             {(
               [
                 ['text', 'Escribir'],
@@ -274,7 +299,7 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
                 ['clip', 'Del proyecto'],
               ] as [Source, string][]
             ).map(([id, label]) => (
-              <button key={id} className={`chip ${source === id ? 'active' : ''}`} data-avatar-source={id} onClick={() => setSource(id)}>
+              <button key={id} className={source === id ? 'active' : ''} data-avatar-source={id} onClick={() => setSource(id)}>
                 {label}
               </button>
             ))}
@@ -305,7 +330,7 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
         </>
       )}
 
-      {!edit && source !== 'mic' && (
+      {!edit && source !== 'mic' && !compact && (
         <button
           className="cta block mt10"
           data-testid="avatar-make"
@@ -315,7 +340,7 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
           {working || busy ? <Loader2 size={15} className="spin" /> : <UserRound size={15} />} Crear avatar
         </button>
       )}
-      {!edit && <p className="hint">Personajes dibujados por Leo: no se usa IA ni internet. Muévelo y cámbiale el tamaño como a un sticker; va unido a su voz.</p>}
+      {!edit && !compact && <p className="hint">Personajes dibujados por Leo: no se usa IA ni internet. Muévelo y cámbiale el tamaño como a un sticker; va unido a su voz.</p>}
     </div>
   );
 }

@@ -44,7 +44,7 @@ import { baseClip, closePhotoTool, flipPhoto, openPhotoTool, turnPhoto, usePhoto
 import { PhotoToolBody } from '../components/photo/PhotoRail';
 import ToolSearch from '../components/ToolSearch';
 import DesignEditor from '../components/DesignEditor';
-import AvatarPanel from '../components/AvatarPanel';
+import AvatarPanel, { avatarDone } from '../components/AvatarPanel';
 import { lookEntries, type SearchEntry } from '../lib/toolSearch';
 import { effectDef } from '../lib/effects';
 import { BUILTIN_LUTS, FILTER_GROUPS } from '../lib/gl';
@@ -741,7 +741,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <div className="m-sheet-head" hidden={sheet.kind === 'text' && sel?.type === 'text' && !sel.style.shape}>
             <b>{sheet.title}</b>
             <span className="spacer" />
-            <button className="icon-btn" title={dock ? 'Hecho' : 'Cerrar'} onClick={() => (sheet.kind === 'ptool' && closePhotoTool(), setSheet(null))}>
+            <button className="icon-btn" title={dock ? 'Hecho' : 'Cerrar'} onClick={() => (sheet.kind === 'ptool' && closePhotoTool(), sheet.kind === 'avatar' && avatarDone && !avatarDone() ? undefined : setSheet(null))}>
               {dock ? <Check size={22} /> : <ChevronDown size={22} />}
             </button>
           </div>

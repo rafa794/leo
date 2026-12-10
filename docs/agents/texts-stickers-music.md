@@ -161,3 +161,8 @@ A 2D character drawn by Leo that moves its lips to a voice. No generative AI, no
   «Sincronizar con este audio» re-listens (`resyncAvatar`), e.g. after trimming the voice.
 - Limits: visemes come from the sound, not from words, so it's a cartoon approximation (good for narration, not for
   close-up realism). Not tried on a real phone yet (see the commit / hand-over for what was checked).
+- **Phone layout (Rafa, 10 Dec 2026)**: no big «Crear avatar» button on phones — the sheet's ✓ makes it (`avatarDone`
+  in `AvatarPanel.tsx`, called by MobileApp's sheet ✓: typed text → that voice, else the chosen / first clip with sound;
+  with no voice yet it opens «Voz» and stays open). Voz sources, Extras, Fondo and Gesto are underlined tabs / picture
+  tiles (no pills); the preview has no box behind it. The shared `VoicePicker` (TtsPanel) on phones = a row of round
+  voice faces (tap = choose + hear), speed as tabs (Lenta · Normal · Rápida · Muy rápida), no licence text (computers keep it).

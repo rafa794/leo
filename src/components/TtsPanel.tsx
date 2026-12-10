@@ -34,6 +34,8 @@ const remembered = () => {
 };
 
 /** The chosen voice and speed (the last voice used is remembered). */
+import { useCompact } from "../store/layout";
+
 export function useVoice(initial?: string, initialSpeed = 1) {
   const start =
     voiceById(initial ?? remembered()) ??
@@ -60,6 +62,7 @@ export function VoicePicker({
   setSpeed,
 }: ReturnType<typeof useVoice>) {
   const favs = useTextFavs((s) => s.favs);
+  const compact = useCompact();
   const busy = useTts((s) => s.busy);
   const ready = useTts((s) => s.ready);
   const [lang, setLang] = useState<Voice["lang"] | "fav">(voice.lang);
@@ -98,6 +101,31 @@ export function VoicePicker({
       {!shown.length && (
         <p className="hint">Marca voces con la estrella para tenerlas aquí.</p>
       )}
+      {compact ? (
+        // phones: a row of round voices (tap = choose and hear it), like the apps people know
+        <div className="tts-row" data-testid="tts-row">
+          {shown.map((v) => {
+            const pb = busy[`preview:${v.id}`];
+            return (
+              <button
+                key={v.id}
+                className={`tts-face ${voice.id === v.id ? "active" : ""}`}
+                data-voice={v.id}
+                onClick={() => {
+                  pick(v);
+                  void previewVoice(v).catch(() => undefined);
+                }}
+              >
+                <span className={`tts-disc ${/mujer/i.test(v.desc) ? "f" : ""}`}>
+                  {pb ? <Loader2 size={16} className="spin" /> : v.name.slice(0, 1)}
+                  {!have[v.model] && <Download size={10} className="tts-disc-dl" />}
+                </span>
+                <span className="tts-face-name" translate="no">{v.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
       <div className="tts-voices">
         {shown.map((v) => {
           const pb = busy[`preview:${v.id}`];
@@ -164,6 +192,16 @@ export function VoicePicker({
           );
         })}
       </div>
+      )}
+      {compact ? (
+        <div className="subtabs tts-speed">
+          {([[0.8, "Lenta"], [1, "Normal"], [1.25, "Rápida"], [1.5, "Muy rápida"]] as [number, string][]).map(([v, l]) => (
+            <button key={v} className={Math.abs(speed - v) < 0.01 ? "active" : ""} onClick={() => setSpeed(v)}>
+              {l}
+            </button>
+          ))}
+        </div>
+      ) : (
       <div className="field te-slider">
         <label>
           Velocidad <b>{`${speed.toFixed(2)}×`}</b>
@@ -177,6 +215,7 @@ export function VoicePicker({
           onDoubleClick={() => setSpeed(1)}
         />
       </div>
+      )}
     </>
   );
 }
@@ -201,7 +240,8 @@ export function Progress({
   );
 }
 
-export const Licence = ({ voice }: { voice: Voice }) => (
+export const Licence = ({ voice }: { voice: Voice }) => (useCompact() ? null : <LicenceText voice={voice} />);
+const LicenceText = ({ voice }: { voice: Voice }) => (
   <>
     <p className="hint">{`Cada voz se descarga una vez (${voice.mb} MB) y luego funciona sin internet. Todo se crea en tu dispositivo.`}</p>
     <p className="hint">{`Voz «${voice.name}»: licencia ${voice.license} (Piper, voces libres; créditos en Licencias).`}</p>
