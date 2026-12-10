@@ -12,7 +12,7 @@ import AiToolsPanel from './AiToolsPanel';
 
 const TABS = [
   { id: 'media', label: 'Multimedia', icon: Film },
-  { id: 'tools', label: 'Herramientas IA', icon: Bot },
+  { id: 'tools', label: 'IA', icon: Bot },
   { id: 'audio', label: 'Audio', icon: Music },
   { id: 'text', label: 'Texto', icon: Type },
   { id: 'stickers', label: 'Stickers', icon: Sticker },

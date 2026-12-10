@@ -57,7 +57,7 @@ export default function AiToolsPanel() {
         <button
           key={e.id}
           className="btn ghost ai-tools-item"
-          style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', width: '100%', textAlign: 'left' }}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', width: '100%', textAlign: 'left', height: 'auto', minHeight: 0, padding: '8px 10px', gap: 2, whiteSpace: 'normal' }}
           onClick={() => (e.id === 'erase' && clip ? openEraser(clip.id) : setOpen(e.id))}
         >
           <strong>{e.label}</strong>
