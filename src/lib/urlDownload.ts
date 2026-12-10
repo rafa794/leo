@@ -52,15 +52,16 @@ export interface DownloadOption {
   size: number;
 }
 
-const has = (c: string) => !!c && c !== 'none';
+/** '' = the site didn't say (still a stream), 'none' = no such stream */
+const has = (c: string) => c !== 'none';
 const watermarked = (f: YtFormat) => /watermark/i.test(f.note);
 /** Leo decodes H.264 best everywhere; VP9 next; AV1 last (slow without hardware decoding). */
-const codecRank = (v: string) => (/^(avc|h264)/.test(v) ? 3 : /^(vp0?9)/.test(v) ? 2 : /^(av01|av1)/.test(v) ? 1 : 0);
+const codecRank = (v: string) => (/^(avc|h264)/.test(v) ? 3 : /^(vp0?9)/.test(v) || !v ? 2 : /^(av01|av1)/.test(v) ? 1 : 0);
 const audioRank = (f: YtFormat) => (/^mp4a|aac/.test(f.acodec) ? 2 : /opus/.test(f.acodec) ? 1 : 0);
 
 /** The audio stream used next to video-only streams and for «Solo audio»: AAC (m4a) first, then the best bitrate. */
 export function bestAudio(formats: YtFormat[]): YtFormat | null {
-  const a = formats.filter((f) => has(f.acodec) && !has(f.vcodec) && !watermarked(f));
+  const a = formats.filter((f) => has(f.acodec) && !has(f.vcodec) && !watermarked(f) && !f.height);
   a.sort((x, y) => audioRank(y) - audioRank(x) || (y.abr || y.tbr) - (x.abr || x.tbr));
   return a[0] ?? null;
 }
@@ -74,25 +75,26 @@ export function downloadOptions(info: YtInfo): DownloadOption[] {
   const audio = bestAudio(fs);
   const byHeight = new Map<string, { f: YtFormat; score: number; combined: boolean }>();
   for (const f of fs) {
-    if (!has(f.vcodec) || !f.height || codecRank(f.vcodec) === 0) continue;
+    if (!has(f.vcodec) || codecRank(f.vcodec) === 0) continue;
     const combined = has(f.acodec);
-    if (!combined && !audio) continue;
+    // no audio stream at all (a silent post): the video alone
+    const silent = !combined && !audio;
     const fps = Math.round(f.fps || 30) > 30 ? 60 : 30;
     const key = `${f.height}-${fps}`;
     // prefer a codec Leo plays easily, then one stream with sound, then bitrate
     const score = codecRank(f.vcodec) * 1e7 + (combined ? 5e6 : 0) + (f.tbr || 0);
     const cur = byHeight.get(key);
-    if (!cur || score > cur.score) byHeight.set(key, { f, score, combined });
+    if (!cur || score > cur.score) byHeight.set(key, { f, score, combined: combined || silent });
   }
   const out: DownloadOption[] = [...byHeight.entries()]
     .map(([key, { f, combined }]) => {
       const fps = Math.round(f.fps || 30) > 30 ? Math.round(f.fps) : 0;
       const size = (f.size || 0) + (combined ? 0 : audio?.size || 0);
-      const codec = codecRank(f.vcodec) === 3 ? 'H.264' : codecRank(f.vcodec) === 2 ? 'VP9' : 'AV1';
+      const codec = codecRank(f.vcodec) === 3 ? 'H.264' : !f.vcodec ? 'MP4' : codecRank(f.vcodec) === 2 ? 'VP9' : 'AV1';
       return {
         key,
-        label: `${f.height}p${fps ? ` ${fps}` : ''}`,
-        detail: `${f.width}×${f.height} · ${codec}`,
+        label: f.height ? `${f.height}p${fps ? ` ${fps}` : ''}` : 'Original',
+        detail: f.height ? `${f.width}×${f.height} · ${codec}` : 'La calidad que da la web',
         height: f.height,
         audioOnly: false,
         formats: combined ? [f.id] : [f.id, audio!.id],

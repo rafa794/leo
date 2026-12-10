@@ -87,8 +87,9 @@ async function info(url) {
       .map((f) => ({
         id: String(f.format_id),
         ext: f.ext ?? '',
-        vcodec: f.vcodec ?? 'none',
-        acodec: f.acodec ?? 'none',
+        // null = unknown codec (Instagram, Vimeo HLS…): kept as '' so the editor can tell it from 'none'
+        vcodec: f.vcodec ?? '',
+        acodec: f.acodec ?? '',
         height: f.height ?? 0,
         width: f.width ?? 0,
         fps: f.fps ?? 0,
