@@ -29,7 +29,7 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
    a **grid / list view toggle**, a **search box** (magnifier «Buscar») and a **«Grabar vídeo»** button (desktop at least).
 9. **Timeline starting zoom** — it starts far too zoomed in. After adding clips, it should fit the whole content
    (all clips visible), at least ~1 h of range rather than a few seconds.
-10. **Collapsed side panels have no handle** — dragging a side panel to 0 hides it with nothing showing it's there
+10. ✅ **Collapsed side panels have no handle** — dragging a side panel to 0 hides it with nothing showing it's there
     (both sides; the left one keeps its icons). Add a small hover handle / tab to reopen it.
 11. **Timeline smoothness at 5K** — the timeline is often not fluid in the Mac app with 5K footage. It must stay
     smooth at 5K (and above if possible).

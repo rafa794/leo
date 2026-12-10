@@ -177,9 +177,13 @@ export default function App() {
       <ProjectBar />
       <div className="workspace" style={{ gridTemplateColumns: cols }}>
         {photo ? <PhotoRail /> : <LeftPanel />}
-        <div className="vsplit" title="Arrastra para cambiar el tamaño (doble clic: ocultar / mostrar)" onPointerDown={resizeLeft} onDoubleClick={() => layout.set({ leftOpen: !layout.leftOpen })} />
+        <div className="vsplit" title="Arrastra para cambiar el tamaño (doble clic: ocultar / mostrar)" onPointerDown={resizeLeft} onDoubleClick={() => layout.set({ leftOpen: !layout.leftOpen })}>
+          {!layout.leftOpen && <button className="vsplit-tab left" title="Mostrar panel" onPointerDown={(e) => e.stopPropagation()} onClick={() => layout.set({ leftOpen: true })}>›</button>}
+        </div>
         <Preview />
-        <div className="vsplit" title="Arrastra para cambiar el tamaño (doble clic: ocultar / mostrar)" onPointerDown={resizeRight} onDoubleClick={() => layout.set({ rightOpen: !layout.rightOpen })} />
+        <div className="vsplit" title="Arrastra para cambiar el tamaño (doble clic: ocultar / mostrar)" onPointerDown={resizeRight} onDoubleClick={() => layout.set({ rightOpen: !layout.rightOpen })}>
+          {!layout.rightOpen && <button className="vsplit-tab right" title="Mostrar panel" onPointerDown={(e) => e.stopPropagation()} onClick={() => layout.set({ rightOpen: true })}>‹</button>}
+        </div>
         {layout.rightOpen ? photo ? <PhotoSidebar /> : <Inspector /> : <div />}
       </div>
       {!photo && (
