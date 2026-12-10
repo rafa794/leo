@@ -21,6 +21,29 @@ type InpaintModel = 'lama' | 'migan';
 
 const sessions: Partial<Record<InpaintModel, Promise<ort.InferenceSession>>> = {};
 
+/** A WebGPU session when the device has a GPU adapter; null otherwise (never required: the CPU path stays). The
+ *  WebGPU build of ONNX Runtime is loaded only here, on demand, and its ~28 MB wasm is not on the website (25 MiB
+ *  limit), so the web version simply falls back to the CPU. */
+/** each session needs tensors from its own ONNX Runtime build */
+const tensorOf = new WeakMap<ort.InferenceSession, typeof ort.Tensor>();
+const T = (s: ort.InferenceSession) => tensorOf.get(s) ?? ort.Tensor;
+
+async function gpuSession(bytes: Uint8Array): Promise<ort.InferenceSession | null> {
+  try {
+    const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+    if (!gpu || !(await gpu.requestAdapter())) return null;
+    const ortGpu = await import('onnxruntime-web/webgpu');
+    ortGpu.env.wasm.numThreads = ort.env.wasm.numThreads;
+    const s = await ortGpu.InferenceSession.create(bytes, { executionProviders: ['webgpu', 'wasm'], graphOptimizationLevel: 'all' });
+    tensorOf.set(s as unknown as ort.InferenceSession, ortGpu.Tensor as unknown as typeof ort.Tensor);
+    console.info('Leo: borrar objetos en la gráfica (WebGPU)');
+    return s as unknown as ort.InferenceSession;
+  } catch (e) {
+    console.info('Leo: WebGPU no disponible para borrar objetos, se usa el procesador', e);
+    return null;
+  }
+}
+
 function load(model: InpaintModel, base: string, progress: (p: number) => void) {
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
   sessions[model] ??= (async () => {
@@ -41,6 +64,9 @@ function load(model: InpaintModel, base: string, progress: (p: number) => void) 
         off += p.length;
       }
     }
+    // computers with a usable GPU (WebGPU): run on it, much faster on video; anything else (or any failure) → CPU
+    const gpu = await gpuSession(bytes);
+    if (gpu) return gpu;
     return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   })().catch((e) => {
     delete sessions[model];
@@ -81,7 +107,7 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
         img[2 * n + i] = rgba[i * 4 + 2] / 255;
         hole[i] = mask[i] ? 1 : 0;
       }
-      const out = await s.run({ image: new ort.Tensor('float32', img, [1, 3, h, w]), mask: new ort.Tensor('float32', hole, [1, 1, h, w]) });
+      const out = await s.run({ image: new (T(s))('float32', img, [1, 3, h, w]), mask: new (T(s))('float32', hole, [1, 1, h, w]) });
       const res = out.output.data as Float32Array;
       for (let i = 0; i < n; i++) {
         px[i * 4] = res[i];
@@ -98,7 +124,7 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
         img[2 * n + i] = rgba[i * 4 + 2];
         keep[i] = mask[i] ? 0 : 255;
       }
-      const out = await s.run({ image: new ort.Tensor('uint8', img, [1, 3, h, w]), mask: new ort.Tensor('uint8', keep, [1, 1, h, w]) });
+      const out = await s.run({ image: new (T(s))('uint8', img, [1, 3, h, w]), mask: new (T(s))('uint8', keep, [1, 1, h, w]) });
       const res = out.result.data as Uint8Array;
       for (let i = 0; i < n; i++) {
         px[i * 4] = res[i];

@@ -69,18 +69,18 @@ async function silences() {
   await waitJobs(p);
   await p.waitForTimeout(1000);
   const t0 = await total();
-  const before = await clips();
+  // compare only the timeline layout: background analyses (e.g. relight) may store data on the clip meanwhile
+  const layout = async () => (JSON.parse(await clips()) as any[]).map((c) => `${c.type}/${c.trackId}/${c.start.toFixed(2)}+${c.duration.toFixed(2)}`).join(' ');
+  const before = await layout();
   const n0 = await count('(c) => c.trackId === "main"');
   for (const level of ['Normal', 'Rápido']) {
     await sheet().locator('.sq-chips button', { hasText: level }).click();
     await expect(sheet().locator('.vt-loader')).toHaveCount(0, { timeout: 120_000 });
-    if ((await clips()) !== before) {
-      const brief = (j: string) => JSON.parse(j).map((c: any) => `${c.type}/${c.trackId}/${c.start.toFixed(2)}+${c.duration.toFixed(2)}`).join(' ');
-      console.log('SILDIFF', level, before, '=>', await clips());
+    if ((await layout()) !== before) {
       // pauses cut out: the video is shorter, or cut into more pieces
       expect((await total()) < t0 - 0.05 || (await count('(c) => c.trackId === "main"')) > n0).toBe(true);
       await undo(p);
-      await expect.poll(clips).toBe(before);
+      await expect.poll(layout).toBe(before);
       return;
     }
   }
