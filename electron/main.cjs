@@ -195,7 +195,7 @@ app.on('window-all-closed', () => app.quit());
   };
   ipcMain.handle('orion:hand-remote-start', async (e, chars) => {
     stopRemote();
-    const page = fs.readFileSync(path.join(__dirname, 'handRemotePage.html'), 'utf8');
+    const page = fs.readFileSync(path.join(DIST, 'hand-remote.html'), 'utf8');
     const wc = e.sender;
     remote = await startHandRemote({
       chars: Array.isArray(chars) ? chars.map(String) : [],

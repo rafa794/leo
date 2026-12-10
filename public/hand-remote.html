@@ -28,6 +28,31 @@
 <script>
 (() => {
   const base = location.pathname.replace(/\/$/, '');
+  const room = new URLSearchParams(location.search).get('room');
+  // two transports: the desktop app's LAN server (plain HTTP), or WebRTC on the web version (?room=…)
+  const api = room ? rtc(room) : {
+    state: () => fetch(base + '/state').then((r) => r.json()),
+    cell: (c, s) => fetch(base + '/cell', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ch: c, strokes: s }) }).then((r) => r.ok),
+  };
+  function rtc(room) {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }] });
+    const ws = new WebSocket(new URL('__signal?room=' + room, location.href).href.replace(/^http/, 'ws'));
+    let dc = null, wait = null;
+    const open = new Promise((ok, no) => {
+      pc.ondatachannel = (e) => { dc = e.channel; dc.onopen = () => { ok(); try { ws.close(); } catch {} }; dc.onmessage = (m) => { const j = JSON.parse(m.data); if (j.type === 'state' && wait) { wait(j.state); wait = null; } }; };
+      setTimeout(() => no(new Error('p2p')), 20000);
+    });
+    pc.onicecandidate = (e) => e.candidate && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'ice', c: e.candidate }));
+    ws.onmessage = async (m) => {
+      const j = JSON.parse(m.data);
+      if (j.type === 'offer') { await pc.setRemoteDescription(j.sdp); await pc.setLocalDescription(await pc.createAnswer()); ws.send(JSON.stringify({ type: 'answer', sdp: pc.localDescription })); }
+      else if (j.type === 'ice') { try { await pc.addIceCandidate(j.c); } catch {} }
+    };
+    return {
+      state: () => open.then(() => new Promise((ok) => { wait = ok; dc.send(JSON.stringify({ type: 'hello' })); })),
+      cell: (c, s) => open.then(() => { dc.send(JSON.stringify({ type: 'cell', ch: c, strokes: s })); return true; }),
+    };
+  }
   const GUIDE = [0.1, 0.32, 0.75];
   const NS = 'http://www.w3.org/2000/svg';
   const pad = document.getElementById('pad');
@@ -53,8 +78,8 @@
   }
   async function send(c) {
     try {
-      const r = await fetch(base + '/cell', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ch: c, strokes: strokes[c] || [] }) });
-      $('msg').textContent = r.ok ? '✓ «' + c + '» enviada al ordenador' : 'No se pudo enviar';
+      const ok = await api.cell(c, strokes[c] || []);
+      $('msg').textContent = ok ? '✓ «' + c + '» enviada al ordenador' : 'No se pudo enviar';
     } catch { $('msg').textContent = 'Sin conexión con el ordenador: ¿sigue abierta la ventana con el QR?'; }
   }
   const at = (e) => { const r = pad.getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.height) * 1000) / 1000, Math.round(((e.clientY - r.top) / r.height) * 1000) / 1000]; };
@@ -72,12 +97,12 @@
   const go = (d) => { i = (i + d + st.chars.length) % st.chars.length; draw(); };
   $('prev').onclick = () => go(-1);
   $('next').onclick = () => go(1);
-  fetch(base + '/state').then((r) => r.json()).then((s) => {
+  api.state().then((s) => {
     st = s;
     const first = st.chars.findIndex((c) => !st.done.includes(c));
     i = first < 0 ? 0 : first;
     draw();
-  }).catch(() => { $('msg').textContent = 'No se pudo conectar con el ordenador.'; });
+  }).catch(() => { $('msg').textContent = room ? 'No se pudo conectar directamente con el ordenador. Algunas redes (de empresa, datos móviles con algunos operadores) lo bloquean: prueba con los dos en la misma Wi-Fi.' : 'No se pudo conectar con el ordenador.'; });
 })();
 </script>
 </body>

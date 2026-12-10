@@ -5,7 +5,7 @@ import Range from './Range';
 import { ALL_CELLS, GUIDE, MARKS, MAX_VARIANTS, OPTIONAL, REQUIRED, type Glyph } from '../lib/handFontCore';
 import { buildAndRegister, doneCount, downloadTemplate, emptyData, freeName, loadData, readSheet, saveHandFont, useHandFonts, type HandData, type Stroke } from '../lib/handFont';
 import { FONTS } from '../lib/fonts';
-import { applyRemoteCell, handRemote, qrPath } from '../lib/handRemote';
+import { applyRemoteCell, handRemote, qrPath, webHandRemote } from '../lib/handRemote';
 import { isNative } from '../lib/platform';
 import { useEditor } from '../store/editor';
 import type { TextClip } from '../types';
@@ -121,7 +121,8 @@ function Editor({ id, onUse }: { id: string | null; onUse?: (family: string) => 
 /* ---------------- «Dibujar con el móvil» ---------------- */
 
 function PhoneQr({ data, setData, onLetter, onClose }: { data: HandData; setData: (d: HandData) => void; onLetter: (ch: string) => void; onClose: () => void }) {
-  const bridge = handRemote();
+  // desktop app: LAN server; web version: WebRTC (one bridge per dialog)
+  const bridge = useMemo(() => handRemote() ?? (typeof RTCPeerConnection === 'function' ? webHandRemote() : null), []);
   const [url, setUrl] = useState('');
   const [err, setErr] = useState('');
   const [last, setLast] = useState('');
@@ -133,7 +134,7 @@ function PhoneQr({ data, setData, onLetter, onClose }: { data: HandData; setData
     let alive = true;
     bridge.start(ALL_CELLS).then(
       (u) => alive && setUrl(u),
-      () => alive && setErr('No se pudo abrir la conexión en esta red.'),
+      () => alive && setErr(handRemote() ? 'No se pudo abrir la conexión en esta red.' : 'No se pudo preparar la conexión (hace falta internet en este ordenador).'),
     );
     const off = bridge.onCell((ch, strokes) => {
       const nd = applyRemoteCell(ref.current, ch, strokes);
@@ -175,10 +176,10 @@ function PhoneQr({ data, setData, onLetter, onClose }: { data: HandData; setData
               <rect width={qr.size} height={qr.size} fill="#fff" />
               <path d={qr.d} fill="#000" />
             </svg>
-            <p>Escanea el código con la cámara del móvil. Tiene que estar en la misma Wi-Fi que este ordenador. Cada letra que dibujes aparecerá aquí.</p>
+            <p>{handRemote() ? 'Escanea el código con la cámara del móvil. Tiene que estar en la misma Wi-Fi que este ordenador. Cada letra que dibujes aparecerá aquí.' : 'Escanea el código con la cámara del móvil. Las letras van directas del móvil a este ordenador; mejor si los dos están en la misma Wi-Fi. Cada letra que dibujes aparecerá aquí.'}</p>
             <code translate="no">{url}</code>
             {last && <p className="hf-qr-last">{`Última letra recibida: «${last}»`}</p>}
-            <p className="hf-qr-note">Nada sale de tu red: la conexión se cierra al cerrar esta ventana.</p>
+            <p className="hf-qr-note">{handRemote() ? 'Nada sale de tu red: la conexión se cierra al cerrar esta ventana.' : 'Tus dibujos no pasan por ningún servidor ni se guardan: la conexión se cierra al cerrar esta ventana.'}</p>
           </>
         ) : (
           <p>Preparando…</p>

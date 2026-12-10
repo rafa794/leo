@@ -41,3 +41,10 @@ describe('Dibujar con el móvil', () => {
     }
   });
 });
+
+import { cleanStrokes as cleanTs } from '../../src/lib/handRemote';
+describe('web check matches the desktop one', () => {
+  it('same results', () => {
+    for (const v of [[[0, 0, 1]], [[0.1234, 0.5]], 'x', [[5, 5]]]) expect(cleanTs(v)).toEqual(cleanStrokes(v));
+  });
+});
