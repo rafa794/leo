@@ -22,7 +22,7 @@ import {
   Diamond,
   FolderInput,
   Paintbrush,
-  ClipboardPaste, Combine, Copy, Download, Eye, EyeOff, Film, Magnet, Maximize2, MicOff, Music, Redo2, Scissors, Sparkles, SquareSplitHorizontal,
+  ClipboardPaste, Combine, Copy, Download, Eye, EyeOff, Film, Magnet, MicOff, Music, Redo2, Scissors, Sparkles, SquareSplitHorizontal,
   Trash2, Type, Undo2, Ungroup, ArrowLeftToLine, ArrowRightToLine, ArrowDownUp, AudioWaveform, Link2, Unlink, Volume2, VolumeX, ZoomIn, ZoomOut, AudioLines, MousePointerSquareDashed,
 } from 'lucide-react';
 import { MAIN_TRACK, mainMagnetic, MAX_ZOOM, MIN_CLIP, MIN_ZOOM, projectDuration, useEditor } from '../store/editor';
@@ -62,6 +62,17 @@ function useRows(tracks: Track[]) {
       return row;
     });
   }, [tracks]);
+}
+
+/** «Ajustar timeline»: a magnifier over a ruler (not the viewer's expand arrows) */
+function FitTimelineIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 20h20M5 20v-3M9 20v-2M13 20v-3M17 20v-2M21 20v-3" />
+      <circle cx="10" cy="8.5" r="5" />
+      <path d="M13.8 12.3 17 15.5" />
+    </svg>
+  );
 }
 
 /* ---------------- clip view ---------------- */
@@ -174,8 +185,8 @@ const ClipView = memo(function ClipView(props: {
             peaks={media!.waveform!}
             from={clip.trimStart / media!.duration}
             to={(clip.trimStart + clip.duration * clip.speed) / media!.duration}
-            width={width}
-            height={clip.type === 'audio' ? 32 : 18}
+            width={Math.min(4000, width * 2)}
+            height={clip.type === 'audio' ? 64 : 36}
             gain={clip.muted ? 0 : clip.volume}
           />
         </div>
@@ -526,6 +537,8 @@ export default function Timeline() {
     if (!s.selectedIds.includes(clip.id)) select([clip.id]);
     const y0 = e.clientY;
     const v0 = clip.volume;
+    // the line follows the pointer 1:1: the vol area's height spans 0 → 200 %
+    const areaH = Math.max(8, (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect().height ?? 40);
     let moved = false;
     setVolTip({ x: e.clientX, y: e.clientY, v: v0 });
     const move = (ev: PointerEvent) => {
@@ -533,8 +546,8 @@ export default function Timeline() {
       if (!moved && Math.abs(dy) < 2) return;
       if (!moved) useEditor.getState().checkpoint();
       moved = true;
-      // 1 px = 1 % (⇧ for fine control)
-      let v = v0 - (dy / 100) * (ev.shiftKey ? 0.25 : 1);
+      // stays under the cursor (⇧ for fine control)
+      let v = v0 - ((dy * 2) / areaH) * (ev.shiftKey ? 0.25 : 1);
       v = Math.min(2, Math.max(0, Math.round(v * 100) / 100));
       if (Math.abs(v - 1) < 0.03) v = 1;
       useEditor.getState().updateClip(clip.id, { volume: v }, false);
@@ -957,7 +970,7 @@ export default function Timeline() {
           },
         },
         { label: 'Seleccionar todo', icon: <MousePointerSquareDashed size={14} />, shortcut: '⌘A', disabled: !s.clips.length, onClick: () => s.select(s.clips.map((c) => c.id)) },
-        { label: 'Ajustar zoom a la ventana', icon: <Maximize2 size={14} />, onClick: () => fit() },
+        { label: 'Ajustar zoom a la ventana', icon: <FitTimelineIcon size={14} />, onClick: () => fit() },
       ],
     });
   };
@@ -972,6 +985,15 @@ export default function Timeline() {
   };
   const fitRef = useRef(fit);
   fitRef.current = fit;
+  // after clips are added (or a project opens), fit everything if it no longer fits the visible width
+  const prevCount = useRef(-1);
+  useEffect(() => {
+    const before = prevCount.current;
+    if (!viewW) return;
+    prevCount.current = clips.length;
+    if (clips.length > before && clips.length && duration * zoom > viewW - PAD * 2 - 40) fitRef.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clips.length, viewW > 0]);
   useEffect(() => {
     const on = () => fitRef.current();
     window.addEventListener('orion:zoom-fit', on);
@@ -1012,7 +1034,7 @@ export default function Timeline() {
         </button>
         <div className="spacer" />
         <button className="icon-btn" title={`Ajustar a la ventana (${shortcutOf('zoomFit')})`} onClick={fit}>
-          <Maximize2 size={15} />
+          <FitTimelineIcon />
         </button>
         <div className="tl-zoom">
           <ZoomOut size={15} />
