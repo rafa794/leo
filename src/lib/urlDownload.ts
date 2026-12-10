@@ -1,6 +1,8 @@
 import { ALL_FORMATS, BlobSource, BufferTarget, EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output } from 'mediabunny';
 import { beginTask, endTask, updateTask } from './busy';
 import { importFiles } from './importFiles';
+import { isNative } from './platform';
+import { androidYt } from './yt/android';
 
 /**
  * «Descargar desde URL» (desktop app only): yt-dlp runs in Electron's main process (`electron/ytdlp.cjs`). Sites
@@ -29,16 +31,19 @@ export interface YtInfo {
   site: string;
   formats: YtFormat[];
 }
-interface YtBridge {
+export interface YtBridge {
   info(url: string): Promise<YtInfo>;
   download(o: { job: string; url: string; format: string }): Promise<{ id: string; name: string; size: number }>;
   cancel(job: string): Promise<void>;
   release(id: string): Promise<void>;
   update(): Promise<string>;
   onProgress(cb: (job: string, p: number) => void): () => void;
+  /** the downloaded file (desktop: served at app://orion/__ytfile) */
+  read?(id: string): Promise<Blob>;
 }
 
-export const ytBridge = (): YtBridge | null => (window as unknown as { orionApp?: { yt?: YtBridge } }).orionApp?.yt ?? null;
+/** desktop app: yt-dlp in Electron; Android: yt-dlp in Pyodide (downloaded the first time); web: none (CORS). */
+export const ytBridge = (): YtBridge | null => (window as unknown as { orionApp?: { yt?: YtBridge } }).orionApp?.yt ?? (isNative ? androidYt : null);
 
 /** One choice in the list: a video quality (one stream with sound, or video + audio joined) or the audio alone. */
 export interface DownloadOption {
@@ -186,7 +191,7 @@ export async function downloadToLibrary(url: string, info: YtInfo, opt: Download
   const ids: string[] = [];
   try {
     const parts = await Promise.all(opt.formats.map((format, i) => yt.download({ job: jobs[i], url, format }).then((r) => (ids.push(r.id), r))));
-    const blobs = await Promise.all(parts.map((p) => fetchFile(p.id)));
+    const blobs = await Promise.all(parts.map((p) => (yt.read ? yt.read(p.id) : fetchFile(p.id))));
     let blob: Blob;
     let ext: string;
     if (parts.length === 2) {

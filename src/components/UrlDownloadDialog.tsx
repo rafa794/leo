@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, Link, Music, RefreshCw } from 'lucide-react';
 import Modal from './Modal';
+import { isNative } from '../lib/platform';
 import { useEditor } from '../store/editor';
 import { defaultOption, downloadOptions, downloadToLibrary, fmtSize, ytBridge, type DownloadOption, type YtInfo } from '../lib/urlDownload';
 
@@ -93,8 +94,8 @@ export default function UrlDownloadDialog() {
     <Modal title="Descargar desde URL" onClose={close} className="url-dl" testId="url-download">
       {!yt ? (
         <p className="hint">
-          Esta opción solo está en la app de escritorio de Leo (Mac, Windows y Linux). En la web el navegador no deja descargar
-          de otras páginas, y en Android todavía no está disponible.
+          Esta opción está en las apps de Leo (Mac, Windows, Linux y Android). En la web el navegador no deja descargar de
+          otras páginas.
         </p>
       ) : (
         <>
@@ -115,7 +116,7 @@ export default function UrlDownloadDialog() {
               {state === 'loading' ? 'Buscando…' : 'Buscar'}
             </button>
           </div>
-          {state === 'loading' && <p className="hint">La primera vez se descarga el descargador (yt-dlp, unos 35 MB).</p>}
+          {state === 'loading' && <p className="hint">{isNative ? 'La primera vez se descarga el descargador (unos 15 MB); tarda un poco.' : 'La primera vez se descarga el descargador (yt-dlp, unos 35 MB).'}</p>}
           {error && <p className="url-dl-error">{error}</p>}
           {note && <p className="hint">{note}</p>}
           {info && (
