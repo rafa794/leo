@@ -166,3 +166,13 @@ A 2D character drawn by Leo that moves its lips to a voice. No generative AI, no
   with no voice yet it opens «Voz» and stays open). Voz sources, Extras, Fondo and Gesto are underlined tabs / picture
   tiles (no pills); the preview has no box behind it. The shared `VoicePicker` (TtsPanel) on phones = a row of round
   voice faces (tap = choose + hear), speed as tabs (Lenta · Normal · Rápida · Muy rápida), no licence text (computers keep it).
+
+### «Dibujar con el móvil» (handwriting font, Dec 2026)
+Desktop (Electron) only: the «Dibujar con el móvil» tab button in `HandFontEditor.tsx` opens a QR dialog (`PhoneQr`).
+`electron/handRemote.cjs` starts a plain HTTP server on the LAN (random port, random 128-bit token in the path) only
+while the dialog is open; it serves `electron/handRemotePage.html` (self-contained pad, same letter order `ALL_CELLS`,
+same 1.25 × 1 stroke format) and forwards each `POST /cell` to the renderer (`orion:hand-remote-cell`), where
+`applyRemoteCell` (`src/lib/handRemote.ts`) replaces version 1 of that letter. The phone posts after every stroke, so
+the desktop updates live. Phone and computer must share the Wi-Fi; no relay, nothing leaves the network. The web
+version shows the button with an explanation (needs the desktop app or the Android app); Android hides it. QR:
+`qrcode-generator` (MIT). Test: `tests/unit/handRemote.test.ts`. Not tried yet with a real phone.
