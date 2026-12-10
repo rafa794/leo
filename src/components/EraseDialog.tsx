@@ -878,7 +878,7 @@ function EraseEditor({
           )}
         </ZoomStage>
         {(busy === "erase" || busy === "select" || busy === "save") && (
-          <AiLoader context="photo" key={busy} progress={dl !== null ? dl * 0.7 : undefined} />
+          <AiLoader context="photo" key={busy} progress={dl ?? undefined} />
         )}
       </div>
 

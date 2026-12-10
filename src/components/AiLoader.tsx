@@ -7,7 +7,8 @@ const TIPS = loadingTips();
 /**
  * The "magic" loading cover for AI jobs (like phone editors): a glowing orb that morphs, a light sweeping over the
  * picture, twinkling sparkles and "Cargando… N %". No talk of downloads or models: one percentage for the whole job.
- * `progress` 0…1 when known; undefined = still working (the number creeps on towards 97 % and never goes back).
+ * `progress` 0…1 from the job's real source (download bytes, frames done, export…). Undefined = no real number yet:
+ * then no percentage is shown (never an invented one). The number only goes up, and eases quickly to the real value.
  */
 /** `label`: what is being done (default «Cargando…»); the percentage always shows */
 /** `note`: a short line under the percentage (shown together with the tips); `onHide`: «Seguir editando» (the job keeps going) */
@@ -32,17 +33,19 @@ export default function AiLoader({ progress, onCancel, label, note, onHide, cont
     return () => (clearInterval(a), clearInterval(b));
   }, []);
   const text = label ?? (n === 0 ? 'Cargando…' : steps[Math.min(n - 1, steps.length - 1)]);
-  const [shown, setShown] = useState(progress ?? 0);
+  // real progress only: never goes back, and no number at all until the job reports one
+  const [shown, setShown] = useState<number | undefined>(progress);
   const target = useRef(progress);
   target.current = progress;
   useEffect(() => {
     const id = setInterval(() => {
       setShown((s) => {
         const t = target.current;
-        if (t !== undefined) return Math.max(s, Math.min(0.99, t));
-        return Math.max(s, s + (0.97 - s) * 0.025);
+        if (t === undefined || !Number.isFinite(t)) return undefined; // this phase has no real number: hide it
+        const v = Math.min(1, Math.max(0, t));
+        return s === undefined ? v : Math.max(s, s + (v - s) * 0.5);
       });
-    }, 120);
+    }, 100);
     return () => clearInterval(id);
   }, []);
   // over the WHOLE screen (portal), everything behind blurred: tiles and panels never show on top of it
@@ -60,7 +63,7 @@ export default function AiLoader({ progress, onCancel, label, note, onHide, cont
         </i>
       ))}
       <div className="ai-text">
-        <span key={text} className="ai-step">{text}</span> <b translate="no">{Math.round(shown * 100)} %</b>
+        <span key={text} className="ai-step">{text}</span> {shown !== undefined && <b translate="no">{Math.floor(shown * 100)} %</b>}
       </div>
       {note && <p className="ai-note">{note}</p>}
       {!label && (

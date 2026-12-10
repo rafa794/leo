@@ -730,7 +730,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
             </button>
           </div>
         )}
-        {job && <AiLoader context="photo" key={job.model} progress={job.running || job.p >= 1 ? undefined : job.p * 0.6} />}
+        {job && <AiLoader context="photo" key={job.model} progress={job.running || job.p >= 1 ? undefined : job.p} />}
         {finding && !job && <AiLoader context="photo" key="tap" />}
         {!job && (status || busy) && <div className="erase-loading retouch-status">{busy ? 'Aplicando…' : status}</div>}
       </div>
