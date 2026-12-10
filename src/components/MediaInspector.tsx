@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { openPhotoTool } from '../lib/photoEdit';
 import { useCompact } from '../store/layout';
-import { BeatsPanel, CurvePanel, SilencePanel, VoiceEnhancePanel, TranscriptPanel, VoicePanel } from './VideoTools';
+import { BeatsPanel, CameraFollowPanel, CurvePanel, SilencePanel, VoiceEnhancePanel, TranscriptPanel, VoicePanel } from './VideoTools';
 import { useEditor, MIN_CLIP, MAIN_TRACK, defaultAdjust } from '../store/editor';
 import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
@@ -421,6 +421,11 @@ function VideoBasic({ clip, multi = false }: { clip: MediaClip; multi?: boolean 
         </Group>
       )}
       {clip.type === 'video' && <StabilizeGroup clip={clip} />}
+      {clip.type === 'video' && !multi && (
+        <Group title="Seguimiento de cámara">
+          <CameraFollowPanel key={clip.id} clip={clip} />
+        </Group>
+      )}
 
       <Group title="Mezcla" clip={clip} paths={['opacity']} onReset={() => store.updateClip(clip.id, { opacity: 1, blend: undefined, keyframes: stripKeys(clip, ['opacity']) })}>
         <Prop clip={clip} path="opacity" label="Opacidad" min={0} max={1} scale={100} unit="%" keys={false} />

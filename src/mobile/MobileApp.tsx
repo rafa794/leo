@@ -9,6 +9,7 @@ import {
   Brush, Check, ArrowLeft, Frame, FlipVertical2, Hand, ImagePlus, Paintbrush, RotateCcw, RotateCw, Smile, SplitSquareHorizontal, UserRound, ZoomIn, Scan, Star, Layout, PaintBucket, TriangleRight, MoveDiagonal, Combine, Proportions, Spline, AudioWaveform, FileText, Activity, ArrowLeftRight,
   BarChart3, Pipette, PenLine, Ruler, Scaling, SunMedium, Search, ArrowLeftToLine, ArrowRightToLine, Unlink,
   Link2,
+  Focus,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import Range from '../components/Range';
@@ -53,7 +54,7 @@ import { openCutout } from '../components/CutoutDialog';
 import { openLiquify } from '../components/LiquifyDialog';
 import { EnhancePanel, UpscaleBox, UpscaleCover } from '../components/PhotoTools';
 import { IntegrateCover, IntegratePanel } from '../components/photo/Integrate';
-import { BeatsPanel, CurvePanel, RecordPanel, VoiceEnhancePanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel } from '../components/VideoTools';
+import { BeatsPanel, CameraFollowPanel, CurvePanel, RecordPanel, VoiceEnhancePanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel } from '../components/VideoTools';
 import { REFRAME_FORMATS, swapWithMain } from '../lib/videoTools';
 import MotionPanel from '../components/MotionPanel';
 import { FramesPanel, TexturesPanel } from '../components/photo/Looks';
@@ -82,7 +83,7 @@ type Sheet =
   | { kind: 'search'; title: string }
   | { kind: 'design'; title: string }
   | { kind: 'avatar'; title: string }
-  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve' | 'motion'; title: string };
+  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve' | 'motion' | 'follow'; title: string };
 
 type Tool = { id: string; label: string; icon: ReactNode; run: () => void; disabled?: boolean; /** a thin line before it: a new group */ sep?: boolean };
 
@@ -474,6 +475,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           ...(visual ? [{ id: 'basic', label: 'Transformar', icon: <Move size={22} />, run: clipTool('video', 'Transformar', 'basic') }] : []),
           ...(media?.type !== 'image' ? [{ id: 'speed', label: 'Velocidad', icon: <Gauge size={22} />, run: clipTool('speed', 'Velocidad') }] : []),
           ...(media?.type === 'video' || media?.speedCurve ? [{ id: 'curve', label: 'Curva', icon: <Spline size={22} />, run: () => setSheet({ kind: 'vt', tool: 'curve', title: 'Curva de velocidad' }) }] : []),
+          ...(media?.type === 'video' ? [{ id: 'follow', label: 'Seguir cámara', icon: <Focus size={22} />, run: () => setSheet({ kind: 'vt', tool: 'follow', title: 'Seguimiento de cámara' }) }] : []),
           ...(hasAudio || media?.type === 'audio' ? [{ id: 'vol', label: 'Volumen', icon: <Volume2 size={22} />, run: clipTool('audio', 'Audio') }] : []),
           ...(hasAudio || media?.type === 'audio'
             ? [
@@ -520,7 +522,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           ...editTools,
         ];
   // "Eliminar" two places after "Dividir" (easy to reach), not at the end of the bar
-  const NOT_IN_PHOTOS = new Set(['swap', 'curve', 'voice', 'enhance', 'silence', 'transcript', 'beats', 'split', 'speed', 'anim', 'track', 'text-anim', 'text-track', 'text-tts', 'freeze', 'reverse', 'extract', 'vol', 'cut', 'copy', 'paste']);
+  const NOT_IN_PHOTOS = new Set(['swap', 'follow', 'curve', 'voice', 'enhance', 'silence', 'transcript', 'beats', 'split', 'speed', 'anim', 'track', 'text-anim', 'text-track', 'text-tts', 'freeze', 'reverse', 'extract', 'vol', 'cut', 'copy', 'paste']);
   const isBase = sel?.trackId === MAIN_TRACK;
   const clipTools = (() => {
     const list = photo ? clipTools0.filter((t) => !NOT_IN_PHOTOS.has(t.id) && !(isBase && (t.id === 'del' || t.id === 'dup'))) : clipTools0;
@@ -770,6 +772,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
                 : sheet.tool === 'motion' ? <MotionPanel clip={media} />
                 : sheet.tool === 'voice' ? <VoicePanel clip={media} />
                 : sheet.tool === 'enhance' ? <VoiceEnhancePanel clip={media} />
+                : sheet.tool === 'follow' ? <CameraFollowPanel key={media.id} clip={media} />
                 : <CurvePanel clip={media} />
               ) : (
                 <p className="hint">Selecciona un clip.</p>
