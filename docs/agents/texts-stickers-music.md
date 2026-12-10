@@ -140,10 +140,14 @@ A 2D character drawn by Leo that moves its lips to a voice. No generative AI, no
 - **Voice** (create mode): «Escribir» = `voiceOver()` (Piper, it now returns the new clip id) then the avatar;
   «Grabar» = the normal `RecordPanel`, and when `useRecorder.saved` changes the new recording (selected clip) gets an
   avatar; «Del proyecto» = any audio / video clip with sound on the timeline (`voiceClips()`).
-- **Lip-sync** (`lib/lipSync.ts`, pure, `tests/unit/lipSync.test.ts`): 50 frames/s, 512-point FFT at ~16 kHz; loudness
-  relative to the clip's 95th percentile → openness (fast attack, slow release), bands 150–900 / 900–2500 / 3500–7800 Hz
-  → viseme (Rest, A, E, O, U, S), majority-of-5 + 60 ms minimum hold. One byte per frame (viseme << 5 | open 0–31),
-  base64 in `MediaItem.avatar.mouth`, retimed for the clip's speed. `mouthAt()` blends the two nearest frames.
+- **Lip-sync** (`lib/lipSync.ts`, pure, `tests/unit/lipSync.test.ts`): 50 frames/s, 512-point FFT at ~16 kHz.
+  The mouth opens once per **syllable** (peaks of smoothed loudness ≥ 90 ms apart with a dip between) and closes
+  between them (a sin² bump from trough to trough, lips moving ~40 ms early); the first version followed raw loudness
+  and looked arbitrary (Rafa, 10 Dec 2026). Shape per syllable: from the **text** when the voice was typed
+  (`textSyllables`: the vowel → A / E / O / U, m b p v = lips shut at its start, f s z ch… = teeth; syllables are
+  spread over the detected peaks in order), else from bands 150–900 / 900–2500 / 3500–7800 Hz (Rest, A, E, O, U, S).
+  One byte per frame (viseme << 5 | open 0–31), base64 in `MediaItem.avatar.mouth` (+ `avatar.text`), retimed for the
+  clip's speed. `mouthAt()` blends the two nearest frames. Mic / project clips have no text: Whisper could give it later.
 - **Drawing** (`lib/avatars.ts`): 12 own characters (6 people with varied skin / hair, gato, perro, zorro, panda,
   robot, monstruo) in a 512 space, rendered at `AV_SIZE` 640. bg / body / head / front layers are cached per look; each
   frame only moves the head (sines of the clip time, a nod while talking) and draws eyes, brows and mouth. Blinks are at

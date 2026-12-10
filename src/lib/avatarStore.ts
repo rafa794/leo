@@ -3,7 +3,7 @@ import { isMediaClip, type MediaClip, type MediaItem } from '../types';
 import { AV_SIZE, drawAvatar, type AvatarSpec } from './avatars';
 import { beginTask, endTask, updateTask } from './busy';
 import { canvasBlob, newCanvas } from './canvas';
-import { analyzeLipSync, encodeMouth, retime } from './lipSync';
+import { analyzeLipSync, encodeMouth, LIP_FPS, retime } from './lipSync';
 import { decodeAudioRange, importFile } from './media';
 
 /**
@@ -12,7 +12,7 @@ import { decodeAudioRange, importFile } from './media';
  * linked («Vincular») to the clip its voice comes from, so they move, cut and get deleted together.
  */
 
-const strip = (s: AvatarSpec): AvatarSpec => ({ ...s, mouth: undefined, audioClipId: undefined });
+const strip = (s: AvatarSpec): AvatarSpec => ({ ...s, mouth: undefined, audioClipId: undefined, text: undefined });
 const LAST = 'orion.avatarLast';
 export function lastAvatarLook(): AvatarSpec {
   try {
@@ -42,7 +42,7 @@ async function avatarMedia(spec: AvatarSpec, duration: number, name: string): Pr
 }
 
 /** The voice of a clip on the timeline → mouth track for the clip's own seconds. */
-async function mouthOf(clip: MediaClip, onProgress?: (p: number) => void) {
+async function mouthOf(clip: MediaClip, onProgress?: (p: number) => void, text?: string) {
   const m = useEditor.getState().media.find((x) => x.id === clip.mediaId);
   if (!m?.file || !m.hasAudio) throw new Error('Ese clip no tiene sonido');
   const speed = clip.speed || 1;
@@ -54,20 +54,20 @@ async function mouthOf(clip: MediaClip, onProgress?: (p: number) => void) {
     const d = buf.getChannelData(c);
     for (let i = 0; i < d.length; i++) pcm[i] += d[i] / buf.numberOfChannels;
   }
-  return encodeMouth(retime(analyzeLipSync(pcm, buf.sampleRate), speed));
+  return encodeMouth(retime(analyzeLipSync(pcm, buf.sampleRate, LIP_FPS, text), speed));
 }
 
 const audioClip = (id: string) => useEditor.getState().clips.find((c): c is MediaClip => c.id === id && isMediaClip(c));
 
 /** Puts an avatar that speaks with the voice of `audioClipId`, at the same moment, linked to it. */
-export async function createAvatar(audioClipId: string, look: AvatarSpec) {
+export async function createAvatar(audioClipId: string, look: AvatarSpec, text?: string) {
   const clip = audioClip(audioClipId);
   if (!clip) return useEditor.getState().setStatus('Elige primero el audio');
   const task = `avatar-${audioClipId}`;
   beginTask(task, 'Preparando el avatar', undefined);
   try {
-    const mouth = await mouthOf(clip, (p) => updateTask(task, { progress: p * 0.9 }));
-    const spec: AvatarSpec = { ...strip(look), mouth, audioClipId };
+    const mouth = await mouthOf(clip, (p) => updateTask(task, { progress: p * 0.9 }), text);
+    const spec: AvatarSpec = { ...strip(look), mouth, audioClipId, text };
     remember(spec);
     const media = await avatarMedia(spec, clip.duration, 'Avatar');
     const st = useEditor.getState();
@@ -115,8 +115,9 @@ export async function resyncAvatar(clipId: string, audioClipId: string) {
   const task = `avatar-${clipId}`;
   beginTask(task, 'Escuchando la voz', undefined);
   try {
-    const mouth = await mouthOf(audio, (p) => updateTask(task, { progress: p }));
-    const media = await avatarMedia({ ...old.avatar, mouth, audioClipId }, audio.duration, old.name.replace(/\.png$/i, ''));
+    const text = audioClipId === old.avatar.audioClipId ? old.avatar.text : undefined; // the words only belong to that voice
+    const mouth = await mouthOf(audio, (p) => updateTask(task, { progress: p }), text);
+    const media = await avatarMedia({ ...old.avatar, mouth, audioClipId, text }, audio.duration, old.name.replace(/\.png$/i, ''));
     const s = useEditor.getState();
     s.checkpoint();
     s.addMedia(media);

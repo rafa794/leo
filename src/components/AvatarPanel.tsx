@@ -125,7 +125,7 @@ export default function AvatarPanel({ clip }: { clip?: MediaClip }) {
     try {
       if (source === 'text') {
         const id = await voiceOver(text, choice.voice, choice.speed);
-        if (id) await createAvatar(id, own);
+        if (id) await createAvatar(id, own, text);
       } else if (source === 'clip' && pick) await createAvatar(pick, own);
     } finally {
       setWorking(false);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeLipSync, decodeMouth, encodeMouth, mouthAt, retime, Viseme, LIP_FPS } from '../../src/lib/lipSync';
+import { analyzeLipSync, textSyllables, decodeMouth, encodeMouth, mouthAt, retime, Viseme, LIP_FPS } from '../../src/lib/lipSync';
 
 const SR = 48000;
 const tone = (secs: number, parts: [number, number][]) => {
@@ -33,29 +33,45 @@ const most = (part: Uint8Array) => {
 };
 
 describe('lip-sync analysis', () => {
-  it('keeps the mouth closed in silence and opens it with sound', () => {
-    const t = analyzeLipSync(cat(new Float32Array(SR / 2), tone(0.5, [[220, 0.3], [700, 0.3], [1200, 0.2]]), new Float32Array(SR / 2)), SR);
-    expect(t.length).toBeCloseTo(1.5 * LIP_FPS, -1);
+  // "speech": bursts at 4 syllables per second
+  const syllables = (secs: number, parts: [number, number][]) => {
+    const a = tone(secs, parts);
+    for (let i = 0; i < a.length; i++) a[i] *= Math.sin((Math.PI * 4 * i) / SR) ** 2; // |sin| twice a period = 4 bumps a second
+    return a;
+  };
+  const openOnly = (t: Uint8Array) => Uint8Array.from([...t].filter((b) => (b & 31) > 8));
+
+  it('closed in silence; opens on every syllable and closes between them', () => {
+    const t = analyzeLipSync(cat(new Float32Array(SR / 2), syllables(1, [[220, 0.3], [700, 0.3], [1200, 0.2]]), new Float32Array(SR / 2)), SR);
     expect(middle(t, 0, 0.5).every((b) => b === 0)).toBe(true);
-    const talk = middle(t, 0.5, 1);
-    expect(talk.every((b) => (b & 31) > 10)).toBe(true);
-    expect(middle(t, 1.1, 1.5).every((b) => b === 0)).toBe(true);
+    expect(middle(t, 1.6, 2).every((b) => b === 0)).toBe(true);
+    // count open → closed cycles: 4 syllables
+    let opens = 0;
+    for (let f = 1; f < t.length; f++) if ((t[f] & 31) > 8 && (t[f - 1] & 31) <= 8) opens++;
+    expect(opens).toBe(4);
   });
 
   it('louder = more open', () => {
-    const t = analyzeLipSync(cat(tone(0.5, [[300, 0.02], [900, 0.02]]), tone(0.5, [[300, 0.4], [900, 0.4]])), SR);
-    const avg = (p: Uint8Array) => p.reduce((s, b) => s + (b & 31), 0) / p.length;
-    expect(avg(middle(t, 0.5, 1))).toBeGreaterThan(avg(middle(t, 0, 0.5)));
+    const t = analyzeLipSync(cat(syllables(1, [[300, 0.03], [900, 0.03]]), syllables(1, [[300, 0.4], [900, 0.4]])), SR);
+    const peak = (p: Uint8Array) => Math.max(...[...p].map((b) => b & 31));
+    expect(peak(middle(t, 1, 2))).toBeGreaterThan(peak(middle(t, 0, 1)));
   });
 
   it('tells round, spread and hissing sounds apart', () => {
-    const t = analyzeLipSync(
-      cat(tone(0.6, [[250, 0.5], [500, 0.3]]), new Float32Array(SR / 5), tone(0.6, [[300, 0.1], [2000, 0.5]]), new Float32Array(SR / 5), noise(0.6, 0.6)),
-      SR,
-    );
-    expect([Viseme.O, Viseme.U]).toContain(most(middle(t, 0, 0.6)));
-    expect(most(middle(t, 0.8, 1.4))).toBe(Viseme.E);
-    expect(most(middle(t, 1.6, 2.2))).toBe(Viseme.S);
+    const t = analyzeLipSync(cat(syllables(1, [[250, 0.5], [500, 0.3]]), syllables(1, [[300, 0.1], [2000, 0.5]]), noise(1, 0.6).map((x, i) => x * Math.sin((Math.PI * 4 * i) / SR) ** 2)), SR);
+    expect([Viseme.O, Viseme.U]).toContain(most(openOnly(middle(t, 0, 1))));
+    expect(most(openOnly(middle(t, 1, 2)))).toBe(Viseme.E);
+    expect(most(openOnly(middle(t, 2, 3)))).toBe(Viseme.S);
+  });
+
+  it('with the text, each syllable gets its vowel and m / b / p close the lips', () => {
+    expect(textSyllables('Mamá, hola').map((x) => x.v)).toEqual([Viseme.A, Viseme.A, Viseme.O, Viseme.A]);
+    expect(textSyllables('Mamá')[0].closed).toBe(true);
+    const t = analyzeLipSync(syllables(1, [[250, 0.4], [800, 0.3]]), SR, LIP_FPS, 'lo que tú')
+    const shapes = [...openOnly(t)].map((b) => b >> 5);
+    expect(shapes).toContain(Viseme.O);
+    expect(shapes).toContain(Viseme.E);
+    expect(shapes).toContain(Viseme.U);
   });
 
   it('round-trips, retimes and blends', () => {

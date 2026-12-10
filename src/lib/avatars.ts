@@ -23,6 +23,8 @@ export interface AvatarSpec {
   mouth?: string;
   /** the audio / video clip the voice came from */
   audioClipId?: string;
+  /** what the voice says, when it was typed: gives each syllable its real mouth shape */
+  text?: string;
 }
 
 type Ctx = CanvasRenderingContext2D;

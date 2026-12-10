@@ -109,50 +109,95 @@ const pct = (a: Float32Array, p: number) => {
   return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : -100;
 };
 
-/** One byte per frame: viseme << 5 | openness 0…31. */
-export function analyzeLipSync(pcm: Float32Array, sampleRate: number, fps = LIP_FPS): Uint8Array {
+/** Spanish-ish text → one mouth shape per syllable (its vowel), and whether it starts with closed lips (m, b, p). */
+export function textSyllables(text: string): { v: Viseme; closed: boolean; teeth: boolean }[] {
+  const t = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const out: { v: Viseme; closed: boolean; teeth: boolean }[] = [];
+  const re = /([^aeiouy\s\d.,;:!?¡¿"'()-]*)([aeiouy]+)/g;
+  for (const m of t.matchAll(re)) {
+    const cons = m[1];
+    const vow = m[2];
+    // diphthongs: the open vowel wins (ai → a, ue → e)
+    const main = /a/.test(vow) ? 'a' : /o/.test(vow) ? 'o' : /e/.test(vow) ? 'e' : /u/.test(vow) && vow.length === 1 ? 'u' : 'i';
+    const v = main === 'a' ? Viseme.A : main === 'o' ? Viseme.O : main === 'u' ? Viseme.U : Viseme.E;
+    out.push({ v, closed: /[mbpv]$/.test(cons), teeth: /(f|s|z|ch|c|x|j|g)$/.test(cons) });
+  }
+  return out;
+}
+
+/**
+ * One byte per frame: viseme << 5 | openness 0…31. The mouth opens on each SYLLABLE (a peak of loudness) and closes
+ * between syllables, like real speech, instead of following the raw loudness (which left it half open and jittery).
+ * The shape of each syllable comes from `text` when we know what is said (typed voices), else from the spectrum.
+ */
+export function analyzeLipSync(pcm: Float32Array, sampleRate: number, fps = LIP_FPS, text?: string): Uint8Array {
   const { db, lo, mid, hi } = features(pcm, sampleRate, fps);
   const n = db.length;
   const top = pct(db, 0.95);
-  const floor = Math.max(top - 34, -60); // quieter than this = silence (also absolute: under -60 dBFS)
-  const vis = new Uint8Array(n);
+  const floor = Math.max(top - 34, -60);
+  // loudness 0…1, lightly smoothed (3 frames)
+  const e = new Float32Array(n);
+  for (let f = 0; f < n; f++) e[f] = Math.min(1, Math.max(0, (db[f] - floor) / 30));
+  const s = new Float32Array(n);
+  for (let f = 0; f < n; f++) s[f] = ((e[f - 1] ?? e[f]) + 2 * e[f] + (e[f + 1] ?? e[f])) / 4;
+  // syllable nuclei: local maxima, at least 90 ms apart, with a dip between them
+  const minGap = Math.round(0.09 * fps);
+  const peaks: number[] = [];
+  for (let f = 1; f < n - 1; f++) {
+    if (s[f] < 0.18 || s[f] < s[f - 1] || s[f] < s[f + 1]) continue;
+    const last = peaks[peaks.length - 1];
+    if (last !== undefined && f - last < minGap) {
+      if (s[f] > s[last]) peaks[peaks.length - 1] = f;
+      continue;
+    }
+    if (last !== undefined) {
+      let dip = 1;
+      for (let j = last; j <= f; j++) dip = Math.min(dip, s[j]);
+      if (dip > Math.min(s[last], s[f]) * 0.85) {
+        if (s[f] > s[last]) peaks[peaks.length - 1] = f;
+        continue;
+      }
+    }
+    peaks.push(f);
+  }
+  // each syllable: a smooth open–close bump between the troughs around it
   const open = new Float32Array(n);
-  for (let f = 0; f < n; f++) {
-    if (db[f] < floor) continue;
-    open[f] = Math.min(1, Math.max(0, (db[f] - floor) / 26));
+  const shape = new Uint8Array(n);
+  const syl = text ? textSyllables(text) : [];
+  const shapeAt = (f: number): Viseme => {
     const total = lo[f] + mid[f] + hi[f] + 1e-12;
-    const hiShare = hi[f] / total;
     const m2l = mid[f] / (lo[f] + 1e-12);
-    if (hiShare > 0.42) vis[f] = Viseme.S;
-    else if (m2l < 0.22) vis[f] = open[f] < 0.45 ? Viseme.U : Viseme.O;
-    else if (m2l > 0.85) vis[f] = Viseme.E;
-    else vis[f] = Viseme.A;
-  }
-  // openness: fast attack, slower release (lips don't snap shut)
-  let o = 0;
-  for (let f = 0; f < n; f++) {
-    o = open[f] > o ? o + (open[f] - o) * 0.7 : o + (open[f] - o) * 0.4;
-    open[f] = o < 0.04 ? 0 : o;
-  }
-  // shapes: majority of 5 frames, then each shape held at least 3 frames (60 ms) so the mouth doesn't flicker
-  const sm = new Uint8Array(n);
-  const cnt = new Uint8Array(6);
-  for (let f = 0; f < n; f++) {
-    cnt.fill(0);
-    for (let j = Math.max(0, f - 2); j <= Math.min(n - 1, f + 2); j++) cnt[vis[j]]++;
-    let best = vis[f];
-    for (let v = 0; v < 6; v++) if (cnt[v] > cnt[best]) best = v;
-    sm[f] = best;
-  }
-  for (let f = 1; f < n; f++) {
-    let run = 1;
-    while (f - run >= 0 && sm[f - run] === sm[f - 1]) run++;
-    if (sm[f] !== sm[f - 1] && run - 1 < 3 && f >= 3) sm[f] = sm[f - 1];
+    if (hi[f] / total > 0.42) return Viseme.S;
+    if (m2l < 0.22) return s[f] < 0.45 ? Viseme.U : Viseme.O;
+    return m2l > 0.85 ? Viseme.E : Viseme.A;
+  };
+  for (let k = 0; k < peaks.length; k++) {
+    const p = peaks[k];
+    let a = p;
+    while (a > 0 && s[a - 1] > 0.04 && s[a - 1] <= s[a] && (k === 0 || a - 1 > peaks[k - 1])) a--;
+    let b = p;
+    while (b < n - 1 && s[b + 1] > 0.04 && s[b + 1] <= s[b] && (k === peaks.length - 1 || b + 1 < peaks[k + 1])) b++;
+    a = Math.max(a - 2, p - Math.round(0.2 * fps)); // lips start moving ~40 ms before the sound
+    b = Math.min(b, p + Math.round(0.22 * fps));
+    // which syllable of the text this is (peaks and syllables rarely count the same: spread them evenly)
+    const sy = syl.length ? syl[Math.min(syl.length - 1, Math.floor((k * syl.length) / peaks.length))] : null;
+    const v = sy ? sy.v : shapeAt(p);
+    const amp = 0.45 + 0.55 * s[p];
+    for (let f = a; f <= b; f++) {
+      const x = f < p ? (f - a + 1) / (p - a + 1) : 1 - (f - p) / (b - p + 1);
+      const val = amp * Math.sin((Math.PI / 2) * Math.max(0, x)) ** 2; // sharper: lips really close between syllables
+      if (val > open[f]) {
+        open[f] = val;
+        // the consonant that opens the syllable: lips shut (m b p) or teeth (f s) for its first frames
+        shape[f] = sy && f < p && f - a < 2 ? (sy.closed ? Viseme.Rest : sy.teeth ? Viseme.S : v) : v;
+        if (sy?.closed && f < p && f - a < 2) open[f] = 0;
+      }
+    }
   }
   const out = new Uint8Array(n);
   for (let f = 0; f < n; f++) {
-    const v = open[f] === 0 ? Viseme.Rest : sm[f] || Viseme.A;
-    out[f] = (v << 5) | Math.round(open[f] * 31);
+    const o = open[f] < 0.06 ? 0 : open[f];
+    out[f] = ((o === 0 ? Viseme.Rest : shape[f] || Viseme.A) << 5) | Math.round(o * 31);
   }
   return out;
 }
