@@ -21,6 +21,8 @@ import {
   type EraseQuality,
 } from "../lib/objectRemoval";
 import { useToolMemory } from '../lib/toolMemory';
+import { isNative } from '../lib/platform';
+import { PHONE_MAX_SECONDS, videoEraseAllowed } from '../lib/videoErase';
 
 /** What the dialog does: AI erase, or (photos) clone stamp / mosaic / blur painted by hand. */
 type EraseMode = "erase" | "clone" | "mosaic" | "blur";
@@ -113,7 +115,7 @@ function EraseEditor({
   const [ring, setRing] = useState<{ x: number; y: number } | null>(null);
   const [amount, setAmount] = useState(50); // mosaic cell / blur strength
   const [quality, setQuality] = useState<EraseQuality>(
-    isVideo ? "fast" : "high",
+    "high",
   );
   const [dl, setDl] = useState<number | null>(null); // model download 0…1
   const [ready, setReady] = useState(false);
@@ -798,6 +800,7 @@ function EraseEditor({
 
   if (!clip || !media) return null;
   const frames = isVideo ? Math.round(clip.duration * clip.speed * 30) : 1;
+  const videoOk = !isVideo || videoEraseAllowed(clip.duration * clip.speed, isNative);
   const hint =
     phase !== "work"
       ? null
@@ -896,7 +899,7 @@ function EraseEditor({
               <button
                 className="cta"
                 data-testid={isVideo ? "erase-apply" : "erase-go"}
-                disabled={!ready || !painted || !!busy || !!job}
+                disabled={!ready || !painted || !!busy || !!job || !videoOk}
                 onClick={() => void eliminate()}
               >
                 Eliminar
@@ -957,7 +960,13 @@ function EraseEditor({
             </button>
           )}
           {isVideo && !job && (
-            <p className="hint">{`Se borra la misma zona en los ${frames} fotogramas del clip, en segundo plano. Va mejor con la cámara quieta.`}</p>
+            <p className="hint" data-testid="erase-video-hint">
+              {!videoOk
+                ? `En el móvil, Borrar en vídeo solo funciona con clips de hasta ${PHONE_MAX_SECONDS} s (cada fotograma tarda varios segundos). Corta el clip y vuelve a intentarlo.`
+                : isNative
+                  ? `Se borra la misma zona en los ${frames} fotogramas, en segundo plano. En el móvil es lento (puede tardar minutos) y va mejor con objetos pequeños y quietos y la cámara quieta.`
+                  : `Se borra la misma zona en los ${frames} fotogramas del clip, en segundo plano. Va mejor con objetos pequeños y quietos (logos, marcas de agua) y la cámara quieta.`}
+            </p>
           )}
           {job && (
             <>

@@ -3,8 +3,17 @@
 Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integrar…), layout on computers and phones. Makeup lives in makeup.md. Read AGENTS.md first.
 
 - **Borrar objetos / «Borrar con IA»**: photos default to **LaMa** ("Alta", Apache-2.0, ~200 MB download, 512×512 fixed,
-  a few seconds on a laptop CPU) — it rebuilds the surroundings convincingly; MI-GAN is "Rápida" and the only option
-  for videos. The painted mask is grown (`dilateMask`/`growBy`) and the result blended back with a soft edge
+  a few seconds on a laptop CPU) — it rebuilds the surroundings convincingly; MI-GAN is "Rápida".
+- **Borrar en vídeo** (Dec 2026, CapCut's "AI remove", limited): `eraseInVideo` paints the same mask on every frame
+  with **LaMa** (was MI-GAN), as a background job (`busy` card + AiLoader, Cancelar) that writes a new generated clip.
+  Frames whose surroundings barely changed since the last frame the model filled (`regionChange` <
+  `REUSE_THRESHOLD` in `lib/videoErase.ts`, compared to that filled frame, so slow drift still triggers a new run)
+  get the previous fill pasted over the grown area: a logo on a steady shot costs a handful of LaMa runs instead of
+  one per frame. Meant for small, mostly static things (logos, watermarks); a moving object would need tracking (not
+  done). **Phones** (`isNative`): only clips ≤ `PHONE_MAX_SECONDS` (8 s) of footage, with a warning in the dialog;
+  longer clips disable «Eliminar». Reason: LaMa is a few seconds per frame on a laptop CPU and several times that
+  on a phone; worst case (every frame changes) 8 s × 30 fps = 240 runs. Per-frame time on the S22 was **not**
+  measured yet — measure and adjust the limit (or hide it) if it's too slow. The painted mask is grown (`dilateMask`/`growBy`) and the result blended back with a soft edge
   (`softMask`): strokes never cover an object's edge / shadow, and a hard seam looked like a smudge. "Selección
   inteligente" = tap an object (MediaPipe Interactive Segmenter "MagicTouch", legacy API). The same dialog
   (`EraseDialog`, modes) also does Clonar / Mosaico / Desenfoque by hand on photos (baked into a new picture).
