@@ -10,7 +10,7 @@ Pending list, nothing fixed yet. Mark items ✅ here as they get done.
    Subtítulos** (phone bottom bar), not hidden in another one.
 3. **Gift bows** (`components/GiftBow.tsx`, `GIFTS`): add a bow (pink or white) to **Avatar**, **Silencios**,
    **Seguir cámara** and **Movimiento IA**.
-4. **Iluminación panel**
+4. ✅ **Iluminación panel** (picture buttons drawn by code in `lib/relightThumbs.ts`; one-line help; the panel no longer draws its own loader — the busy card is the only one)
    - The presets are plain fields that say nothing → small **picture buttons** showing how each light looks
      (made by us or free pictures).
    - The help text («Elige una luz…, busca la cara del clip una vez en tu dispositivo») needs a better layout.

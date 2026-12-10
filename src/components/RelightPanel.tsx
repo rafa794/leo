@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Lightbulb } from 'lucide-react';
-import AiLoader from './AiLoader';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import type { MediaClip, Relight } from '../types';
-import { RELIGHT_DEFAULT, RELIGHT_PRESETS, analyzeRelight, cancelRelight, onRelightJobs, relightCovers, relightJob } from '../lib/relight';
+import { RELIGHT_DEFAULT, RELIGHT_PRESETS, analyzeRelight, onRelightJobs, relightCovers, relightJob } from '../lib/relight';
+import { relightThumb } from '../lib/relightThumbs';
 
 /** «Iluminación» of a video clip (lib/relight.ts): desktop inspector group and phone «Luz» panel. */
 export default function RelightPanel({ clip }: { clip: MediaClip }) {
@@ -21,31 +21,27 @@ export default function RelightPanel({ clip }: { clip: MediaClip }) {
 
   return (
     <div className="relight">
-      <div className="chips mb10">
+      <div className="look-grid">
         {RELIGHT_PRESETS.map((p) => (
-          <button key={p.id} title={p.hint} className={`chip ${r?.on && r.preset === p.id ? 'active' : ''}`} onClick={() => pick(p.id, p.angle)}>
+          <button key={p.id} title={p.hint} className={`look ${r?.on && r.preset === p.id ? 'active' : ''}`} onClick={() => pick(p.id, p.angle)}>
+            <span className="look-img">
+              <img src={relightThumb(p.id, p.angle)} alt="" draggable={false} />
+            </span>
             {p.label}
           </button>
         ))}
         {r && (
-          <button className={`chip ${!r.on ? 'active' : ''}`} title="Sin luz (se guardan las caras encontradas)" onClick={() => set({ on: false })}>
+          <button className={`look ${!r.on ? 'active' : ''}`} title="Sin luz (se guardan las caras encontradas)" onClick={() => set({ on: false })}>
+            <span className="look-img">
+              <img src={relightThumb('none')} alt="" draggable={false} />
+            </span>
             Ninguna
           </button>
         )}
       </div>
       {job && !job.error ? (
         <>
-          <div className="prop-head">
-            <span>Buscando caras en el clip…</span>
-            <b>{Math.round(job.progress * 100)}%</b>
-          </div>
-          <AiLoader progress={job.progress} />
-          <div className="btn-row">
-            <button className="btn small" onClick={() => cancelRelight(clip.id)}>
-              Cancelar
-            </button>
-            <span className="hint">Solo se hace una vez por clip. Puedes seguir editando mientras tanto.</span>
-          </div>
+          <p className="hint mb0">Buscando caras… solo una vez por clip.</p>
         </>
       ) : !r?.data ? (
         <>
@@ -55,7 +51,7 @@ export default function RelightPanel({ clip }: { clip: MediaClip }) {
               <Lightbulb size={14} /> Reintentar
             </button>
           )}
-          <p className="hint mb0">Elige una luz: Leo busca las caras del clip una vez (en tu dispositivo) y las ilumina en cada fotograma.</p>
+          <p className="hint mb0" title="Leo busca las caras del clip una vez, en tu dispositivo, y las ilumina en cada fotograma">Elige una luz para las caras.</p>
         </>
       ) : (
         <>
