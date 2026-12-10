@@ -354,5 +354,5 @@ swipes 2.5 s after «Añadir»; the CPU profile (`Profiler.start`) showed the cu
   high-bitrate) gets a 720p (phone 540p) background copy that the player and scrubber decode instead of the original.
   Decoding 5312×4648 HEVC/H.264 frame by frame was the cause of the stutter. Export always uses the originals.
   Projects that switched proxies off (`false`) keep them off; old projects (`undefined`) now get them.
-- Electron sets `--max-old-space-size` to half the system RAM (4–16 GB) in `electron/main.cjs`.
+- Electron sets `--max-old-space-size` to 3/4 of the system RAM (min 4 GB, no upper cap; 32 GB Mac → 24 GB). Video frames, GPU textures and WebCodecs buffers live outside this heap and were never capped by it in `electron/main.cjs`.
   Android already has `android:largeHeap="true"`. Not measured on a real 5K file yet.
