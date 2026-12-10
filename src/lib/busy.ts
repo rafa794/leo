@@ -49,8 +49,8 @@ export function whenIdle(): Promise<void> {
 }
 
 /** Replaces all tasks of one kind (each module mirrors its own job list here whenever it changes). */
-export function syncTasks(kind: string, label: string, items: { id: string; progress: number; cancel?: () => void }[]) {
+export function syncTasks(kind: string, label: string, items: { id: string; progress: number; cancel?: () => void }[], cover = false) {
   useBusy.setState((s) => ({
-    tasks: [...s.tasks.filter((t) => !t.id.startsWith(`${kind}:`)), ...items.map((i) => ({ id: `${kind}:${i.id}`, label, progress: i.progress, cancel: i.cancel }))],
+    tasks: [...s.tasks.filter((t) => !t.id.startsWith(`${kind}:`)), ...items.map((i) => ({ id: `${kind}:${i.id}`, label, progress: i.progress, cancel: i.cancel, cover }))],
   }));
 }

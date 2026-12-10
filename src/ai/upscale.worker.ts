@@ -9,14 +9,15 @@
  * Model: input `input` float32 [1, 3, H, W] RGB 0..1 (any H / W), output `output` float32 [1, 3, 4H, 4W] (clamped).
  */
 import * as ort from 'onnxruntime-web/wasm';
+import { createSession, type OrtSession } from './ortSession';
 import { fetchModel } from '../lib/modelCache';
 
-let session: Promise<ort.InferenceSession> | null = null;
+let session: Promise<OrtSession> | null = null;
 function load(url: string, id: number) {
   session ??= (async () => {
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
     const model = await fetchModel(url, (loaded, total) => self.postMessage({ id, loaded, total }));
-    return ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    return createSession(model, {}, 'mejorar calidad');
   })().catch((e) => {
     session = null;
     throw e;
@@ -41,7 +42,7 @@ self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
       x[n + i] = rgba[i * 4 + 1] / 255;
       x[2 * n + i] = rgba[i * 4 + 2] / 255;
     }
-    const out = await s.run({ input: new ort.Tensor('float32', x, [1, 3, h, w]) });
+    const out = await s.run({ input: new s.Tensor('float32', x, [1, 3, h, w]) });
     const y = out.output.data as Float32Array;
     const N = n * 16;
     const px = new Uint8ClampedArray(N * 4);

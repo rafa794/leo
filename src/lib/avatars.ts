@@ -507,7 +507,9 @@ const mix = (a: MouthShape, b: MouthShape, k: number): MouthShape => ({
 });
 
 function mouth(c: Ctx, ch: Char, p: Colors, expr: AvatarExpr, m: MouthFrame) {
-  const sh = mix(SHAPES[m.a](m.open), SHAPES[m.b](m.open), m.k);
+  // a frame without lip-sync data yet (preview before the voice is analysed, out of range…) = mouth at rest
+  const shape = (v: number) => (SHAPES[v] ?? SHAPES[Viseme.Rest])(Number.isFinite(m.open) ? m.open : 0);
+  const sh = mix(shape(m.a), shape(m.b), Number.isFinite(m.k) ? m.k : 0);
   if (expr === 'surprised' && sh.h < 0.2) Object.assign(sh, { w: 0.5, h: 0.35, round: 1, teeth: 0 });
   const smile = expr === 'happy' ? 1 : expr === 'sad' || expr === 'angry' ? -0.8 : expr === 'wink' ? 0.7 : 0.3;
   const x = HX;

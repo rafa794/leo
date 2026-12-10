@@ -5,6 +5,7 @@
  * Apache-2.0). The text half (~125 MB, q8) is downloaded once from Hugging Face (pinned revision) and cached.
  */
 import { AutoTokenizer, ClapTextModelWithProjection, env } from '@huggingface/transformers';
+import { hasGpu } from './gpu';
 
 env.allowLocalModels = false;
 const MODEL = 'Xenova/larger_clap_music_and_speech';
@@ -20,14 +21,23 @@ self.onmessage = async (e: MessageEvent<{ id: number; text: string }>) => {
   try {
     ready ??= Promise.all([
       AutoTokenizer.from_pretrained(MODEL, { revision: REV }),
-      ClapTextModelWithProjection.from_pretrained(MODEL, {
-        revision: REV,
-        dtype: 'q8',
-        device: 'wasm',
-        progress_callback: (p: { status: string; file?: string; progress?: number }) => {
-          if (p.status === 'progress' && p.file?.endsWith('.onnx')) self.postMessage({ id: current, type: 'progress', progress: (p.progress ?? 0) / 100 });
-        },
-      }),
+      (async () => {
+        const opts = (device: 'webgpu' | 'wasm') => ({
+          revision: REV,
+          dtype: 'q8' as const,
+          device,
+          progress_callback: (p: { status: string; file?: string; progress?: number }) => {
+            if (p.status === 'progress' && p.file?.endsWith('.onnx')) self.postMessage({ id: current, type: 'progress', progress: (p.progress ?? 0) / 100 });
+          },
+        });
+        // the GPU when there is one, the CPU otherwise
+        try {
+          if (!(await hasGpu())) throw new Error('no webgpu');
+          return await ClapTextModelWithProjection.from_pretrained(MODEL, opts('webgpu'));
+        } catch {
+          return ClapTextModelWithProjection.from_pretrained(MODEL, opts('wasm'));
+        }
+      })(),
     ]);
     const [tok, model] = await ready;
     const { text_embeds } = await model(tok([text], { padding: true, truncation: true }));

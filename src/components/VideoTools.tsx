@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Feather, Sparkles, Zap, Activity, AudioWaveform, Bot, Cloud, Mic, Mountain, Phone, Radio, Rat, Repeat, Square, Trash2, Ban, Ghost, Waves } from 'lucide-react';
 import Range from './Range';
-import AiLoader from './AiLoader';
+import { JobProgress } from './AiLoader';
 import { useEditor } from '../store/editor';
 import type { AudioFx, MediaClip } from '../types';
 import { player } from '../lib/player';
@@ -109,7 +109,7 @@ export function SilenceQuickPanel() {
     <div className="vt sq" data-testid="vt-silence">
       {busy && (
         <div className="vt-loader">
-          <AiLoader progress={p} label="Buscando pausas" />
+          <JobProgress progress={p} label="Buscando pausas…" />
         </div>
       )}
       <div className="sq-chips" role="radiogroup">
@@ -156,7 +156,7 @@ export function TranscriptPanel({ clip }: { clip: MediaClip }) {
     <div className="vt" data-testid="vt-transcript">
       {p !== null && (
         <div className="vt-loader">
-          <AiLoader progress={p} />
+          <JobProgress progress={p} label="Transcribiendo…" />
         </div>
       )}
       {!phrases ? (
@@ -302,12 +302,7 @@ export function VoiceEnhancePanel({ clip }: { clip: MediaClip }) {
                 : 'Voz de estudio: elige Normal o Potente'}
       </p>
       {st?.status === 'processing' && !hidden && (
-        <AiLoader context="voice"
-          progress={st.progress}
-          note={fx === 'enhance-pro' ? 'Esta IA funciona en tu móvil, sin internet: va un poco más lenta.' : undefined}
-          onHide={() => setHidden(true)}
-          onCancel={cancel}
-        />
+        <JobProgress label="Mejorando la voz…" progress={st.progress} onCancel={cancel} />
       )}
     </div>
   );
@@ -395,7 +390,8 @@ export function ReframePanel() {
     <div className="vt" data-testid="vt-reframe">
       {p !== null && (
         <div className="vt-loader">
-          <AiLoader progress={p} onCancel={cancelReframe} />
+          {/* the editor-wide loader (busy task) shows progress + cancel */}
+          <p className="hint">Reencuadrando… {Math.round((p ?? 0) * 100)} %</p>
         </div>
       )}
       <div className="vt-formats">
@@ -467,7 +463,8 @@ export function CameraFollowPanel({ clip }: { clip: MediaClip }) {
     <div className="vt" data-testid="vt-follow">
       {busy && (
         <div className="vt-loader">
-          <AiLoader progress={p} onCancel={() => cancelFollow(clip.id)} />
+          {/* the editor-wide loader (busy task) shows progress + cancel */}
+          <p className="hint">Siguiendo… {Math.round((p ?? 0) * 100)} %</p>
         </div>
       )}
       <div className="vt-formats vt-follow-modes">

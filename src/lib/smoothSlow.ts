@@ -304,7 +304,7 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
       }
       r.frames?.forEach((f) => f.close());
       job.progress = 0.05 + 0.9 * Math.min(1, p.t / span);
-      job.label = `Cámara lenta fluida… ${Math.round(job.progress * 100)} %`;
+      job.label = 'Cámara lenta fluida…'; // the loader shows the percentage
       emit(job);
     };
 
@@ -312,7 +312,7 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
     const maxInFlight = pool.size * 2;
     const sink = new CanvasSink(vtrack, { poolSize: 0 });
     let prev: Pending | null = null;
-    job.label = 'Cámara lenta fluida… 5 %';
+    job.label = 'Cámara lenta fluida…';
     emit(job);
     for await (const wc of sink.canvases(a, b)) {
       if (job.ctrl.signal.aborted) throw aborted();

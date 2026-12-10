@@ -13,11 +13,13 @@ export default function ExportJobs() {
   const [small, setSmall] = useState(false);
   const donated = useSupport((s) => s.donated);
   const busy = useBusy((s) => s.tasks);
-  if (!tasks.length && !busy.length) return null;
+  if (!tasks.length && !busy.some((b) => b.cover)) return null;
   const active = tasks.filter((t) => t.state === 'running' || t.state === 'queued' || t.state === 'saving').length;
   // maintainer's rule (Dec 2026): every wait uses the makeup loader (orb + tips + percentage), never a progress bar.
   // Optional background jobs (smooth-preview copies) stay quiet in the small card, without a bar.
-  const cover = busy.find((b) => b.cover) ?? busy.find((b) => !b.optional);
+  // only jobs marked `cover` block the editor (AI analyses that move the picture); everything else runs in the
+  // background and shows in the top bar's jobs pill (JobsPill)
+  const cover = busy.find((b) => b.cover);
   const exp = tasks.find((t) => t.state === 'running' || t.state === 'saving' || t.state === 'queued');
   if (cover)
     return (
@@ -38,21 +40,7 @@ export default function ExportJobs() {
         <span className="spacer" />
         {small ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </div>
-      {!small &&
-        busy.map((b) => (
-          <div key={b.id} className="ej-row running" data-busy={b.id}>
-            <div className="ej-title">
-              <Loader2 size={14} className="spin" />
-              <span className="name">{b.label}</span>
-              <span className="hint">{Math.round(b.progress * 100)} %</span>
-              {b.cancel && (
-                <button className="icon-btn sm" title="Cancelar" onClick={b.cancel}>
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
+      {/* background jobs live in the top bar's «En marcha» pill (JobsPill); this card is for exports */}
       {!small &&
         tasks.map((t) => (
           <div key={t.id} className={`ej-row ${t.state}`}>

@@ -1,3 +1,4 @@
+import JobsPill from './JobsPill';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ReframePanel } from './VideoTools';
 import { Coffee, Download, Globe, House, Proportions, Redo2, Settings, Undo2 } from 'lucide-react';
@@ -117,6 +118,7 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
         <Coffee size={15} />
         <span>Invítame a un café</span>
       </button>
+      <JobsPill />
       <button className="btn primary" onClick={onExport} disabled={!hasClips}>
         <Download size={16} /> Exportar
       </button>

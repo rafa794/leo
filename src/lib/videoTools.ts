@@ -325,7 +325,7 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
   const detector = await ensureDetector();
   reframeAbort = new AbortController();
   const signal = reframeAbort.signal;
-  beginTask('reframe', 'Reencuadrando', cancelReframe);
+  beginTask('reframe', 'Reencuadrando', cancelReframe, false, true);
   const W = f.w;
   const H = f.h;
   const updates = new Map<string, Partial<MediaClip>>();
@@ -392,8 +392,9 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
       updates.set(c.id, { transform: { ...c.transform, x: kx[0]?.v ?? 0, y: ky[0]?.v ?? 0, scale: cover, rotation: c.transform.rotation }, keyframes: Object.keys(kfs).length ? kfs : undefined });
     }
     if (signal.aborted) return;
-    st().setSettings({ width: W, height: H });
+    // ONE undo step for the whole tool: applyEdit's checkpoint covers the new format too (set right after, no 2nd checkpoint)
     st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (updates.has(x.id) ? ({ ...x, ...updates.get(x.id) } as Clip) : x)) }));
+    useEditor.setState((x) => ({ settings: { ...x.settings, width: W, height: H } }));
     st().setStatus(`Reencuadrado a ${f.label}: la cámara sigue a las personas`);
   } finally {
     endTask('reframe');

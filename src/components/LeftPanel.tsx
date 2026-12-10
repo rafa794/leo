@@ -1,4 +1,4 @@
-import { Blend, Captions, Languages, Film, Music, PanelLeftClose, PanelLeftOpen, Sticker, Type } from 'lucide-react';
+import { Blend, Bot, Captions, Languages, Film, Music, PanelLeftClose, PanelLeftOpen, Sticker, Type } from 'lucide-react';
 import { useLayout } from '../store/layout';
 import { usePhotoMode } from '../lib/photoMode';
 import MediaPanel from './MediaPanel';
@@ -8,9 +8,11 @@ import TextPanel from './TextPanel';
 import CaptionsPanel from './CaptionsPanel';
 import TransitionsPanel from './TransitionsPanel';
 import TranslateVideo from './TranslateVideo';
+import AiToolsPanel from './AiToolsPanel';
 
 const TABS = [
   { id: 'media', label: 'Multimedia', icon: Film },
+  { id: 'tools', label: 'IA', icon: Bot },
   { id: 'audio', label: 'Audio', icon: Music },
   { id: 'text', label: 'Texto', icon: Type },
   { id: 'stickers', label: 'Stickers', icon: Sticker },
@@ -39,6 +41,7 @@ export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
         {tab === 'captions' && <CaptionsPanel />}
         {tab === 'transitions' && <TransitionsPanel />}
         {tab === 'translate' && <TranslateVideo />}
+        {tab === 'tools' && <AiToolsPanel />}
       </div>
     );
   return (
@@ -76,6 +79,7 @@ export default function LeftPanel({ sheet = false }: { sheet?: boolean }) {
         {tab === 'captions' && <CaptionsPanel />}
         {tab === 'transitions' && <TransitionsPanel />}
         {tab === 'translate' && <TranslateVideo />}
+        {tab === 'tools' && <AiToolsPanel />}
       </div>
     </aside>
   );

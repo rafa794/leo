@@ -3,14 +3,17 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { localClip } from './helpers';
 
 /**
  * End-to-end checks of the real app (built `dist/`), in a temporary profile that is deleted
  * afterwards — never your own projects. Uses the small test clips in public/_test.
  */
+/** public/_test (not in git): this checkout, or the main one when running from a worktree */
+const testClip = (name: string) => localClip(name) ?? join(ROOT, 'public/_test', name);
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
-const CLIP1 = join(ROOT, 'public/_test/clip1.mp4');
-const CLIP2 = join(ROOT, 'public/_test/clip2.mp4');
+const CLIP1 = testClip('clip1.mp4');
+const CLIP2 = testClip('clip2.mp4');
 
 let app: ElectronApplication;
 let page: Page;
@@ -25,7 +28,7 @@ test.beforeAll(async () => {
   // ORION_APP=release/mac-arm64/Leo.app/Contents/MacOS/Leo tests the packaged app instead of the dev build
   const packaged = process.env.ORION_APP;
   app = await electron.launch(
-    packaged ? { executablePath: resolve(ROOT, packaged), args: [`--user-data-dir=${profile}`] } : { args: [ROOT, `--user-data-dir=${profile}`], cwd: ROOT },
+    packaged ? { executablePath: resolve(ROOT, packaged), args: [`--user-data-dir=${profile}`], env: { ...process.env, ORION_E2E: '1' } as Record<string, string> } : { args: [ROOT, `--user-data-dir=${profile}`], cwd: ROOT, env: { ...process.env, ORION_E2E: '1' } as Record<string, string> },
   );
   // exported videos go to a temp folder instead of a save dialog
   await app.evaluate(({ session }, dir) => {
@@ -369,7 +372,7 @@ test('coffee reminder: once on the 10th export, and "Ya he invitado" hides it fo
 
 test('voice isolation shows real progress and finishes', async () => {
   await page.locator('.left-tab[data-left-tab="media"]').click();
-  await page.locator('.panel-body input[type=file]').first().setInputFiles([join(ROOT, 'public/_test/noisy.wav')]);
+  await page.locator('.panel-body input[type=file]').first().setInputFiles([testClip('noisy.wav')]);
   await expect(page.locator('[data-media-id]')).toHaveCount(3, { timeout: 30_000 });
   await page.locator('[data-media-id]').nth(2).dblclick();
   const audioClip = page.locator('.tl-clip', { hasText: 'noisy.wav' });
@@ -522,7 +525,7 @@ test('phone: home → new project → timeline, clip tools, split, sheets', asyn
 });
 
 test('photo: erase an object with AI (beta), then save the picture', async () => {
-  const PHOTO = join(ROOT, 'public/_test/photo.jpg');
+  const PHOTO = testClip('photo.jpg');
   await page.locator('.panel-body input[type=file]').first().setInputFiles([PHOTO]);
   const item = page.locator('[data-media-id][title^="photo.jpg"]');
   await item.waitFor({ timeout: 30_000 });
@@ -1083,7 +1086,7 @@ test('computers: dragging the playhead over a 4K video keeps full quality (sharp
   await page.keyboard.press('Escape');
   const mediaTab = page.locator('[data-left-tab="media"]');
   if (!(await mediaTab.getAttribute('class'))?.includes('active')) await mediaTab.click(); // (a click on the open tab hides the panel)
-  await page.locator('.panel-body input[type=file]').first().setInputFiles([join(ROOT, 'public/_test/detail4k.mp4')]);
+  await page.locator('.panel-body input[type=file]').first().setInputFiles([testClip('detail4k.mp4')]);
   const item = page.locator('[data-media-id]', { hasText: 'detail4k' });
   await expect(item).toBeVisible({ timeout: 30_000 });
   await item.dblclick();

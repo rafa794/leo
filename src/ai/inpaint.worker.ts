@@ -13,13 +13,14 @@
  * Out: RGBA pixels with the masked area filled in.
  */
 import * as ort from 'onnxruntime-web/wasm';
+import { createSession, type OrtSession } from './ortSession';
 import { fetchModel } from '../lib/modelCache';
 import { LAMA_URL } from '../lib/aiModels';
 const MIGAN_PARTS = ['migan-512.onnx.partaa', 'migan-512.onnx.partab'];
 
 type InpaintModel = 'lama' | 'migan';
 
-const sessions: Partial<Record<InpaintModel, Promise<ort.InferenceSession>>> = {};
+const sessions: Partial<Record<InpaintModel, Promise<OrtSession>>> = {};
 
 function load(model: InpaintModel, base: string, progress: (p: number) => void) {
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
@@ -41,7 +42,8 @@ function load(model: InpaintModel, base: string, progress: (p: number) => void) 
         off += p.length;
       }
     }
-    return ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    // the GPU when there is one (much faster on video), the CPU otherwise
+    return createSession(bytes, {}, model === 'lama' ? 'borrar objetos' : 'borrar objetos (rápido)');
   })().catch((e) => {
     delete sessions[model];
     throw e;
@@ -81,7 +83,7 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
         img[2 * n + i] = rgba[i * 4 + 2] / 255;
         hole[i] = mask[i] ? 1 : 0;
       }
-      const out = await s.run({ image: new ort.Tensor('float32', img, [1, 3, h, w]), mask: new ort.Tensor('float32', hole, [1, 1, h, w]) });
+      const out = await s.run({ image: new s.Tensor('float32', img, [1, 3, h, w]), mask: new s.Tensor('float32', hole, [1, 1, h, w]) });
       const res = out.output.data as Float32Array;
       for (let i = 0; i < n; i++) {
         px[i * 4] = res[i];
@@ -98,7 +100,7 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
         img[2 * n + i] = rgba[i * 4 + 2];
         keep[i] = mask[i] ? 0 : 255;
       }
-      const out = await s.run({ image: new ort.Tensor('uint8', img, [1, 3, h, w]), mask: new ort.Tensor('uint8', keep, [1, 1, h, w]) });
+      const out = await s.run({ image: new s.Tensor('uint8', img, [1, 3, h, w]), mask: new s.Tensor('uint8', keep, [1, 1, h, w]) });
       const res = out.result.data as Uint8Array;
       for (let i = 0; i < n; i++) {
         px[i * 4] = res[i];

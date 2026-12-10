@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { Expand as ExpandIcon } from 'lucide-react';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
-import { EXPAND_RATIOS, cancelExpand, expandJob, expandLayout, expandPhotoClip, onExpandJobs, type ExpandRatio } from '../../lib/aiExpand';
-import AiLoader from '../AiLoader';
+import { EXPAND_RATIOS, expandJob, expandLayout, expandPhotoClip, onExpandJobs, type ExpandRatio } from '../../lib/aiExpand';
 import Range from '../Range';
 
 /** «Ampliar con IA»: new shape (or more room) for the photo, the new borders filled by LaMa. */
@@ -37,7 +36,8 @@ export function ExpandPanel({ clip }: { clip: MediaClip }) {
       <Range min={0} max={1} step={0.05} value={extra} onChange={(e) => setExtra(+e.currentTarget.value)} disabled={!!job} />
       {L && <p className="hint">{`${w}×${h} → ${L.W}×${L.H}`}</p>}
       {job ? (
-        <AiLoader context="photo" progress={job.progress} onCancel={() => cancelExpand(clip.id)} />
+        // the editor-wide loader (ExportJobs, from the busy task) already shows progress + cancel: no second one here
+        <p className="hint">Ampliando… {Math.round(job.progress * 100)} %</p>
       ) : (
         <div className="btn-row">
           <button className="btn small primary" data-expand="go" disabled={same} onClick={() => void expandPhotoClip(clip.id, r, extra)}>

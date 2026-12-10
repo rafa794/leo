@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
 import AiLoader from './AiLoader';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import DesignEditor from './DesignEditor';
 import AvatarPanel from './AvatarPanel';
 import MotionPanel from './MotionPanel';
@@ -569,7 +569,7 @@ function ClipToolsGroup({ clip }: { clip: MediaClip }) {
               Cancelar
             </button>
           </div>
-          <AiLoader progress={job.progress} onCancel={() => cancelReverse(clip.id)} />
+          <p className="hint">{Math.round(job.progress * 100)} %</p>
         </>
       )}
     </Group>
@@ -613,7 +613,6 @@ function StabilizeGroup({ clip }: { clip: MediaClip }) {
             <span>Analizando el movimiento de la cámara…</span>
             <b>{Math.round(job.progress * 100)}%</b>
           </div>
-          <AiLoader progress={job.progress} />
           <div className="btn-row">
             <button className="btn small" onClick={() => cancelAnalysis(clip.id)}>
               Cancelar
@@ -724,10 +723,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
       />
       {clip.removeBg && segState === 'loading' && (
         <div className="seg-loading" data-testid="bg-loading">
-          <p className="hint">{segPct < 1 ? `Descargando el modelo de IA (solo la primera vez)… ${Math.round(segPct * 100)} %` : 'Preparando la IA…'}</p>
-          <div className={`progress ${segPct >= 1 || !segPct ? 'indeterminate' : ''}`}>
-            <div style={{ width: `${Math.round(segPct * 100)}%` }} />
-          </div>
+          <AiLoader context="photo" label={segPct < 1 ? 'Descargando la IA (solo la primera vez)' : 'Preparando la IA…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} />
         </div>
       )}
       {clip.removeBg && segState === 'ready' && <p className="hint">Listo: el fondo se quita en el visor y al exportar.</p>}

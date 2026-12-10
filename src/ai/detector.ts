@@ -19,17 +19,23 @@ export interface Detection {
   h: number;
 }
 
+/** MediaPipe on the GPU (8 s to answer: some devices never do), else the CPU. Never requires a GPU. */
+async function gpuOrCpu<T>(make: (d: 'GPU' | 'CPU') => Promise<T>): Promise<T> {
+  try {
+    return await Promise.race([make('GPU'), new Promise<never>((_, no) => setTimeout(() => no(new Error('gpu')), 8000))]);
+  } catch {
+    return make('CPU');
+  }
+}
+
 let loading: Promise<ObjectDetector> | null = null;
 export function ensureDetector(): Promise<ObjectDetector> {
   loading ??= (async () => {
     const fileset = await FilesetResolver.forVisionTasks(`${import.meta.env.BASE_URL}mediapipe-wasm`);
-    // the CPU: nothing here may need a graphics card
-    return ObjectDetector.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
-      runningMode: 'IMAGE',
-      scoreThreshold: 0.3,
-      maxResults: 12,
-    });
+    // the GPU when there is one, the CPU otherwise (or if the GPU never answers)
+    return gpuOrCpu((delegate) =>
+      ObjectDetector.createFromOptions(fileset, { baseOptions: { modelAssetPath: MODEL_URL, delegate }, runningMode: 'IMAGE', scoreThreshold: 0.3, maxResults: 12 }),
+    );
   })().catch((e) => {
     loading = null;
     throw e;
@@ -140,7 +146,7 @@ export function ensureFaceDetector() {
   faceLoading ??= (async () => {
     const { FaceDetector } = await import('@mediapipe/tasks-vision');
     const fileset = await FilesetResolver.forVisionTasks(`${import.meta.env.BASE_URL}mediapipe-wasm`);
-    return FaceDetector.createFromOptions(fileset, { baseOptions: { modelAssetPath: FACE_URL, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.45 });
+    return gpuOrCpu((delegate) => FaceDetector.createFromOptions(fileset, { baseOptions: { modelAssetPath: FACE_URL, delegate }, runningMode: 'IMAGE', minDetectionConfidence: 0.45 }));
   })().catch((e) => {
     faceLoading = null;
     throw e;

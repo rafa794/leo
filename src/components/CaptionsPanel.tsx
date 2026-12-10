@@ -1,5 +1,5 @@
 import { saveFile } from '../lib/platform';
-import AiLoader from './AiLoader';
+import { JobProgress } from './AiLoader';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Download, Sparkles, Trash2 } from 'lucide-react';
 import { useEditor } from '../store/editor';
@@ -91,7 +91,7 @@ export default function CaptionsPanel() {
   const generate = progress ? (
     <div className="field">
       <label>{STAGE_LABEL[progress.stage]}{progress.part}</label>
-      <AiLoader context="captions" progress={overall(progress)} />
+      <JobProgress label="Generando subtítulos…" progress={overall(progress)} />
     </div>
   ) : (
     <button className="btn primary block" disabled={!hasAudio} onClick={run}>

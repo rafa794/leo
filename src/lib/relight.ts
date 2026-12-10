@@ -75,7 +75,7 @@ const jobs = new Map<string, Job>();
 const listeners = new Set<() => void>();
 const emit = () => {
   listeners.forEach((f) => f());
-  syncTasks('relight', 'Buscando caras para la iluminación', [...jobs.values()].filter((j) => !j.error).map((j) => ({ id: j.clipId, progress: j.progress, cancel: () => cancelRelight(j.clipId) })));
+  syncTasks('relight', 'Buscando caras para la iluminación', [...jobs.values()].filter((j) => !j.error).map((j) => ({ id: j.clipId, progress: j.progress, cancel: () => cancelRelight(j.clipId) })), true);
 };
 export const onRelightJobs = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
 export const relightJob = (clipId: string) => jobs.get(clipId);

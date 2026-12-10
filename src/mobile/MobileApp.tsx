@@ -1,3 +1,4 @@
+import JobsPill from '../components/JobsPill';
 import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import GiftBow from '../components/GiftBow';
 import { openSettings } from '../components/SettingsDialog';
@@ -609,6 +610,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           {photo ? <ArrowLeft size={22} /> : <X size={22} />}
         </button>
         <span className="spacer" />
+        <JobsPill />
         <button className="icon-btn settings-btn" title="Configuración" onClick={() => openSettings()}>
           <Settings size={20} />
         </button>

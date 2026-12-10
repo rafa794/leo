@@ -95,7 +95,8 @@ export function UpscaleBox({ clip }: { clip: MediaClip }) {
                 Cancelar
               </button>
             </div>
-            <AiLoader context="photo" progress={job.progress} onCancel={() => cancelUpscale(clip.id)} />
+            {/* the editor-wide loader (busy task) shows the progress */}
+            <p className="hint">{Math.round(job.progress * 100)} %</p>
           </>
         ) : (
           <div className="btn-row">

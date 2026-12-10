@@ -19,14 +19,16 @@
  *      a cut makes a smeared morph: the caller repeats the real frames instead).
  */
 import * as ort from 'onnxruntime-web/wasm';
+import { createSession, type OrtSession } from './ortSession';
 import { fetchModel } from '../lib/modelCache';
 
-let session: Promise<ort.InferenceSession> | null = null;
+let runs = 0;
+let session: Promise<OrtSession> | null = null;
 function load(url: string, threads: number, onProgress: (loaded: number, total: number) => void) {
   session ??= (async () => {
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, threads) : 1;
     const model = await fetchModel(url, onProgress);
-    return ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    return createSession(model, {}, 'cámara lenta fluida');
   })().catch((e) => {
     session = null;
     throw e;
@@ -98,7 +100,7 @@ self.onmessage = async (e: MessageEvent<InterpRequest>) => {
       input[4 * n + i] = pb[i * 4 + 1] / 255;
       input[5 * n + i] = pb[i * 4 + 2] / 255;
     }
-    const tensor = new ort.Tensor('float32', input, [1, 6, h, w]);
+    const tensor = new s.Tensor('float32', input, [1, 6, h, w]);
 
     // full-size detail of the real frames (only when the model ran on a smaller picture)
     const small = k < 1;
@@ -127,7 +129,9 @@ self.onmessage = async (e: MessageEvent<InterpRequest>) => {
 
     const frames: ImageBitmap[] = [];
     for (const t of ts) {
-      const out = await s.run({ input: tensor, timestep: new ort.Tensor('float32', new Float32Array([t]), []) });
+      const t0 = performance.now();
+      const out = await s.run({ input: tensor, timestep: new s.Tensor('float32', new Float32Array([t]), []) });
+      if (runs++ < 3) console.info(`Leo: cámara lenta, 1 fotograma ${w}×${h} en ${Math.round(performance.now() - t0)} ms (${s.gpu ? 'gráfica' : 'procesador'})`);
       const o = out.output.data as Float32Array;
       out.output.dispose?.();
       const lo = new Uint8ClampedArray(n * 4);

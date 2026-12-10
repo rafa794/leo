@@ -903,7 +903,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // the save runs in the background (a card with its progress): Retrato closes at once and the photo changes by
     // itself a few seconds later (7 s of waiting on a 28 MP photo, Galaxy S22, most of it the JPEG)
     const id = `retouch-${clipId}-${Date.now()}`;
-    beginTask(id, 'Aplicando retoque…', undefined, false, true); // a loading cover: the editor has short freezes meanwhile
+    beginTask(id, 'Aplicando retoque…'); // in the background (top bar's jobs pill)
     onClose();
     let out: HTMLCanvasElement = full;
     try {
@@ -1095,7 +1095,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             ))}
           </div>
         )}
-        {(!faces || busy || (!!used?.[0] && !looksReady)) && <AiLoader context="face" key={busy ? 'apply' : 'faces'} progress={busy ? undefined : dl !== null ? dl * 0.9 : undefined} />}
+        {/* while applying, the editor-wide loader (busy task) is the only one */}
+        {!busy && (!faces || (!!used?.[0] && !looksReady)) && <AiLoader context="face" key="faces" progress={dl ?? undefined} />}
         {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
       </div>
       {/* phones: everything below floats on the photo, in one compact dock */}
