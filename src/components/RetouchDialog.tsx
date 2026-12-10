@@ -1095,7 +1095,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             ))}
           </div>
         )}
-        {(!faces || busy || (!!used?.[0] && !looksReady)) && <AiLoader context="face" key={busy ? 'apply' : 'faces'} progress={busy ? undefined : dl !== null ? dl * 0.9 : undefined} />}
+        {/* while applying, the editor-wide loader (busy task) is the only one */}
+        {!busy && (!faces || (!!used?.[0] && !looksReady)) && <AiLoader context="face" key="faces" progress={dl !== null ? dl * 0.9 : undefined} />}
         {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
       </div>
       {/* phones: everything below floats on the photo, in one compact dock */}

@@ -395,7 +395,8 @@ export function ReframePanel() {
     <div className="vt" data-testid="vt-reframe">
       {p !== null && (
         <div className="vt-loader">
-          <AiLoader progress={p} onCancel={cancelReframe} />
+          {/* the editor-wide loader (busy task) shows progress + cancel */}
+          <p className="hint">Reencuadrando… {Math.round((p ?? 0) * 100)} %</p>
         </div>
       )}
       <div className="vt-formats">
@@ -467,7 +468,8 @@ export function CameraFollowPanel({ clip }: { clip: MediaClip }) {
     <div className="vt" data-testid="vt-follow">
       {busy && (
         <div className="vt-loader">
-          <AiLoader progress={p} onCancel={() => cancelFollow(clip.id)} />
+          {/* the editor-wide loader (busy task) shows progress + cancel */}
+          <p className="hint">Siguiendo… {Math.round((p ?? 0) * 100)} %</p>
         </div>
       )}
       <div className="vt-formats vt-follow-modes">

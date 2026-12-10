@@ -238,6 +238,8 @@ test('clip bar: Movimiento IA, Iluminación, Seguir cámara', async () => {
   await selMain();
   await tap('relight');
   await sheet().locator('button.look').first().click();
+  // turning it on starts a background face analysis that stores its result on the clip: wait for it first
+  await expect.poll(async () => !!((await sel())!.relight as { data?: unknown } | undefined)?.data, { timeout: 120_000 }).toBe(true);
   // a group opens its presets; the first real preset changes the clip's light
   const preset = sheet().locator('button.look, button[data-relight]').nth(1);
   await changesAndUndoes(() => preset.click(), async () => expect((await sel())!.relight).toBeTruthy(), 120_000);
