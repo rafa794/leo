@@ -38,4 +38,10 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
 13. **«Ajustar timeline» button icon** — it is the same icon as the viewer's expand button. Use a different one
     (CapCut: a magnifier over a ruler / timeline). It should fit all clips to the timeline width (roughly, not exactly).
 
+14. **«Igualar color» (color match between clips)** — pick a reference frame you like (e.g. a sunset clip) and
+    apply its look to other clips (e.g. night clips): not copying the settings 1:1, but computing per-clip
+    adjustments (exposure, white balance, contrast, saturation…) so the targets end up looking close to the
+    reference. Free/local idea: match colour statistics (mean / spread per channel in Lab, or histogram matching)
+    and turn them into the clip's regular adjustments or a generated LUT. Also a plain «Copiar / pegar ajustes» between clips.
+
 Not now: a quick «add transition» button when no clip is selected (CapCut doesn't have it either).
