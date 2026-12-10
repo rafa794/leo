@@ -44,4 +44,11 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
     reference. Free/local idea: match colour statistics (mean / spread per channel in Lab, or histogram matching)
     and turn them into the clip's regular adjustments or a generated LUT. Also a plain «Copiar / pegar ajustes» between clips.
 
+15. **Desktop timeline: selected-clip frame** — the white frame isn't one piece: before reaching the grips there's a
+    round blob / gap, so it doesn't read as a single frame. Copy the phone timeline's frame (grips outside the clip,
+    one continuous outline).
+16. **Desktop timeline: audio waveform** — the clips show chunky bars; use the phone's thin, nicer waveform.
+17. **Desktop timeline: volume line drag** — dragging the volume line on a clip to 200 % needs a huge mouse move for a
+    small change. The line must follow the pointer 1:1 (stay under the cursor while dragging).
+
 Not now: a quick «add transition» button when no clip is selected (CapCut doesn't have it either).
