@@ -31,9 +31,9 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
    (all clips visible), at least ~1 h of range rather than a few seconds.
 10. **Collapsed side panels have no handle** — dragging a side panel to 0 hides it with nothing showing it's there
     (both sides; the left one keeps its icons). Add a small hover handle / tab to reopen it.
-11. **Timeline smoothness at 5K** — the timeline is often not fluid in the Mac app with 5K footage. It must stay
+11. ✅ **Timeline smoothness at 5K** — the timeline is often not fluid in the Mac app with 5K footage. It must stay
     smooth at 5K (and above if possible).
-12. **Memory limits** — check that the WebView / Electron (and Android WebView) isn't capped to a small heap; use
+12. ✅ **Memory limits** — check that the WebView / Electron (and Android WebView) isn't capped to a small heap; use
     the memory available like a native app (e.g. V8 `--max-old-space-size`, Android `largeHeap`).
 13. **«Ajustar timeline» button icon** — it is the same icon as the viewer's expand button. Use a different one
     (CapCut: a magnifier over a ruler / timeline). It should fit all clips to the timeline width (roughly, not exactly).

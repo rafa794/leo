@@ -256,7 +256,7 @@ export default function MediaPanel() {
                       { label: photo ? 'Añadir a la foto' : ids.length > 1 ? `Añadir ${ids.length} a la línea de tiempo` : 'Añadir a la línea de tiempo', icon: <ListPlus size={14} />, onClick: () => addMediaClips(ids) },
                       { label: 'Copiar', icon: <Copy size={14} />, shortcut: '⌘C', onClick: () => copyMedia(ids) },
                       { label: 'Seleccionar todo', icon: <CheckSquare size={14} />, shortcut: '⌘A', onClick: () => setSelected(media.map((x) => x.id)) },
-                      ...(useEditor.getState().settings.proxies && ids.some((id) => { const x = media.find((y) => y.id === id); return !!x && needsProxy(x); })
+                      ...(useEditor.getState().settings.proxies !== false && ids.some((id) => { const x = media.find((y) => y.id === id); return !!x && needsProxy(x); })
                         ? [
                             {
                               label: m.noProxy ? 'Usar proxy en este vídeo' : 'Editar con el original (sin proxy)',

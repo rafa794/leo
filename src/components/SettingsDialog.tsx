@@ -113,7 +113,7 @@ export default function SettingsDialog() {
   const p = usePrefs();
   const lang = useLang();
   const [sizes, setSizes] = useState<{ models: number | null; total: number | null; scrub?: number | null; proxies?: number | null }>({ models: null, total: null, scrub: null });
-  const proxiesOn = useEditor((s) => !!s.settings.proxies);
+  const proxiesOn = useEditor((s) => s.settings.proxies !== false);
   const proxyCount = useEditor((s) => s.media.filter(needsProxy).length);
   const proxyDone = Object.keys(useProxies((s) => s.urls)).length;
   const proxyBusy = useBusy((s) => s.tasks.some((t) => t.id.startsWith('proxy-')));
