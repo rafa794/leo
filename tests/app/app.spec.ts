@@ -589,7 +589,7 @@ test('photo: erase an object with AI (beta), then save the picture', async () =>
   }, { timeout: 30_000 }).toBeGreaterThan(5_000);
 });
 
-test('erasing in a video shows the loader over the editor and can be cancelled', async () => {
+test('erasing in a video runs in the background («En marcha» pill) and can be cancelled', async () => {
   const video = page.locator('.tl-clip', { hasText: 'clip1.mp4' }).first();
   await video.click({ position: { x: 12, y: 20 } });
   await page.locator('.panel.right [data-tool="erase"]').click();
@@ -602,12 +602,13 @@ test('erasing in a video shows the loader over the editor and can be cancelled',
   await page.mouse.up();
   await page.getByTestId('erase-apply').click();
   await expect(page.getByTestId('erase-dialog')).toHaveCount(0);
-  // maintainer's rule (Dec 2026): every wait uses the loader (orb + tips + %) over the editor, with «Cancelar»
-  // (AiLoader draws itself in a portal on <body>, outside .busy-cover)
-  const cover = page.locator('.busy-cover');
-  await expect(cover).toHaveCount(1);
-  await page.locator('.ai-cancel').click();
-  await expect(cover).toHaveCount(0, { timeout: 10_000 });
+  // Dec 2026: video erase no longer blocks the editor — it runs behind the top bar's «En marcha» pill (real %, Cancelar)
+  await expect(page.locator('.busy-cover')).toHaveCount(0);
+  const pill = page.getByTestId('jobs-pill');
+  await expect(pill).toHaveCount(1, { timeout: 10_000 });
+  await pill.click();
+  await page.locator('.jobs-menu [data-busy^="erase:"] button').first().click(); // its ✕ (title is translated)
+  await expect(pill).toHaveCount(0, { timeout: 10_000 });
   await expect(page.locator('.tl-clip', { hasText: '(sin objetos)' })).toHaveCount(0);
 });
 
