@@ -28,9 +28,7 @@ function load(url: string, threads: number, onProgress: (loaded: number, total: 
   session ??= (async () => {
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, threads) : 1;
     const model = await fetchModel(url, onProgress);
-    // CPU only for now: on WebGPU the model alone runs ~45 ms/frame in a page, but inside this worker it stalls at the
-    // first frame (seen twice, also with 1 thread, Dec 2026). Back on the GPU once that is found.
-    return createSession(model, {}, 'cámara lenta fluida', true);
+    return createSession(model, {}, 'cámara lenta fluida');
   })().catch((e) => {
     session = null;
     throw e;

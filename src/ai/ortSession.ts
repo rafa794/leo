@@ -53,6 +53,8 @@ export async function createSession(bytes: Uint8Array, opts: Opts = {}, name = '
     for (const [k, t] of Object.entries(feeds)) out[k] = t instanceof T ? t : new T(t.type as 'float32', t.data as Float32Array, t.dims as number[]);
     return out;
   };
+  // one run at a time: two overlapping runs on one WebGPU session deadlock (seen with the slow-motion pool, Dec 2026)
+  let queue: Promise<unknown> = Promise.resolve();
   const self: OrtSession = {
     get Tensor() {
       return g ? g.T : ort.Tensor;
@@ -66,7 +68,13 @@ export async function createSession(bytes: Uint8Array, opts: Opts = {}, name = '
     get gpu() {
       return !!g;
     },
-    async run(feeds) {
+    run(feeds) {
+      const r = queue.then(() => runNow(feeds));
+      queue = r.catch(() => undefined);
+      return r;
+    },
+  };
+  async function runNow(feeds: Record<string, ort.Tensor>): Promise<ort.InferenceSession.OnnxValueMapType> {
       if (g) {
         try {
           const out = await g.s.run(toGpu(feeds, g.T));
@@ -82,7 +90,6 @@ export async function createSession(bytes: Uint8Array, opts: Opts = {}, name = '
       }
       c ??= await cpu(bytes, opts);
       return c.run(toCpu(feeds));
-    },
-  };
+  }
   return self;
 }
