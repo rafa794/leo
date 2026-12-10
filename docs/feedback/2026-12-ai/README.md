@@ -27,7 +27,7 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
 7. ✅ **Multimedia: «Orden de importación» dropdown** — its arrow overlaps the label text.
 8. ✅ **Multimedia toolbar like CapCut** (`media-toolbar` in MediaPanel; webcam in `RecordVideoDialog.tsx`, added NSCameraUsageDescription): besides «Ordenar», add a **type filter** (Todos / Vídeo / Audio / Imagen),
    a **grid / list view toggle**, a **search box** (magnifier «Buscar») and a **«Grabar vídeo»** button (desktop at least).
-9. **Timeline starting zoom** — it starts far too zoomed in. After adding clips, it should fit the whole content
+9. ✅ **Timeline starting zoom** — it starts far too zoomed in. After adding clips, it should fit the whole content
    (all clips visible), at least ~1 h of range rather than a few seconds.
 10. **Collapsed side panels have no handle** — dragging a side panel to 0 hides it with nothing showing it's there
     (both sides; the left one keeps its icons). Add a small hover handle / tab to reopen it.
@@ -35,7 +35,7 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
     smooth at 5K (and above if possible).
 12. **Memory limits** — check that the WebView / Electron (and Android WebView) isn't capped to a small heap; use
     the memory available like a native app (e.g. V8 `--max-old-space-size`, Android `largeHeap`).
-13. **«Ajustar timeline» button icon** — it is the same icon as the viewer's expand button. Use a different one
+13. ✅ **«Ajustar timeline» button icon** — it is the same icon as the viewer's expand button. Use a different one
     (CapCut: a magnifier over a ruler / timeline). It should fit all clips to the timeline width (roughly, not exactly).
 
 14. **«Igualar color» (color match between clips)** — pick a reference frame you like (e.g. a sunset clip) and
@@ -44,11 +44,11 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
     reference. Free/local idea: match colour statistics (mean / spread per channel in Lab, or histogram matching)
     and turn them into the clip's regular adjustments or a generated LUT. Also a plain «Copiar / pegar ajustes» between clips.
 
-15. **Desktop timeline: selected-clip frame** — the white frame isn't one piece: before reaching the grips there's a
+15. ✅ **Desktop timeline: selected-clip frame** — the white frame isn't one piece: before reaching the grips there's a
     round blob / gap, so it doesn't read as a single frame. Copy the phone timeline's frame (grips outside the clip,
     one continuous outline).
-16. **Desktop timeline: audio waveform** — the clips show chunky bars; use the phone's thin, nicer waveform.
-17. **Desktop timeline: volume line drag** — dragging the volume line on a clip to 200 % needs a huge mouse move for a
+16. ✅ **Desktop timeline: audio waveform** — the clips show chunky bars; use the phone's thin, nicer waveform.
+17. ✅ **Desktop timeline: volume line drag** — dragging the volume line on a clip to 200 % needs a huge mouse move for a
     small change. The line must follow the pointer 1:1 (stay under the cursor while dragging).
 
 Not now: a quick «add transition» button when no clip is selected (CapCut doesn't have it either).

@@ -273,11 +273,12 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .tl-clip .handle.r { right: 0; }
 /* selected: the white frame is the clip's grips, drawn OUTSIDE it (no picture under them). The grip's inner edge is the
    clip's first / last pixel, and that is what the magnet sticks to the playhead. */
-.tl-clip.selected { overflow: visible; border: none; padding: 1.5px; box-shadow: 0 -1.5px 0 var(--hi), 0 1.5px 0 var(--hi); }
-.tl-clip.selected .thumbs, .tl-clip.selected canvas.wave { border-radius: 5px; }
+.tl-clip.selected { overflow: visible; border: none; border-radius: 0; box-shadow: 0 -2px 0 var(--hi), 0 2px 0 var(--hi); }
+/* one continuous frame: no rounded picture corners leaving a gap / blob next to the grips */
+.tl-clip.selected .thumbs, .tl-clip.selected canvas.wave { border-radius: 0; }
 /* the selected clip's grips stick out over its neighbours: they must win over the next clip's own (invisible)
    grip and a transition block on the cut, so the clip itself makes no stacking layer and the grips sit on top */
-.tl-clip.selected .handle { background: var(--hi); width: 10px; top: -1.5px; bottom: -1.5px; z-index: 5; }
+.tl-clip.selected .handle { background: var(--hi); width: 10px; top: -2px; bottom: -2px; z-index: 5; }
 .tl-clip.selected .handle.l { left: -10px; border-radius: 6px 0 0 6px; }
 .tl-clip.selected .handle.r { right: -10px; border-radius: 0 6px 6px 0; }
 .tl-clip.selected .handle::after { content: ''; position: absolute; left: 4px; top: 35%; bottom: 35%; width: 2px; background: var(--hi-contrast); border-radius: 2px; }
