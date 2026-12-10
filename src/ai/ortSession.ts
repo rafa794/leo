@@ -27,7 +27,8 @@ async function gpuSession(bytes: Uint8Array, opts: Opts) {
   if (!(await hasGpu())) return null;
   try {
     const g = await import('onnxruntime-web/webgpu');
-    g.env.wasm.numThreads = ort.env.wasm.numThreads;
+    // the GPU does the work: one CPU thread for the few ops left on it (threaded wasm + WebGPU in a worker can stall)
+    g.env.wasm.numThreads = 1;
     // the CPU memory arena doesn't apply to the GPU and some options trip it: keep only the graph level
     const s = await g.InferenceSession.create(bytes, { graphOptimizationLevel: opts.graphOptimizationLevel ?? 'all', executionProviders: ['webgpu', 'wasm'] });
     return { s: s as unknown as ort.InferenceSession, T: g.Tensor as unknown as typeof ort.Tensor };
