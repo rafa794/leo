@@ -986,12 +986,16 @@ export default function Timeline() {
   const fitRef = useRef(fit);
   fitRef.current = fit;
   // after clips are added (or a project opens), fit everything if it no longer fits the visible width
+  // (only when the project got LONGER: cutting a clip adds a clip but not time, and must keep your zoom)
   const prevCount = useRef(-1);
+  const prevDur = useRef(0);
   useEffect(() => {
     const before = prevCount.current;
+    const durBefore = prevDur.current;
     if (!viewW) return;
     prevCount.current = clips.length;
-    if (clips.length > before && clips.length && duration * zoom > viewW - PAD * 2 - 40) fitRef.current();
+    prevDur.current = duration;
+    if (clips.length > before && clips.length && duration > durBefore + 0.01 && duration * zoom > viewW - PAD * 2 - 40) fitRef.current();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clips.length, viewW > 0]);
   useEffect(() => {
