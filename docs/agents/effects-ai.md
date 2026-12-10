@@ -83,3 +83,18 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   (≤ 0.2 s / ≤ 0.1 s). Paused slider edits replace the current frame, so the effect stays visible while tuning.
 - The old directional shader blur (code 60) is still there as «Desenfoque horizontal» (id `motionblur`, kept so old
   projects don't change) and «Desenfoque vertical».
+## Traductor de vídeo (Dec 2026)
+
+In the captions panel (`components/TranslateVideo.tsx`, desktop and phone, a folded «Traductor de vídeo» block).
+`lib/videoTranslate.ts` runs it as one busy job (`video-translate`, progress + cancel): Whisper (`generateCaptions`,
+14 words per line so whole sentences get translated) → Opus-MT in `ai/translate.worker.ts` (transformers.js, wasm,
+q8, ~110 MB per pair, pinned revisions in `ai/translateRoute.ts`) → `addCaptions` (replaces existing captions, uses
+the chosen caption look). Optional dub: every line read by a Piper voice of the target language (`synthesize` in
+`lib/tts.ts`), sped up to ≤1.5× when it doesn't fit before the next line (`dubSpeed`), mixed into one WAV on an audio
+track at 0 s; «Bajar la voz original» sets the other video/audio clips' volume ×0.2. One ⌘Z undoes dub + ducking.
+- Languages: es, en, fr, pt, it, de (the Piper voice languages). Direct pairs where Xenova has them, else through
+  English. Portuguese has no pair: en-ROMANCE / ROMANCE-en. **Trap**: transformers.js' Marian tokenizer doesn't turn
+  `>>pt_br<<` into its token (it got translated as text → Spanish-ish output), so the worker puts the token id in
+  front by hand and calls `model.generate`.
+- NLLB was ruled out (CC-BY-NC). `cancelTranscribe()` in `ai/captions.ts` kills the Whisper worker for cancel.
+- Tested: unit test `tests/unit/translateRoute.test.ts`; es→en and en→pt translated in Node with the pinned models.

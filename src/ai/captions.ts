@@ -87,9 +87,20 @@ let worker: Worker | null = null;
 
 const WINDOW = 600; // transcribe 10 minutes at a time (keeps memory low on long projects)
 
+let rejectCurrent: ((e: Error) => void) | null = null;
+
+/** Stops a running transcription at once (the worker is thrown away; the model reloads from the cache next time). */
+export function cancelTranscribe() {
+  worker?.terminate();
+  worker = null;
+  rejectCurrent?.(new Error('cancelled'));
+  rejectCurrent = null;
+}
+
 export function transcribe(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void) {
   worker ??= new Worker(new URL('./whisper.worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Chunk[]>((resolve, reject) => {
+    rejectCurrent = reject;
     worker!.onmessage = (e) => {
       const d = e.data;
       if (d.type === 'progress') onProgress({ stage: d.stage, progress: d.progress });
