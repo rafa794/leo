@@ -97,7 +97,7 @@ async function make(m: MediaItem): Promise<void> {
     },
   };
   beginTask(task, `Proxy de «${m.name}»…`, running.cancel, true);
-  conversion.onProgress = (p) => updateTask(task, { progress: p, label: `Proxy de «${m.name}» ${Math.round(p * 100)} %` });
+  conversion.onProgress = (p) => updateTask(task, { progress: p, label: `Proxy de «${m.name}»` });
   try {
     await conversion.execute();
     // rename .part → final (OPFS has no rename everywhere: copy through a File)

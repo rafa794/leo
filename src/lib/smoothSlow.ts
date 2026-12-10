@@ -2,6 +2,7 @@ import { AudioBufferSink, AudioBufferSource, BufferTarget, CanvasSink, CanvasSou
 import { useEditor } from '../store/editor';
 import type { Clip, Key, KeyTracks, MediaClip, MediaItem } from '../types';
 import { beginTask, endTask, updateTask } from './busy';
+import { hasGpu } from '../ai/gpu';
 import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { mb } from './modelCache';
 import type { InterpReply, InterpRequest } from '../ai/interp.worker';
@@ -225,7 +226,9 @@ function makePool(job: SmoothJob) {
       job.label = 'Cargando el modelo…';
       emit(job);
       await call(spawn(), { warmup: true });
-      await Promise.all(Array.from({ length: workers - 1 }, () => call(spawn(), { warmup: true })));
+      // several workers only help on the CPU; on the GPU they would fight over it (one worker keeps it busy)
+      const extra = (await hasGpu()) ? 0 : workers - 1;
+      await Promise.all(Array.from({ length: extra }, () => call(spawn(), { warmup: true })));
     },
     run(a: ImageBitmap, b: ImageBitmap, ts: number[]) {
       const slot = slots.reduce((x, y) => (y.busy < x.busy ? y : x));
@@ -304,7 +307,7 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
       }
       r.frames?.forEach((f) => f.close());
       job.progress = 0.05 + 0.9 * Math.min(1, p.t / span);
-      job.label = `Cámara lenta fluida… ${Math.round(job.progress * 100)} %`;
+      job.label = 'Cámara lenta fluida…'; // the loader shows the percentage
       emit(job);
     };
 
@@ -312,7 +315,7 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
     const maxInFlight = pool.size * 2;
     const sink = new CanvasSink(vtrack, { poolSize: 0 });
     let prev: Pending | null = null;
-    job.label = 'Cámara lenta fluida… 5 %';
+    job.label = 'Cámara lenta fluida…';
     emit(job);
     for await (const wc of sink.canvases(a, b)) {
       if (job.ctrl.signal.aborted) throw aborted();
