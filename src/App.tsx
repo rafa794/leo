@@ -12,6 +12,7 @@ import ProjectBar from './components/ProjectBar';
 import PasteAttributes from './components/PasteAttributes';
 import ExportJobs from './components/ExportJobs';
 import LicensesDialog from './components/LicensesDialog';
+import UrlDownloadDialog from './components/UrlDownloadDialog';
 import AboutDialog from './components/AboutDialog';
 import DrawDialog from './components/DrawDialog';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -153,6 +154,7 @@ export default function App() {
             <ExportJobs />
             <LicensesDialog />
             <AboutDialog />
+            <UrlDownloadDialog />
             <SettingsDialog />
             <TransitionPicker />
             <EraseDialog />
@@ -197,6 +199,7 @@ export default function App() {
       <ExportJobs />
       <LicensesDialog />
       <AboutDialog />
+      <UrlDownloadDialog />
       <SettingsDialog />
       <TransitionPicker />
       <EraseDialog />

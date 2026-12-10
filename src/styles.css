@@ -2119,3 +2119,21 @@ button:has(> .gift-bow) { position: relative; }
 .ios-hint { display: flex; align-items: center; gap: 10px; margin: 8px 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 13px; line-height: 1.35; }
 .ios-hint > svg { flex: none; color: var(--hi); }
 .ios-hint span { flex: 1; }
+
+/* «Descargar desde URL» (UrlDownloadDialog) */
+.url-dl { width: min(520px, 94vw); display: flex; flex-direction: column; gap: 10px; }
+.url-dl-row { display: flex; align-items: center; gap: 8px; }
+.url-dl-row input { flex: 1; min-width: 0; }
+.url-dl-error { color: var(--danger, #f87171); font-size: 13px; margin: 0; }
+.url-dl-head { display: flex; gap: 10px; align-items: center; }
+.url-dl-head img { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; flex: none; background: var(--panel-2); }
+.url-dl-head div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.url-dl-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.url-dl-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.url-dl-opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; text-align: left; }
+.url-dl-opt.active { border-color: var(--hi); }
+.url-dl-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); flex: none; }
+.url-dl-opt.active .url-dl-dot { border-color: var(--hi); background: var(--hi); }
+.url-dl-size { margin-left: auto; }
+.url-dl-legal { font-size: 11px; margin: 0; }
+.url-dl-update { align-self: flex-start; }
