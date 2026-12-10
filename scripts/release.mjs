@@ -86,7 +86,8 @@ async function chooseVersion() {
 let built = [];
 async function publish() {
   const v = pkg().version, tag = `v${v}`;
-  const dirty = out('git status --porcelain').split('\n').filter(Boolean).map((l) => l.slice(3));
+  // (not `out()`: its trim() ate the first line's leading space, so " M android/…" became "ndroid/…")
+  const dirty = execSync('git status --porcelain', { encoding: 'utf8' }).split('\n').filter(Boolean).map((l) => l.slice(3));
   const allowed = ['package.json', 'package-lock.json', 'android/app/build.gradle'];
   const others = dirty.filter((f) => !allowed.includes(f));
   if (others.length) throw new Error(`Hay cambios sin commit (${others.slice(0, 5).join(', ')}${others.length > 5 ? '…' : ''}). Haz commit antes de publicar.`);
