@@ -2,7 +2,7 @@
 
 Pending list, nothing fixed yet. Mark items ✅ here as they get done.
 
-1. **Subtítulos panel is not mobile friendly**
+1. ✅ **Subtítulos panel is not mobile friendly** (done: language / model as chip rows, «Opciones avanzadas» as a fold row, the sheet ✓ generates)
    - «Idioma» is a native dropdown (opens Android's picker) → use an in-app list / tabs.
    - «Opciones avanzadas» is a desktop-style expanding block, and there's another dropdown under it.
    - «Generar subtítulos» is the big blue button at the bottom → use the sheet's ✓ (visible), like the avatar.

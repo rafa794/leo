@@ -48,6 +48,7 @@ import { PhotoToolBody } from '../components/photo/PhotoRail';
 import ToolSearch from '../components/ToolSearch';
 import DesignEditor from '../components/DesignEditor';
 import AvatarPanel, { avatarDone } from '../components/AvatarPanel';
+import { captionsDone } from '../components/CaptionsPanel';
 import { lookEntries, type SearchEntry } from '../lib/toolSearch';
 import { effectDef } from '../lib/effects';
 import { BUILTIN_LUTS, FILTER_GROUPS } from '../lib/gl';
@@ -582,6 +583,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   // panels sit under the picture / video (it stays visible while you edit); big catalogs still slide up.
   // Text editing too: the text stays visible while you pick a template / font (item 17).
   const dock = !!sheet && sheet.kind !== 'left' && sheet.kind !== 'search';
+  const capSheet = sheet?.kind === 'left' && sheet.tab === 'captions';
   const toPhoto = () => void frameToPhoto().catch((e) => useEditor.getState().setStatus(e instanceof Error ? e.message : String(e)));
   // "Añadir texto" row (like CapCut): the text lands on the timeline at once, with Plantillas open under the preview
   const quickText = () => {
@@ -750,8 +752,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <div className="m-sheet-head" hidden={sheet.kind === 'text' && sel?.type === 'text' && !sel.style.shape}>
             <b>{sheet.title}</b>
             <span className="spacer" />
-            <button className="icon-btn" title={dock ? 'Hecho' : 'Cerrar'} onClick={() => (sheet.kind === 'ptool' && closePhotoTool(), sheet.kind === 'avatar' && avatarDone && !avatarDone() ? undefined : setSheet(null))}>
-              {dock ? <Check size={22} /> : <ChevronDown size={22} />}
+            <button className="icon-btn" title={dock ? 'Hecho' : 'Cerrar'} onClick={() => (sheet.kind === 'ptool' && closePhotoTool(), (sheet.kind === 'avatar' && avatarDone && !avatarDone()) || (capSheet && captionsDone && !captionsDone()) ? undefined : setSheet(null))}>
+              {dock || capSheet ? <Check size={22} /> : <ChevronDown size={22} />}
             </button>
           </div>
           <div className="m-sheet-body">
