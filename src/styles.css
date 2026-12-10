@@ -2114,3 +2114,8 @@ button:has(> .gift-bow) { position: relative; }
 .job-progress b { font-variant-numeric: tabular-nums; }
 .job-progress .hint { flex-basis: 100%; }
 @media (max-width: 1100px) { .topbar .jobs-pill span { display: none; } .topbar .jobs-pill { padding: 0 9px; } }
+
+/* iPhone: "add Leo to the home screen" note on the phone home (IosInstallHint) */
+.ios-hint { display: flex; align-items: center; gap: 10px; margin: 8px 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 13px; line-height: 1.35; }
+.ios-hint > svg { flex: none; color: var(--hi); }
+.ios-hint span { flex: 1; }
