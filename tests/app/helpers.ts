@@ -135,6 +135,9 @@ export async function reloadProject(page: Page) {
   await page.waitForTimeout(1500); // autosave debounce
   await page.reload();
   await waitOrion(page);
+  // a reload opens on the start screen: back into the autosaved project
+  const resume = page.getByText('Seguir editando').first();
+  if (await resume.isVisible({ timeout: 5000 }).catch(() => false)) await resume.click();
 }
 
 export const noErrors = (c: Ctx) => expect(c.errors.filter((e) => !/ResizeObserver/.test(e))).toEqual([]);

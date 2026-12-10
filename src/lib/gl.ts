@@ -28,7 +28,7 @@ uniform int repOn; uniform vec3 repFrom, repTo; uniform float repRange, repSoft;
 uniform vec2 px;          // 1 / size
 uniform vec2 size;        // processed size in pixels
 uniform float temp, tint, sat, bri, con, hil, sha, whi, bla, vib, fade, vig, shp;
-uniform float mAmt; uniform vec3 mS[3]; uniform vec3 mD[3];
+uniform float mAmt; uniform vec3 cmS[3]; uniform vec3 cmD[3];
 uniform float expo, clar, dhz, grn; uniform int hslOn; uniform vec3 hsl[8]; // hue shift, saturation, lightness per colour band
 uniform float lutAmt, lutSize;
 uniform int keyOn; uniform vec3 keyCol; uniform float keySim, keySoft;
@@ -381,7 +381,7 @@ void main() {
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
     vec3 v = vec3(y, c.b - y, c.r - y);
     float zs = 1.0 - smoothstep(0.05, 0.5, y), zh = smoothstep(0.5, 0.95, y), zm = max(0.0, 1.0 - zs - zh);
-    vec3 o = zs * (v * mS[0] + mD[0]) + zm * (v * mS[1] + mD[1]) + zh * (v * mS[2] + mD[2]);
+    vec3 o = zs * (v * cmS[0] + cmD[0]) + zm * (v * cmS[1] + cmD[1]) + zh * (v * cmS[2] + cmD[2]);
     float R = o.z + o.x, B = o.y + o.x, G = (o.x - 0.2126 * R - 0.0722 * B) / 0.7152;
     c = mix(c, clamp(vec3(R, G, B), 0.0, 1.0), mAmt);
   }
@@ -933,7 +933,7 @@ class ColorPass {
     const loc = gl.getAttribLocation(prog, 'p');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'mAmt', 'mS', 'mD', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT', 'fxP', 'tone', 'toneOn', 'repOn', 'repFrom', 'repTo', 'repRange', 'repSoft'])
+    for (const n of ['tex', 'lut', 'px', 'size', 'temp', 'tint', 'sat', 'bri', 'con', 'hil', 'sha', 'whi', 'bla', 'vib', 'fade', 'vig', 'shp', 'expo', 'mAmt', 'cmS', 'cmD', 'clar', 'dhz', 'grn', 'hslOn', 'hsl', 'lutAmt', 'lutSize', 'keyOn', 'keyCol', 'keySim', 'keySoft', 'maskType', 'mC', 'mS', 'mRot', 'mFeather', 'mRound', 'mInv', 'fx', 'fxA', 'fxT', 'fxP', 'tone', 'toneOn', 'repOn', 'repFrom', 'repTo', 'repRange', 'repSoft'])
       this.u[n] = gl.getUniformLocation(prog, n);
     this.tex = gl.createTexture();
     this.uploaded = null;
@@ -1040,8 +1040,8 @@ class ColorPass {
     const cm = a.match;
     gl.uniform1f(u.mAmt, cm ? k(cm.amount) : 0);
     if (cm) {
-      gl.uniform3fv(u.mS, cm.s);
-      gl.uniform3fv(u.mD, cm.d);
+      gl.uniform3fv(u.cmS, cm.s);
+      gl.uniform3fv(u.cmD, cm.d);
     }
     gl.uniform1f(u.clar, k(a.clarity ?? 0));
     gl.uniform1f(u.dhz, k(a.dehaze ?? 0));
