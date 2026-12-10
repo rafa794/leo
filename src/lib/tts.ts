@@ -100,7 +100,7 @@ export async function voiceDownloaded(v: Voice) {
 }
 
 /** Text → sound (mono PCM) with this voice; `key` tracks its progress in useTts. */
-function synthesize(text: string, v: Voice, speed: number, key: string): Promise<{ pcm: Float32Array; sampleRate: number }> {
+export function synthesize(text: string, v: Voice, speed: number, key: string): Promise<{ pcm: Float32Array; sampleRate: number }> {
   worker ??= new Worker(new URL('../ai/tts.worker.ts', import.meta.url), { type: 'module' });
   const id = nextId++;
   const set = (s: { stage: 'download' | 'speak'; p: number } | null) =>
