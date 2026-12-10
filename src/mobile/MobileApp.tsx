@@ -55,6 +55,7 @@ import { EnhancePanel, UpscaleBox, UpscaleCover } from '../components/PhotoTools
 import { IntegrateCover, IntegratePanel } from '../components/photo/Integrate';
 import { BeatsPanel, CurvePanel, RecordPanel, VoiceEnhancePanel, ReframePanel, SilenceQuickPanel, TranscriptPanel, VoicePanel } from '../components/VideoTools';
 import { REFRAME_FORMATS, swapWithMain } from '../lib/videoTools';
+import MotionPanel from '../components/MotionPanel';
 import { FramesPanel, TexturesPanel } from '../components/photo/Looks';
 import CanvasPanel from './CanvasPanel';
 import { MobileCropBar } from '../components/photo/Crop';
@@ -81,7 +82,7 @@ type Sheet =
   | { kind: 'search'; title: string }
   | { kind: 'design'; title: string }
   | { kind: 'avatar'; title: string }
-  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve'; title: string };
+  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve' | 'motion'; title: string };
 
 type Tool = { id: string; label: string; icon: ReactNode; run: () => void; disabled?: boolean; /** a thin line before it: a new group */ sep?: boolean };
 
@@ -490,6 +491,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
                 { id: 'effects', label: 'Efectos', icon: <WandSparkles size={22} />, run: clipTool('effects', 'Efectos') },
                 { id: 'aifx', label: 'Efectos IA', icon: <Sparkles size={22} />, run: clipTool('aifx', 'Efectos IA') },
                 { id: 'anim', label: 'Animación', icon: <Sparkles size={22} />, run: clipTool('anim', 'Animación') },
+                ...(photo ? [] : [{ id: 'motion', label: 'Movimiento IA', icon: <Move size={22} />, run: () => setSheet({ kind: 'vt', tool: 'motion', title: 'Movimiento IA' }) }]),
                 { id: 'adjust', label: 'Ajustar', icon: <SlidersHorizontal size={22} />, run: clipTool('adjust', 'Ajustar') },
                 // a photo layer: the photo cut-out tool; "Borrador" rubs parts away with the photo under it in view
                 ...(photo && media?.type === 'image'
@@ -765,6 +767,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
               (media ? (
                 sheet.tool === 'transcript' ? <TranscriptPanel key={media.id} clip={media} />
                 : sheet.tool === 'beats' ? <BeatsPanel clip={media} />
+                : sheet.tool === 'motion' ? <MotionPanel clip={media} />
                 : sheet.tool === 'voice' ? <VoicePanel clip={media} />
                 : sheet.tool === 'enhance' ? <VoiceEnhancePanel clip={media} />
                 : <CurvePanel clip={media} />
