@@ -20,12 +20,12 @@ OK as they are (for now): «Borrar en vídeo» inside «Borrar objetos», «Ampl
 
 ## Desktop (Mac app) — 10 Dec 2026 (only noted, not fixed yet)
 
-5. **Multimedia: endless drag-select** — dragging a selection box over the imported videos keeps scrolling down
+5. ✅ **Multimedia: endless drag-select** (box and auto-scroll clamped to the content) — dragging a selection box over the imported videos keeps scrolling down
    forever. It must stop at the last item.
-6. **Multimedia: remove the «copiar a la línea de tiempo» button** on each item; adding to the timeline is press,
+6. ✅ **Multimedia: remove the «copiar a la línea de tiempo» button** on each item (per-item «+» and the «Copiar» button gone; ⌘C and the right-click menu stay); adding to the timeline is press,
    drag and drop onto the timeline.
-7. **Multimedia: «Orden de importación» dropdown** — its arrow overlaps the label text.
-8. **Multimedia toolbar like CapCut**: besides «Ordenar», add a **type filter** (Todos / Vídeo / Audio / Imagen),
+7. ✅ **Multimedia: «Orden de importación» dropdown** — its arrow overlaps the label text.
+8. ✅ **Multimedia toolbar like CapCut** (`media-toolbar` in MediaPanel; webcam in `RecordVideoDialog.tsx`, added NSCameraUsageDescription): besides «Ordenar», add a **type filter** (Todos / Vídeo / Audio / Imagen),
    a **grid / list view toggle**, a **search box** (magnifier «Buscar») and a **«Grabar vídeo»** button (desktop at least).
 9. **Timeline starting zoom** — it starts far too zoomed in. After adding clips, it should fit the whole content
    (all clips visible), at least ~1 h of range rather than a few seconds.

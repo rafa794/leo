@@ -100,7 +100,8 @@
       "category": "public.app-category.video",
       "icon": "build/icon.png",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Leo usa el micrófono solo para grabar tu voz en off. No se envía a ningún sitio."
+        "NSMicrophoneUsageDescription": "Leo usa el micrófono solo para grabar tu voz en off. No se envía a ningún sitio.",
+        "NSCameraUsageDescription": "Leo usa la cámara solo para grabar vídeo en el editor. No se envía a ningún sitio."
       },
       "identity": null,
       "target": [

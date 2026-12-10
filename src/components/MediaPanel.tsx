@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MEDIA_SORTS, useSortedMedia, type MediaSortKey } from '../lib/mediaSort';
 import { setPrefs, usePrefs } from '../store/prefs';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, CheckSquare, Copy, Gauge, ListPlus, Music, Plus, Trash2, Upload } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, CheckSquare, Copy, Gauge, LayoutGrid, List, ListPlus, Music, Plus, Search, Trash2, Upload, Video } from 'lucide-react';
 import { needsProxy, setMediaProxy } from '../lib/proxies';
 import { useEditor } from '../store/editor';
 import { importFiles } from '../lib/importFiles';
@@ -9,6 +9,9 @@ import { formatTime } from '../lib/util';
 import ContextMenu, { type MenuState } from './ContextMenu';
 import { useCompact } from '../store/layout';
 import { followPointer } from '../lib/pointer';
+import RecordVideoDialog from './RecordVideoDialog';
+
+type KindFilter = 'all' | 'video' | 'audio' | 'image';
 
 export const MEDIA_DRAG_TYPE = 'application/x-orion-media';
 
@@ -19,7 +22,13 @@ export default function MediaPanel() {
   const allMedia = useEditor((s) => s.media);
   const sortKey = usePrefs((p) => p.mediaSort);
   const sortDesc = usePrefs((p) => p.mediaSortDesc);
-  const media = useSortedMedia(allMedia, sortKey, sortDesc); // the order you see (selection order follows it)
+  const sorted = useSortedMedia(allMedia, sortKey, sortDesc); // the order you see (selection order follows it)
+  const [kind, setKind] = useState<KindFilter>('all');
+  const [query, setQuery] = useState('');
+  const [listView, setListView] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const q = query.trim().toLowerCase();
+  const media = sorted.filter((m) => (kind === 'all' || m.kind === kind) && (!q || m.name.toLowerCase().includes(q)));
   const photo = useEditor((s) => s.settings.mode === 'photo');
   const status = useEditor((s) => s.status);
   const selection = useEditor((s) => s.mediaSelection);
@@ -67,6 +76,8 @@ export default function MediaPanel() {
       const r = body.getBoundingClientRect();
       return { x: cx - r.left + body.scrollLeft, y: cy - r.top + body.scrollTop };
     };
+    const contentH = body.scrollHeight; // measured before the marquee exists, so it can't grow the list
+    const maxScroll = Math.max(0, contentH - body.clientHeight);
     const p0 = toLocal(e.clientX, e.clientY);
     const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     const base = additive ? sel : [];
@@ -76,6 +87,7 @@ export default function MediaPanel() {
 
     const update = () => {
       const p = toLocal(last.x, last.y);
+      p.y = Math.max(0, Math.min(contentH, p.y));
       const b = { x: Math.min(p0.x, p.x), y: Math.min(p0.y, p.y), w: Math.abs(p.x - p0.x), h: Math.abs(p.y - p0.y) };
       setBox(b);
       const r = body.getBoundingClientRect();
@@ -95,8 +107,9 @@ export default function MediaPanel() {
       let dy = 0;
       if (last.y > r.bottom - edge) dy = Math.min(18, (last.y - (r.bottom - edge)) / 2);
       else if (last.y < r.top + edge) dy = -Math.min(18, (r.top + edge - last.y) / 2);
-      if (dy) {
-        body.scrollTop += dy;
+      const next = Math.max(0, Math.min(maxScroll, body.scrollTop + dy));
+      if (next !== body.scrollTop) {
+        body.scrollTop = next;
         update();
       }
       raf = requestAnimationFrame(tick);
@@ -192,6 +205,29 @@ export default function MediaPanel() {
           </span>
         )}
       </div>
+      {!touch && (
+        <div className="media-toolbar">
+          <select className="input" title="Tipo" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
+            <option value="all">Todos</option>
+            <option value="video">Vídeo</option>
+            <option value="audio">Audio</option>
+            <option value="image">Imagen</option>
+          </select>
+          <label className="media-search">
+            <Search size={13} />
+            <input className="input" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <button className={`icon-btn sm ${listView ? '' : 'active'}`} title="Cuadrícula" onClick={() => setListView(false)}>
+            <LayoutGrid size={14} />
+          </button>
+          <button className={`icon-btn sm ${listView ? 'active' : ''}`} title="Lista" onClick={() => setListView(true)}>
+            <List size={14} />
+          </button>
+          <button className="icon-btn sm" title="Grabar vídeo con la cámara" onClick={() => setRecording(true)}>
+            <Video size={14} />
+          </button>
+        </div>
+      )}
       <div className="panel-body media-body" ref={bodyRef} onPointerDown={onBodyPointerDown}>
         <div
           className={`dropzone ${over ? 'over' : ''}`}
@@ -213,19 +249,16 @@ export default function MediaPanel() {
         </div>
         {fileInput}
 
-        {media.length > 0 && (
+        {sorted.length > 0 && (
           // always visible (disabled when nothing is selected) so the grid doesn't jump while box-selecting
           <div className="media-actions">
             <button className="btn small primary" disabled={!sel.length} onClick={() => addMediaClips(ordered(sel))} title={photo ? 'Poner los seleccionados encima de la foto' : 'Añadir los seleccionados al final de la línea de tiempo, en orden'}>
               <ListPlus size={14} /> {photo ? 'Añadir a la foto' : `Añadir ${sel.length > 1 ? `${sel.length} ` : ''}a la línea de tiempo`}
             </button>
-            <button className="btn small" disabled={!sel.length} onClick={() => copyMedia(ordered(sel))} title="Copiar (⌘C) y pegar en la línea de tiempo con ⌘V">
-              <Copy size={14} /> Copiar
-            </button>
           </div>
         )}
 
-        <div className="media-grid">
+        <div className={`media-grid ${listView ? 'list' : ''}`}>
           {media.map((m) => {
             const isSel = sel.includes(m.id);
             return (
@@ -294,16 +327,6 @@ export default function MediaPanel() {
                   {m.kind !== 'image' && <span>{formatTime(m.duration)}</span>}
                 </div>
                 <button
-                  className="add"
-                  title={photo ? 'Añadir a la foto' : 'Añadir a la línea de tiempo'}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addMediaClips(isSel ? ordered(sel) : [m.id]);
-                  }}
-                >
-                  <Plus size={16} />
-                </button>
-                <button
                   className="del"
                   title="Quitar del proyecto"
                   onClick={(e) => {
@@ -318,7 +341,8 @@ export default function MediaPanel() {
           })}
           {importing && <div className="media-item loading-item">{status}</div>}
         </div>
-        {!media.length && !importing && (
+        {sorted.length > 0 && !media.length && <p className="hint" style={{ marginTop: 14 }}>Nada coincide con el filtro.</p>}
+        {!sorted.length && !importing && (
           <p className="hint" style={{ marginTop: 14 }}>
             Consejo: importa todos tus clips de golpe y luego selecciona los que quieras para añadirlos en orden, uno detrás de otro.
           </p>
@@ -332,6 +356,7 @@ export default function MediaPanel() {
         )}
         {box && <div className="marquee" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />}
       </div>
+      {recording && <RecordVideoDialog onClose={() => setRecording(false)} />}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </>
   );
