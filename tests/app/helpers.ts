@@ -42,6 +42,8 @@ export async function launch(size: 'desktop' | 'phone' = 'desktop'): Promise<Ctx
   const page = await app.firstWindow();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // the app's own notes ("Leo: …", e.g. GPU or CPU for AI) go to the test output
+  page.on('console', (m) => m.text().startsWith('Leo:') && console.log(m.text().slice(0, 200)));
   await page.setViewportSize(size === 'phone' ? { width: 412, height: 900 } : { width: 1440, height: 900 });
   return { app, page, profile, downloads, errors };
 }
