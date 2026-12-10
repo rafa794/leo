@@ -3,13 +3,16 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { localClip } from './helpers';
 
 /**
  * «Portada» on the phone (Dec 2026): any frame of the main track (or a photo) at any shape → the full photo editor
  * (texts, stickers…) → «Hecho» back to the video with the cover saved in it. Throwaway profile, test clips only.
  */
+/** public/_test (not in git): this checkout, or the main one when running from a worktree */
+const testClip = (name: string) => localClip(name) ?? join(ROOT, 'public/_test', name);
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
-const CLIP1 = join(ROOT, 'public/_test/clip1.mp4');
+const CLIP1 = testClip('clip1.mp4');
 
 let app: ElectronApplication;
 let page: Page;
