@@ -246,6 +246,8 @@ export interface MediaClip extends BaseClip {
   animIn?: ClipAnimation;
   animOut?: ClipAnimation;
   animLoop?: ClipAnimation;
+  /** «Movimiento IA»: a preset camera move (lib/motionMath.ts) */
+  motion?: import('./lib/motionMath').ClipMotion;
   removeBg: boolean;
   stab?: Stabilization;
   /** "Recortar": part of the picture kept, as fractions cut from each side (0..0.9) */

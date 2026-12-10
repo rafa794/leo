@@ -11,6 +11,7 @@ import { animated } from './keyframes';
 import { colorPass, needsColorPass } from './gl';
 import { stabAt } from './stabilize';
 import { UPSCALE_FROM, upscalePass } from './upscale';
+import { motionOffset } from './motionMath';
 import { prefs } from '../store/prefs';
 import { enterInner, frameBack, frameFront, innerPath, mapHits, shapeFramePath } from './frames';
 import { drawTexture } from './textures';
@@ -320,6 +321,13 @@ export function animState(c: MediaClip, time: number) {
       case 'spin3d': st.sx *= Math.cos(w / 2) || 0.001; break;
       case 'jelly': st.sx *= 1 + 0.05 * Math.sin(w * 2); st.sy *= 1 - 0.05 * Math.sin(w * 2); break;
     }
+  }
+  if (c.motion) {
+    const mo = motionOffset(c.motion, local, c.duration, time);
+    st.dx += mo.dx;
+    st.dy += mo.dy;
+    st.scale *= mo.scale;
+    st.rot += mo.rot;
   }
   return st;
 }

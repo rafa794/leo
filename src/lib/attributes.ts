@@ -45,7 +45,7 @@ export function applyAttributes(target: MediaClip, src: MediaClip, groups: AttrG
   if (has('adjust')) c = { ...c, adjust: { ...src.adjust }, lut: src.lut && { ...src.lut } };
   if (has('effect')) c = { ...c, effect: src.effect && { ...src.effect }, aiFx: src.aiFx && { ...src.aiFx } };
   if (has('audio')) c = { ...c, volume: src.volume, fadeIn: Math.min(src.fadeIn, c.duration / 2), fadeOut: Math.min(src.fadeOut, c.duration / 2), muted: src.muted, audioFx: src.audioFx };
-  if (has('anim')) c = { ...c, animIn: src.animIn && { ...src.animIn }, animOut: src.animOut && { ...src.animOut }, animLoop: src.animLoop && { ...src.animLoop } };
+  if (has('anim')) c = { ...c, animIn: src.animIn && { ...src.animIn }, animOut: src.animOut && { ...src.animOut }, animLoop: src.animLoop && { ...src.animLoop }, motion: src.motion && { ...src.motion } };
   if (has('transform')) c = { ...c, transform: { ...src.transform }, flipX: src.flipX, flipY: src.flipY };
   if (has('blend')) c = { ...c, opacity: src.opacity, blend: src.blend };
   if (has('mask')) c = { ...c, mask: src.mask && { ...src.mask } };

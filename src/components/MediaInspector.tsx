@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import AiLoader from './AiLoader';
 import DesignEditor from './DesignEditor';
 import AvatarPanel from './AvatarPanel';
+import MotionPanel from './MotionPanel';
 import SmoothSlow from './SmoothSlow';
 import CanvasBackground from './CanvasBackground';
 import PhotoTools from './PhotoTools';
@@ -1030,7 +1031,7 @@ const LOOPS: [AnimName, string, string][] = [
   ['glitch-loop', 'Glitch', '▚'],
 ];
 
-let lastAnimTab: 'in' | 'out' | 'loop' = 'in';
+let lastAnimTab: 'in' | 'out' | 'loop' | 'motion' = 'in';
 
 function AnimTab({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
@@ -1060,10 +1061,12 @@ function AnimTab({ clip }: { clip: MediaClip }) {
           ['in', 'Entrada'],
           ['out', 'Salida'],
           ['loop', 'Combinado'],
+          ['motion', 'Movimiento IA'],
         ]}
         value={tab}
         onChange={setTab}
       />
+      {tab === 'motion' ? <MotionPanel clip={clip} /> : <>
       <div className="shape-grid">
         <button className={`shape ${!cur ? 'active' : ''}`} onClick={() => choose(null)}>
           <span>∅</span>
@@ -1093,6 +1096,7 @@ function AnimTab({ clip }: { clip: MediaClip }) {
         </div>
       )}
       <p className="hint">Al elegir una animación se reproduce para que la veas. «Combinado» dura todo el clip.</p>
+      </>}
     </>
   );
 }

@@ -163,6 +163,17 @@ Timeline, keyframes, playback / scrubbing, transitions, video tools, import, pho
   canvas and scale 1 = fitted: a source TALLER than the target can only move vertically, so it tracks `y` too.
 - `REFRAME_FORMATS` has 8 formats with a `hint`; the panel is a 4-column grid (`.vt-formats`), no scrolling.
 
+### Movimiento IA (Dec 2026)
+One-tap camera moves for a video / photo clip (like CapCut's AI movement): Dinámico, Zoom, Temblor, Suave, Ninguno,
+an Intensidad slider and «Al ritmo de la música». Stored as `clip.motion` (`ClipMotion` in `lib/motionMath.ts`), NOT
+as keyframes: `motionOffset()` is a pure function of the clip's local time and is added in `animState()` (render.ts),
+so playback costs a few `sin()` and preview / export draw the same frame. Beats are timeline seconds copied into
+`motion.beats` when the box is ticked (`beatTimes()` of the «Ritmo» marks; if there are none, `markBeats()` runs on
+the first audio clip, else on the clip's own sound). Moving the clip later doesn't move those beats: untick / tick to
+refresh. UI: `components/MotionPanel.tsx`, shown as the 4th sub-tab of Animación (desktop + phone «Animación») and as
+the phone toolbar button «Movimiento IA» (videos only, not in photo mode). Copied with «Copiar atributos → anim».
+Tests: `tests/unit/motionMath.test.ts`.
+
 ## Phone timeline switches (Dec 2026)
 - `lib/links.ts` has a module-level `linkMode` that only the phone timeline sets (`setLinkMode`, from prefs
   `audioLink` / `attachToMain`; restored to computer defaults on unmount). `audio: false` makes `withLinked`,
