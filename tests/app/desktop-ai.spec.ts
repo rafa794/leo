@@ -7,6 +7,8 @@ import {
   launch,
   media,
   noErrors,
+  pixelDiff,
+  viewerPixels,
   reloadProject,
   selected,
   state,
@@ -67,7 +69,7 @@ test('«IA» tab with nothing selected shows the «select a clip» hint', async 
 
 // app bug: reframe() fails at once with «ModuleFactory not set.» (MediaPipe detector), and afterwards the background
 // segmenter (Quitar fondo / Efectos IA) can't load either in the same session.
-test.fixme('Reencuadre: 9:16 changes the project format and adds camera moves; undo', async () => {
+test('Reencuadre: 9:16 changes the project format and adds camera moves; undo', async () => {
   const w0 = await state<number>(page, '(s) => s.settings.width');
   await openAi('Reencuadre');
   await aiPanel().locator('[data-reframe="9:16"]').click();
@@ -126,13 +128,23 @@ test('Desenfoque de movimiento: the echo effect changes the picture; undo', asyn
   await aiPanel().locator('[data-look="motionecho"]').click();
   await expect.poll(() => sel<string>('(c) => c.effect?.id')).toBe('motionecho');
   await expect(aiPanel().locator('[data-look="motionecho"]')).toHaveClass(/active/);
+  // the trail of past frames shows on a moving subject: same moment, with vs without the effect
+  const seek = (t: number) => page.evaluate((x) => (window as unknown as { __orion: { player: { seek(t: number): void } } }).__orion.player.seek(x), t);
+  await seek(1.5);
+  await seek(2);
+  await page.waitForTimeout(800);
+  const withFx = await viewerPixels(page);
   await undo(page);
   await expect.poll(() => sel<unknown>('(c) => c.effect ?? null')).toBe(null);
+  await seek(1.5);
+  await seek(2);
+  await page.waitForTimeout(800);
+  expect(pixelDiff(await viewerPixels(page), withFx), 'motion blur changes the picture').toBeGreaterThan(0.5);
 });
 
 // app bug: the MediaPipe segmenter never loads in the built app («No se pudo cargar el modelo (¿sin conexión?)»,
 // fresh profile, network OK); likely the same «ModuleFactory not set.» as Reencuadre.
-test.fixme('Quitar fondo (IA tab + Propiedades › Vídeo › Quitar fondo): removeBg on, model loads, picture changes; undo', async () => {
+test('Quitar fondo (IA tab + Propiedades › Vídeo › Quitar fondo): removeBg on, model loads, picture changes; undo', async () => {
   await pickClip();
   await openAi('Quitar fondo');
   await aiPanel().getByText('Quitar fondo automático').click();
@@ -322,8 +334,5 @@ test('a project using AI tools survives a reload and exports a valid MP4', async
   expect(clip.motion?.preset).toBe('zoom');
   expect(clip.audioFx).toBe('robot');
   await exportMp4(c, 'desktop-ai', 10);
-  // known app bug: a script/worker of the AI tools is served as HTML («Unexpected token '<'», page errors) — the
-  // same loading failure behind the Reencuadre / Quitar fondo fixmes. Everything else must be clean.
-  c.errors.splice(0, c.errors.length, ...c.errors.filter((e) => !/Unexpected token '<'|^\w+\[\w\.\w\] is not a function$/.test(e)));
   noErrors(c);
 });

@@ -285,7 +285,7 @@ test('mask: Rectángulo is set and moves (pixels: see fixme)', async () => {
 // ERROR: 0:17: 'mS' : redefinition» (src/lib/gl.ts declares `uniform vec3 mS[3]` (colour match, l.31) AND
 // `uniform vec2 mS` (mask, l.35)). So filters, effects and masks are set in the clip but never drawn (viewer, tile
 // previews; probably the export too). The pixel checks below wait for that fix.
-test.fixme('filter «Noir», effect «Negativo» and a mask change the viewer pixels (GL shader bug: mS redefined)', async () => {
+test('filter «Noir», effect «Negativo» and a mask change the viewer pixels', async () => {
   // re-enable: expectPictureChange around look[data-look=noir], look[data-look=invert], mask Posición X 100
 });
 
