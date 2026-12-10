@@ -9,6 +9,7 @@ import {
   Brush, Check, ArrowLeft, Frame, FlipVertical2, Hand, ImagePlus, Paintbrush, RotateCcw, RotateCw, Smile, SplitSquareHorizontal, UserRound, ZoomIn, Scan, Star, Layout, PaintBucket, TriangleRight, MoveDiagonal, Combine, Proportions, Spline, AudioWaveform, FileText, Activity, ArrowLeftRight,
   BarChart3, Pipette, PenLine, Ruler, Scaling, SunMedium, Search, ArrowLeftToLine, ArrowRightToLine, Unlink,
   Link2,
+  Expand,
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import Range from '../components/Range';
@@ -371,6 +372,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'makeup', label: 'Maquillaje', icon: <Paintbrush size={22} />, run: onBaseRun((id) => openRetouch(id, 'makeup')) },
     { id: 'liquify', label: 'Remodelar', icon: <Hand size={22} />, run: onBaseRun((id) => openLiquify(id)) },
     { id: 'erase', label: 'Borrar', icon: <Eraser size={22} />, run: onBaseRun((id) => openEraser(id)), sep: true },
+    { id: 'expand', label: 'Ampliar IA', icon: <Expand size={22} />, run: ptool('expand', 'Ampliar con IA') },
     { id: 'bg', label: 'Quitar fondo', icon: <Scan size={22} />, run: onBaseRun((id) => openCutout(id)) },
     { id: 'frames', label: 'Marco', icon: <Frame size={22} />, run: () => setSheet({ kind: 'frames', title: 'Marco' }), sep: true },
     { id: 'mask', label: 'Máscara', icon: <CircleDashed size={22} />, run: onBase('video', 'Máscara', 'mask') },

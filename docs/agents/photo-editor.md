@@ -140,3 +140,14 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   The future AI photo tools (detail / upscale, expand) belong here.
 - **Photo export (beta)**: `exportImage()` in `lib/exporter.ts` renders one frame (the playhead) with the same
   renderer; the export dialog has "Vídeo / Foto" and opens on Foto when the project only has pictures.
+
+**«Ampliar con IA»** (Dec 2026, CapCut's "AI expand", photos only): `lib/aiExpand.ts` + `components/photo/Expand.tsx`
+(PhotoTool `expand`; desktop rail group "Bordes y fondo", phone row «Ampliar IA» after «Borrar»). Pick Libre / 9:16 /
+16:9 / 1:1 / 4:3 / 4:5 plus «Más espacio alrededor» (0–100 %); `expandLayout` gives the smallest canvas of that shape
+holding the photo (centred) + the extra, capped at 8000 px long side. The fill is LaMa through `eraseOnCanvas(…,'high')`
+on 512 px windows (`expandTiles`: overlapping by ¼, nearest to the photo first, each only fills pixels still unknown so
+it sees earlier fills). Photos are worked on a copy ≤ 1600 px long side; the result is that copy enlarged with the
+untouched full-size photo drawn on top (only the new borders are AI). Base photo: canvas size changes and layers stay
+on the same spot of the photo (like `applyGeometry`). Background job with cancel (`syncTasks('expand')`). The panel says
+it works best with simple backgrounds — LaMa continues textures, it doesn't invent objects. Unit test:
+`tests/unit/aiExpand.test.ts`.
