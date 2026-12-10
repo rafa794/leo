@@ -4,6 +4,7 @@
  * Hugging Face at a pinned revision and cached. CPU (wasm, q8): no graphics card needed.
  */
 import { pipeline, env, Tensor } from '@huggingface/transformers';
+import { hasGpu } from './gpu';
 
 env.allowLocalModels = false;
 
@@ -18,14 +19,23 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
     let t = loaded.get(model);
     if (!t) {
       self.postMessage({ type: 'progress', stage: 'download', progress: 0 });
-      t = await pipeline('translation', model, {
+      const opts = (device: 'webgpu' | 'wasm') => ({
         revision,
-        dtype: 'q8',
-        device: 'wasm',
+        dtype: 'q8' as const, // the same files on both: no second download
+        device,
         progress_callback: (p: { status: string; file?: string; progress?: number }) => {
           if (p.status === 'progress' && p.file?.endsWith('.onnx')) self.postMessage({ type: 'progress', stage: 'download', progress: p.progress ?? 0 });
         },
       });
+      // the GPU when there is one, the CPU otherwise (or if the GPU can't load it)
+      try {
+        if (!(await hasGpu())) throw new Error('no webgpu');
+        t = await pipeline('translation', model, opts('webgpu'));
+        console.info('Leo: traductor en la gráfica (WebGPU)');
+      } catch {
+        t = await pipeline('translation', model, opts('wasm'));
+        console.info('Leo: traductor en el procesador');
+      }
       loaded.clear(); // keep only one model in memory (phones)
       loaded.set(model, t);
     }

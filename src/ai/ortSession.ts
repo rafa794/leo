@@ -1,0 +1,87 @@
+import * as ort from 'onnxruntime-web/wasm';
+import { hasGpu } from './gpu';
+
+/**
+ * ONNX models on the GPU when there is one, the CPU otherwise (Leo's promise: a GPU helps, it's never required).
+ *
+ * - With a WebGPU adapter, the WebGPU build of ONNX Runtime is loaded on demand and the session uses
+ *   ['webgpu', 'wasm'] (ops the GPU can't run stay on the CPU).
+ * - If that build can't load (the website leaves out its ~28 MB wasm: Cloudflare's 25 MiB limit), the session can't be
+ *   made, or a run fails on the GPU, it falls back to the plain CPU session and stays there.
+ * - Each ONNX Runtime build has its own Tensor class: make inputs with `s.Tensor` (a run converts foreign tensors).
+ */
+export interface OrtSession {
+  run(feeds: Record<string, ort.Tensor>): Promise<ort.InferenceSession.OnnxValueMapType>;
+  readonly Tensor: typeof ort.Tensor;
+  readonly inputNames: readonly string[];
+  readonly outputNames: readonly string[];
+  /** true while running on the GPU */
+  readonly gpu: boolean;
+}
+
+type Opts = ort.InferenceSession.SessionOptions;
+
+const cpu = (bytes: Uint8Array, opts: Opts) => ort.InferenceSession.create(bytes, { graphOptimizationLevel: 'all', ...opts, executionProviders: ['wasm'] });
+
+async function gpuSession(bytes: Uint8Array, opts: Opts) {
+  if (!(await hasGpu())) return null;
+  try {
+    const g = await import('onnxruntime-web/webgpu');
+    g.env.wasm.numThreads = ort.env.wasm.numThreads;
+    // the CPU memory arena doesn't apply to the GPU and some options trip it: keep only the graph level
+    const s = await g.InferenceSession.create(bytes, { graphOptimizationLevel: opts.graphOptimizationLevel ?? 'all', executionProviders: ['webgpu', 'wasm'] });
+    return { s: s as unknown as ort.InferenceSession, T: g.Tensor as unknown as typeof ort.Tensor };
+  } catch (e) {
+    console.info('Leo: la gráfica no pudo cargar este modelo, se usa el procesador', String(e).slice(0, 120));
+    return null;
+  }
+}
+
+/** `name` only labels the console note ("Leo: <name> en la gráfica"). `cpuOnly` skips the GPU try. */
+export async function createSession(bytes: Uint8Array, opts: Opts = {}, name = 'IA', cpuOnly = false): Promise<OrtSession> {
+  let g = cpuOnly ? null : await gpuSession(bytes, opts);
+  let c: ort.InferenceSession | null = g ? null : await cpu(bytes, opts);
+  console.info(`Leo: ${name} en ${g ? 'la gráfica (WebGPU)' : 'el procesador'}`);
+  const toCpu = (feeds: Record<string, ort.Tensor>) => {
+    const out: Record<string, ort.Tensor> = {};
+    for (const [k, t] of Object.entries(feeds)) out[k] = t instanceof ort.Tensor ? t : new ort.Tensor(t.type as 'float32', t.data as Float32Array, t.dims as number[]);
+    return out;
+  };
+  const toGpu = (feeds: Record<string, ort.Tensor>, T: typeof ort.Tensor) => {
+    const out: Record<string, ort.Tensor> = {};
+    for (const [k, t] of Object.entries(feeds)) out[k] = t instanceof T ? t : new T(t.type as 'float32', t.data as Float32Array, t.dims as number[]);
+    return out;
+  };
+  const self: OrtSession = {
+    get Tensor() {
+      return g ? g.T : ort.Tensor;
+    },
+    get inputNames() {
+      return (g ? g.s : c!).inputNames;
+    },
+    get outputNames() {
+      return (g ? g.s : c!).outputNames;
+    },
+    get gpu() {
+      return !!g;
+    },
+    async run(feeds) {
+      if (g) {
+        try {
+          const out = await g.s.run(toGpu(feeds, g.T));
+          // bring results back as plain CPU tensors (callers read .data)
+          const res: Record<string, ort.Tensor> = {};
+          for (const [k, t] of Object.entries(out)) res[k] = new ort.Tensor(t.type as 'float32', (await t.getData()) as Float32Array, t.dims as number[]);
+          return res;
+        } catch (e) {
+          console.info(`Leo: ${name} falló en la gráfica, se sigue en el procesador`, String(e).slice(0, 120));
+          void g.s.release?.();
+          g = null;
+        }
+      }
+      c ??= await cpu(bytes, opts);
+      return c.run(toCpu(feeds));
+    },
+  };
+  return self;
+}

@@ -10,6 +10,7 @@
  * Cache Storage ("orion-voices-v1"); afterwards everything works offline. Nothing you write leaves the device.
  */
 import * as ort from 'onnxruntime-web/wasm';
+import { createSession, type OrtSession } from './ortSession';
 import { createPiperPhonemize } from './piper/phonemize.js';
 
 const CACHE = 'orion-voices-v1';
@@ -97,7 +98,7 @@ interface VoiceConfig {
   inference: { noise_scale: number; length_scale: number; noise_w: number };
   speaker_id_map?: Record<string, number>;
 }
-const sessions = new Map<string, Promise<{ session: ort.InferenceSession; config: VoiceConfig }>>();
+const sessions = new Map<string, Promise<{ session: OrtSession; config: VoiceConfig }>>();
 function voice(url: string, onProgress?: Progress) {
   let s = sessions.get(url);
   if (!s) {
@@ -105,7 +106,7 @@ function voice(url: string, onProgress?: Progress) {
       ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
       const config = JSON.parse(await (await cached(`${url}.json`)).text()) as VoiceConfig;
       const model = await cached(url, onProgress);
-      const session = await ort.InferenceSession.create(new Uint8Array(await model.arrayBuffer()), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      const session = await createSession(new Uint8Array(await model.arrayBuffer()), {}, 'texto a voz');
       return { session, config };
     })().catch((e) => {
       sessions.delete(url);
@@ -147,11 +148,11 @@ async function speak(id: number, text: string, url: string, speaker: number, spe
     postMessage({ type: 'progress', id, stage: 'speak', p: i / list.length });
     const ids = await phonemeIds(list[i], config.espeak.voice);
     const feeds: Record<string, ort.Tensor> = {
-      input: new ort.Tensor('int64', BigInt64Array.from(ids.map((n) => BigInt(n))), [1, ids.length]),
-      input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
-      scales: new ort.Tensor('float32', Float32Array.from([config.inference.noise_scale, config.inference.length_scale / speed, config.inference.noise_w]), [3]),
+      input: new session.Tensor('int64', BigInt64Array.from(ids.map((n) => BigInt(n))), [1, ids.length]),
+      input_lengths: new session.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
+      scales: new session.Tensor('float32', Float32Array.from([config.inference.noise_scale, config.inference.length_scale / speed, config.inference.noise_w]), [3]),
     };
-    if (config.speaker_id_map && Object.keys(config.speaker_id_map).length) feeds.sid = new ort.Tensor('int64', BigInt64Array.from([BigInt(speaker)]), [1]);
+    if (config.speaker_id_map && Object.keys(config.speaker_id_map).length) feeds.sid = new session.Tensor('int64', BigInt64Array.from([BigInt(speaker)]), [1]);
     const res = await session.run(feeds);
     parts.push(res.output.data as Float32Array, gap);
   }
