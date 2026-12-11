@@ -356,3 +356,16 @@ swipes 2.5 s after «Añadir»; the CPU profile (`Profiler.start`) showed the cu
   Projects that switched proxies off (`false`) keep them off; old projects (`undefined`) now get them.
 - Electron sets `--max-old-space-size` to 3/4 of the system RAM (min 4 GB, no upper cap; 32 GB Mac → 24 GB). Video frames, GPU textures and WebCodecs buffers live outside this heap and were never capped by it in `electron/main.cjs`.
   Android already has `android:largeHeap="true"`. Not measured on a real 5K file yet.
+
+## Hundreds of tiny clips (11 Dec 2026) — fix written, NOT measured on the phone yet
+
+Found by reading the code (no before numbers from the S22 yet):
+- The player opened one `<video>` per clip from −6 s to +3 s around the playhead: 0.3 s pieces («Quitar silencios») =
+  ~30 hardware decoders of the same file, the likely crash. Now `assignSlots` / `slotOwners` (`lib/timeline.ts`):
+  pieces of one file take turns on 3 elements, max 4 videos open on phones (8 on computers). The next piece starts
+  playing silently 0.15 s before its cut (`LEAD` in `player.ts`), seeked before that; no pre-roll seeks while dragging.
+- `MobileTimeline` mounted every clip, thumbnail, transition button and ruler tick. Now only ±2 screens around
+  `viewT` (`rowClips`); transition buttons that would overlap wait for a zoom in. The touched clip can be unmounted
+  mid-swipe, so `touchend` is also listened to on the touched node.
+- To do: measure the S22 (project with hundreds of cuts): memory, distinct frames per drag, stalls at cuts.
+  The desktop `Timeline.tsx` still mounts everything.

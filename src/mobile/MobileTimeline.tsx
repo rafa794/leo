@@ -90,6 +90,17 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     return () => ro.disconnect();
   });
 
+  /* ---- only what's near the screen exists (a video cut into hundreds of pieces) ---- */
+  const [viewT, setViewT] = useState(0); // the moment it was drawn around; moves when the playhead gets far from it
+  const viewTRef = useRef(0);
+  const moveView = (t: number, z: number) => {
+    if (Math.abs(t - viewTRef.current) * z < width * 0.75) return;
+    viewTRef.current = t;
+    setViewT(t);
+  };
+  const viewFrom = viewT - (width * 2) / zoom;
+  const viewTo = viewT + (width * 2) / zoom;
+
   const pad = width / 2;
   const duration = projectDuration(clips);
   const total = Math.max(duration, 1);
@@ -144,6 +155,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   };
   const onScroll = () => {
     const el = scroller.current!;
+    moveView(el.scrollLeft / zoom, zoom);
     if (press.current && userScroll.current) cancelPress();
     if (!userScroll.current) {
       if (!fingerDown.current) return;
@@ -160,18 +172,24 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     if (!userScroll.current) player.beginScrub();
     userScroll.current = true;
   };
-  const touchStart = () => {
+  const touchStart = (ev: React.TouchEvent) => {
     wheelStart(); // touching the timeline pauses, like other editors
     fingerDown.current = true;
+    // the clip under the finger may leave the screen (and the page) while swiping: its touchend never reaches window
+    const target = ev.target;
     const up = (e: TouchEvent) => {
       if (e.touches.length) return;
       fingerDown.current = false;
       window.removeEventListener('touchend', up);
       window.removeEventListener('touchcancel', up);
+      target.removeEventListener('touchend', up as EventListener);
+      target.removeEventListener('touchcancel', up as EventListener);
       if (userScroll.current) settleLater();
     };
     window.addEventListener('touchend', up);
     window.addEventListener('touchcancel', up);
+    target.addEventListener('touchend', up as EventListener);
+    target.addEventListener('touchcancel', up as EventListener);
   };
 
   /* ---- pinch = zoom (two fingers) · ctrl + wheel on a computer ---- */
@@ -238,6 +256,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     const t = Math.max(0, Math.min(total, el.scrollLeft / zoom));
     if (userScroll.current) player.seek(t);
   }, [zoom]);
+  useLayoutEffect(() => moveView(scroller.current!.scrollLeft / zoom, zoom), [zoom, width, clips]);
 
   /* ---- trim with the handles of the selected clip ---- */
   const startTrim = (e: React.PointerEvent, clip: Clip, side: 'l' | 'r') => {
@@ -498,13 +517,29 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   const hasAudio = tracks.some((t) => t.kind === 'audio' && used(t));
   const hasText = tracks.some((t) => t.kind === 'text' && used(t));
 
+  /** The clips of a row to draw: near the screen, and when zoomed far out not two on the same few pixels. */
+  const rowClips = (trackId: string) => {
+    let lastX = -Infinity;
+    return clips.filter((c) => {
+      if (c.trackId !== trackId) return false;
+      if (selectedIds.includes(c.id) || drag?.id === c.id) return true;
+      if (c.start > viewTo || c.start + c.duration < viewFrom) return false;
+      const x = c.start * zoom;
+      const w = c.duration * zoom;
+      if (w < 3 && x >= lastX && x - lastX < 3) return false;
+      lastX = x;
+      return true;
+    });
+  };
+
   const clipBox = (clip: Clip, h: number) => {
     const sel = selectedIds.includes(clip.id);
     const left = pad + clip.start * zoom;
     const w = Math.max(4, clip.duration * zoom);
     const m = isMediaClip(clip) ? mediaById.get(clip.mediaId) : undefined;
     let body: React.ReactNode = null;
-    if (clip.type === 'text') body = <span className="mt-label" translate="no">{clip.text}</span>;
+    if (w < 8) body = null; // too thin for a picture
+    else if (clip.type === 'text') body = <span className="mt-label" translate="no">{clip.text}</span>;
     else if (m && (clip.type === 'video' || clip.type === 'image') && m.thumbnails.length) {
       const tw = h * (16 / 10);
       const n = Math.max(1, Math.ceil(w / tw));
@@ -559,7 +594,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       >
         {body}
         {isMediaClip(clip) && clip.beats?.length ? <BeatDots clip={clip} px={zoom} /> : null}
-        {clip.type !== 'text' && h >= ROW_H.main && <span className="mt-dur">{clip.duration.toFixed(1)}s</span>}
+        {clip.type !== 'text' && h >= ROW_H.main && (sel || w >= 24) && <span className="mt-dur">{clip.duration.toFixed(1)}s</span>}
         {(isMediaClip(clip) || clip.type === 'text') && clip.keyframes ? <div className={`mt-kfs ${sel ? 'on' : ''}`}>{keyMarks(clip as KeyClip, sel)}</div> : null}
         {sel && multi && <Check className="mt-check" size={14} strokeWidth={3} />}
         {sel && !multi && (
@@ -574,7 +609,8 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
 
   const ticks: number[] = [];
   const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400].find((s) => s * zoom >= 90) ?? 14400;
-  for (let t = 0; t <= total + step; t += step) ticks.push(t);
+  ticks.push(0);
+  for (let i = Math.max(1, Math.floor(viewFrom / step)); i * step <= Math.min(total + step, viewTo); i++) ticks.push(i * step);
   const contentW = pad * 2 + total * zoom;
   const laneW = Math.max(160, total * zoom); // the add-lanes run to the end of the timeline (the clip that ends last)
 
@@ -628,7 +664,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
           </div>
           {above.map((t) => (
             <div key={t.id} className={`mt-row ${t.hidden ? 'hidden' : ''}`} style={{ height: ROW_H.other }}>
-              {clips.filter((c) => c.trackId === t.id).map((c) => clipBox(c, ROW_H.other))}
+              {rowClips(t.id).map((c) => clipBox(c, ROW_H.other))}
             </div>
           ))}
           {/* main track, with its mute button before 0 s */}
@@ -660,9 +696,9 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
               <PenLine size={16} />
               <span>Portada</span>
             </button>
-            {clips.filter((c) => c.trackId === MAIN_TRACK).map((c) => clipBox(c, ROW_H.main))}
+            {rowClips(MAIN_TRACK).map((c) => clipBox(c, ROW_H.main))}
             {/* the transition buttons only when nothing is selected: they'd sit on the selected clip's grips */}
-            {!drag && !selectedIds.length && <Joints clips={clips} x={(t) => pad + t * zoom} size={26} className="m" />}
+            {!drag && !selectedIds.length && <Joints clips={clips} x={(t) => pad + t * zoom} size={26} from={viewFrom} to={viewTo} className="m" />}
             {!clips.some((c) => c.trackId === MAIN_TRACK) && (
               <button className="mt-empty" style={{ left: pad }} onClick={(e) => (e.stopPropagation(), onAdd())}>
                 <Plus size={16} /> Añadir vídeos o fotos
@@ -671,7 +707,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
           </div>
           {below.map((t) => (
             <div key={t.id} className={`mt-row ${t.hidden ? 'hidden' : ''}`} style={{ height: ROW_H.other }}>
-              {clips.filter((c) => c.trackId === t.id).map((c) => clipBox(c, ROW_H.other))}
+              {rowClips(t.id).map((c) => clipBox(c, ROW_H.other))}
             </div>
           ))}
           {!hasAudio && (
@@ -708,9 +744,11 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
               <>
                 {others.map((c, i) => {
                   const slot = i < drag.index ? i : i + 1; // room for the dragged clip at drag.index
+                  const x = drag.rowLeft - ox + slot * (TILE + TILE_GAP);
+                  if (x < -width || x > width * 2) return null;
                   const m = isMediaClip(c) ? mediaById.get(c.mediaId) : undefined;
                   return (
-                    <div key={c.id} className="mt-tile" style={{ left: drag.rowLeft - ox + slot * (TILE + TILE_GAP), width: TILE, height: TILE }}>
+                    <div key={c.id} className="mt-tile" style={{ left: x, width: TILE, height: TILE }}>
                       {m?.thumbnails[0] && <img src={m.thumbnails[0]} alt="" draggable={false} />}
                     </div>
                   );

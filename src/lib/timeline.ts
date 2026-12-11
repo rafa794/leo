@@ -109,6 +109,54 @@ export function flattenLeaves(
   return out;
 }
 
+/**
+ * Which shared <video>/<audio> each leaf plays through (leaf key → slot). A clip cut into hundreds of pieces must not
+ * open a hardware decoder per piece: pieces of the same file take turns on up to 3 elements (one playing, two getting
+ * ready at their next piece). Leaves that overlap in time always get different slots.
+ */
+export const SLOTS = 3;
+export function assignSlots(leaves: Leaf[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const ends = new Map<string, number[]>(); // per file: when each of its slots is free again
+  for (const l of [...leaves].sort((a, b) => a.v0 - b.v0)) {
+    if (l.clip.type === 'image') continue;
+    const group = `${l.clip.type}|${l.clip.mediaId}`;
+    let e = ends.get(group);
+    if (!e) ends.set(group, (e = []));
+    // the one free for longest; a new one while there are fewer than SLOTS, or when all are busy
+    let i = e.indexOf(Math.min(...e));
+    if (e.length < SLOTS || e[i] > l.v0 + 1e-6) i = e.length;
+    e[i] = l.v1;
+    out.set(l.key, `${group}|${i}`);
+  }
+  return out;
+}
+
+/**
+ * The leaf each slot serves at this time: the one on screen, else the next one coming, else the last one gone.
+ * At most `maxVideos` videos stay open (those on screen always do). `open` = is this slot's element already there.
+ */
+export function slotOwners(leaves: Leaf[], slots: Map<string, string>, time: number, maxVideos: number, open: (slot: string) => boolean): Map<string, Leaf> {
+  const best = new Map<string, { leaf: Leaf; far: number }>();
+  for (const leaf of leaves) {
+    const slot = slots.get(leaf.key);
+    if (!slot) continue;
+    const has = open(slot);
+    if (time < leaf.v0 - (has ? 6 : 3) || time > leaf.v1 + (has ? 3 : 1)) continue;
+    const far = time < leaf.v0 ? leaf.v0 - time : time < leaf.v1 ? -1 : 1000 + time - leaf.v1;
+    const b = best.get(slot);
+    if (!b || far < b.far) best.set(slot, { leaf, far });
+  }
+  const out = new Map<string, Leaf>();
+  let videos = 0;
+  for (const [slot, { leaf, far }] of [...best].sort((a, b) => a[1].far - b[1].far)) {
+    if (leaf.clip.type === 'video' && far >= 0 && videos >= maxVideos) continue;
+    if (leaf.clip.type === 'video') videos++;
+    out.set(slot, leaf);
+  }
+  return out;
+}
+
 /** Length of the source a clip reads from (Infinity for still images). */
 export function sourceDuration(c: MediaClip, media?: MediaItem) {
   if (c.type === 'compound') return c.compound?.duration ?? c.duration;

@@ -687,13 +687,25 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     editUntil.current = performance.now() + 300;
     let alive = true;
     let refineT = 0;
-    const raf = requestAnimationFrame(() => {
+    const raf = requestAnimationFrame(async () => {
       const base = padBase.current;
       if (!base) return;
       // JPEG encoded off the main thread (toBlob), not toDataURL: the finger keeps its frames on phones
       const t0 = performance.now();
       const fast = padStroke(base, p);
-      const pic = fast ?? renderRetouch(base.crop, oneFace(base.face), p, document.createElement('canvas'), skinHint(base.rect));
+      // opening the studio (its loader is up) and undo: in short slices, no freeze (it was ~1 s / 0.5 s on a Galaxy S22)
+      const L = padLast.current?.key === base.key ? padLast.current : null;
+      const soft = !!studio && !fast && (!L || !pad?.pic || (p.faceArtStrokes?.length ?? 0) < (L.p.faceArtStrokes?.length ?? 0));
+      const args = [base.crop, oneFace(base.face), p, document.createElement('canvas'), skinHint(base.rect)] as const;
+      let pic = fast;
+      try {
+        pic ??= soft ? await renderRetouchAsync(() => alive, ...args) : renderRetouch(...args);
+      } catch (e) {
+        if (!alive) return;
+        setStudio(null); // never left behind a loader that can't end
+        return setStatus(e instanceof Error ? e.message : 'No se pudo preparar la cara');
+      }
+      if (!pic || !alive) return; // a newer change draws its own
       padLast.current = { pic, p, key: base.key, memo: padLast.current?.key === base.key ? padLast.current.memo : {} };
       if (studio && !padLast.current.memo.ll) primePadMemo();
       if (studio && fast && refineWanted(p)) {
@@ -1193,6 +1205,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         </div>
       )}
       </DockOrNot>
+    {studio && used?.[0] && !pad?.pic && <AiLoader context="face" key="studio" />}
     {studio && pad && (
       <FaceStudio
         pad={pad}

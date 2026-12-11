@@ -1516,12 +1516,12 @@ function* smallChangeSteps(src: HTMLCanvasElement, maxPx: number, run: SmallRun,
   const sx = small.getContext('2d', { willReadFrequently: true })!;
   sx.imageSmoothingQuality = 'high';
   sx.drawImage(src, 0, 0, sw, sh);
-  const before = sx.getImageData(0, 0, sw, sh).data;
+  let before: Uint8ClampedArray | null = sx.getImageData(0, 0, sw, sh).data;
   yield;
   const r = run(small);
   const done = typeof (r as Generator).next === 'function' ? yield* (r as Generator<void, HTMLCanvasElement>) : (r as HTMLCanvasElement);
   yield;
-  const after = done.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, sw, sh).data;
+  let after: Uint8ClampedArray | null = done.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, sw, sh).data;
   if (done !== small) done.width = done.height = 0;
   small.width = small.height = 0;
   // the change, signed, 3 channels
@@ -1531,6 +1531,7 @@ function* smallChangeSteps(src: HTMLCanvasElement, maxPx: number, run: SmallRun,
     delta[j + 1] = after[i + 1] - before[i + 1];
     delta[j + 2] = after[i + 2] - before[i + 2];
   }
+  before = after = null; // ~64 MB on a big photo, not needed while the full-size copy is made
   let out = src;
   if (!inPlace) {
     out = document.createElement('canvas');

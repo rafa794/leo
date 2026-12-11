@@ -21,9 +21,16 @@ export function mainCuts(clips: Clip[]): { a: MediaClip; t: number }[] {
 }
 
 /** Phone only: a button on each cut ("unión"). On computers transitions are dragged from the Transiciones panel. */
-export default function Joints({ clips, x, size = 22, className = '' }: { clips: Clip[]; x: (t: number) => number; size?: number; className?: string }) {
+export default function Joints({ clips, x, size = 22, from = -Infinity, to = Infinity, className = '' }: { clips: Clip[]; x: (t: number) => number; size?: number; /** only the cuts in this stretch */ from?: number; to?: number; className?: string }) {
   const cuts = mainCuts(clips);
   const any = cuts.length > 0;
+  // cuts closer together than a button: zoom in to get theirs (they'd pile up, hundreds of them)
+  let last = -Infinity;
+  const shown = cuts.filter(({ t }) => {
+    const fits = x(t) - last >= size;
+    if (fits) last = x(t);
+    return fits && t >= from && t <= to;
+  });
   // a cut on screen: warm up the transitions catalog + stills while idle (first open was the slowest tap on the S22)
   useEffect(() => {
     if (!any) return;
@@ -32,7 +39,7 @@ export default function Joints({ clips, x, size = 22, className = '' }: { clips:
   }, [any]);
   return (
     <>
-      {cuts.map(({ a, t }) => {
+      {shown.map(({ a, t }) => {
         const has = isMediaClip(a) && !!a.transition;
         return (
           <button

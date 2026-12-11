@@ -494,9 +494,8 @@ async function retrato() {
       });
     }
     await guard('makeup.studio.open', async () => {
-      await ev(item('faceArt'));
-      await sleep(600);
-      await tap('makeup.studio.open', `const b = document.querySelector('[data-testid=photo-pad]'); if (!b) return false; b.click();`, { waitFor: `return __pf.q('.mk-studio-live').length > 0` });
+      // the item opens the full-screen studio straight away; ready = its face on screen and the loader gone
+      await tap('makeup.studio.open', item('faceArt'), { waitFor: `return __pf.q('.mk-studio-live').length > 0 && !document.body.dataset.aiLoading` });
       await swipe('makeup.studio.stroke', '.mk-studio-live', { fx0: 0.35, fx1: 0.6, fy: 0.55, ms: 1000 });
       await tap('makeup.studio.close', `const b = document.querySelector('.mk-studio-done'); if (!b) return false; b.click();`);
     });

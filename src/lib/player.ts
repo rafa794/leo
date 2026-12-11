@@ -13,7 +13,7 @@ import { setScrubbing } from './scrubCache';
 
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 import { onSegmenterChange } from '../ai/segmenter';
-import { flattenLeaves, leafGain, type Leaf } from './timeline';
+import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './timeline';
 import { getPreviewFx, onFxReady } from '../ai/voice';
 import { stretchBuffer } from './timeStretch';
 import { prefs, usePrefs } from '../store/prefs';
@@ -23,10 +23,15 @@ import { prefs, usePrefs } from '../store/prefs';
 type FxVoice = { node: AudioBufferSourceNode; gain: GainNode; startCtx: number; offset: number; rate: number; k: number; buffer: AudioBuffer };
 
 /**
- * Real-time preview. Uses one <video>/<audio> element per playable leaf clip, kept in sync with
+ * Real-time preview. Clips of the same file share a few <video>/<audio> elements (see assignSlots), kept in sync with
  * a master clock, and composites everything onto a canvas every animation frame.
  * Clips with a voice effect play their processed audio through Web Audio instead.
  */
+/** open videos at most (each holds a hardware decoder, and phones have few) */
+const MAX_VIDEOS = COARSE ? 4 : 8;
+/** the next clip starts playing (silently) this long before its cut: no pause at the cut while it gets going */
+const LEAD = 0.15;
+
 class PreviewEngine {
   /** Plays the timeline without sound (voice-over: the mic must not pick up the video). */
   silent = false;
@@ -46,6 +51,12 @@ class PreviewEngine {
   private timeAtStart = 0;
   private dirty = true;
   private leaves: Leaf[] = [];
+  private leafByKey = new Map<string, Leaf>();
+  /** leaf key → the shared element it plays through (a key of `elements`) */
+  private slots = new Map<string, string>();
+  /** the leaf each element is playing */
+  private playingLeaf = new WeakMap<HTMLMediaElement, string>();
+  private elementOf = (leafKey: string) => this.elements.get(this.slots.get(leafKey) ?? '');
   private leavesClips: Clip[] | null = null;
   private leavesTracks: Track[] | null = null;
   /** elements that finished seeking but whose new frame hasn't been drawn yet */
@@ -189,6 +200,8 @@ class PreviewEngine {
     const { clips, tracks } = useEditor.getState();
     if (this.leavesClips !== clips || this.leavesTracks !== tracks) {
       this.leaves = flattenLeaves(clips, tracks);
+      this.leafByKey = new Map(this.leaves.map((l) => [l.key, l]));
+      this.slots = assignSlots(this.leaves);
       this.leavesClips = clips;
       this.leavesTracks = tracks;
     }
@@ -199,7 +212,8 @@ class PreviewEngine {
     const media = useEditor.getState().media.find((m) => m.id === leaf.clip.mediaId);
     if (!media || media.missing || !media.url) return null;
     const src = leaf.clip.type === 'audio' ? media.url : previewUrl(media);
-    let el = this.elements.get(leaf.key);
+    const slot = this.slots.get(leaf.key)!;
+    let el = this.elements.get(slot);
     if (!el || el.dataset.mediaId !== media.id || el.dataset.src !== src) {
       const was = el;
       if (was) {
@@ -219,7 +233,7 @@ class PreviewEngine {
         this.dirty = true;
       });
       el.addEventListener('loadeddata', () => (this.dirty = true));
-      this.elements.set(leaf.key, el);
+      this.elements.set(slot, el);
     }
     return el;
   }
@@ -308,16 +322,23 @@ class PreviewEngine {
 
   private sync(time: number, playing: boolean) {
     const { media } = useEditor.getState();
-    const liveIds = new Set<string>();
     const fxLive = new Set<string>();
-    for (const leaf of this.getLeaves()) {
+    const resting = !this.scrubbing || performance.now() - this.lastMove > 180;
+    // Only clips near the playhead keep a <video>: each one holds a hardware decoder, and phones have few
+    // (with too many open, 4K falls back to slow software decoding). Some margin so cuts stay seamless.
+    const leaves = this.getLeaves();
+    const owners = slotOwners(leaves, this.slots, time, MAX_VIDEOS, (slot) => this.elements.has(slot));
+    // the ones that aren't needed any more go first: their decoders are free for the new ones
+    for (const [slot, el] of this.elements) {
+      if (owners.has(slot)) continue;
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+      this.elements.delete(slot);
+      this.undrawn.delete(el);
+    }
+    for (const leaf of owners.values()) {
       const clip = leaf.clip;
-      if (clip.type === 'image') continue;
-      // Only clips near the playhead keep a <video>: each one holds a hardware decoder, and phones have few
-      // (with too many open, 4K falls back to slow software decoding). Some margin so cuts stay seamless.
-      const has = this.elements.has(leaf.key);
-      if (time < leaf.v0 - (has ? 6 : 3) || time > leaf.v1 + (has ? 3 : 1)) continue;
-      liveIds.add(leaf.key);
       const el = this.getElement(leaf);
       if (!el) continue;
       // on screen (its own time, or a transition at one of its edges); it only SOUNDS in its own time
@@ -360,7 +381,10 @@ class PreviewEngine {
           // Keep in step without jumping: big drift → seek; small drift → speed up/slow down a bit.
           // (The main video itself drives the clock, see loop(), so it never needs this.)
           const drift = el.currentTime - desired;
-          if (Math.abs(drift) > Math.max(0.35, 0.2 * rate)) {
+          // just took over from another piece without having got ready for it: straight to its spot
+          const entering = this.playingLeaf.get(el) !== leaf.key;
+          this.playingLeaf.set(el, leaf.key);
+          if (Math.abs(drift) > (entering ? 0.12 * Math.max(1, rate) : Math.max(0.35, 0.2 * rate))) {
             if (!el.seeking) el.currentTime = desired;
           } else {
             const target = Math.min(16, Math.max(0.0625, rate * (1 + Math.max(-0.08, Math.min(0.08, -drift * 0.6)))));
@@ -371,28 +395,28 @@ class PreviewEngine {
           if (!el.paused) el.pause();
           // while dragging the <video> stays put (the scrub decoder shows the frames); as soon as the finger rests it
           // goes to that spot, so pressing play right after starts there, at once
-          const resting = !this.scrubbing || performance.now() - this.lastMove > 180;
           if (resting && Math.abs(el.currentTime - desired) > 0.02 && !el.seeking && !this.undrawn.has(el)) el.currentTime = desired;
         }
       } else {
-        if (!el.paused) el.pause();
         // pre-roll: get the next clip ready so there's no black flash at the cut
         const until = leaf.v0 - time;
         const first = Math.max(0, leaf.src0 - (leaf.t0 - leaf.v0) * leaf.rate);
-        if (until > 0 && until < 1.5 && Math.abs(el.currentTime - first) > 0.05 && !el.seeking) el.currentTime = first;
+        const lead = Math.min(LEAD, first / leaf.rate);
+        if (playing && until > 0 && until <= lead) {
+          if (el.paused && !el.seeking) {
+            if (el.playbackRate !== rate) el.playbackRate = rate;
+            if (Math.abs(el.currentTime - (first - until * leaf.rate)) > 0.1 * Math.max(1, rate)) el.currentTime = first;
+            else el.play().catch(() => {});
+          }
+        } else {
+          if (!el.paused) el.pause();
+          const from = first - lead * leaf.rate;
+          // (not while the finger drags: every seek takes the decoder away from the picture being looked for)
+          if (resting && until > 0 && until < 1.5 && Math.abs(el.currentTime - from) > 0.05 && !el.seeking) el.currentTime = from;
+        }
       }
     }
     for (const key of [...this.fxVoices.keys()]) if (!fxLive.has(key)) this.stopFxVoice(key);
-    // dispose elements of deleted clips
-    for (const [id, el] of this.elements) {
-      if (!liveIds.has(id)) {
-        el.pause();
-        el.removeAttribute('src');
-        el.load();
-        this.elements.delete(id);
-        this.undrawn.delete(el);
-      }
-    }
   }
 
   private source = (clip: MediaClip, key: string): FrameSource | null => {
@@ -417,7 +441,7 @@ class PreviewEngine {
       }
       return { image: img, width: img.naturalWidth, height: img.naturalHeight };
     }
-    const el = this.elements.get(key) as HTMLVideoElement | undefined;
+    const el = this.elementOf(key) as HTMLVideoElement | undefined;
     const elReady = !!el && el.readyState >= 2 && !!el.videoWidth;
     // dragging the playhead (or the <video> still catching up after it): fast scrub frames
     const elBehind = !!el && (el.seeking || Math.abs(el.currentTime - this.desiredSrc(key)) > 0.05);
@@ -438,7 +462,8 @@ class PreviewEngine {
 
   /** Source time a leaf should show now. */
   private desiredSrc(key: string, loop = false) {
-    const leaf = this.getLeaves().find((l) => l.key === key);
+    this.getLeaves();
+    const leaf = this.leafByKey.get(key);
     if (!leaf) return 0;
     const t = this.currentTime;
     if (loop) return leaf.src0 + (t - leaf.t0) * leaf.rate; // animated stickers loop for as long as the clip lasts
@@ -459,7 +484,7 @@ class PreviewEngine {
       if (!best || (leaf.clip.trackId === 'main' && best.clip.trackId !== 'main')) best = leaf;
     }
     if (!best) return null;
-    const el = this.elements.get(best.key);
+    const el = this.elementOf(best.key);
     if (!el || el.paused || el.seeking || el.readyState < 3) return null;
     const t = best.t0 + (el.currentTime - best.src0) / best.rate;
     // ignore it right after a seek or when it's somewhere else
@@ -471,7 +496,7 @@ class PreviewEngine {
   private videosNotReady(time: number) {
     for (const leaf of this.getLeaves()) {
       if (leaf.clip.type !== 'video' || leaf.hidden || time < leaf.v0 || time >= leaf.v1) continue;
-      const el = this.elements.get(leaf.key);
+      const el = this.elementOf(leaf.key);
       if (!el) return true;
       if (el.seeking || el.readyState < 3) return true;
       const want = leaf.src0 + (time - leaf.t0) * leaf.rate;
@@ -485,7 +510,7 @@ class PreviewEngine {
     if (this.scrubbing) return false;
     for (const leaf of this.getLeaves()) {
       if (leaf.clip.type !== 'video' || leaf.hidden || time < leaf.v0 || time >= leaf.v1) continue;
-      const el = this.elements.get(leaf.key);
+      const el = this.elementOf(leaf.key);
       if (!el || el.seeking || el.readyState < 2) return true;
     }
     return false;

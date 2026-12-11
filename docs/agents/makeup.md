@@ -164,6 +164,10 @@ change while the studio / page is open.
   Same engine as the live preview, so final ≈ preview. Probes: `window.__orionFsUp` (lift → pad shown),
   `window.__orionPadMs` (pad render). A quick stroke lands over liner / lips drawn earlier; 1.2 s after the
   finger rests, a sliced full render (`renderRetouchAsync`, dropped on touch / change) restores the real order.
+- Opening the studio (Dec 2026): the first pad render and undo are sliced (`renderRetouchAsync`), with the face
+  `AiLoader` (no number: nothing real to report) until `pad.pic` exists. Full renders for other strokes stay
+  synchronous on purpose: the previous stroke's live line would vanish if a new one started meanwhile. Not measured
+  on the S22 yet (was ~1 s frozen).
 - «Solo en la piel»: the landmark-trusted core reaches the outer cheeks (|a| < 0.8…0.98); the colour test alone left
   shaded / warm cheek skin beside the hair unpainted. The selfie hair map only blocks where sure (0.5…0.85).
 **Speed on phones (Dec 2026)** — keep these when touching Retrato:
