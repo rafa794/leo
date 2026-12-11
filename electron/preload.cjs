@@ -11,4 +11,15 @@ contextBridge.exposeInMainWorld('orionApp', {
     ipcRenderer.on('orion:rotate', f);
     return () => ipcRenderer.removeListener('orion:rotate', f);
   },
+  /** «Dibujar con el móvil»: LAN server for the handwriting font, open while the QR dialog is */
+  handRemote: {
+    start: (chars) => ipcRenderer.invoke('orion:hand-remote-start', chars),
+    setState: (s) => ipcRenderer.send('orion:hand-remote-state', s),
+    stop: () => ipcRenderer.send('orion:hand-remote-stop'),
+    onCell: (cb) => {
+      const f = (_e, ch, strokes) => cb(String(ch), strokes);
+      ipcRenderer.on('orion:hand-remote-cell', f);
+      return () => ipcRenderer.removeListener('orion:hand-remote-cell', f);
+    },
+  },
 });

@@ -5,6 +5,8 @@ import Range from './Range';
 import { ALL_CELLS, GUIDE, MARKS, MAX_VARIANTS, OPTIONAL, REQUIRED, type Glyph } from '../lib/handFontCore';
 import { buildAndRegister, doneCount, downloadTemplate, emptyData, freeName, loadData, readSheet, saveHandFont, useHandFonts, type HandData, type Stroke } from '../lib/handFont';
 import { FONTS } from '../lib/fonts';
+import { applyRemoteCell, handRemote, qrPath, webHandRemote } from '../lib/handRemote';
+import { isNative } from '../lib/platform';
 import { useEditor } from '../store/editor';
 import type { TextClip } from '../types';
 
@@ -43,6 +45,7 @@ function Editor({ id, onUse }: { id: string | null; onUse?: (family: string) => 
   const [name, setName] = useState(existing?.name ?? freeName('Mi letra', undefined, FONTS.map((f) => f.family)));
   const [tab, setTab] = useState<'draw' | 'photo'>('draw');
   const [cur, setCur] = useState<string | null>(null);
+  const [phone, setPhone] = useState(false);
   const tmpId = useMemo(() => id ?? Math.random().toString(36).slice(2, 8), [id]);
   useEffect(() => {
     if (id) void loadData(id).then(setData);
@@ -99,8 +102,14 @@ function Editor({ id, onUse }: { id: string | null; onUse?: (family: string) => 
         <button className={tab === 'photo' ? 'on' : ''} onClick={() => setTab('photo')}>
           Foto de una hoja
         </button>
+        {!isNative && (
+          <button onClick={() => setPhone(true)} title="Escanea un QR y dibuja las letras con el dedo">
+            Dibujar con el móvil
+          </button>
+        )}
         <span className="hf-count">{`${req} / ${REQUIRED.length}`}</span>
       </div>
+      {phone && <PhoneQr data={data} setData={setData} onLetter={setCur} onClose={() => setPhone(false)} />}
       {tab === 'draw' ? (
         cur ? (
           <Pad ch={cur} data={data} setData={setData} onNav={setCur} />
@@ -111,6 +120,78 @@ function Editor({ id, onUse }: { id: string | null; onUse?: (family: string) => 
         <Photo data={data} setData={setData} />
       )}
     </div>
+  );
+}
+
+/* ---------------- «Dibujar con el móvil» ---------------- */
+
+function PhoneQr({ data, setData, onLetter, onClose }: { data: HandData; setData: (d: HandData) => void; onLetter: (ch: string) => void; onClose: () => void }) {
+  // desktop app: LAN server; web version: WebRTC (one bridge per dialog)
+  const bridge = useMemo(() => handRemote() ?? (typeof RTCPeerConnection === 'function' ? webHandRemote() : null), []);
+  const [url, setUrl] = useState('');
+  const [err, setErr] = useState('');
+  const [last, setLast] = useState('');
+  // the latest data, so letters arriving one after another don't overwrite each other
+  const ref = useRef(data);
+  ref.current = data;
+  useEffect(() => {
+    if (!bridge) return;
+    let alive = true;
+    bridge.start(ALL_CELLS).then(
+      (u) => alive && setUrl(u),
+      () => alive && setErr(handRemote() ? 'No se pudo abrir la conexión en esta red.' : 'No se pudo preparar la conexión (hace falta internet en este ordenador).'),
+    );
+    const off = bridge.onCell((ch, strokes) => {
+      const nd = applyRemoteCell(ref.current, ch, strokes);
+      ref.current = nd;
+      setData(nd);
+      onLetter(ch);
+      setLast(ch);
+    });
+    return () => {
+      alive = false;
+      off();
+      bridge.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    bridge?.setState({ done: ALL_CELLS.filter((ch) => doneCount(data, [ch])), pen: data.pen });
+  }, [data, bridge]);
+  const qr = useMemo(() => (url ? qrPath(url) : null), [url]);
+  return createPortal(
+    <div className="hf-qr-back" onClick={onClose}>
+      <div className="hf-qr" onClick={(e) => e.stopPropagation()} data-testid="handfont-qr">
+        <header>
+          <b>Dibujar con el móvil</b>
+          <button className="icon-btn" title="Cerrar" onClick={onClose}>
+            <X size={20} />
+          </button>
+        </header>
+        {!bridge ? (
+          <p>
+            Esta opción necesita la app de Leo para ordenador (Mac, Windows o Linux): el navegador no puede abrir una conexión con tu móvil sin
+            pasar por un servidor. También puedes dibujar las letras directamente en la app de Leo para Android.
+          </p>
+        ) : err ? (
+          <p>{err}</p>
+        ) : qr ? (
+          <>
+            <svg className="hf-qr-code" viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges">
+              <rect width={qr.size} height={qr.size} fill="#fff" />
+              <path d={qr.d} fill="#000" />
+            </svg>
+            <p>{handRemote() ? 'Escanea el código con la cámara del móvil. Tiene que estar en la misma Wi-Fi que este ordenador. Cada letra que dibujes aparecerá aquí.' : 'Escanea el código con la cámara del móvil. Las letras van directas del móvil a este ordenador; mejor si los dos están en la misma Wi-Fi. Cada letra que dibujes aparecerá aquí.'}</p>
+            <code translate="no">{url}</code>
+            {last && <p className="hf-qr-last">{`Última letra recibida: «${last}»`}</p>}
+            <p className="hf-qr-note">{handRemote() ? 'Nada sale de tu red: la conexión se cierra al cerrar esta ventana.' : 'Tus dibujos no pasan por ningún servidor ni se guardan: la conexión se cierra al cerrar esta ventana.'}</p>
+          </>
+        ) : (
+          <p>Preparando…</p>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Leo · Tu letra</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14161b; color: #eef0f4; font: 16px system-ui, sans-serif; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom); box-sizing: border-box; }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+  header b { font-size: 34px; min-width: 44px; text-align: center; }
+  header span { flex: 1; opacity: .7; font-size: 14px; }
+  button { background: #262a33; color: inherit; border: 0; border-radius: 10px; padding: 12px 14px; font-size: 16px; }
+  button.main { background: #3d7bfd; color: #fff; flex: 1; }
+  #pad { width: 100%; aspect-ratio: 1.25; background: #fff; border-radius: 12px; touch-action: none; display: block; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  #msg { margin-top: 10px; font-size: 14px; opacity: .75; min-height: 1.2em; }
+  .guide { stroke: #c9ced8; stroke-width: .004; stroke-dasharray: .02 .015; }
+  .base { stroke: #8a93a3; stroke-width: .005; }
+  .ghost { fill: #e7e9ee; font: .9px system-ui, sans-serif; dominant-baseline: hanging; }
+</style>
+</head>
+<body>
+<header><b id="ch">…</b><span id="count"></span><button id="undo">↶</button><button id="clear">🗑</button></header>
+<svg id="pad" viewBox="0 0 1.25 1" preserveAspectRatio="xMinYMin meet"></svg>
+<div class="row"><button id="prev">‹ Anterior</button><button id="next" class="main">Siguiente ›</button></div>
+<div id="msg">Dibuja la letra dentro del recuadro. Se envía sola al ordenador.</div>
+<script>
+(() => {
+  const base = location.pathname.replace(/\/$/, '');
+  const room = new URLSearchParams(location.search).get('room');
+  // two transports: the desktop app's LAN server (plain HTTP), or WebRTC on the web version (?room=…)
+  const api = room ? rtc(room) : {
+    state: () => fetch(base + '/state').then((r) => r.json()),
+    cell: (c, s) => fetch(base + '/cell', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ch: c, strokes: s }) }).then((r) => r.ok),
+  };
+  function rtc(room) {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }] });
+    const ws = new WebSocket(new URL('__signal?room=' + room, location.href).href.replace(/^http/, 'ws'));
+    let dc = null, wait = null;
+    const open = new Promise((ok, no) => {
+      pc.ondatachannel = (e) => { dc = e.channel; dc.onopen = () => { ok(); try { ws.close(); } catch {} }; dc.onmessage = (m) => { const j = JSON.parse(m.data); if (j.type === 'state' && wait) { wait(j.state); wait = null; } }; };
+      setTimeout(() => no(new Error('p2p')), 20000);
+    });
+    pc.onicecandidate = (e) => e.candidate && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'ice', c: e.candidate }));
+    ws.onmessage = async (m) => {
+      const j = JSON.parse(m.data);
+      if (j.type === 'offer') { await pc.setRemoteDescription(j.sdp); await pc.setLocalDescription(await pc.createAnswer()); ws.send(JSON.stringify({ type: 'answer', sdp: pc.localDescription })); }
+      else if (j.type === 'ice') { try { await pc.addIceCandidate(j.c); } catch {} }
+    };
+    return {
+      state: () => open.then(() => new Promise((ok) => { wait = ok; dc.send(JSON.stringify({ type: 'hello' })); })),
+      cell: (c, s) => open.then(() => { dc.send(JSON.stringify({ type: 'cell', ch: c, strokes: s })); return true; }),
+    };
+  }
+  const GUIDE = [0.1, 0.32, 0.75];
+  const NS = 'http://www.w3.org/2000/svg';
+  const pad = document.getElementById('pad');
+  let st = { chars: [], done: [], pen: 0.06 };
+  let i = 0;
+  const strokes = {};
+  let live = null;
+  const $ = (id) => document.getElementById(id);
+  const ch = () => st.chars[i];
+  const el = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const pts = (s) => { let o = ''; for (let k = 0; k < s.length; k += 2) o += s[k] + ',' + s[k + 1] + ' '; return o; };
+  function draw() {
+    pad.textContent = '';
+    const g = el('text', { x: 0.03, y: 0.08, class: 'ghost' }); g.textContent = ch() || ''; pad.appendChild(g);
+    GUIDE.forEach((f, k) => pad.appendChild(el('line', { x1: 0, x2: 3, y1: f, y2: f, class: k === 2 ? 'base' : 'guide' })));
+    for (const s of [...(strokes[ch()] || []), ...(live ? [live] : [])]) {
+      const p = el('polyline', { points: pts(s.length > 2 ? s : [...s, s[0] + 0.001, s[1]]), fill: 'none', stroke: '#111', 'stroke-width': st.pen, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      pad.appendChild(p);
+    }
+    $('ch').textContent = ch() || '';
+    const done = new Set([...st.done, ...Object.keys(strokes).filter((c) => strokes[c].length)]);
+    $('count').textContent = done.size + ' / ' + st.chars.length;
+  }
+  async function send(c) {
+    try {
+      const ok = await api.cell(c, strokes[c] || []);
+      $('msg').textContent = ok ? '✓ «' + c + '» enviada al ordenador' : 'No se pudo enviar';
+    } catch { $('msg').textContent = 'Sin conexión con el ordenador: ¿sigue abierta la ventana con el QR?'; }
+  }
+  const at = (e) => { const r = pad.getBoundingClientRect(); return [Math.round(((e.clientX - r.left) / r.height) * 1000) / 1000, Math.round(((e.clientY - r.top) / r.height) * 1000) / 1000]; };
+  pad.addEventListener('pointerdown', (e) => { e.preventDefault(); pad.setPointerCapture(e.pointerId); live = at(e); draw(); });
+  pad.addEventListener('pointermove', (e) => {
+    if (!live) return;
+    const [x, y] = at(e); const n = live.length;
+    if (Math.hypot(x - live[n - 2], y - live[n - 1]) < 0.006) return;
+    live.push(x, y); draw();
+  });
+  const up = () => { if (!live) return; (strokes[ch()] ||= []).push(live); live = null; draw(); send(ch()); };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+  $('undo').onclick = () => { const s = strokes[ch()]; if (s && s.length) { s.pop(); draw(); send(ch()); } };
+  $('clear').onclick = () => { strokes[ch()] = []; draw(); send(ch()); };
+  const go = (d) => { i = (i + d + st.chars.length) % st.chars.length; draw(); };
+  $('prev').onclick = () => go(-1);
+  $('next').onclick = () => go(1);
+  api.state().then((s) => {
+    st = s;
+    const first = st.chars.findIndex((c) => !st.done.includes(c));
+    i = first < 0 ? 0 : first;
+    draw();
+  }).catch(() => { $('msg').textContent = room ? 'No se pudo conectar directamente con el ordenador. Algunas redes (de empresa, datos móviles con algunos operadores) lo bloquean: prueba con los dos en la misma Wi-Fi.' : 'No se pudo conectar con el ordenador.'; });
+})();
+</script>
+</body>
+</html>

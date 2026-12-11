@@ -1,0 +1,15 @@
+# Deploy once: npx wrangler@4 deploy -c workers/hand-signal/wrangler.toml
+# Then in Cloudflare Pages (project leo) → Settings → Bindings → Durable Object: name HAND_SIGNAL,
+# namespace = class Room of worker leo-hand-signal.
+name = "leo-hand-signal"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# SQLite-backed Durable Objects are on the free plan
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

@@ -169,3 +169,17 @@ A 2D character drawn by Leo that moves its lips to a voice. No generative AI, no
 
 - Mac trap (Dec 2026): a full-screen overlay over the editor needs `.is-mac … { -webkit-app-region: no-drag }` and 86 px
   of left padding (traffic lights); the top bar's drag strip underneath swallows clicks (✕ / ✓ of «Crear con tu letra»).
+
+### «Dibujar con el móvil» (handwriting font, Dec 2026)
+Desktop (Electron) only: the «Dibujar con el móvil» tab button in `HandFontEditor.tsx` opens a QR dialog (`PhoneQr`).
+`electron/handRemote.cjs` starts a plain HTTP server on the LAN (random port, random 128-bit token in the path) only
+while the dialog is open; it serves `electron/handRemotePage.html` (self-contained pad, same letter order `ALL_CELLS`,
+same 1.25 × 1 stroke format; the page now lives in `public/hand-remote.html`, Electron reads it from `dist/`) and forwards each `POST /cell` to the renderer (`orion:hand-remote-cell`), where
+`applyRemoteCell` (`src/lib/handRemote.ts`) replaces version 1 of that letter. The phone posts after every stroke, so
+the desktop updates live. Phone and computer must share the Wi-Fi; no relay, nothing leaves the network. Android hides
+the button. **Web version**: `webHandRemote()` — the QR opens `/app/hand-remote.html?room=<128-bit hex>`, letters go
+phone → computer over a WebRTC DataChannel (public STUN, no TURN; the phone shows a clear message if P2P fails). Only
+the handshake goes through `functions/app/__signal.js` → Durable Object `Room` of `workers/hand-signal` (in-memory
+relay, 2 peers max, nothing stored). Needs the worker deployed and the Pages binding `HAND_SIGNAL`; without it the
+endpoint answers 503 and the dialog shows an error. QR:
+`qrcode-generator` (MIT). Test: `tests/unit/handRemote.test.ts`. Not tried yet with a real phone.

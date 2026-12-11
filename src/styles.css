@@ -2119,3 +2119,13 @@ button:has(> .gift-bow) { position: relative; }
 .job-progress b { font-variant-numeric: tabular-nums; }
 .job-progress .hint { flex-basis: 100%; }
 @media (max-width: 1100px) { .topbar .jobs-pill span { display: none; } .topbar .jobs-pill { padding: 0 9px; } }
+
+/* «Dibujar con el móvil» (handwriting font QR) */
+.hf-qr-back { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; }
+.hf-qr { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px 20px; width: min(380px, 92vw); text-align: center; }
+.hf-qr header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.hf-qr p { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.hf-qr-code { width: 240px; height: 240px; border-radius: 8px; }
+.hf-qr code { display: block; font-size: 12px; word-break: break-all; user-select: all; color: var(--text); }
+.hf-qr .hf-qr-last { color: var(--text); }
+.hf-qr .hf-qr-note { font-size: 12px; }
