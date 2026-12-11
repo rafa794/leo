@@ -166,3 +166,6 @@ A 2D character drawn by Leo that moves its lips to a voice. No generative AI, no
   with no voice yet it opens «Voz» and stays open). Voz sources, Extras, Fondo and Gesto are underlined tabs / picture
   tiles (no pills); the preview has no box behind it. The shared `VoicePicker` (TtsPanel) on phones = a row of round
   voice faces (tap = choose + hear), speed as tabs (Lenta · Normal · Rápida · Muy rápida), no licence text (computers keep it).
+
+- Mac trap (Dec 2026): a full-screen overlay over the editor needs `.is-mac … { -webkit-app-region: no-drag }` and 86 px
+  of left padding (traffic lights); the top bar's drag strip underneath swallows clicks (✕ / ✓ of «Crear con tu letra»).

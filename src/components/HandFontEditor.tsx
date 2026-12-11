@@ -66,7 +66,12 @@ function Editor({ id, onUse }: { id: string | null; onUse?: (family: string) => 
   const save = async (use: boolean) => {
     if (data && total) {
       const fam = freeName(name, id ?? undefined, FONTS.map((f) => f.family));
-      await saveHandFont(id, fam, data);
+      try {
+        await saveHandFont(id, fam, data);
+      } catch (e) {
+        // keep the editor open: closing would lose the drawings
+        return useEditor.getState().setStatus(`No se ha podido guardar la fuente: ${e instanceof Error ? e.message : String(e)}`);
+      }
       if (use) onUse?.(fam);
     }
     close();

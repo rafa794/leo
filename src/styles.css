@@ -2019,6 +2019,11 @@ button:has(> .gift-bow) { position: relative; }
 .hf-row.active .te-font { border-color: var(--accent); }
 .hf-screen { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: var(--bg); color: var(--text); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); -webkit-user-select: none; user-select: none; }
 .hf-head { flex: none; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 10px; }
+/* Mac app: the editor's top bar (a window-drag strip) lies underneath and swallowed the clicks on ✕ / ✓ */
+.is-mac .hf-screen { -webkit-app-region: no-drag; }
+.is-mac .hf-head { padding-left: 86px; -webkit-app-region: drag; }
+.is-mac .hf-head button, .is-mac .hf-head input { -webkit-app-region: no-drag; }
+.te-ownfont { width: 100%; min-height: 44px; margin-bottom: 10px; border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer; }
 .hf-name { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 15px; text-align: center; }
 .hf-ok:disabled { opacity: .35; }
 .hf-preview { flex: none; margin: 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel); font-size: 30px; line-height: 1.25; max-height: 25vh; overflow: auto; }

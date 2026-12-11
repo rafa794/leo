@@ -2,13 +2,14 @@ import { CaptionStylePanel } from './CaptionLooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal,
-  AlignStartVertical, Ban, Bold, ChevronDown, Italic, Check, Pipette, Search, Star, Trash2, Underline,
+  AlignStartVertical, Ban, Bold, ChevronDown, Italic, Check, PenLine, Pipette, Search, Star, Trash2, Underline,
 } from 'lucide-react';
 import { DEFAULT_TEXT_STYLE, useEditor } from '../store/editor';
 import { usePrefs } from '../store/prefs';
 import { player } from '../lib/player';
 import { FONT_CATS, FONTS, loadFont } from '../lib/fonts';
 import { MyFonts, MINE_CAT } from './MyFonts';
+import { openHandFont } from './HandFontEditor';
 import { TEXT_TRANSFORM_KEYS, valueAt } from '../lib/keyframes';
 import {
   ANIM_DEFAULT_DUR, ANIMS, BUBBLES, EFFECT_CATS, TEXT_EFFECTS, TEXT_TEMPLATES, effectInfo, effectLabel, effectsIn, isLight, QUICK_STYLES, SWATCHES, TEMPLATE_CATS, templatesIn, textAnims, type AnimKind,
@@ -1106,6 +1107,9 @@ export function TextSheet({ clip, initialTab, onDone }: { clip: TextClip; initia
             <Row label="Diseño">
               <FormatButtons clip={clip} />
             </Row>
+            <button className="te-ownfont hf-new" data-testid="handfont-phone" onClick={() => openHandFont(null)}>
+              <PenLine size={18} /> Crear fuente con tu letra
+            </button>
             <FontList clip={clip} />
           </>
         )}
