@@ -201,7 +201,9 @@ Tests: `tests/unit/motionMath.test.ts`.
   a main-track clip. Computers are unaffected.
 - `deleteSelected`: `withLinked` may return the very `selectedIds` array — copy before pushing into it.
 - Thumbnails are 120 px high (`canvasToDataUrl` / `imageThumb` in `lib/media.ts`); 60 px was blurry on 3× screens.
-- Selection mode on the phone (☑ chip): taps toggle clips, `.mt-clip.picked`, bar with «Crear clip combinado».
+- The switches live in a sheet (`useLinkSheet`), opened by the 🔗 button next to Rehacer. Holding a clip = 300 ms
+  (`LONG_PRESS`); a lifted clip has a shadow only, and the phone app shows no focus rings or blue halos (his rule).
+- Selection mode on the phone (🔗 → «Seleccionar varios»): taps toggle clips, `.mt-clip.picked`, bar with «Crear clip combinado».
 - All loaders are `AiLoader` (the makeup one: fantasy + tips + %), never bar loaders — maintainer's rule (Dec 2026). `ExportJobs` shows it for every non-optional busy task and running export; tool panels render `<AiLoader progress onCancel>` where a bar used to be.
 
 ## Phone panels (Dec 2026, items 15–24, 27)

@@ -84,8 +84,7 @@ horizontal ni vertical, en la app de móvil.
 
 ## Estado
 - 9 dic 2026: lista recogida y repartida en 4 sesiones (voz en off, timeline móvil, proxies y fluidez, silencios y
-  reencuadre). **Nada está guardado en git** salvo los commits locales `82c80f4` y `3e67bb1` (fluidez al arrastrar,
-  sin publicar). Nada probado aún por el maintainer en su S22.
+  reencuadre). Desde el 11 dic todo está en `main`; el estado actual de cada área, en `docs/agents/status.md`.
 - **Pendiente**: 12 (subtítulos con acento, más adelante), más stickers / memes propios (19), y que el maintainer pruebe
   todo en el S22 (voz en off, arrastrar el vídeo largo en 4K, paneles nuevos).
 - ✅ 1–9 y 26 (9 dic 2026, sesión «Vídeo · Timeline móvil · 1»): interruptores Audio / Textos bajo el visor
