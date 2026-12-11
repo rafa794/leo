@@ -230,3 +230,27 @@ Tests: `tests/unit/motionMath.test.ts`.
   export identical); no WebGL2 → clip drawn without the light. Sliders: Intensidad, Dirección (−120…120°). The job
   `await whenFree()` per frame, so playback never stutters (phones just analyse slower). Not done: hair / person map
   (the photo Contraluz / Brillo del pelo) — only the face light.
+
+## Descargar desde URL (desktop only, Dec 2026)
+- Multimedia → link icon next to «Grabar» (desktop) / «Desde URL» tile (phone layout, only in the desktop app).
+  `UrlDownloadDialog.tsx` + `lib/urlDownload.ts` (format picking, background job, join) + `electron/ytdlp.cjs`.
+- yt-dlp (Unlicense) is downloaded on first use from its latest GitHub release into `userData/bin`, checked against
+  `SHA2-256SUMS`; «Actualizar yt-dlp» re-downloads it (sites change often). Files go to the OS temp folder
+  (`leo-downloads`, cleared on quit) and are served at `app://orion/__ytfile?id=…` (only ids this module wrote).
+- No ffmpeg: the best qualities are separate video-only + audio-only streams; `joinStreams` remuxes them into one MP4
+  with mediabunny (no re-encoding). Codec preference H.264 > VP9 > AV1; one option per height/fps; «Solo audio» = the
+  best AAC (m4a) stream as is. TikTok's watermarked variants are dropped when another stream exists.
+- Default pick: the highest quality not bigger than the project's short side. The job runs in the top-bar pill
+  (`optional`: exports don't wait for it).
+- Web: impossible (CORS) — the dialog explains.
+- **Android** (`lib/yt/android.ts` + `lib/yt/leo_ytdlp.py`): yt-dlp + yt-dlp-ejs run inside **Pyodide**, downloaded the
+  first time from jsDelivr / PyPI (~15 MB, then the WebView cache; ~70 s the first time on the emulator, ~8 s after).
+  Needs JSPI (`WebAssembly.Suspending`, System WebView 137+). yt-dlp's HTTP goes through `CapacitorHttp` (no CORS):
+  JSON request bodies must be passed as objects and JSON answers come back parsed (both handled in `leoFetch`).
+  YouTube's n/sig challenges are solved by a custom yt-dlp JS-challenge provider (`LeoJCP`) that runs the ejs script
+  in a throw-away Web Worker — without it YouTube serves ~60 KB/s. Files are downloaded natively
+  (`Filesystem.downloadFile`), YouTube in 10 MB `Range` parts (`http_chunk_size`), then joined as a Blob. Only direct
+  `http(s)` formats on the phone (no HLS / DASH manifests). Cancel stops before the next part.
+  Emulator (Dec 2026): YouTube 360p (30 MB) in 9 s, TikTok in 6 s, audio only OK.
+- No DRM / paywall bypass, ever. A legal note in the dialog. E2E: `LEO_NET=1 npx playwright test tests/app/desktop-download.spec.ts`
+  (Big Buck Bunny, CC BY: lists 2160p60…144p + audio, downloads 360p joined with sound and the m4a; ~1 min).

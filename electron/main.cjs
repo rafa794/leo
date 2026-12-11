@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, Menu, net, protocol, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const ytdlp = require('./ytdlp.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const DEV_URL = process.env.ORION_DEV_URL; // e.g. http://localhost:5173 while developing
@@ -45,6 +46,7 @@ async function downloadProxy(target) {
 function serve(req) {
   const url = new URL(req.url);
   if (url.pathname === '/__download') return downloadProxy(url.searchParams.get('url'));
+  if (url.pathname === '/__ytfile') return ytdlp.serveFile(url.searchParams.get('id'));
   let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
   if (!file.startsWith(DIST)) return new Response('No', { status: 403 });
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
@@ -177,6 +179,7 @@ ipcMain.on('orion:lang', (_e, lang) => {
   buildMenu();
 });
 
+ytdlp.register();
 app.whenReady().then(() => {
   protocol.handle('app', serve);
   buildMenu();

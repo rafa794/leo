@@ -57,3 +57,11 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
   Use one of these classes for a new tab row and don't style its buttons yourself. **Pills (`.chip`, `.mk-chips`) are
   only for choosing options / filters** (speeds, formats, colours); `.te-seg`, `.set-seg`, `.seg`, `.cap-seg`,
   `.cap-scope` are option switches, not navigation, and keep their segmented look.
+
+## iPhone (web version)
+- No iOS app yet (needs Apple's paid account). On iPhone Leo is the web version (leoapp.dev/app); an iOS app would use
+  the same WebKit engine anyway. `IosInstallHint` (phone home) asks Safari users to «Añadir a pantalla de inicio»
+  (full screen, and Safari stops clearing saved projects).
+- WebGPU on the web: the ~28 MB ONNX WebGPU wasm is left out of the site (Cloudflare 25 MiB), so `ortSession.ts` loads
+  it from jsDelivr at the exact installed version (`VITE_ORT_VERSION`) when running on the published site. Safari has
+  WebGPU from iOS 26. Not tried on a real iPhone.

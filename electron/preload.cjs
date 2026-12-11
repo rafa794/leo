@@ -4,6 +4,19 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('orionApp', {
   /** set only by the end-to-end tests (ORION_E2E=1): exposes window.__orion for checking results */
   e2e: process.env.ORION_E2E === '1',
+  /** «Descargar desde URL» (yt-dlp in the main process) */
+  yt: {
+    info: (url) => ipcRenderer.invoke('orion:yt-info', String(url)),
+    download: (opts) => ipcRenderer.invoke('orion:yt-download', opts),
+    cancel: (job) => ipcRenderer.invoke('orion:yt-cancel', String(job)),
+    release: (id) => ipcRenderer.invoke('orion:yt-release', String(id)),
+    update: () => ipcRenderer.invoke('orion:yt-update'),
+    onProgress: (cb) => {
+      const f = (_e, job, p) => cb(String(job), Number(p) || 0);
+      ipcRenderer.on('orion:yt-progress', f);
+      return () => ipcRenderer.removeListener('orion:yt-progress', f);
+    },
+  },
   setLanguage: (lang) => ipcRenderer.send('orion:lang', String(lang)),
   /** trackpad twist (macOS): degrees turned since the last call, counter-clockwise positive */
   onRotateGesture: (cb) => {

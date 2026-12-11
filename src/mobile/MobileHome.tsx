@@ -7,6 +7,7 @@ import { openAbout } from '../components/AboutDialog';
 import { openLanguagePicker } from '../components/LanguagePicker';
 import { getLang } from '../i18n';
 import ShortcutRow from '../components/ShortcutRow';
+import IosInstallHint from './IosInstallHint';
 import type { ShortcutId } from '../lib/homeShortcuts';
 
 /** Phone start screen: a big "new project" button and your projects, like mobile editors. */
@@ -49,6 +50,7 @@ export default function MobileHome({
 
   return (
     <div className="m-home">
+      <IosInstallHint />
       <header className="m-home-top">
         <div className="logo">
           <div className="logo-dot">◆</div> Leo

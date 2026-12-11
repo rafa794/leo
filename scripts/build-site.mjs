@@ -64,8 +64,8 @@ for (const lang of Object.keys(LOCALES)) {
 writeFileSync('site-dist/index.html', withAnalytics(html));
 console.log(`language pages: ${Object.keys(LOCALES).map((l) => `/${l}/`).join(' ')} · visit counter: ${token ? 'on' : 'off (no CF_ANALYTICS_TOKEN)'}`);
 
-// Cloudflare Pages serves files up to 25 MiB. The only bigger one is ONNX Runtime's wasm for Whisper,
-// which transformers.js loads from the jsDelivr CDN in the browser anyway, so the web version doesn't need it.
+// Cloudflare Pages serves files up to 25 MiB. The only bigger one is ONNX Runtime's WebGPU wasm: on the web,
+// src/ai/ortSession.ts and transformers.js load it from the jsDelivr CDN (same version) instead.
 const LIMIT = 25 * 1024 * 1024;
 for (const f of readdirSync('site-dist/app/assets')) {
   const p = join('site-dist/app/assets', f);

@@ -6,7 +6,9 @@ import { hasGpu } from './gpu';
  *
  * - With a WebGPU adapter, the WebGPU build of ONNX Runtime is loaded on demand and the session uses
  *   ['webgpu', 'wasm'] (ops the GPU can't run stay on the CPU).
- * - If that build can't load (the website leaves out its ~28 MB wasm: Cloudflare's 25 MiB limit), the session can't be
+ * - The website leaves out that build's ~28 MB wasm (Cloudflare's 25 MiB limit): on the web it comes from the jsDelivr
+ *   CDN (same exact version), so the web version — iPhone Safari with WebGPU included — uses the GPU too.
+ * - If that build can't load, the session can't be
  *   made, or a run fails on the GPU, it falls back to the plain CPU session and stays there.
  * - Each ONNX Runtime build has its own Tensor class: make inputs with `s.Tensor` (a run converts foreign tensors).
  */
@@ -23,12 +25,16 @@ type Opts = ort.InferenceSession.SessionOptions;
 
 const cpu = (bytes: Uint8Array, opts: Opts) => ort.InferenceSession.create(bytes, { graphOptimizationLevel: 'all', ...opts, executionProviders: ['wasm'] });
 
+/** the published website (not the desktop app's app://, Android's https://localhost or the dev server) */
+const onWebsite = () => self.location.protocol === 'https:' && self.location.hostname !== 'localhost';
+
 async function gpuSession(bytes: Uint8Array, opts: Opts) {
   if (!(await hasGpu())) return null;
   try {
     const g = await import('onnxruntime-web/webgpu');
     // the GPU does the work: one CPU thread for the few ops left on it (threaded wasm + WebGPU in a worker can stall)
     g.env.wasm.numThreads = 1;
+    if (onWebsite()) g.env.wasm.wasmPaths = { wasm: `https://cdn.jsdelivr.net/npm/onnxruntime-web@${import.meta.env.VITE_ORT_VERSION}/dist/ort-wasm-simd-threaded.jsep.wasm` };
     // the CPU memory arena doesn't apply to the GPU and some options trip it: keep only the graph level
     const s = await g.InferenceSession.create(bytes, { graphOptimizationLevel: opts.graphOptimizationLevel ?? 'all', executionProviders: ['webgpu', 'wasm'] });
     return { s: s as unknown as ort.InferenceSession, T: g.Tensor as unknown as typeof ort.Tensor };

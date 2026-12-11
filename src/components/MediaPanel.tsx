@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { MEDIA_SORTS, useSortedMedia, type MediaSortKey } from '../lib/mediaSort';
 import { setPrefs, usePrefs } from '../store/prefs';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, CheckSquare, Copy, Gauge, LayoutGrid, List, ListPlus, Music, Plus, Search, Trash2, Upload, Video } from 'lucide-react';
+import { canDownloadUrl, openUrlDownload } from './UrlDownloadDialog';
+import { ArrowDownWideNarrow, Link, ArrowUpNarrowWide, CheckSquare, Copy, Gauge, LayoutGrid, List, ListPlus, Music, Plus, Search, Trash2, Upload, Video } from 'lucide-react';
 import { needsProxy, setMediaProxy } from '../lib/proxies';
 import { useEditor } from '../store/editor';
 import { importFiles } from '../lib/importFiles';
@@ -152,6 +153,12 @@ export default function MediaPanel() {
             <Plus size={26} />
             <span>Importar</span>
           </button>
+          {canDownloadUrl() && (
+            <button className="mm-tile mm-import" title="Descargar desde URL" onClick={() => openUrlDownload()}>
+              <Link size={24} />
+              <span>Desde URL</span>
+            </button>
+          )}
           {media.map((m) => {
             const n = sel.includes(m.id) ? ordered(sel).indexOf(m.id) + 1 : 0;
             return (
@@ -225,6 +232,9 @@ export default function MediaPanel() {
           </button>
           <button className="icon-btn sm" title="Grabar vídeo con la cámara" onClick={() => setRecording(true)}>
             <Video size={14} />
+          </button>
+          <button className="icon-btn sm" title="Descargar desde URL (YouTube, TikTok, Instagram…)" data-testid="url-download-open" onClick={() => openUrlDownload()}>
+            <Link size={14} />
           </button>
         </div>
       )}

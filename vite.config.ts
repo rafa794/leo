@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+const ortVersion = (JSON.parse(readFileSync(new URL('./node_modules/onnxruntime-web/package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 /**
  * /__download?url=… downloads free music/sound files for the app. Some sites (e.g. Jamendo) don't
@@ -63,7 +64,7 @@ function dropTestMedia(): Plugin {
 
 export default defineConfig({
   plugins: [react(), downloadProxy(), dropTestMedia()],
-  define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version) },
+  define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version), 'import.meta.env.VITE_ORT_VERSION': JSON.stringify(ortVersion) },
   server: {
     port: 5173,
     // build output (installers, the Android project, the website): building them must not reload the open editor
