@@ -17,6 +17,13 @@ CapCut keeps decoder → GPU (OpenGL) → encoder on the GPU with no copies.
 
 ## Plan
 
+**Step 0 (his call, 12 Dec): try the web first, decide with numbers.** He accepts ~90 % of CapCut's speed
+(≈11–12 s for the 34 s test project). (a) Read the TEMP per-frame timings (`[dec … draw … enc … ms]`) on the S22.
+(b) Prototype composing on WebGL (decoded VideoFrame → texture, compose on the GPU, `VideoFrame` from the WebGL canvas
+→ encoder) for the football project and time it vs CapCut. Close to 90 % → stay on the web engine. Far from it →
+go native with Media3 as below (days for the export engine, not months: only the engine, not the whole app).
+
+
 Use **AndroidX Media3** (Apache 2.0, free): `Transformer` for export, `CompositionPlayer` / ExoPlayer for preview.
 Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop/scale/rotate, audio mixing,
 `GlEffect` shaders (our WebGL filters/LUTs can be ported), `TextureOverlay` / `BitmapOverlay`.
