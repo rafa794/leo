@@ -15,6 +15,16 @@ what the WebView can't do fast moves to native. Computers and the web keep the c
 The cost is in the middle: every frame is composed on a 2D canvas and read back to CPU memory for the encoder.
 CapCut keeps decoder → GPU (OpenGL) → encoder on the GPU with no copies.
 
+## Step 0 result (12 Dec, S22) → GO NATIVE
+
+Per-frame timing of the web exporter (two runs, numbers vary with heat / charging): decode 17 ms · compose 85 ms ·
+encode 10 ms, and decode 10 · compose 73 · encode 43. CapCut does the whole frame in ~10 ms (1028 frames in ~10 s).
+Even with composing free, decode + encode alone are 20–50 ms per frame in the WebView → 20–50 s for the test project,
+far from the 90 % he accepts. A WebGL composing prototype (single plain clip) was written and dropped (it did not
+trigger on his project and could not change the decode + encode cost). Removed: the TEMP profiling and the
+"draw the VideoFrame straight into the 2D renderer" tweak (it was slower). Kept: audio mixed in parallel, event-driven
+decoder wait. **Next: step 1, native export with Media3.**
+
 ## Plan
 
 **Step 0 (his call, 12 Dec): try the web first, decide with numbers.** He accepts ~90 % of CapCut's speed
@@ -44,9 +54,7 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
 
 - `createPuller` in `src/lib/exporter.ts`: own bounded `VideoDecoder` loop (fixed the crash: mediabunny streaming
   sinks let the hardware decoder run ahead until lmkd killed the WebView).
-- TEMP in `exporter.ts`: per-frame timing `[dec … draw … enc … ms]` appended to the progress label and shown on the
-  phone export page — measure once (to know which 12 Dec tweak slowed it down), then remove.
 - Phone test setup: wireless adb (IP:port from Ajustes › Depuración inalámbrica, changes every time); check
   `dumpsys activity activities | grep topResumedActivity` before any tap; he uses the phone meanwhile.
-- His phone settings changed for tests, to restore: `settings put global stay_on_while_plugged_in 0`,
-  `settings put system accelerometer_rotation 1`.
+- During tests: `settings put global stay_on_while_plugged_in 7` (restore 0) and portrait lock
+  (`accelerometer_rotation 0`, restore 1). Restored on 12 Dec.

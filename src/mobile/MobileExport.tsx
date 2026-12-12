@@ -269,7 +269,6 @@ export function PhoneExportScreen() {
           <span className="mx-dot" />
           {phase}
           {eta ? <em>{` · quedan ~${eta}`}</em> : null}
-          {/\[dec/.test(t.label) ? <em>{` ${/\[.*\]/.exec(t.label)![0]}`}</em> : null}
         </p>
       )}
       {!done && !failed && <p className="mx-note">No cierres Leo mientras exporta</p>}

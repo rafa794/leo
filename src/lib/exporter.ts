@@ -232,12 +232,6 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[], 
     // upright frames go straight to the renderer (no extra copy); rotated ones are turned in our canvas
     let held: VideoFrame | null = null;
     const show = (f: VideoFrame) => {
-      if (rot === 0) {
-        held?.close();
-        held = f;
-        last = { image: f, width: ow, height: oh };
-        return;
-      }
       draw(f);
       f.close();
     };
@@ -432,15 +426,12 @@ export async function exportVideo(
         audioErr = e;
       })
     : null;
-  const prof = { dec: 0, draw: 0, enc: 0, n: 0 };
   let lastYield = performance.now();
   try {
     for (let f = 0; f < totalFrames; f++) {
       if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
       const t = f / fps;
-      const tA = performance.now();
       for (const [key, { p, f0, f1 }] of pullers) if (f >= f0 && f < f1) current.set(key, await p.next());
-      const tB = performance.now();
       renderFrame(ctx, width, height, {
         time: t,
         tracks,
@@ -449,15 +440,8 @@ export async function exportVideo(
         getSource: (_c, key) => current.get(key) ?? null,
         pool,
       });
-      const tC = performance.now();
       await videoSource.add(t, 1 / fps);
-      const tD = performance.now();
-      prof.dec += tB - tA;
-      prof.draw += tC - tB;
-      prof.enc += tD - tC;
-      prof.n++;
-      // TEMP profiling (phone export speed): ms per frame for decode / draw / encode
-      if (f % 5 === 0) onProgress(f / totalFrames, `Renderizando ${f}/${totalFrames} fotogramas [dec ${(prof.dec / prof.n).toFixed(1)} draw ${(prof.draw / prof.n).toFixed(1)} enc ${(prof.enc / prof.n).toFixed(1)} ms]`);
+      if (f % 5 === 0) onProgress(f / totalFrames, `Renderizando ${f}/${totalFrames} fotogramas`);
       // let the editor breathe: exports run in the background while you keep editing
       if (performance.now() - lastYield > 12) {
         await yieldToUI();
