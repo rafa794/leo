@@ -4,6 +4,7 @@ import { glAssetsReady } from './glTransition';
 import { animFrame, animsReady } from './animatedImage';
 import { avatarFrame, releaseAvatarSlot } from './avatars';
 import {
+  EncodedPacketSink,
   AudioBufferSource,
   BufferTarget,
   CanvasSink,
@@ -155,7 +156,7 @@ const yieldToUI = () =>
 type FramePuller = { next: () => Promise<FrameSource | null>; close: () => void };
 
 /** Frame-accurate decoding using WebCodecs (mediabunny), with a <video> seek fallback. */
-async function createPuller(clip: MediaClip, media: MediaItem, times: number[]): Promise<FramePuller> {
+async function createPuller(clip: MediaClip, media: MediaItem, times: number[], cap = 0): Promise<FramePuller> {
   if (clip.type === 'image') {
     const img = new Image();
     img.src = media.url;
@@ -188,22 +189,106 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[]):
   try {
     const track = await openInput(media.file).getPrimaryVideoTrack();
     if (!track || !(await track.canDecode())) throw new Error('fallback');
-    const sink = new CanvasSink(track, { poolSize: 2 });
-    const iter = sink.canvasesAtTimestamps(times)[Symbol.asyncIterator]();
+    // decode at the export's size, not the camera's: a 4K frame is 33 MB, and the decoder runs ahead of the encoder
+    // (on a phone that filled the memory in seconds and Android killed the WebView). Never upscale.
+    const dw = track.displayWidth;
+    const dh = track.displayHeight;
+    const k = cap > 0 && Math.max(dw, dh) > cap ? cap / Math.max(dw, dh) : 1;
+    const ow = Math.round(dw * k);
+    const oh = Math.round(dh * k);
+    // Our own decode loop with a hard limit on what is in flight. mediabunny's streaming sinks (canvases /
+    // canvasesAtTimestamps) let the phone's hardware decoder run far ahead of the encoder and keep its frames:
+    // ~100 MB/s until Android killed the WebView, right after «Exportar». `getCanvas` per frame was safe but decoded
+    // from the key frame every time (~1 frame/s). Here every packet is decoded once, in order, at most a few ahead.
+    const config = (await track.getDecoderConfig()) as VideoDecoderConfig | null;
+    if (!config || typeof VideoDecoder === 'undefined') throw new Error('fallback');
+    const packets = new EncodedPacketSink(track);
+    const rot = track.rotation;
+    const out = newCanvas(ow, oh);
+    const octx = out.getContext('2d')!;
+    const ready: VideoFrame[] = []; // decoded, in presentation order, not shown yet
+    let failed: unknown = null;
+    const decoder = new VideoDecoder({ output: (f) => ready.push(f), error: (e) => (failed = e) });
+    decoder.configure(config);
+    const MAX_QUEUE = 4; // packets waiting inside the decoder
+    const MAX_READY = 6; // decoded frames kept
+    const startKey = (await packets.getKeyPacket(Math.max(0, times[0] ?? 0), { verifyKeyPackets: true })) ?? (await packets.getFirstPacket());
+    const gen = startKey ? packets.packets(startKey) : null;
+    let noMore = !gen;
+    let flushed = false;
     let last: FrameSource | null = null;
+    let i = 0;
+    const draw = (f: VideoFrame) => {
+      octx.save();
+      octx.translate(ow / 2, oh / 2);
+      octx.rotate((rot * Math.PI) / 180);
+      const sideways = rot === 90 || rot === 270;
+      const w = sideways ? oh : ow;
+      const h = sideways ? ow : oh;
+      octx.drawImage(f, -w / 2, -h / 2, w, h);
+      octx.restore();
+      last = { image: out, width: ow, height: oh };
+    };
+    const feed = async () => {
+      while (!noMore && decoder.decodeQueueSize < MAX_QUEUE && ready.length < MAX_READY) {
+        const r = await gen!.next();
+        if (r.done) {
+          noMore = true;
+          break;
+        }
+        decoder.decode(r.value.toEncodedVideoChunk());
+      }
+      if (noMore && !flushed) {
+        flushed = true;
+        await decoder.flush().catch(() => {});
+      }
+    };
+    const wait = () => new Promise<void>((r) => setTimeout(r, 2));
+    const step = async (): Promise<FrameSource | null> => {
+      const t = times[Math.min(i++, times.length - 1)] ?? 0;
+      const us = t * 1e6 + 100;
+      for (;;) {
+        if (failed) throw failed instanceof Error ? failed : new Error(String(failed));
+        // frames up to t: the newest one is what's on screen at t
+        let shown: VideoFrame | null = null;
+        while (ready.length && ready[0].timestamp <= us) {
+          shown?.close();
+          shown = ready.shift()!;
+        }
+        if (shown) {
+          draw(shown);
+          shown.close();
+        }
+        // a frame after t is waiting, or nothing more will come: done for this time
+        if (ready.length || (noMore && flushed && decoder.decodeQueueSize === 0)) {
+          if (!last && ready.length) draw(ready[0]); // t before the first frame
+          return last;
+        }
+        await feed();
+        if (!ready.length) await wait();
+      }
+    };
+    const close = () => {
+      ready.forEach((f) => f.close());
+      ready.length = 0;
+      void gen?.return(undefined);
+      if (decoder.state !== 'closed') decoder.close();
+    };
     // make sure this device's decoder really answers (otherwise use the <video> fallback)
-    let first: IteratorResult<{ canvas: HTMLCanvasElement | OffscreenCanvas } | null> | null = await withTimeout(iter.next(), 8000).catch(() => {
-      void iter.return?.(undefined);
+    let first: FrameSource | null | undefined = await withTimeout(step(), 8000).catch(() => {
+      close();
       throw new Error('fallback');
     });
     return {
       next: async () => {
-        const r = first ?? (await withTimeout(iter.next(), 20000, 'El decodificador de vídeo de este dispositivo no responde'));
-        first = null;
-        if (!r.done && r.value) last = { image: r.value.canvas, width: r.value.canvas.width, height: r.value.canvas.height };
-        return last;
+        if (first !== undefined) {
+          const f = first;
+          first = undefined;
+          return f;
+        }
+        return withTimeout(step(), 20000, 'El decodificador de vídeo de este dispositivo no responde');
       },
-      close: () => void iter.return?.(undefined),
+      close,
     };
   } catch {
     const v = document.createElement('video');
@@ -288,7 +373,7 @@ export async function exportVideo(
     const f1 = Math.ceil(l.v1 * fps - 1e-6);
     const times: number[] = [];
     for (let f = f0; f < f1; f++) times.push(m.animated || m.avatar ? l.src0 + (f / fps - l.t0) * l.rate : Math.max(0, Math.min(m.duration - 0.001, l.src0 + (f / fps - l.t0) * l.rate)));
-    pullers.set(l.key, { p: await createPuller(l.clip, m, times), f0, f1 });
+    pullers.set(l.key, { p: await createPuller(l.clip, m, times, Math.ceil(Math.max(width, height) * 1.25)), f0, f1 });
   }
   const pool = new Map<string, HTMLCanvasElement>();
 

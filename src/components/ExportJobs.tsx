@@ -7,6 +7,28 @@ import { NUDGE_AT, markDonated, useSupport } from '../lib/support';
 import { useBusy } from '../lib/busy';
 import AiLoader from './AiLoader';
 
+const compact = () => typeof matchMedia === 'function' && matchMedia('(max-width: 820px), (pointer: coarse)').matches;
+
+/** Phones: a plain card with a progress bar (maintainer's rule, Dec 2026). The orb loader blurs the whole screen and
+ * animates blend modes, heavy on a phone that is also encoding a video. */
+function BarLoader({ progress, label, note, onCancel }: { progress?: number; label?: string; note?: string; onCancel?: () => void }) {
+  const pct = progress === undefined || !Number.isFinite(progress) ? undefined : Math.round(Math.min(1, Math.max(0, progress)) * 100);
+  return (
+    <div className="bar-loader" data-testid="bar-loader">
+      <b>{label ?? 'Cargando…'}</b>
+      <div className={`progress ${pct === undefined ? 'indeterminate' : ''}`}>
+        <div style={pct === undefined ? undefined : { width: `${pct}%` }} />
+      </div>
+      <span className="hint">{pct === undefined ? note ?? '' : `${pct} %${note ? ` · ${note}` : ''}`}</span>
+      {onCancel && (
+        <button className="icon-btn" title="Cancelar" onClick={onCancel}>
+          <X size={16} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Background exports: a small card at the bottom right, so you can keep editing. */
 export default function ExportJobs() {
   const tasks = useExports((s) => s.tasks);
@@ -24,13 +46,17 @@ export default function ExportJobs() {
   if (cover)
     return (
       <div className="busy-cover" role="status">
-        <AiLoader key={cover.id} progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} />
+        {compact() ? <BarLoader progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} /> : <AiLoader key={cover.id} progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} />}
       </div>
     );
   if (exp)
     return (
       <div className="busy-cover" role="status">
-        <AiLoader key={exp.id} progress={exp.progress} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} note={exp.label} onCancel={() => cancelExport(exp.id)} />
+        {compact() ? (
+          <BarLoader progress={exp.progress} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} note={exp.label} onCancel={() => cancelExport(exp.id)} />
+        ) : (
+          <AiLoader key={exp.id} progress={exp.progress} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} note={exp.label} onCancel={() => cancelExport(exp.id)} />
+        )}
       </div>
     );
   return (

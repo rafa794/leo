@@ -3,6 +3,9 @@ import { create } from 'zustand';
 import { countExport } from './support';
 import { cleanupExportFiles, exportVideo, removeExportFile, type ExportJob, type ExportOptions } from './exporter';
 import { saveFile } from './platform';
+import { pauseForExport } from './scrubCache';
+import { releaseScrub } from './scrub';
+import { player } from './player';
 import { blockingTasks, busyLabels, useBusy, whenIdle } from './busy';
 
 /**
@@ -98,6 +101,10 @@ async function runNext() {
     }
   }
   busy = true;
+  // free the editor's memory first: on a phone the OS killed the WebView right after «Exportar» (low memory)
+  player.pause();
+  releaseScrub();
+  pauseForExport(true);
   const t0 = performance.now();
   patch(task.id, { state: 'running', startedAt: Date.now(), label: 'Preparando…' });
   try {
@@ -129,6 +136,7 @@ async function runNext() {
     else patch(task.id, { state: 'error', error: e instanceof Error ? e.message : String(e), label: 'Error' });
   } finally {
     busy = false;
+    pauseForExport(false);
     void runNext();
   }
 }

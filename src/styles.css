@@ -2152,3 +2152,7 @@ button:has(> .gift-bow) { position: relative; }
 .url-dl-size { margin-left: auto; }
 .url-dl-legal { font-size: 11px; margin: 0; }
 .url-dl-update { align-self: flex-start; }
+
+/* phone export / busy card: plain bar, no blur or animation */
+.bar-loader { width: min(86vw, 360px); display: flex; flex-direction: column; gap: 10px; align-items: stretch; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+.bar-loader .icon-btn { align-self: flex-end; }

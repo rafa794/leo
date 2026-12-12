@@ -399,3 +399,8 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .gp-preview-bar .btn { flex: 1; justify-content: center; }
 @keyframes gp-pop { from { transform: scale(.92); opacity: 0; } }
 @keyframes gp-pop-bg { from { opacity: 0; } }
+
+/* a running job's pill keeps only the spinner and the %: «1 en marcha» pushed «Exportar» off the screen */
+.m-top .jobs-pill span { display: none; }
+.m-top .jobs-pill { padding: 0 10px; }
+.m-top > * { flex-shrink: 0; }

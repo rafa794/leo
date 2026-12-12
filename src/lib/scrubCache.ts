@@ -136,7 +136,13 @@ function getWorker() {
 
 /* ---- pause while the chip is needed for something you're doing ---- */
 let scrubbing = false;
-const busy = () => scrubbing || useEditor.getState().playing;
+let exporting = false;
+/** An export is running: the cache builder stops (its decoders and pictures compete for the phone's memory). */
+export function pauseForExport(on: boolean) {
+  exporting = on;
+  syncPause();
+}
+const busy = () => scrubbing || exporting || useEditor.getState().playing;
 let lastBusy: boolean | null = null;
 function syncPause() {
   const b = busy();
