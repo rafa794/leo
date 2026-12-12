@@ -44,9 +44,13 @@ const setChoice = (p: Partial<Choice>) => {
 
 const even = (n: number) => Math.round(n / 2) * 2;
 /** never above the project's own size (a 720p project can't be exported at 4K) */
+/** up to the sharpest footage in the project (a 9:16 canvas of 1080×1920 with 4K clips can export at 4K) */
 const maxSide = () => {
-  const s = useEditor.getState().settings;
-  return Math.max(720, Math.min(s.width, s.height));
+  const st = useEditor.getState();
+  const s = st.settings;
+  // every video of the project (clips inside a clip combinado too)
+  const src = st.media.filter((m) => m.kind === 'video' && !m.missing && m.width > 0).map((m) => Math.min(m.width, m.height));
+  return Math.max(720, Math.min(s.width, s.height), ...src);
 };
 const sides = () => SIDES.filter((x) => x <= maxSide());
 const pickSide = (want: number) => sides().reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a), 720);
@@ -173,7 +177,8 @@ function coverPicture() {
   return m?.thumbnails[0] ?? null;
 }
 
-/** The frame around the cover, drawn in real pixels: it starts at the top centre and fills clockwise. */
+/** The frame around the cover, in real pixels with rounded corners: it starts at the top centre and fills
+ * clockwise in the accent gradient, with a soft glow at its tip. */
 function Frame({ p }: { p: number }) {
   const ref = useRef<SVGSVGElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -184,22 +189,35 @@ function Frame({ p }: { p: number }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const i = 3; // half the stroke
-  const w = Math.max(0, box.w - 2 * i);
-  const h = Math.max(0, box.h - 2 * i);
-  const len = 2 * (w + h);
-  const d = `M ${i + w / 2} ${i} H ${i + w} V ${i + h} H ${i} V ${i} Z`;
+  const i = 2; // half the stroke
+  const r = 18;
+  const x0 = i;
+  const y0 = i;
+  const x1 = box.w - i;
+  const y1 = box.h - i;
+  const ok = x1 - x0 > 2 * r && y1 - y0 > 2 * r;
+  const len = ok ? 2 * (x1 - x0 + (y1 - y0)) - 8 * r + 2 * Math.PI * r : 0;
+  const cx = (x0 + x1) / 2;
+  const d = `M ${cx} ${y0} H ${x1 - r} A ${r} ${r} 0 0 1 ${x1} ${y0 + r} V ${y1 - r} A ${r} ${r} 0 0 1 ${x1 - r} ${y1} H ${x0 + r} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} V ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} Z`;
   return (
     <svg ref={ref} className="mx-frame">
-      {len > 0 && (
+      <defs>
+        <linearGradient id="mx-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--accent)" />
+          <stop offset="1" stopColor="var(--grad-2)" />
+        </linearGradient>
+      </defs>
+      {ok && (
         <>
           <path d={d} className="mx-track" />
-          <path d={d} className="mx-fill" style={{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len * (1 - p) }} />
+          <path d={d} className="mx-fill" stroke="url(#mx-grad)" style={{ strokeDasharray: `${len} ${len}`, strokeDashoffset: len * (1 - p) }} />
         </>
       )}
     </svg>
   );
 }
+
+const fmtSecs = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s` : `${Math.max(1, Math.round(s))} s`);
 
 /** Full-screen export page on phones: the cover inside a frame that fills up with the real percentage. */
 export function PhoneExportScreen() {
@@ -209,28 +227,63 @@ export function PhoneExportScreen() {
   if (!t) return null;
   const s = useEditor.getState().settings;
   const ratio = s.width / s.height;
-  const p = t.state === 'done' ? 1 : Math.max(0, Math.min(1, t.progress));
-  const pct = (Math.floor(p * 1000) / 10).toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const done = t.state === 'done';
   const failed = t.state === 'error';
-  const label = `${Math.min(t.opts.width, t.opts.height)}p`;
+  const p = done ? 1 : Math.max(0, Math.min(1, t.progress));
+  const whole = Math.floor(p * 100);
+  const tenth = Math.floor(p * 1000) % 10;
+  const eta = /quedan ~(.+)$/.exec(t.label)?.[1];
+  const phase = t.state === 'queued' ? 'En cola' : t.state === 'saving' ? 'Guardando' : /Mezclando/.test(t.label) ? 'Mezclando el audio' : p > 0 ? 'Renderizando' : 'Preparando';
+  const spec = `${Math.min(t.opts.width, t.opts.height)}p · ${t.opts.fps} fps${t.opts.bitrate ? ` · ${Math.round(t.opts.bitrate / 1e6)} Mbps` : ''}`;
   return (
-    <div className="mx-screen" role="status" data-testid="phone-export">
+    <div className={`mx-screen ${done ? 'done' : ''}`} role="status" data-testid="phone-export">
       <button className="icon-btn mx-close" title={done || failed ? 'Cerrar' : 'Cancelar'} onClick={() => (done || failed ? dismissExport(t.id) : cancelExport(t.id))}>
         <X size={22} />
       </button>
-      <h2>{done ? '¡Listo!' : failed ? 'No se pudo exportar' : t.state === 'queued' ? 'En cola…' : `Exportando en ${label}…`}</h2>
-      <p className="hint">{done ? `${(t.result!.size / 1048576).toFixed(1)} MB · en ${t.result!.where}` : failed ? t.error : 'No cierres Leo mientras exporta.'}</p>
-      <div className="mx-cover" style={{ aspectRatio: String(ratio), width: `min(70vw, ${(50 * ratio).toFixed(2)}vh)` }}>
-        {pic ? <img src={pic} alt="" /> : <div className="mx-blank" />}
-        <Frame p={p} />
-        {done ? <Check className="mx-pct" size={64} /> : !failed && <b className="mx-pct">{`${pct}%`}</b>}
+      <div className="mx-head">
+        <h2>{done ? 'Vídeo listo' : failed ? 'No se pudo exportar' : 'Exportando'}</h2>
+        <p>{done ? `${(t.result!.size / 1048576).toFixed(1)} MB · ${fmtSecs(t.result!.secs)} · en ${t.result!.where}` : failed ? t.error : spec}</p>
       </div>
-      {!done && !failed && <p className="hint mx-label">{t.label}</p>}
-      {done && t.result?.uri && (
-        <button className="btn primary mx-share" onClick={() => shareFile(t.result!.uri!, t.name).catch(() => {})}>
-          <Share2 size={18} /> Compartir
-        </button>
+      <div className="mx-cover" style={{ aspectRatio: String(ratio), width: `min(66vw, ${(46 * ratio).toFixed(2)}vh)` }}>
+        <div className="mx-pic">
+          {pic ? <img src={pic} alt="" /> : <div className="mx-blank" />}
+          {/* the part still to export stays veiled; the finished part shows the picture */}
+          <div className="mx-veil" style={{ height: `${(1 - p) * 100}%` }} />
+        </div>
+        <Frame p={p} />
+        {done ? (
+          <span className="mx-ok">
+            <Check size={34} strokeWidth={2.5} />
+          </span>
+        ) : (
+          !failed && (
+            <span className="mx-pct">
+              <b>{whole}</b>
+              <small>{`,${tenth} %`}</small>
+            </span>
+          )
+        )}
+      </div>
+      {!done && !failed && (
+        <p className="mx-phase">
+          <span className="mx-dot" />
+          {phase}
+          {eta ? <em>{` · quedan ~${eta}`}</em> : null}
+          {/\[dec/.test(t.label) ? <em>{` ${/\[.*\]/.exec(t.label)![0]}`}</em> : null}
+        </p>
+      )}
+      {!done && !failed && <p className="mx-note">No cierres Leo mientras exporta</p>}
+      {done && (
+        <div className="mx-actions">
+          {t.result?.uri && (
+            <button className="btn primary mx-share" onClick={() => shareFile(t.result!.uri!, t.name).catch(() => {})}>
+              <Share2 size={18} /> Compartir
+            </button>
+          )}
+          <button className="icon-btn mx-done" title="Hecho" onClick={() => dismissExport(t.id)}>
+            <Check size={22} />
+          </button>
+        </div>
       )}
     </div>
   );

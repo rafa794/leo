@@ -210,7 +210,16 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[], 
     const octx = out.getContext('2d')!;
     const ready: VideoFrame[] = []; // decoded, in presentation order, not shown yet
     let failed: unknown = null;
-    const decoder = new VideoDecoder({ output: (f) => ready.push(f), error: (e) => (failed = e) });
+    let wake: (() => void) | null = null;
+    const ping = () => {
+      const w = wake;
+      wake = null;
+      w?.();
+    };
+    const decoder = new VideoDecoder({
+      output: (f) => (ready.push(f), ping()),
+      error: (e) => ((failed = e), ping()),
+    });
     decoder.configure(config);
     const MAX_QUEUE = 4; // packets waiting inside the decoder
     const MAX_READY = 6; // decoded frames kept
@@ -220,6 +229,18 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[], 
     let flushed = false;
     let last: FrameSource | null = null;
     let i = 0;
+    // upright frames go straight to the renderer (no extra copy); rotated ones are turned in our canvas
+    let held: VideoFrame | null = null;
+    const show = (f: VideoFrame) => {
+      if (rot === 0) {
+        held?.close();
+        held = f;
+        last = { image: f, width: ow, height: oh };
+        return;
+      }
+      draw(f);
+      f.close();
+    };
     const draw = (f: VideoFrame) => {
       octx.save();
       octx.translate(ow / 2, oh / 2);
@@ -245,7 +266,8 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[], 
         await decoder.flush().catch(() => {});
       }
     };
-    const wait = () => new Promise<void>((r) => setTimeout(r, 2));
+    // until the decoder gives a frame (or 50 ms, in case a device never calls back while it holds its outputs)
+    const wait = () => new Promise<void>((r) => ((wake = r), setTimeout(ping, 50)));
     const step = async (): Promise<FrameSource | null> => {
       const t = times[Math.min(i++, times.length - 1)] ?? 0;
       const us = t * 1e6 + 100;
@@ -257,13 +279,10 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[], 
           shown?.close();
           shown = ready.shift()!;
         }
-        if (shown) {
-          draw(shown);
-          shown.close();
-        }
+        if (shown) show(shown);
         // a frame after t is waiting, or nothing more will come: done for this time
         if (ready.length || (noMore && flushed && decoder.decodeQueueSize === 0)) {
-          if (!last && ready.length) draw(ready[0]); // t before the first frame
+          if (!last && ready.length) show(ready[0].clone()); // t before the first frame
           return last;
         }
         await feed();
@@ -271,6 +290,8 @@ async function createPuller(clip: MediaClip, media: MediaItem, times: number[], 
       }
     };
     const close = () => {
+      held?.close();
+      held = null;
       ready.forEach((f) => f.close());
       ready.length = 0;
       void gen?.return(undefined);
@@ -382,12 +403,10 @@ export async function exportVideo(
   // ---- audio, mixed lazily in windows
   let mixed: AudioBuffer | null = null;
   let mixedFrom = -1;
-  let audioSec = 0;
   const audioChunk = async (sec: number) => {
     if (sec >= duration) return null;
     const w = Math.floor(sec / AUDIO_WINDOW) * AUDIO_WINDOW;
     if (w !== mixedFrom) {
-      onProgress(sec / duration, 'Mezclando audio…');
       mixed = await mixTimelineAudio(job, 48000, 2, { from: w, to: Math.min(duration, w + AUDIO_WINDOW) });
       mixedFrom = w;
     }
@@ -401,12 +420,27 @@ export async function exportVideo(
     return chunk;
   };
 
+  // the audio is mixed and encoded alongside the video (it used to stop the video for ~6 s every 30 s of audio)
+  let audioErr: unknown = null;
+  const audioTask = audioSource
+    ? (async () => {
+        for (let sec = 0; sec < duration && !signal.aborted; sec++) {
+          const chunk = await audioChunk(sec);
+          if (chunk) await audioSource.add(chunk);
+        }
+      })().catch((e) => {
+        audioErr = e;
+      })
+    : null;
+  const prof = { dec: 0, draw: 0, enc: 0, n: 0 };
   let lastYield = performance.now();
   try {
     for (let f = 0; f < totalFrames; f++) {
       if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
       const t = f / fps;
+      const tA = performance.now();
       for (const [key, { p, f0, f1 }] of pullers) if (f >= f0 && f < f1) current.set(key, await p.next());
+      const tB = performance.now();
       renderFrame(ctx, width, height, {
         time: t,
         tracks,
@@ -415,25 +449,23 @@ export async function exportVideo(
         getSource: (_c, key) => current.get(key) ?? null,
         pool,
       });
+      const tC = performance.now();
       await videoSource.add(t, 1 / fps);
-
-      // keep audio roughly in step with video
-      while (audioSource && audioSec <= t + 1 && audioSec < duration) {
-        const chunk = await audioChunk(audioSec);
-        audioSec++;
-        if (chunk) await audioSource.add(chunk);
-      }
-      if (f % 5 === 0) onProgress(f / totalFrames, `Renderizando ${f}/${totalFrames} fotogramas`);
+      const tD = performance.now();
+      prof.dec += tB - tA;
+      prof.draw += tC - tB;
+      prof.enc += tD - tC;
+      prof.n++;
+      // TEMP profiling (phone export speed): ms per frame for decode / draw / encode
+      if (f % 5 === 0) onProgress(f / totalFrames, `Renderizando ${f}/${totalFrames} fotogramas [dec ${(prof.dec / prof.n).toFixed(1)} draw ${(prof.draw / prof.n).toFixed(1)} enc ${(prof.enc / prof.n).toFixed(1)} ms]`);
       // let the editor breathe: exports run in the background while you keep editing
       if (performance.now() - lastYield > 12) {
         await yieldToUI();
         lastYield = performance.now();
       }
     }
-    while (audioSource && audioSec < duration) {
-      const chunk = await audioChunk(audioSec++);
-      if (chunk) await audioSource.add(chunk);
-    }
+    if (audioErr) throw audioErr;
+    await audioTask;
     onProgress(1, 'Finalizando archivo…');
     await output.finalize();
   } catch (e) {
