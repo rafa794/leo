@@ -6,6 +6,7 @@ import { openAbout } from './AboutDialog';
 import { NUDGE_AT, markDonated, useSupport } from '../lib/support';
 import { useBusy } from '../lib/busy';
 import AiLoader from './AiLoader';
+import { PhoneExportScreen } from '../mobile/MobileExport';
 
 const compact = () => typeof matchMedia === 'function' && matchMedia('(max-width: 820px), (pointer: coarse)').matches;
 
@@ -49,6 +50,8 @@ export default function ExportJobs() {
         {compact() ? <BarLoader progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} /> : <AiLoader key={cover.id} progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} />}
       </div>
     );
+  // phones: a full-screen page with the cover in a frame that fills up (also shows the result until closed)
+  if (compact() && (exp || tasks.some((t) => t.state === 'done' || t.state === 'error'))) return <PhoneExportScreen />;
   if (exp)
     return (
       <div className="busy-cover" role="status">

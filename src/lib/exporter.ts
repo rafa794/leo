@@ -33,6 +33,8 @@ export interface ExportOptions {
   height: number;
   fps: number;
   quality: 'medium' | 'high' | 'very-high';
+  /** a fixed video bitrate in bits/s (phone export settings); overrides `quality` for the video */
+  bitrate?: number;
 }
 
 export interface ExportJob {
@@ -352,7 +354,7 @@ export async function exportVideo(
   // written straight to disk; 'reserve' still puts the index at the start (good for uploading to social networks)
   const disk = await diskTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: disk ? 'reserve' : 'in-memory' }), target: disk?.target ?? new BufferTarget() });
-  const videoSource = new CanvasSource(canvas, { codec: videoCodec, quality, hardwareAcceleration: hw, ...(avcString && videoCodec === 'avc' ? { fullCodecString: avcString } : {}) });
+  const videoSource = new CanvasSource(canvas, { codec: videoCodec, ...(opts.bitrate ? { bitrate: opts.bitrate } : { quality }), hardwareAcceleration: hw, ...(avcString && videoCodec === 'avc' ? { fullCodecString: avcString } : {}) });
   output.addVideoTrack(videoSource, { frameRate: fps, maximumPacketCount: totalFrames + 30 });
 
   const hasAudio = audioCodec && audibleLeaves(job).length > 0;

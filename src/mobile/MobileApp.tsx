@@ -1,4 +1,5 @@
 import JobsPill from '../components/JobsPill';
+import { ExportChip, ExportSettings, startPhoneExport } from './MobileExport';
 import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import GiftBow from '../components/GiftBow';
 import { openSettings } from '../components/SettingsDialog';
@@ -85,6 +86,7 @@ type Sheet =
   | { kind: 'clip'; only: MainTab; sub?: VideoTab; title: string }
   | { kind: 'text'; title: string; tab?: TextTab }
   | { kind: 'format'; title: string; part?: 'size' | 'bg' }
+  | { kind: 'export'; title: string }
   | { kind: 'frames' | 'upscale' | 'rotate' | 'canvas' | 'integrate' | 'record' | 'reframe' | 'textures'; title: string }
   | { kind: 'ptool'; tool: NonNullable<PhotoTool>; title: string }
   | { kind: 'search'; title: string }
@@ -617,16 +619,15 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         <button className="icon-btn m-coffee" title="Invítame a un café" onClick={() => openAbout()}>
           <Coffee size={20} />
         </button>
-        <button className="m-chip" hidden={photo} onClick={() => setSheet({ kind: 'format', title: 'Formato' })}>
-          {formatLabel} <ChevronDown size={14} />
-        </button>
+        {/* export settings (resolution, fps, bitrate) like the phone editors; «Formato» stays in the tools bar */}
+        {!photo && !settings.coverFor && <ExportChip onOpen={() => setSheet({ kind: 'export', title: 'Exportar' })} />}
         {settings.coverFor ? (
           // the «Portada» of a video: «Hecho» saves it into the video and goes back to it
           <button className="btn primary m-export" data-testid="cover-done" onClick={() => (setSheet(null), void finishCover())}>
             <Check size={16} /> Hecho
           </button>
         ) : (
-          <button className="btn primary m-export" onClick={() => st.requestExport({})} disabled={!useEditor.getState().clips.length}>
+          <button className="btn primary m-export" onClick={() => (photo ? st.requestExport({}) : void startPhoneExport())} disabled={!useEditor.getState().clips.length}>
             <Download size={16} /> Exportar
           </button>
         )}
@@ -775,6 +776,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             {sheet.kind === 'ptool' && (media ? <PhotoToolBody tool={sheet.tool} clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'upscale' && (media ? <><EnhancePanel clip={media} /><MoreQuality clip={media} /></> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'rotate' && <RotateTools />}
+            {sheet.kind === 'export' && <ExportSettings />}
             {sheet.kind === 'integrate' && (media ? <IntegratePanel clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'record' && <RecordPanel />}
             {sheet.kind === 'reframe' && <ReframePanel />}
