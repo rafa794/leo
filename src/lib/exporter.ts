@@ -351,7 +351,7 @@ export async function exportVideo(
   if (duration <= 0) throw new Error('No hay nada visible que exportar (¿pistas ocultas?)');
   // Android: the native engine (Media3) when the whole project is something it can do; otherwise (or if it fails) the web one
   const tSeg = performance.now();
-  const staged = await stageForNative(job, fps).catch((e) => (console.warn('[LeoNative] stage failed', e), job));
+  const staged = await stageForNative(job, fps, onProgress).catch((e) => (console.warn('[LeoNative] stage failed', e), job));
   const nativeSegs = nativeSegments(staged, fps);
   if (nativeSegs) console.info(`[LeoNative] segments built in ${Math.round(performance.now() - tSeg)} ms`);
   if (nativeSegs) {
