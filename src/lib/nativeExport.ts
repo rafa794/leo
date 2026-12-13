@@ -265,7 +265,7 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
 }
 
 /** Texts / stickers as transparent full-frame PNGs, one per still stretch (one per frame while something moves). */
-async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number, fps: number, Fs: typeof import('@capacitor/filesystem')) {
+async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number, fps: number, Fs: typeof import('@capacitor/filesystem'), onProgress?: (p: number, label: string) => void, signal?: AbortSignal) {
   const { Filesystem, Directory } = Fs;
   await Filesystem.rmdir({ path: 'leo-ov', directory: Directory.Cache, recursive: true }).catch(() => {});
   await Filesystem.mkdir({ path: 'leo-ov', directory: Directory.Cache, recursive: true }).catch(() => {});
@@ -283,7 +283,7 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const pool = new Map<string, HTMLCanvasElement>();
   const end = projectDuration(job.clips);
   const cuts = [...new Set([0, end, ...clips.flatMap((c) => [c.start, c.start + c.duration])])].filter((t) => t >= 0 && t <= end).sort((a, b) => a - b);
@@ -295,10 +295,24 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
     if (!on.length) continue;
     const moving = on.some((c) => isAnimated(c, job.media));
     const step = moving ? 1 / fps : b - a;
+    let prev: Uint32Array | null = null;
     for (let t = a; t < b - 1e-4; t += step) {
       const t1 = Math.min(b, t + step);
+      if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
       ctx.clearRect(0, 0, W, H);
       renderFrame(ctx, W, H, { time: moving ? t : (a + b) / 2, tracks, clips: on, settings, getSource: (c) => images.get(c.mediaId) ?? null, pool });
+      if (moving) {
+        // animated captions (word by word…) only change now and then: a frame like the last one just stretches it
+        const px = new Uint32Array(ctx.getImageData(0, 0, W, H).data.buffer);
+        let same = !!prev;
+        for (let k = 0; same && k < px.length; k += 1) if (px[k] !== prev![k]) same = false;
+        prev = px;
+        if (same) {
+          out[out.length - 1].t1 = t1;
+          continue;
+        }
+        if (Math.round(t * fps) % 15 === 0) onProgress?.(0, `Preparando textos… ${Math.round((t / end) * 100)} %`);
+      }
       const blob = await new Promise<Blob>((ok, no) => canvas.toBlob((x) => (x ? ok(x) : no(new Error('png'))), 'image/png'));
       const file = `leo-ov/${out.length}.png`;
       await Filesystem.writeFile({ path: file, data: toB64(await blob.arrayBuffer()), directory: Directory.Cache });
@@ -317,7 +331,7 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   // the sound is mixed while the video exports: native reserves its track and encodes it once audioReady() comes
   const audio = extras.mix ? 'leo-mix.wav' : undefined;
   let mixing: Promise<void> | undefined;
-  const overlays = extras.overlays.length ? lap('overlays drawn')(await writeOverlays(job, extras.overlays, opts.width, opts.height, opts.fps, Fs!)) : undefined;
+  const overlays = extras.overlays.length ? lap('overlays drawn')(await writeOverlays(job, extras.overlays, opts.width, opts.height, opts.fps, Fs!, onProgress, signal)) : undefined;
   if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
   let first = true;
   const sub = await Native!.addListener('progress', (e) => {
