@@ -1,3 +1,4 @@
+import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
 import { ExportChip, ExportSettings, startPhoneExport } from './MobileExport';
 import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
@@ -93,7 +94,8 @@ type Sheet =
   | { kind: 'design'; title: string }
   | { kind: 'avatar'; title: string }
   | { kind: 'translate'; title: string }
-  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve' | 'motion' | 'follow' | 'light'; title: string };
+  | { kind: 'vt'; tool: 'silence' | 'transcript' | 'beats' | 'voice' | 'enhance' | 'curve' | 'motion' | 'follow' | 'light'; title: string }
+  | { kind: 'speed'; tab: SpeedTabId; title: string };
 
 type Tool = { id: string; label: string; icon: ReactNode; run: () => void; disabled?: boolean; /** a thin line before it: a new group */ sep?: boolean };
 
@@ -485,8 +487,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           ...(isAvatar ? [{ id: 'avatar-edit', label: 'Avatar', icon: <UserRound size={22} />, run: () => setSheet({ kind: 'avatar', title: 'Avatar' }) }] : []),
           ...(designed ? [{ id: 'design', label: 'Sticker', icon: <Sticker size={22} />, run: () => setSheet({ kind: 'design', title: 'Sticker' }) }] : []),
           ...(visual ? [{ id: 'basic', label: 'Transformar', icon: <Move size={22} />, run: clipTool('video', 'Transformar', 'basic') }] : []),
-          ...(media?.type !== 'image' ? [{ id: 'speed', label: 'Velocidad', icon: <Gauge size={22} />, run: clipTool('speed', 'Velocidad') }] : []),
-          ...(media?.type === 'video' || media?.speedCurve ? [{ id: 'curve', label: 'Curva', icon: <Spline size={22} />, run: () => setSheet({ kind: 'vt', tool: 'curve', title: 'Curva de velocidad' }) }] : []),
+          ...(media?.type !== 'image' ? [{ id: 'speed', label: 'Velocidad', icon: <Gauge size={22} />, run: () => setSheet({ kind: 'speed', tab: 'normal', title: 'Velocidad' }) }] : []),
+          ...(media?.type === 'video' || media?.speedCurve ? [{ id: 'curve', label: 'Curva', icon: <Spline size={22} />, run: () => setSheet({ kind: 'speed', tab: 'curve', title: 'Velocidad' }) }] : []),
           ...(media?.type === 'video' ? [{ id: 'follow', label: 'Seguir cámara', icon: <Focus size={22} />, run: () => setSheet({ kind: 'vt', tool: 'follow', title: 'Seguimiento de cámara' }) }] : []),
           ...(hasAudio || media?.type === 'audio' ? [{ id: 'vol', label: 'Volumen', icon: <Volume2 size={22} />, run: clipTool('audio', 'Audio') }] : []),
           ...(hasAudio || media?.type === 'audio'
@@ -794,6 +796,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
               ) : (
                 <p className="hint">Selecciona un clip.</p>
               ))}
+            {sheet.kind === 'speed' && (media ? <SpeedSheet key={`${media.id}-${sheet.tab}`} clip={media} tab={sheet.tab} /> : <p className="hint">Selecciona un clip.</p>)}
             {sheet.kind === 'canvas' && <CanvasPanel />}
             {sheet.kind === 'format' && sheet.part !== 'bg' && (
               // a row of ratio tiles (item 21): the shape says it all, no big cards, no vertical scrolling

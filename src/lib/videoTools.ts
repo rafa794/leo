@@ -221,7 +221,24 @@ const curveAt = (pts: [number, number][], u: number) => {
  * Applies a speed curve: the clip becomes a compound of 18 short pieces, each at its own speed (so preview, export,
  * sound and keyframes all keep working as they are). The original clip is kept to change or remove it.
  */
-export function setSpeedCurve(clipId: string, curveId: string | null) {
+/**
+ * «Efectos de velocidad»: a speed change with a look right where it happens (`hit`, 0…1 of the footage): a white
+ * flash, motion blur while it runs fast, a dip to black, a zoom punch or a shake. Plain pieces, no AI.
+ */
+export const SPEED_EFFECTS: { id: string; label: string; hit: number; look: 'flash' | 'blur' | 'fade' | 'zoom' | 'shake'; pts: [number, number][] }[] = [
+  { id: 'fx-flash', label: 'Flash', hit: 0.45, look: 'flash', pts: [[0, 2], [0.38, 2], [0.47, 0.3], [0.62, 0.3], [0.72, 1.6], [1, 1.6]] },
+  { id: 'fx-blur', label: 'Movimiento', hit: 0.5, look: 'blur', pts: [[0, 1], [0.25, 3], [0.45, 3], [0.55, 0.4], [0.75, 0.4], [1, 1]] },
+  { id: 'fx-fade', label: 'Desvanecer', hit: 0.5, look: 'fade', pts: [[0, 1.5], [0.4, 1.5], [0.5, 0.35], [0.65, 0.35], [0.75, 1.5], [1, 1.5]] },
+  { id: 'fx-zoom', label: 'Zoom retro', hit: 0.42, look: 'zoom', pts: [[0, 2.2], [0.35, 2.2], [0.45, 0.4], [0.7, 0.4], [0.8, 1.5], [1, 1.5]] },
+  { id: 'fx-shake', label: 'Impacto', hit: 0.48, look: 'shake', pts: [[0, 2.5], [0.42, 2.5], [0.5, 0.3], [0.68, 0.3], [0.78, 1.2], [1, 1.2]] },
+];
+/** a flat line to start «Personalizar» from */
+export const FLAT_CURVE: [number, number][] = [[0, 1], [0.25, 1], [0.5, 1], [0.75, 1], [1, 1]];
+/** the points a clip's curve uses now (own, preset or effect), or null */
+export const curvePoints = (c: { speedCurve?: { id: string; pts?: [number, number][] } }) =>
+  c.speedCurve ? (c.speedCurve.pts ?? [...SPEED_CURVES, ...SPEED_EFFECTS].find((p) => p.id === c.speedCurve!.id)?.pts ?? null) : null;
+
+export function setSpeedCurve(clipId: string, curveId: string | null, own?: [number, number][]) {
   const cur = findClip(clipId);
   if (!cur) return;
   const orig: MediaClip = cur.speedCurve ? { ...cur.speedCurve.from, start: cur.start, trackId: cur.trackId } : cur;
@@ -229,9 +246,10 @@ export function setSpeedCurve(clipId: string, curveId: string | null) {
     if (cur.speedCurve) st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (x.id === cur.id ? orig : x)) }), [orig.id]);
     return;
   }
-  const preset = SPEED_CURVES.find((p) => p.id === curveId);
+  const fx = SPEED_EFFECTS.find((p) => p.id === curveId);
+  const preset = own ? { pts: own } : (SPEED_CURVES.find((p) => p.id === curveId) ?? fx);
   if (!preset) return;
-  const N = 18;
+  const N = fx ? 24 : 18;
   const srcLen = orig.duration * orig.speed;
   const ds = srcLen / N;
   const pieces: MediaClip[] = [];
@@ -251,6 +269,7 @@ export function setSpeedCurve(clipId: string, curveId: string | null) {
       fadeIn: i === 0 ? orig.fadeIn : 0,
       fadeOut: i === N - 1 ? orig.fadeOut : 0,
       speedCurve: undefined,
+      ...(fx ? speedLook(orig, fx.look, Math.max(0, 1 - Math.abs((i + 0.5) / N - fx.hit) / 0.12), speed / orig.speed) : {}),
     });
     at += d;
   }
@@ -272,9 +291,19 @@ export function setSpeedCurve(clipId: string, curveId: string | null) {
     removeBg: false,
     transition: orig.transition,
     compound: { kind: 'video', tracks: [{ id: MAIN_TRACK, kind: 'video', muted: false, hidden: false }], clips: pieces, duration: at },
-    speedCurve: { id: curveId, from: orig },
+    speedCurve: { id: own ? 'custom' : curveId, from: orig, ...(own ? { pts: own } : {}) },
   };
   st().applyEdit(({ tracks, clips }) => ({ tracks, clips: clips.map((x) => (x.id === cur.id ? comp : x)) }), [comp.id]);
+}
+
+/** one piece's look for a speed effect: `w` 0…1 = how close it is to the change, `r` = its speed against the clip's */
+function speedLook(o: MediaClip, look: (typeof SPEED_EFFECTS)[number]['look'], w: number, r: number): Partial<MediaClip> {
+  if (look === 'blur') return r > 1.3 && !o.effect ? { effect: { id: 'zoomblur', intensity: Math.min(70, Math.round((r - 1) * 30)), speed: 1 } } : {};
+  if (!w) return {};
+  if (look === 'flash') return { adjust: { ...o.adjust, brightness: Math.min(100, o.adjust.brightness + Math.round(85 * w)), whites: Math.min(100, o.adjust.whites + Math.round(60 * w)) } };
+  if (look === 'fade') return { opacity: o.opacity * (1 - 0.85 * w) };
+  if (look === 'zoom') return { transform: { ...o.transform, scale: o.transform.scale * (1 + 0.22 * w) } };
+  return o.effect ? {} : { effect: { id: 'shake', intensity: Math.round(80 * w), speed: 1.5 } };
 }
 
 /* ---------- Intercambiar ---------- */

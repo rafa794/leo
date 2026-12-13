@@ -54,12 +54,15 @@ export function smoothSource(clip: MediaClip, mediaDuration = Infinity) {
 }
 
 /** Video clip slowed down that doesn't have (enough) invented frames yet. */
-export const canSmooth = (clip: Clip | undefined): clip is MediaClip =>
+export const canSmooth = (clip: Clip | undefined, fast = !!(clip as MediaClip | undefined)?.smoothFrom?.fast): clip is MediaClip =>
   !!clip &&
   (clip.type === 'video' || smoothableCompound(clip)) &&
   'speed' in clip &&
   clip.speed < 0.99 &&
-  (!clip.smoothFrom || smoothFactor(clip.speed) > clip.smoothFrom.factor);
+  (!clip.smoothFrom || !!clip.smoothFrom.fast !== fast || modeFactor(clip.speed, fast) > clip.smoothFrom.factor);
+
+/** «Mayor velocidad» invents at most one frame between two real ones (the rest are held): ~2–4× quicker at 0.25×. */
+export const modeFactor = (speed: number, fast: boolean) => (fast ? Math.min(2, smoothFactor(speed)) : smoothFactor(speed));
 
 /** A compound video clip (not a «Curva de velocidad» one): it is first flattened to a video (`flattenCompound`). */
 export const smoothableCompound = (clip: Clip | undefined): clip is MediaClip =>
@@ -82,6 +85,7 @@ interface SmoothJob {
   progress: number;
   label: string;
   ctrl: AbortController;
+  fast: boolean;
 }
 const jobs = new Map<string, SmoothJob>();
 const listeners = new Set<() => void>();
@@ -101,12 +105,12 @@ const aborted = () => new DOMException('Cancelado', 'AbortError');
 let queue: Promise<unknown> = Promise.resolve();
 
 /** Invents the in-between frames of a slowed-down video clip and switches the clip to the result. */
-export function smoothSlowMotion(clipId: string): Promise<void> {
+export function smoothSlowMotion(clipId: string, fast = false): Promise<void> {
   const clip = find(clipId);
-  if (!canSmooth(clip) || jobs.has(clipId)) return Promise.resolve();
+  if (!canSmooth(clip, fast) || jobs.has(clipId)) return Promise.resolve();
   const st0 = useEditor.getState();
   if (clip.type === 'compound') {
-    const job: SmoothJob = { clipId, progress: 0, label: 'En espera…', ctrl: new AbortController() };
+    const job: SmoothJob = { clipId, progress: 0, label: 'En espera…', ctrl: new AbortController(), fast };
     jobs.set(clipId, job);
     beginTask(taskId(clipId), job.label, () => cancelSmooth(clipId));
     emit(job);
@@ -133,7 +137,7 @@ export function smoothSlowMotion(clipId: string): Promise<void> {
     st0.setStatus('Falta el vídeo original de este clip');
     return Promise.resolve();
   }
-  const job: SmoothJob = { clipId, progress: 0, label: 'En espera…', ctrl: new AbortController() };
+  const job: SmoothJob = { clipId, progress: 0, label: 'En espera…', ctrl: new AbortController(), fast };
   jobs.set(clipId, job);
   beginTask(taskId(clipId), job.label, () => cancelSmooth(clipId));
   emit(job);
@@ -175,7 +179,7 @@ async function doSmooth(clipId: string, clip: MediaClip, media: MediaItem, job: 
   try {
     if (job.ctrl.signal.aborted) throw aborted();
     const { a, b } = smoothSource(clip, media.duration);
-    const factor = smoothFactor(clip.speed);
+    const factor = modeFactor(clip.speed, job.fast);
     const file = await makeSmooth(media, a, b, factor, job);
     const item = await importFile(file);
     item.generated = true;
@@ -201,7 +205,7 @@ async function doSmooth(clipId: string, clip: MediaClip, media: MediaItem, job: 
           compound: undefined,
           trimStart: 0,
           keyframes: shiftKeys(cur.keyframes, a0),
-          smoothFrom: { mediaId: media.id, trimStart: a0, factor },
+          smoothFrom: { mediaId: media.id, trimStart: a0, factor, fast: job.fast || undefined },
           compoundFrom: cur,
           stab: undefined,
           reversedFrom: undefined,
@@ -224,7 +228,7 @@ async function doSmooth(clipId: string, clip: MediaClip, media: MediaItem, job: 
         mediaId: item.id,
         trimStart: now.a - a,
         keyframes: shiftKeys(cur.keyframes, cur.trimStart - (now.a - a)),
-        smoothFrom: { mediaId: media.id, trimStart: a, factor },
+        smoothFrom: { mediaId: media.id, trimStart: a, factor, fast: job.fast || undefined },
         stab: undefined, // the camera motion has to be measured again on the new frames
         reversedFrom: undefined,
       },
@@ -521,7 +525,7 @@ export async function runSmoothBench(o: { path: string; a: number; b: number; fa
   };
   // shown in the app like a real job (card with progress + cancel), so the maintainer sees what's going on
   const job = (): SmoothJob => {
-    const j: SmoothJob = { clipId: 'bench', progress: 0, label: 'Prueba: cámara lenta fluida…', ctrl: new AbortController() };
+    const j: SmoothJob = { clipId: 'bench', progress: 0, label: 'Prueba: cámara lenta fluida…', ctrl: new AbortController(), fast: false };
     jobs.set('bench', j);
     beginTask(taskId('bench'), j.label, () => cancelSmooth('bench'));
     return j;

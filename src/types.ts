@@ -284,7 +284,7 @@ export interface MediaClip extends BaseClip {
   crop?: { l: number; t: number; r: number; b: number };
   /** clip turned into its reversed copy ("Revertir"): what it was, to undo it */
   reversedFrom?: { mediaId: string; trimStart: number };
-  smoothFrom?: { mediaId: string; trimStart: number; factor: number };
+  smoothFrom?: { mediaId: string; trimStart: number; factor: number; /** «Mayor velocidad» (at most ×2 frames) */ fast?: boolean };
   /** «Cámara lenta fluida» on a compound clip: the compound before it was flattened to a video ("Quitar" brings it back) */
   compoundFrom?: MediaClip;
   /** photo "Recortar y enderezar" (lib/geometry.ts): the picture before it and the settings used, to crop again from it */
@@ -292,7 +292,7 @@ export interface MediaClip extends BaseClip {
   /** «Ritmo»: beats of this clip's sound, in SOURCE seconds (dots on the clip, and the magnet sticks to them) */
   beats?: number[];
   /** «Curva de velocidad»: this compound holds the curved pieces; `from` = the clip before (to change / remove it) */
-  speedCurve?: { id: string; from: MediaClip };
+  speedCurve?: { id: string; from: MediaClip; /** «Personalizar»: own points [u 0…1, speed ×] */ pts?: [number, number][] };
   /** «Integrar» (photo layers): the picture before it was blended in, so the sliders always start from it */
   integrateFrom?: string;
   /** the first picture this clip had before any baked photo tool (retouch, erase, crop…): "Comparar" shows it */

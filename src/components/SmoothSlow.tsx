@@ -59,7 +59,7 @@ export default function SmoothSlow({ clip }: { clip: MediaClip }) {
       {applied && (
         <div className="btn-row mb10">
           {redo && (
-            <button className="btn small primary" onClick={() => void smoothSlowMotion(clip.id)}>
+            <button className="btn small primary" onClick={() => void smoothSlowMotion(clip.id, !!clip.smoothFrom?.fast)}>
               {`Rehacer para ${smoothFactor(clip.speed)}× fotogramas`}
             </button>
           )}

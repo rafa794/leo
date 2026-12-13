@@ -250,6 +250,69 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .cap-wave { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 64px; margin-bottom: 6px; border-radius: 14px; background: var(--panel-2); }
 .cap-wave i { width: 5px; height: 36px; border-radius: 3px; background: var(--accent); transform: scaleY(.3); will-change: transform; animation: cap-wave 1.4s ease-in-out infinite alternate; }
 @keyframes cap-wave { to { transform: scaleY(1); } }
+/* «Velocidad» (SpeedSheet.tsx): Normal / Curva / Efectos de velocidad */
+.spd { display: flex; flex-direction: column; gap: 12px; padding: 2px 2px 8px; }
+.spd-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--panel-2); }
+.spd-tabs button { flex: 1; min-width: 0; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.spd-tabs button.active { background: var(--panel-3); color: var(--text); }
+.spd-dur { font-size: 14px; color: var(--muted); }
+.spd-dur span { color: var(--muted); }
+.spd-dur i { font-style: normal; color: var(--hi); margin: 0 2px; }
+.spd-dur b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.spd-slider { position: relative; padding: 0 14px 22px; }
+.spd-val { display: block; text-align: center; font-size: 15px; font-weight: 600; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.spd-ticks { position: absolute; left: 14px; right: 14px; bottom: 0; height: 20px; }
+.spd-ticks button { position: absolute; transform: translateX(-50%); padding: 2px 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.spd-ticks button.on { color: var(--text); font-weight: 600; }
+.spd-smooth { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.spd-menu-wrap { position: relative; }
+.spd-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.spd-pill.on { border-color: var(--accent); }
+.spd-pill:disabled { opacity: .5; }
+.spd-pill svg { color: var(--muted); transition: transform .2s; }
+.spd-pill svg.open { transform: rotate(180deg); }
+.spd-menu { position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 5; width: 250px; transform: translateX(-50%); display: flex; flex-direction: column; padding: 6px; border-radius: 14px; background: var(--menu, var(--panel)); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); animation: spd-pop .14s ease-out; }
+@keyframes spd-pop { from { opacity: 0; transform: translate(-50%, 6px); } }
+.spd-menu button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.spd-menu button span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.spd-menu button small { color: var(--muted); font-size: 11.5px; }
+.spd-menu button.on { background: var(--panel-2); }
+.spd-menu button svg { color: var(--accent); }
+.spd-hint { margin: 0; font-size: 12px; color: var(--muted); text-align: center; }
+.spd-check { display: flex; align-items: center; gap: 10px; align-self: flex-start; padding: 4px 2px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.spd-box { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); color: var(--on-accent); }
+.spd-check.on .spd-box { background: var(--accent); border-color: var(--accent); }
+.spd-tiles { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
+.spd-tiles::-webkit-scrollbar { display: none; }
+.spd-tiles button { flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.spd-tile { display: grid; place-items: center; width: 70px; height: 70px; border-radius: 14px; background: var(--panel-2); color: var(--hi); border: 2px solid transparent; }
+.spd-tiles button:first-child .spd-tile, .spd-tiles button:nth-child(2) .spd-tile { color: var(--text); }
+.spd-tiles button.active { color: var(--text); font-weight: 600; }
+.spd-tiles button.active .spd-tile { border-color: var(--text); }
+.spd-tile.fx { position: relative; overflow: hidden; color: #fff; background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--fx) 70%, transparent), transparent 70%), #17171c; }
+.spd-tile.fx.blur svg { filter: drop-shadow(-4px 0 1px rgba(255, 255, 255, .35)) drop-shadow(-8px 0 2px rgba(255, 255, 255, .15)); }
+.spd-tile.fx.zoom svg { transform: scale(1.15); }
+.spd-tile.fx.fade { background: linear-gradient(90deg, #17171c, #000 50%, #17171c); }
+.spd-editor-head { display: flex; align-items: center; gap: 6px; }
+.spd-graph { width: 100%; height: auto; max-height: 190px; border-radius: 14px; background: var(--panel-2); touch-action: none; user-select: none; }
+.spd-graph line { stroke: var(--muted); stroke-opacity: .25; stroke-dasharray: 3 4; }
+.spd-graph line.mid { stroke-opacity: .5; }
+.spd-graph text { fill: var(--muted); font-size: 10px; pointer-events: none; }
+.spd-graph line { pointer-events: none; }
+.spd-graph path { fill: none; stroke: var(--hi); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.spd-graph circle { fill: var(--panel); stroke: var(--hi); stroke-width: 2.5; cursor: grab; }
+.spd-graph circle.on { fill: var(--hi); }
+.spd-hint.center { margin-top: -4px; }
+/* the «Aplicando cámara lenta fluida» window: big number, glowing bar with a moving shine */
+.spd-busy { gap: 10px; }
+.spd-busy-pct { font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -1px; font-variant-numeric: tabular-nums; background: linear-gradient(135deg, var(--accent), var(--hi)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.spd-busy-pct small { font-size: 20px; font-weight: 600; margin-left: 2px; }
+.spd-bar { position: relative; width: 100%; height: 10px; margin: 6px 0 2px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.spd-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--hi)); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); transition: width .5s ease-out; overflow: hidden; }
+.spd-bar i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .45) 50%, transparent 70%); transform: translateX(-100%); animation: spd-shine 1.6s ease-in-out infinite; will-change: transform; }
+@keyframes spd-shine { to { transform: translateX(100%); } }
+.spd-busy-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-top: 8px; }
+.spd-busy-btns .btn { height: 46px; border-radius: 12px; justify-content: center; }
 .m-sheet-body .te-foot { background: var(--panel); }
 
 /* home: "Editar vídeo" / "Editar foto" side by side */

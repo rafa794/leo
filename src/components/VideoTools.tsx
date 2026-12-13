@@ -309,7 +309,7 @@ export function VoiceEnhancePanel({ clip }: { clip: MediaClip }) {
 }
 
 /* ---------- Curva de velocidad ---------- */
-function CurveIcon({ pts }: { pts: [number, number][] }) {
+export function CurveIcon({ pts }: { pts: [number, number][] }) {
   const d = pts.map(([u, v], i) => `${i ? 'L' : 'M'}${(u * 44 + 2).toFixed(1)},${(26 - (Math.log(v) / Math.log(3)) * 11 - 2).toFixed(1)}`).join(' ');
   return (
     <svg width="48" height="30" viewBox="0 0 48 30">

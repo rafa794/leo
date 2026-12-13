@@ -263,3 +263,21 @@ Tests: `tests/unit/motionMath.test.ts`.
   smoothed. `flattenCompound` renders its whole content with the normal exporter (project size, the footage's frame
   rate) to a generated video in Medios; then the usual RIFE job runs on it and the clip becomes a video clip with
   `smoothFrom` (the flat video) and `compoundFrom` (the whole compound clip). «Quitar» puts the compound back.
+
+## Phone «Velocidad» sheet (14 Dec 2026, built, not tried on a phone yet)
+
+- `src/mobile/SpeedSheet.tsx` (sheet kind `speed`, opened by the phone tools «Velocidad» and «Curva»), laid out like
+  phone editors: tabs **Normal / Curva / Efectos de velocidad**.
+  · Normal: «Duración: 3.9s → 7.7s», log slider 0.1×–10× with tick labels (sticks to them), «Cámara lenta fluida ▾»
+    menu (Ninguna / **Mayor velocidad** / **Mejor calidad**), «Cambiar tono del audio» check.
+  · Mayor velocidad = `modeFactor(speed, true)`: at most ×2 frames (one invented between two real ones, the rest held),
+    so 0.25× needs 1 invented frame per pair instead of 3. Stored as `smoothFrom.fast`; `canSmooth(clip, fast)` also
+    allows switching mode. Mejor calidad = as before.
+  · While it runs: a modal (`SmoothBusy`, reuses `.cap-busy`) with a big gradient %, a glowing bar with a moving
+    shine, time left, «Cancelar» / «Seguir editando» (the job goes on in the bottom-right card).
+  · Curva: presets + **Personalizar** (SVG point editor, log 0.1×–10×, drag points, tap the line to add, «Quitar
+    punto», «Restablecer»): `setSpeedCurve(id, 'custom', pts)` stores `speedCurve.pts`.
+  · Efectos de velocidad (`SPEED_EFFECTS` in lib/videoTools.ts): a curve + a look on the pieces near `hit` (24 pieces):
+    Flash (brightness / whites), Movimiento (zoom blur on fast pieces), Desvanecer (opacity dip), Zoom retro (scale
+    punch), Impacto (shake). No AI, plain clip settings.
+- **Pending (maintainer, 14 Dec)**: make Cámara lenta fluida itself faster (now S22 ≈ 0.45 s per invented frame).
