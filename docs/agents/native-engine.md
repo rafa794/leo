@@ -170,6 +170,20 @@ image sticker, music track → 1080p30. Timed tap → file saved.
 
 ## Plan
 
+**His decision (13 Dec, after the export speed work): everything that feels slow or not fluid on Android goes native
+on the GPU / NPU; only the UI (buttons, panels, inspector) stays web.** Desktop stays web for now (Electron has WebGPU
+and hardware WebCodecs). Order:
+1. **Phase 1 (two parallel sessions)**: (a) native AI for the photo / video tools — «Quitar fondo», «Borrar» (inpaint),
+   «Ampliar» (upscale), «Expandir» — today ONNX Runtime Web / MediaPipe web fall back to WASM on the CPU in the WebView
+   (no WebGPU there). Engine: **ONNX Runtime Android** (same `.onnx` models; try NNAPI / XNNPACK, pick the fastest that
+   is correct on the S22's Exynos 2200) and **MediaPipe Tasks Android with the GPU delegate** for background removal;
+   LiteRT GPU allowed for one model only if measured much faster. (b) native timeline thumbnails and waveforms
+   (hardware decoder, cached). Web path stays as the fallback and for desktop / web.
+2. **Phase 2**: finish the native export (transitions, overlay video tracks, non-black / blurred background, effects).
+3. **Phase 3**: native preview (step 2 below).
+4. **Phase 4**: video AI natively (Whisper subtitles, smooth slow motion, stabilizer, voice isolation).
+Each phase: measure on the S22 before / after, same look as the web version, install over «Leo».
+
 **Step 0 (his call, 12 Dec): try the web first, decide with numbers.** He accepts ~90 % of CapCut's speed
 (≈11–12 s for the 34 s test project). (a) Read the TEMP per-frame timings (`[dec … draw … enc … ms]`) on the S22.
 (b) Prototype composing on WebGL (decoded VideoFrame → texture, compose on the GPU, `VideoFrame` from the WebGL canvas
