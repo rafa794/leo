@@ -1,6 +1,6 @@
 import { saveFile } from '../lib/platform';
 import { JobProgress } from './AiLoader';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Captions, ChevronDown, ChevronRight, Download, Languages, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useEditor } from '../store/editor';
@@ -30,6 +30,85 @@ const STAGE_LABEL: Record<CaptionProgress['stage'], string> = {
 
 /** phones: the sheet's ✓. Returns true when the sheet may close. */
 export let captionsDone: (() => boolean) | null = null;
+
+const RATE_KEY = 'orion.captionRate';
+/** listening time per second of audio, learnt per engine on this device (first guess from the S22) */
+const rateOf = (engine = '') => {
+  try {
+    const r = JSON.parse(localStorage.getItem(RATE_KEY) ?? '{}')[engine];
+    if (r > 0) return r;
+  } catch {
+    /* none yet */
+  }
+  return engine === 'native-gpu' ? 0.6 : engine === 'native-cpu' ? 0.9 : 2.8;
+};
+const learnRate = (engine: string, r: number) => {
+  try {
+    const all = JSON.parse(localStorage.getItem(RATE_KEY) ?? '{}');
+    all[engine] = all[engine] ? all[engine] * 0.5 + r * 0.5 : r;
+    localStorage.setItem(RATE_KEY, JSON.stringify(all));
+  } catch {
+    /* private mode */
+  }
+};
+
+/**
+ * Phones: the centred window while captions are made. whisper.cpp reports progress only once per 30 s window, so the
+ * shown % moves smoothly by the expected time (learnt from the last runs) and never goes below the real value.
+ */
+function CaptionBusy({ progress }: { progress: CaptionProgress }) {
+  const [shown, setShown] = useState(0);
+  const listen = useRef<{ t: number; engine: string; seconds: number } | null>(null);
+  const latest = useRef(progress);
+  latest.current = progress;
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (now - last < 120) return;
+      last = now;
+      const p = latest.current;
+      let v = overall(p);
+      if (p.stage !== 'transcribe') listen.current = null; // next 10-minute part
+      else {
+        listen.current ??= { t: now, engine: p.engine ?? '', seconds: p.seconds ?? 0 };
+        const l = listen.current;
+        if (l.seconds > 0) {
+          // eases towards 97 % of the listening part over the expected time, then waits for the real end
+          const est = Math.min(0.97, (now - l.t) / 1000 / (l.seconds * rateOf(l.engine)));
+          v = Math.max(v, 0.3 + est * 0.7);
+        }
+      }
+      setShown((s) => Math.max(s, v));
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      const l = listen.current;
+      if (l && l.seconds > 0 && latest.current.stage === 'transcribe' && latest.current.progress >= 90) learnRate(l.engine, (performance.now() - l.t) / 1000 / l.seconds);
+    };
+  }, []);
+  return (
+    <div className="cap-busy">
+      <div className="cap-busy-card">
+        <div className="cap-wave" aria-hidden>
+          {Array.from({ length: 16 }, (_, i) => (
+            <i key={i} style={{ animationDelay: `${-((i * 173) % 1400)}ms` }} />
+          ))}
+        </div>
+        <b>{`Generando subtítulos… ${Math.round(shown * 100)} %`}</b>
+        <span>
+          {STAGE_LABEL[progress.stage]}
+          {progress.part}
+        </span>
+        <button className="btn block" onClick={cancelTranscribe}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function CaptionsPanel() {
   const clips = useEditor((s) => s.clips);
@@ -214,27 +293,7 @@ export default function CaptionsPanel() {
           {captions.length ? 'Volver a generar' : 'Generar'}
         </button>
         {list}
-        {progress &&
-          createPortal(
-            <div className="cap-busy">
-              <div className="cap-busy-card">
-                <div className="cap-wave" aria-hidden>
-                  {Array.from({ length: 22 }, (_, i) => (
-                    <i key={i} style={{ animationDelay: `${(i * 97) % 700}ms` }} />
-                  ))}
-                </div>
-                <b>{`Generando subtítulos… ${Math.round(overall(progress) * 100)} %`}</b>
-                <span>
-                  {STAGE_LABEL[progress.stage]}
-                  {progress.part}
-                </span>
-                <button className="btn block" onClick={cancelTranscribe}>
-                  Cancelar
-                </button>
-              </div>
-            </div>,
-            document.body,
-          )}
+        {progress && createPortal(<CaptionBusy progress={progress} />, document.body)}
       </div>
     );
   }

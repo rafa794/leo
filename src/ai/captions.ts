@@ -60,6 +60,8 @@ export interface CaptionProgress {
   part?: string;
   /** which engine the worker uses (wasm / webgpu / native…), for the measuring hook */
   engine?: string;
+  /** seconds of audio in this part (to estimate a smooth percentage) */
+  seconds?: number;
 }
 
 type Chunk = { text: string; timestamp: [number, number | null] };
@@ -153,7 +155,7 @@ export async function generateCaptions(
     // Whisper expects 16 kHz mono audio
     const mix = await mixTimelineAudio({ clips: heard, tracks: s.tracks, media: s.media }, 16000, 1, { from, to });
     const audio = mix.getChannelData(0).slice();
-    const chunks = await transcribe(audio, opts, (p) => onProgress({ ...p, part }));
+    const chunks = await transcribe(audio, opts, (p) => onProgress({ ...p, part, seconds: to - from }));
     for (const c of splitIntoCaptions(chunks, opts.maxWords, to - from)) out.push({ start: c.start + from, end: c.end + from, text: c.text });
   }
   if (usedNative) {

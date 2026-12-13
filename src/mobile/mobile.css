@@ -248,7 +248,7 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .cap-busy-card span { font-size: 13px; color: var(--muted); }
 .cap-busy-card .btn { margin-top: 8px; height: 46px; border-radius: 12px; }
 .cap-wave { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 64px; margin-bottom: 6px; border-radius: 14px; background: var(--panel-2); }
-.cap-wave i { width: 4px; height: 36px; border-radius: 2px; background: var(--accent); transform: scaleY(.3); animation: cap-wave 0.9s ease-in-out infinite alternate; }
+.cap-wave i { width: 5px; height: 36px; border-radius: 3px; background: var(--accent); transform: scaleY(.3); will-change: transform; animation: cap-wave 1.4s ease-in-out infinite alternate; }
 @keyframes cap-wave { to { transform: scaleY(1); } }
 .m-sheet-body .te-foot { background: var(--panel); }
 
