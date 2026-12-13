@@ -95,11 +95,16 @@ public class NativeAiPlugin extends Plugin {
      * Crash guard, per model: "busy" holds the model while the GPU loads / runs it. Still set at the next open = the
      * app died meanwhile (a driver crash, but also Android killing it for memory or the user closing it), one strike
      * for that model; two in a row = that model stays on the CPU for good. A finished run clears its strikes.
+     * "busy" is "model@pid": set by this same process it's a load / run still going (two workers, or a slow first load
+     * of an earlier session), not a death.
      */
     private boolean gpuBroken(String model) {
         android.content.SharedPreferences p = gpuPrefs();
-        String busy = p.getString("busy", null);
-        if (busy != null) {
+        String mark = p.getString("busy", null);
+        int at = mark == null ? -1 : mark.lastIndexOf('@');
+        String busy = at < 0 ? mark : mark.substring(0, at);
+        boolean dead = mark != null && (at < 0 || !mark.substring(at + 1).equals(String.valueOf(android.os.Process.myPid())));
+        if (dead) {
             int n = p.getInt("strikes_" + busy, 0) + 1;
             p.edit().remove("busy").putInt("strikes_" + busy, n).commit();
             android.util.Log.w("LeoAI", "gpu died during " + busy + " (" + n + ")");
@@ -109,7 +114,7 @@ public class NativeAiPlugin extends Plugin {
 
     private void gpuBusy(String model) {
         if (model == null) gpuPrefs().edit().remove("busy").commit();
-        else gpuPrefs().edit().putString("busy", model).commit();
+        else gpuPrefs().edit().putString("busy", model + "@" + android.os.Process.myPid()).commit();
     }
 
     private void gpuOk(String model) {
@@ -275,8 +280,8 @@ public class NativeAiPlugin extends Plugin {
             float[] a = new float[b.length / 4];
             ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(a);
             JSONArray d = f.getJSONArray("dims");
-            int n = d.length();
-            dims[i] = new int[] { d.getInt(n - 3), d.getInt(n - 2), d.getInt(n - 1) };
+            int n = d.length(); // (c, h, w) from the last three dims; missing ones (a scalar like RIFE's time step) are 1
+            dims[i] = new int[] { n > 2 ? d.getInt(n - 3) : 1, n > 1 ? d.getInt(n - 2) : 1, n > 0 ? d.getInt(n - 1) : 1 };
             inputs[i] = a;
         }
         int[] od = new int[3];

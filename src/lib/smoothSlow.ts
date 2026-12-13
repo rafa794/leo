@@ -6,6 +6,7 @@ import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { mb } from './modelCache';
 import type { InterpReply, InterpRequest } from '../ai/interp.worker';
 import { newCanvas } from './canvas';
+import { fetchGpuModel, gpuModelMb, gpuModelReady } from './nativeAi';
 
 /**
  * "Cámara lenta fluida" (like CapCut's "Flujo óptico"): when a video clip is slowed down, its frames are shown several
@@ -17,7 +18,7 @@ import { newCanvas } from './canvas';
  */
 
 /** RIFE v4 (MIT), ONNX with the time step as an input. Pinned to a commit: the cached copy is keyed by the URL. */
-const RIFE_URL = 'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/ee09066f9822f8b28b8477a1b4cc30f19d607590/RIFE_fp32_timestep.onnx';
+export const RIFE_URL = 'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/ee09066f9822f8b28b8477a1b4cc30f19d607590/RIFE_fp32_timestep.onnx';
 /** Longest side of the picture the model works on (see the speed table in interp.worker.ts). */
 const INFER_SIDE = 640;
 /** No frames are invented across gaps longer than this (seconds): it's not one movement any more. */
@@ -271,7 +272,7 @@ interface Slot {
 }
 type InterpResult = { frames?: ImageBitmap[]; cut?: boolean };
 
-function makePool(job: SmoothJob) {
+function makePool(job: SmoothJob, portrait: boolean) {
   const nav = navigator as Navigator & { deviceMemory?: number };
   const { workers, threads } = interpWorkers(nav.hardwareConcurrency || 2, nav.deviceMemory ?? 4, self.crossOriginIsolated);
   let seq = 0;
@@ -305,7 +306,7 @@ function makePool(job: SmoothJob) {
     slots.push(slot);
     return slot;
   };
-  const call = (slot: Slot, msg: { warmup: true } | { a: ImageBitmap; b: ImageBitmap; ts: number[]; maxSide: number }, transfer: Transferable[] = []) => {
+  const call = (slot: Slot, msg: { warmup: true; portrait: boolean } | { a: ImageBitmap; b: ImageBitmap; ts: number[]; maxSide: number }, transfer: Transferable[] = []) => {
     const id = ++seq;
     slot.busy++;
     return new Promise<InterpResult>((resolve, reject) => {
@@ -319,10 +320,17 @@ function makePool(job: SmoothJob) {
     size: workers,
     /** downloads the model once (first worker), then loads it in the others from the cache */
     async start() {
+      // Android with a GPU: fetch its model for this orientation (13 MB) here, so the ONNX (21.6 MB) isn't needed
+      const gpuId = portrait ? 'rife_p' : 'rife_l';
+      if (gpuModelMb(gpuId) && !(await gpuModelReady(gpuId))) {
+        job.label = `Descargando modelo… (${gpuModelMb(gpuId)} MB)`;
+        emit(job);
+        await fetchGpuModel(gpuId).catch(() => false);
+      }
       job.label = 'Cargando el modelo…';
       emit(job);
-      await call(spawn(), { warmup: true });
-      await Promise.all(Array.from({ length: workers - 1 }, () => call(spawn(), { warmup: true })));
+      await call(spawn(), { warmup: true, portrait });
+      await Promise.all(Array.from({ length: workers - 1 }, () => call(spawn(), { warmup: true, portrait })));
     },
     run(a: ImageBitmap, b: ImageBitmap, ts: number[]) {
       const slot = slots.reduce((x, y) => (y.busy < x.busy ? y : x));
@@ -361,7 +369,7 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
   if (!vcodec) throw new Error('Este equipo no puede codificar vídeo de este tamaño');
   const acodec = atrack ? await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000, quality }) : null;
 
-  const pool = makePool(job);
+  const pool = makePool(job, H > W);
   try {
     await pool.start();
     if (job.ctrl.signal.aborted) throw aborted();

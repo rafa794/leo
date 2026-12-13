@@ -48,6 +48,12 @@ const GPU_MODELS: Record<string, Omit<GpuModel, 'url'>> = {
     ep: 'gpu', size: 28078952, model: 'migan_core', input: ['image', 'mask'], output: 'result', pre: 'migan_pre.onnx', post: 'migan_post.onnx',
     coreIn: '/Concat_23_output_0', coreOut: '/model/synthesis/b512/Add_1_output_0',
   },
+  // RIFE (Cámara lenta fluida): ncnn can't make its warp grids for any size, so two fixed-size models (the worker pads
+  // the picture to 640×384 / 384×640); size -1 = only by id (the ONNX itself, any size, stays on the CPU). Time step
+  // as a [1,1,1,1] input (the ONNX's scalar is sent as is: the plugin makes missing dims 1). S22: fp32 is faster than
+  // fp16 (0.36 vs 0.5 s a frame, cpu 0.75 s) and gives the CPU picture (fp16 moves a few edge pixels)
+  rife_l: { ep: 'gpu32', size: -1, model: 'rife_l', input: ['input', 'timestep'], output: 'output' },
+  rife_p: { ep: 'gpu32', size: -1, model: 'rife_p', input: ['input', 'timestep'], output: 'output' },
   // LaMa: its FFT becomes huge Einsums in ncnn → the S22 runs out of memory; LaMa stays on the CPU
 };
 /** key = "gpu:<id>" (GPU only, no ONNX sent: createSessionLazy) or "<onnx size>-<hash>" */
@@ -70,7 +76,7 @@ export async function gpuModelReady(id: string) {
 
 /** Android with a usable GPU: download the GPU model of `id` now (instead of the ONNX file); its size in MB or null */
 export const gpuModelMb = (id: string) => (gpuUsable(id) ? GPU_MB[id] ?? null : null);
-const GPU_MB: Record<string, number> = { modnet: 13, isnet: 88, upscale: 2, migan: 16 };
+const GPU_MB: Record<string, number> = { modnet: 13, isnet: 88, upscale: 2, migan: 16, rife_l: 13, rife_p: 13 };
 export async function fetchGpuModel(id: string) {
   if (!gpuUsable(id)) return false;
   await Native!.fetchGpu({ files: gpuFiles(GPU_MODELS[id]), url: GPU_URL });

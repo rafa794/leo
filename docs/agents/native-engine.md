@@ -312,3 +312,33 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
 - Subtitles use a separate engine, **whisper.cpp with its own Vulkan backend** (`libleowhisper.so`, not ncnn: Whisper is
   a transformer with a token loop, ggml runs it whole). S22: large-v3-turbo 30–35 s per 57 s of speech vs 160 s on the
   old WASM path. Details in effects-ai.md «Subtítulos en Android».
+
+### Cámara lenta fluida (RIFE) on the GPU (13 Dec 2026)
+
+- The ONNX (walterlow/RIFE_fp32_timestep) builds its warp grids from the picture size (Shape / Range / Where), which
+  pnnx can't turn into ncnn ops for a dynamic size (`pnnx.Expression`, `torch.arange` left in the param). Converted
+  at a **fixed size** instead, so every grid becomes a `MemoryData`: `rife_l` (W×H 640×384) and `rife_p` (384×640),
+  12.8 MB each, in release `ai-gpu-1`. Before converting, the scalar `timestep` input was given shape [1,1,1,1]
+  (it only multiplies a ones plane: same output, diff 0). `pnnx rife4.onnx "inputshape=[1,6,384,640]f32,[1,1,1,1]f32"`.
+- `interp.worker.ts`: `createSessionLazy('rife_l' | 'rife_p')` by orientation; on the GPU the picture is fitted into the
+  box and padded black right / bottom (what the ONNX does itself to reach ×32), the result cropped. 16:9 / 9:16 =
+  exactly the CPU size; 4:3 / square get a smaller picture (fits the box) and the black band changes edge pixels a bit.
+  Not Android / no Vulkan / GPU broken → the ONNX on the native CPU (or WASM) as before, any size.
+  `smoothSlow.ts` downloads only the GPU model of the clip's orientation first (`fetchGpuModel`), not the 21.6 MB ONNX.
+  The plugin makes missing dims of a GPU feed 1 (RIFE's scalar time step is sent as is, so a CPU fallback still works).
+- Mac check (pip ncnn, M2 Vulkan): fp32 = ONNX (max 0.7/255 on 640×360); fp16 a few hundred edge pixels off.
+- **S22, Leo in front, one invented frame (ms, model run / whole frame incl. bridge + 1280×720 detail work):**
+
+| | native cpu | gpu (fp16) | gpu32 | chosen |
+|---|---|---|---|---|
+| landscape (rife_l) | 772–810 / 1800–1930 | 458–593 / 1791–2033 | 337–394 / 1355–1487 | gpu32 |
+| portrait (rife_p) | 689–726 / 1638–1815 | 407–535 / 1697–1787 | 358–361 / 1363–1392 | gpu32 |
+
+  Picture vs native CPU: gpu32 max 7, mean 0.15 (same); fp16 max 49, mean 0.73 (edge pixels). Open (load + shader
+  compile) 0.9–1.3 s on the S22; on the emulator's SwiftShader 1–4 **minutes** (meaningless; the emulator's picture
+  check fell back to the CPU). About half of every frame is now the bridge (base64 floats, ~0.5 s) and the worker's
+  full-size detail pass (~0.5 s): sending uint8 instead of float32 is the next win, for every AI tool.
+- Fixed with it: the lazy GPU open waited 8 s, less than a slow first shader compile → it fell back to the CPU and
+  left the GPU loading; now 90 s (the page answers "no gpu" at once when there's no GPU path). The crash guard's
+  `busy` is `model@pid`: a load / run still going in the same process (two workers) is no longer counted as a crash.
+- Not done: a real «Cámara lenta fluida» job on the phone; CapCut «Flujo óptico» comparison.

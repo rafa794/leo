@@ -19,6 +19,8 @@ export interface OrtSession {
   readonly outputNames: readonly string[];
   /** true while running on the GPU */
   readonly gpu: boolean;
+  /** Android native engine it opened on (`cpu`, `gpu`, `gpu32`…); unset for the web engines */
+  readonly ep?: string;
 }
 
 type Opts = ort.InferenceSession.SessionOptions;
@@ -177,7 +179,9 @@ function typed(type: string, b: Uint8Array) {
  */
 export async function createSessionLazy(gpuId: string, getBytes: () => Promise<Uint8Array>, opts: Opts = {}, name = 'IA'): Promise<OrtSession> {
   const g = inAndroidApp()
-    ? await ask({ op: 'open', name, key: `gpu:${gpuId}` }, [], 8000)
+    ? // the page answers "no gpu" at once when there's no GPU path; loading a GPU model compiles its shaders (seconds
+      // on a phone, a minute on the emulator's software Vulkan), so wait for it
+      await ask({ op: 'open', name, key: `gpu:${gpuId}` }, [], 90000)
         .then((o) => (o.error || o.need ? null : wrapNative(o, name)))
         .catch(() => null)
     : null;
@@ -230,6 +234,7 @@ function wrapNative(o: Record<string, unknown>, name: string): OrtSession {
     inputNames: o.inputs as string[],
     outputNames: o.outputs as string[],
     gpu: ep.startsWith('nnapi') || ep.startsWith('gpu'),
+    ep,
     run(feeds) {
       const r = queue.then(() => run(feeds));
       queue = r.catch(() => undefined);

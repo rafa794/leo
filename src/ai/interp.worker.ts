@@ -2,7 +2,8 @@
 /**
  * "Cámara lenta fluida": AI frame interpolation with RIFE v4 (hzwer/Practical-RIFE, MIT; ONNX export
  * FuryTMP/RIFE_fp32 with its time step exposed as an input by walterlow/RIFE_fp32_timestep, MIT, 21.6 MB).
- * Runs on the CPU with onnxruntime-web (WebAssembly), no graphics card needed.
+ * Runs on the CPU with onnxruntime-web (WebAssembly), no graphics card needed; in the Android app on the GPU (ncnn +
+ * Vulkan, two fixed-size models, see GPU_BOX) when the phone has one, else on the native CPU engine.
  *
  * Model: input  `input`    float32 [1, 6, H, W] planar RGB 0..1 (frame A = channels 0-2, frame B = 3-5)
  *               `timestep` float32 scalar, 0 < t < 1 (where between A and B)
@@ -19,25 +20,57 @@
  *      a cut makes a smeared morph: the caller repeats the real frames instead).
  */
 import * as ort from 'onnxruntime-web/wasm';
-import { createSession, type OrtSession } from './ortSession';
+import { createSession, createSessionLazy, type OrtSession } from './ortSession';
 import { fetchModel } from '../lib/modelCache';
 
+const NAME = 'cámara lenta fluida';
+/**
+ * Android GPU (ncnn + Vulkan, docs/agents/native-engine.md "GPU AI"): ncnn can't build RIFE's warp grids for any
+ * size, so there are two fixed-size models; the picture is fitted into the box and padded with black on the right /
+ * bottom (what the ONNX does itself to reach a multiple of 32), and the result cropped back.
+ */
+const GPU_BOX = { rife_l: [640, 384], rife_p: [384, 640] } as const;
+type GpuId = keyof typeof GPU_BOX;
+
 let runs = 0;
-let session: Promise<OrtSession> | null = null;
-function load(url: string, threads: number, onProgress: (loaded: number, total: number) => void) {
-  session ??= (async () => {
-    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, threads) : 1;
-    const model = await fetchModel(url, onProgress);
-    return createSession(model, {}, 'cámara lenta fluida');
-  })().catch((e) => {
-    session = null;
+let bytes: Promise<Uint8Array> | null = null;
+let cpu: Promise<OrtSession> | null = null;
+const gpu: Partial<Record<GpuId, Promise<OrtSession>>> = {};
+let noGpu = false;
+
+type Progress = (loaded: number, total: number) => void;
+const getBytes = (url: string, onProgress: Progress) =>
+  (bytes ??= fetchModel(url, onProgress).catch((e) => {
+    bytes = null;
     throw e;
-  });
-  return session;
+  }));
+
+/** The session for a picture of this orientation: the GPU model + its box, or the ONNX (any size, no box). */
+async function load(url: string, threads: number, portrait: boolean, onProgress: Progress): Promise<{ s: OrtSession; box?: readonly [number, number] }> {
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, threads) : 1;
+  if (!noGpu) {
+    const id: GpuId = portrait ? 'rife_p' : 'rife_l';
+    // the ONNX file is only downloaded when there's no GPU path (createSessionLazy)
+    const p = (gpu[id] ??= createSessionLazy(id, () => getBytes(url, onProgress), {}, NAME));
+    const s = await p.catch((e) => {
+      delete gpu[id];
+      throw e;
+    });
+    if (s.ep?.startsWith('gpu')) return { s, box: GPU_BOX[id] };
+    noGpu = true; // not Android, no Vulkan, or the GPU is marked broken: that session is the plain ONNX one
+    cpu ??= p;
+  }
+  cpu ??= getBytes(url, onProgress)
+    .then((b) => createSession(b, {}, NAME))
+    .catch((e) => {
+      cpu = null;
+      throw e;
+    });
+  return { s: await cpu };
 }
 
 export type InterpRequest =
-  | { id: number; url: string; threads: number; warmup: true }
+  | { id: number; url: string; threads: number; warmup: true; portrait: boolean }
   | { id: number; url: string; threads: number; a: ImageBitmap; b: ImageBitmap; ts: number[]; maxSide: number };
 
 export type InterpReply =
@@ -70,12 +103,13 @@ function enlarge(rgba: Uint8ClampedArray, w: number, h: number, W: number, H: nu
 self.onmessage = async (e: MessageEvent<InterpRequest>) => {
   const msg = e.data;
   try {
-    const s = await load(msg.url, msg.threads, (loaded, total) => post({ id: msg.id, progress: [loaded, total] }));
+    const portrait = 'warmup' in msg ? msg.portrait : msg.a.height > msg.a.width;
+    const { s, box } = await load(msg.url, msg.threads, portrait, (loaded, total) => post({ id: msg.id, progress: [loaded, total] }));
     if ('warmup' in msg) return post({ id: msg.id, ok: true });
     const { a, b, ts, maxSide } = msg;
     const W = a.width;
     const H = a.height;
-    const k = Math.min(1, maxSide / Math.max(W, H));
+    const k = box ? Math.min(1, box[0] / W, box[1] / H) : Math.min(1, maxSide / Math.max(W, H));
     const w = Math.max(2, Math.round(W * k));
     const h = Math.max(2, Math.round(H * k));
     const n = w * h;
@@ -91,16 +125,22 @@ self.onmessage = async (e: MessageEvent<InterpRequest>) => {
       return post({ id: msg.id, ok: true, cut: true });
     }
 
-    const input = new Float32Array(6 * n);
-    for (let i = 0; i < n; i++) {
-      input[i] = pa[i * 4] / 255;
-      input[n + i] = pa[i * 4 + 1] / 255;
-      input[2 * n + i] = pa[i * 4 + 2] / 255;
-      input[3 * n + i] = pb[i * 4] / 255;
-      input[4 * n + i] = pb[i * 4 + 1] / 255;
-      input[5 * n + i] = pb[i * 4 + 2] / 255;
-    }
-    const tensor = new s.Tensor('float32', input, [1, 6, h, w]);
+    // model input: the picture at w × h, in the top-left corner of the GPU box (black around it) when there's one
+    const [mw, mh] = box ?? [w, h];
+    const mn = mw * mh;
+    const input = new Float32Array(6 * mn);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const j = y * mw + x;
+        input[j] = pa[i * 4] / 255;
+        input[mn + j] = pa[i * 4 + 1] / 255;
+        input[2 * mn + j] = pa[i * 4 + 2] / 255;
+        input[3 * mn + j] = pb[i * 4] / 255;
+        input[4 * mn + j] = pb[i * 4 + 1] / 255;
+        input[5 * mn + j] = pb[i * 4 + 2] / 255;
+      }
+    const tensor = new s.Tensor('float32', input, [1, 6, mh, mw]);
 
     // full-size detail of the real frames (only when the model ran on a smaller picture)
     const small = k < 1;
@@ -131,16 +171,19 @@ self.onmessage = async (e: MessageEvent<InterpRequest>) => {
     for (const t of ts) {
       const t0 = performance.now();
       const out = await s.run({ input: tensor, timestep: new s.Tensor('float32', new Float32Array([t]), []) });
-      if (runs++ < 3) console.info(`Leo: cámara lenta, 1 fotograma ${w}×${h} en ${Math.round(performance.now() - t0)} ms (${s.gpu ? 'gráfica' : 'procesador'})`);
+      if (runs++ < 3) console.info(`Leo: cámara lenta, 1 fotograma ${w}×${h} en ${Math.round(performance.now() - t0)} ms (${s.ep ?? (s.gpu ? 'gráfica' : 'procesador')})`);
       const o = out.output.data as Float32Array;
       out.output.dispose?.();
       const lo = new Uint8ClampedArray(n * 4);
-      for (let i = 0; i < n; i++) {
-        lo[i * 4] = o[i] * 255 + 0.5;
-        lo[i * 4 + 1] = o[n + i] * 255 + 0.5;
-        lo[i * 4 + 2] = o[2 * n + i] * 255 + 0.5;
-        lo[i * 4 + 3] = 255;
-      }
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const j = y * mw + x;
+          lo[i * 4] = o[j] * 255 + 0.5;
+          lo[i * 4 + 1] = o[mn + j] * 255 + 0.5;
+          lo[i * 4 + 2] = o[2 * mn + j] * 255 + 0.5;
+          lo[i * 4 + 3] = 255;
+        }
       const c = new OffscreenCanvas(W, H);
       if (!small) {
         ctx2d(c).putImageData(new ImageData(lo, W, H), 0, 0);

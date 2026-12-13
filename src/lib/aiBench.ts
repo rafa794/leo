@@ -10,7 +10,44 @@ import { eraseOnCanvas } from './objectRemoval';
 import { upscaleCanvas } from './aiUpscale';
 import { hasModel } from './modelCache';
 import { CUTOUT_MODELS, LAMA_URL } from './aiModels';
-import { nativeAiLog } from './nativeAi';
+import { fetchGpuModel, gpuModelMb, nativeAiLog } from './nativeAi';
+import type { InterpReply, InterpRequest } from '../ai/interp.worker';
+import { RIFE_URL } from './smoothSlow';
+
+/** Cámara lenta fluida: one invented frame (t = 0.5) between a picture and the same one moved 24 px, w × h */
+async function rife(w: number, h: number) {
+  const portrait = h > w;
+  const id = portrait ? 'rife_p' : 'rife_l';
+  if (gpuModelMb(id)) await fetchGpuModel(id).catch(() => false);
+  const wk = new Worker(new URL('../ai/interp.worker.ts', import.meta.url), { type: 'module' });
+  let n = 0;
+  const ask = (m: Omit<InterpRequest, 'id' | 'url' | 'threads'>, tr: Transferable[] = []) =>
+    new Promise<InterpReply>((resolve) => {
+      const id = ++n;
+      wk.onmessage = (e: MessageEvent<InterpReply>) => e.data.id === id && !('progress' in e.data) && resolve(e.data);
+      wk.postMessage({ ...m, id, url: RIFE_URL, threads: 1 } as InterpRequest, tr);
+    });
+  await ask({ warmup: true, portrait });
+  const frame = async (dx: number) => {
+    const c = picture(w, h);
+    const d = document.createElement('canvas');
+    d.width = w;
+    d.height = h;
+    d.getContext('2d')!.drawImage(c, dx, 0);
+    return createImageBitmap(d);
+  };
+  return async () => {
+    const a = await frame(0);
+    const b = await frame(24);
+    const r = await ask({ a, b, ts: [0.5], maxSide: 640 }, [a, b]);
+    if (!('ok' in r) || !r.ok || !r.frames) throw new Error('error' in r ? r.error : 'sin fotograma');
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d')!.drawImage(r.frames[0], 0, 0);
+    return c;
+  };
+}
 
 function picture(w: number, h: number) {
   const c = document.createElement('canvas');
@@ -56,6 +93,8 @@ export async function runAiBench(only?: string[]) {
       t = performance.now();
       const r = await f();
       out[k] = { first: Math.round(first), again: Math.round(performance.now() - t), thumb: thumb(r) };
+      // full-size result, to compare engines pixel by pixel over CDP
+      ((window as { __aiBenchFull?: Record<string, string> }).__aiBenchFull ??= {})[k] = r.toDataURL('image/png');
     } catch (e) {
       out[k] = 'error: ' + String(e).slice(0, 200);
     }
@@ -72,5 +111,7 @@ export async function runAiBench(only?: string[]) {
   if (want('migan')) await time('migan', erase('fast'));
   if (want('lama') && (only?.includes('lama') || (await hasModel(LAMA_URL)))) await time('lama', erase('high'));
   if (want('upscale')) await time('upscale', () => upscaleCanvas(picture(512, 384), 4));
+  if (want('rife')) await time('rife', await rife(1280, 720));
+  if (want('rife_p')) await time('rife_p', await rife(720, 1280));
   return { ep: localStorage.getItem('orion.aiEp') || 'default', results: out, native: nativeAiLog.slice(-40) };
 }
