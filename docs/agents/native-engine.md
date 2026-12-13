@@ -177,11 +177,18 @@ and hardware WebCodecs). Order:
    «Ampliar» (upscale), «Expandir» — today ONNX Runtime Web / MediaPipe web fall back to WASM on the CPU in the WebView
    (no WebGPU there). Engine: **ONNX Runtime Android** (same `.onnx` models; try NNAPI / XNNPACK, pick the fastest that
    is correct on the S22's Exynos 2200) and **MediaPipe Tasks Android with the GPU delegate** for background removal;
-   LiteRT GPU allowed for one model only if measured much faster. (b) native timeline thumbnails and waveforms
-   (hardware decoder, cached). Web path stays as the fallback and for desktop / web.
+   LiteRT GPU allowed for one model only if measured much faster. (b) ~~native timeline thumbnails and waveforms~~ — **dropped 13 Dec after measuring on the S22** (3-min 1080p
+   H.264 + AAC test file): 12 thumbnails web 0.9 s vs native (MediaMetadataRetriever, closest sync frame) 1.2 s;
+   waveform web 1.5 s vs native (MediaExtractor + MediaCodec AAC) 19.6 s — `queueInputBuffer` + `advance` on an
+   interleaved file cost ~1.3 ms per audio packet (8440 packets), worse on the emulator (~125 s). The WebView's WebCodecs
+   already uses the hardware decoder, and projects already save filmstrips / waveforms, so a disk cache only helps
+   re-importing the same file. Don't retry without a new idea (e.g. reading audio without walking every packet).
 2. **Phase 2**: finish the native export (transitions, overlay video tracks, non-black / blurred background, effects).
 3. **Phase 3**: native preview (step 2 below).
 4. **Phase 4**: video AI natively (Whisper subtitles, smooth slow motion, stabilizer, voice isolation).
+   **His decision (13 Dec): AI subtitles are important and slow today** (transformers.js Whisper in WASM). Engine:
+   **whisper.cpp** (MIT, native ARM / NEON) if measured much faster than Whisper ONNX on the phase-1a `NativeAi`
+   engine; measure both on the same clip, same model size, same text. Can be done ahead of phases 2–3.
 Each phase: measure on the S22 before / after, same look as the web version, install over «Leo».
 
 **Step 0 (his call, 12 Dec): try the web first, decide with numbers.** He accepts ~90 % of CapCut's speed
