@@ -1,13 +1,14 @@
 import { saveFile } from '../lib/platform';
 import { JobProgress } from './AiLoader';
 import { useEffect, useState } from 'react';
-import { ChevronDown, Download, Sparkles, Trash2 } from 'lucide-react';
+import { AudioLines, Captions, ChevronDown, ChevronRight, Download, Languages, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
-import { CaptionTemplateGrid, CAPTION_COLOURS } from './CaptionLooks';
+import { CaptionTemplateGrid, CaptionTemplateStrip, CAPTION_COLOURS } from './CaptionLooks';
 import { captionTemplate, emojiFor, keywordIndex } from '../lib/captionStyles';
 import { hasNativeWhisper } from '../lib/nativeWhisper';
-import { captionsToSrt, generateCaptions, LANGUAGES, resolveWhisperModel, saveWhisperModel, savedWhisperModel, WHISPER_MODELS, type CaptionProgress } from '../ai/captions';
+import { cancelTranscribe, captionsToSrt, generateCaptions, LANGUAGES, resolveWhisperModel, saveWhisperModel, savedWhisperModel, WHISPER_MODELS, type CaptionProgress } from '../ai/captions';
 import type { TextClip, TextStyle } from '../types';
 import { formatTime } from '../lib/util';
 import { player } from '../lib/player';
@@ -27,7 +28,7 @@ const STAGE_LABEL: Record<CaptionProgress['stage'], string> = {
   transcribe: 'Transcribiendo (puede tardar un poco)…',
 };
 
-/** phones: the sheet's ✓ generates (no big button). Returns true when the sheet may close. */
+/** phones: the sheet's ✓. Returns true when the sheet may close. */
 export let captionsDone: (() => boolean) | null = null;
 
 export default function CaptionsPanel() {
@@ -47,15 +48,13 @@ export default function CaptionsPanel() {
   const [source, setSource] = useState<'all' | 'main'>('all');
   const phone = useCompact();
   const [adv, setAdv] = useState(false);
-  const [doneKey, setDoneKey] = useState('');
+  const [open, setOpen] = useState<'source' | 'lang' | 'looks' | null>(null);
 
   const captions = clips.filter((c): c is TextClip => c.type === 'text' && !!c.caption).sort((a, b) => a.start - b.start);
   const hasAudio = clips.some((c) => c.type === 'video' || c.type === 'audio');
 
-  const key = JSON.stringify([model, language, maxWords, look, emojis, keywords, source]);
   const run = async () => {
     setError(null);
-    setDoneKey(key);
     try {
       const items = await generateCaptions({ model, language, maxWords, source }, setProgress);
       if (!items.length) setError('No se ha detectado voz en el audio.');
@@ -71,18 +70,15 @@ export default function CaptionsPanel() {
         tpl.animation,
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const m = e instanceof Error ? e.message : String(e);
+      if (m !== 'cancelled') setError(m);
     } finally {
       setProgress(null);
     }
   };
 
-  // ✓ on phones: generate with these options; close once they are already applied (or nothing to do)
-  captionsDone = () => {
-    if (progress || !hasAudio || (captions.length && doneKey === key)) return true;
-    void run();
-    return false;
-  };
+  // ✓ on phones: «Generar» is its own button now, so ✓ only closes (not while it runs: the window shows progress)
+  captionsDone = () => !progress;
   useEffect(() => () => void (captionsDone = null), []);
 
   const downloadSrt = () => {
@@ -132,45 +128,69 @@ export default function CaptionsPanel() {
     </div>
   );
 
-  // phones (item 20, like CapCut): compact rows, looks in a row with a preview, advanced options folded
-  if (phone)
+  // phones (item 20 + 13 Dec, like CapCut): one card per setting (tap to open its choices), a strip of looks,
+  // advanced options folded, a big «Generar» at the bottom; while it runs, a centred window with % and «Cancelar»
+  if (phone) {
+    const langLabel = LANGUAGES.find((l) => l.id === language)?.label ?? '';
+    const toggle = (k: typeof open) => setOpen(open === k ? null : k);
     return (
       <div className="panel-body cap-phone">
-        <div className="cap-row">
-          <span>Generar desde</span>
-          <div className="cap-seg">
-            <button className={source === 'all' ? 'active' : ''} onClick={() => setSource('all')}>
-              Todo el audio
-            </button>
-            <button className={source === 'main' ? 'active' : ''} onClick={() => setSource('main')}>
-              Solo el vídeo
-            </button>
-          </div>
+        <div className="cap-card">
+          <button className="cap-card-row" onClick={() => toggle('source')}>
+            <AudioLines size={20} />
+            <span>Generar desde</span>
+            <em>{source === 'all' ? 'Todo el audio' : 'Solo el vídeo'}</em>
+            <ChevronRight size={18} className={open === 'source' ? 'open' : ''} />
+          </button>
+          {open === 'source' && (
+            <div className="cap-seg">
+              <button className={source === 'all' ? 'active' : ''} onClick={() => (setSource('all'), setOpen(null))}>
+                Todo el audio
+              </button>
+              <button className={source === 'main' ? 'active' : ''} onClick={() => (setSource('main'), setOpen(null))}>
+                Solo el vídeo
+              </button>
+            </div>
+          )}
         </div>
-        <div className="cap-row">
-          <span>Idioma</span>
+        <div className="cap-card">
+          <button className="cap-card-row" onClick={() => toggle('lang')}>
+            <Languages size={20} />
+            <span>Idioma</span>
+            <em>{langLabel}</em>
+            <ChevronRight size={18} className={open === 'lang' ? 'open' : ''} />
+          </button>
+          {open === 'lang' && (
+            <div className="cap-chips wrap">
+              {LANGUAGES.map((l) => (
+                <button key={l.id} className={`chip ${language === l.id ? 'active' : ''}`} onClick={() => (setLanguage(l.id), setOpen(null))}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <div className="cap-chips">
-          {LANGUAGES.map((l) => (
-            <button key={l.id} className={`chip ${language === l.id ? 'active' : ''}`} onClick={() => setLanguage(l.id)}>
-              {l.label}
-            </button>
-          ))}
+        <div className="cap-card">
+          <button className="cap-card-row" onClick={() => toggle('looks')}>
+            <Captions size={20} />
+            <span>Plantillas</span>
+            <em />
+            <ChevronRight size={18} className={open === 'looks' ? 'open' : ''} />
+          </button>
+          {open === 'looks' ? <CaptionTemplateGrid value={look} onPick={(t) => setLook(t.id)} /> : <CaptionTemplateStrip value={look} onPick={(t) => setLook(t.id)} />}
         </div>
-        <CaptionTemplateGrid value={look} onPick={(t) => setLook(t.id)} />
-        {extras}
-        <button className={`cap-adv-toggle ${adv ? 'open' : ''}`} onClick={() => setAdv(!adv)}>
-          <span>Opciones avanzadas</span>
-          <ChevronDown size={16} />
-        </button>
-        {adv && (
-          <div className="cap-adv">
-            {/* Android app: whisper.cpp picks the model itself (best one the phone runs well), no choice */}
-            {!nativeWhisper && (
-              <>
-                <div className="cap-row">
-                  <span>Modelo</span>
-                </div>
+        <div className="cap-card">
+          <button className="cap-card-row" onClick={() => setAdv(!adv)}>
+            <SlidersHorizontal size={20} />
+            <span>Opciones avanzadas</span>
+            <em />
+            <ChevronDown size={18} className={adv ? 'open' : ''} />
+          </button>
+          {adv && (
+            <div className="cap-adv">
+              {extras}
+              {/* Android app: whisper.cpp picks the model itself (best one the phone runs well), no choice */}
+              {!nativeWhisper && (
                 <div className="cap-chips">
                   {WHISPER_MODELS.map((m) => (
                     <button key={m.id} className={`chip ${model === m.id ? 'active' : ''}`} onClick={() => (setModel(m.id), saveWhisperModel(m.id))}>
@@ -178,22 +198,46 @@ export default function CaptionsPanel() {
                     </button>
                   ))}
                 </div>
-              </>
-            )}
-            <div className="cap-row">
-              <span>
-                Palabras <b>{maxWords}</b>
-              </span>
-              <Range min={1} max={10} value={maxWords} onChange={(e) => setMaxWords(Number(e.target.value))} />
+              )}
+              <div className="cap-row">
+                <span>
+                  Palabras <b>{maxWords}</b>
+                </span>
+                <Range min={1} max={10} value={maxWords} onChange={(e) => setMaxWords(Number(e.target.value))} />
+              </div>
             </div>
-          </div>
-        )}
-        {progress && generate}
+          )}
+        </div>
         {!hasAudio && <p className="hint">Añade primero un vídeo o audio.</p>}
         {error && <p className="text-danger">{error}</p>}
+        <button className="btn primary block cap-go" disabled={!hasAudio || !!progress} onClick={run}>
+          {captions.length ? 'Volver a generar' : 'Generar'}
+        </button>
         {list}
+        {progress &&
+          createPortal(
+            <div className="cap-busy">
+              <div className="cap-busy-card">
+                <div className="cap-wave" aria-hidden>
+                  {Array.from({ length: 22 }, (_, i) => (
+                    <i key={i} style={{ animationDelay: `${(i * 97) % 700}ms` }} />
+                  ))}
+                </div>
+                <b>{`Generando subtítulos… ${Math.round(overall(progress) * 100)} %`}</b>
+                <span>
+                  {STAGE_LABEL[progress.stage]}
+                  {progress.part}
+                </span>
+                <button className="btn block" onClick={cancelTranscribe}>
+                  Cancelar
+                </button>
+              </div>
+            </div>,
+            document.body,
+          )}
       </div>
     );
+  }
 
   return (
     <>

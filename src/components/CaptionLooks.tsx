@@ -35,6 +35,25 @@ export function CaptionTemplateGrid({ value, onPick }: { value?: string; onPick:
   );
 }
 
+/** phones: one row of looks (the chosen one first, then the first category); «›» opens the full grid */
+export function CaptionTemplateStrip({ value, onPick }: { value?: string; onPick: (t: CaptionTemplate) => void }) {
+  const list = useMemo(() => {
+    const first = CAPTION_TEMPLATES.filter((t) => t.cat === CAPTION_CATS[0]).slice(0, 10);
+    const cur = CAPTION_TEMPLATES.find((t) => t.id === value);
+    return cur && !first.includes(cur) ? [cur, ...first] : first;
+  }, [value]);
+  return (
+    <div className="cap-looks">
+      {list.map((t) => (
+        <button key={t.id} className={`cap-look ${value === t.id ? 'active' : ''}`} title={t.name} data-caption-tpl={t.id} onClick={() => onPick(t)}>
+          <img src={thumbOf(t)} alt="" draggable={false} />
+          <span>{t.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Swatches({ value, onPick }: { value?: string; onPick: (c: string) => void }) {
   return (
     <div className="cap-swatches">

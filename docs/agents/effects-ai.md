@@ -94,6 +94,14 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   reference except numbers as digits («12», «20»), better than small («qué», «increíble»). Emulator (no Vulkan GPU →
   small on CPU): 11.7 s, text = whisper.cpp CLI. Not compared with CapCut; not tried with a real accented voice yet.
   Beam search (whisper.cpp's default, 5) was ~10 % slower on the GPU with the same text, so greedy.
+- Real project on the S22 (his 51 s talking-head video, same in CapCut): Leo **34.3 s** from «Generar» to captions
+  (audio 0.8 s, model load 2.5 s, transcription 31 s, 38 captions, very good text); CapCut ≈ 10 s (his timing; CapCut
+  transcribes on its servers, Leo on the phone). Ideas not tried yet: whisper.cpp VAD (skip silence / music), flash
+  attention / q8 vs q5 on Vulkan, showing captions as segments come out.
+- Phone sheet layout (13 Dec, like CapCut's): cards «Generar desde ›», «Idioma ›», «Plantillas ›» (a strip of looks,
+  `CaptionTemplateStrip`; › opens the full grid), «Opciones avanzadas» (emojis / keywords / words, model only off
+  Android), a big «Generar»; while it runs a centred window (`.cap-busy`, portal) with a wave, % and «Cancelar»
+  (`cancelTranscribe`). The sheet's ✓ only closes now (it used to generate).
 
 ## Desenfoque de movimiento — frame echo (Dec 2026)
 
