@@ -42,7 +42,7 @@ self.onmessage = async (e: MessageEvent<UpscaleRequest>) => {
       x[n + i] = rgba[i * 4 + 1] / 255;
       x[2 * n + i] = rgba[i * 4 + 2] / 255;
     }
-    const out = await s.run({ input: new s.Tensor('float32', x, [1, 3, h, w]) });
+    const out = await s.run({ input: new s.Tensor('float32', x, [1, 3, h, w]) }, { u8Out: true }); // becomes 8-bit pixels anyway
     const y = out.output.data as Float32Array;
     const N = n * 16;
     const px = new Uint8ClampedArray(N * 4);

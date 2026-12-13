@@ -13,7 +13,11 @@ import { hasGpu } from './gpu';
  * - Each ONNX Runtime build has its own Tensor class: make inputs with `s.Tensor` (a run converts foreign tensors).
  */
 export interface OrtSession {
-  run(feeds: Record<string, ort.Tensor>): Promise<ort.InferenceSession.OnnxValueMapType>;
+  /**
+   * `opts.u8Out`: the caller only needs the float outputs to 1/255 (they become 8-bit pixels): the Android native
+   * engine then sends them back as bytes (4× less over the bridge); other engines ignore it.
+   */
+  run(feeds: Record<string, ort.Tensor>, opts?: RunOpts): Promise<ort.InferenceSession.OnnxValueMapType>;
   readonly Tensor: typeof ort.Tensor;
   readonly inputNames: readonly string[];
   readonly outputNames: readonly string[];
@@ -24,6 +28,7 @@ export interface OrtSession {
 }
 
 type Opts = ort.InferenceSession.SessionOptions;
+export interface RunOpts { u8Out?: boolean }
 
 const cpu = (bytes: Uint8Array, opts: Opts) => ort.InferenceSession.create(bytes, { graphOptimizationLevel: 'all', ...opts, executionProviders: ['wasm'] });
 
@@ -55,10 +60,10 @@ export async function createSession(bytes: Uint8Array, opts: Opts = {}, name = '
       let c: Promise<OrtSession> | null = null;
       return {
         ...n,
-        run: (feeds) =>
+        run: (feeds, o) =>
           c
             ? c.then((x) => x.run(feeds))
-            : n.run(feeds).catch((e) => {
+            : n.run(feeds, o).catch((e) => {
                 console.info(`Leo: ${name} falló en el motor nativo, se sigue en el procesador`, String(e).slice(0, 120));
                 c ??= createSession(bytes, opts, name, true);
                 return c.then((x) => x.run(feeds));
@@ -157,6 +162,22 @@ function modelKey(b: Uint8Array) {
   return `${b.length}-${(h >>> 0).toString(16)}`;
 }
 
+/**
+ * A float32 feed whose every value is n / 255 (a picture) as one byte per value, else null: the native side turns it
+ * back into the same floats (docs/agents/native-engine.md, "Bridge").
+ */
+function asU8(t: ort.Tensor) {
+  if (t.type !== 'float32') return null;
+  const d = t.data as Float32Array;
+  const u = new Uint8Array(d.length);
+  for (let i = 0; i < d.length; i++) {
+    const v = d[i];
+    const q = Math.round(v * 255);
+    if (!(q >= 0 && q <= 255) || Math.fround(q / 255) !== v) return null;
+    u[i] = q;
+  }
+  return u;
+}
 function rawBytes(t: ort.Tensor) {
   const d = t.data as unknown as ArrayBufferView;
   return new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
@@ -189,10 +210,10 @@ export async function createSessionLazy(gpuId: string, getBytes: () => Promise<U
   let c: Promise<OrtSession> | null = null;
   return {
     ...g,
-    run: (feeds) =>
+    run: (feeds, o) =>
       c
         ? c.then((x) => x.run(feeds))
-        : g.run(feeds).catch((e) => {
+        : g.run(feeds, o).catch((e) => {
             console.info(`Leo: ${name} falló en la gráfica, se sigue en el procesador`, String(e).slice(0, 120));
             c ??= getBytes().then((b) => createSession(b, opts, name));
             return c.then((x) => x.run(feeds));
@@ -221,12 +242,21 @@ function wrapNative(o: Record<string, unknown>, name: string): OrtSession {
   const ep = o.ep as string;
   console.info(`Leo: ${name} en el motor nativo (${ep})`);
   let queue: Promise<unknown> = Promise.resolve();
-  const run = async (feeds: Record<string, ort.Tensor>) => {
-    const fs = Object.entries(feeds).map(([n, t]) => ({ name: n, type: t.type, dims: [...t.dims], bytes: rawBytes(t) }));
-    const r = await ask({ op: 'run', sid, name, ep, feeds: fs }, fs.map((f) => f.bytes.buffer));
+  const run = async (feeds: Record<string, ort.Tensor>, opts?: RunOpts) => {
+    const fs = Object.entries(feeds).map(([n, t]) => {
+      const u = t.dims.length ? asU8(t) : null; // (a scalar isn't worth it)
+      return { name: n, type: t.type, dims: [...t.dims], bytes: u ?? rawBytes(t), q: u ? 'u8' : undefined };
+    });
+    const r = await ask({ op: 'run', sid, name, ep, feeds: fs, u8Out: !!opts?.u8Out }, fs.map((f) => f.bytes.buffer));
     const res: Record<string, ort.Tensor> = {};
-    for (const x of r.outputs as { name: string; type: string; dims: number[]; bytes: Uint8Array }[])
-      res[x.name] = new ort.Tensor(x.type as 'float32', typed(x.type, x.bytes) as Float32Array, x.dims);
+    for (const x of r.outputs as { name: string; type: string; dims: number[]; bytes: Uint8Array; q?: string }[]) {
+      let data = typed(x.type, x.bytes) as Float32Array;
+      if (x.q === 'u8') {
+        data = new Float32Array(x.bytes.length);
+        for (let i = 0; i < data.length; i++) data[i] = x.bytes[i] / 255;
+      }
+      res[x.name] = new ort.Tensor(x.type as 'float32', data, x.dims);
+    }
     return res as ort.InferenceSession.OnnxValueMapType;
   };
   return {
@@ -235,8 +265,8 @@ function wrapNative(o: Record<string, unknown>, name: string): OrtSession {
     outputNames: o.outputs as string[],
     gpu: ep.startsWith('nnapi') || ep.startsWith('gpu'),
     ep,
-    run(feeds) {
-      const r = queue.then(() => run(feeds));
+    run(feeds, opts) {
+      const r = queue.then(() => run(feeds, opts));
       queue = r.catch(() => undefined);
       return r;
     },

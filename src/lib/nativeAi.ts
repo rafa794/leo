@@ -8,14 +8,15 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
  * the worker keeps the WebAssembly session, as on computers and the web.
  */
 
-type Feed = { name: string; type: string; dims: number[]; data: string };
+/** `q: 'u8'` = float32 values sent as one byte each (n / 255; docs/agents/native-engine.md, "Bridge") */
+type Feed = { name: string; type: string; dims: number[]; data: string; q?: string };
 interface NativeAiApi {
   has(o: { key: string }): Promise<{ ok: boolean }>;
   hasGpu(o: { files: string[] }): Promise<{ ok: boolean }>;
   fetchGpu(o: { files: string[]; url: string }): Promise<void>;
   put(o: { key: string; data: string; first: boolean; last: boolean }): Promise<void>;
   open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
-  run(o: { sid: number; feeds: Feed[] }): Promise<{ outputs: Feed[]; ms: number }>;
+  run(o: { sid: number; feeds: Feed[]; u8Out?: boolean }): Promise<{ outputs: Feed[]; ms: number }>;
   close(o: { sid: number }): Promise<void>;
 }
 
@@ -100,7 +101,7 @@ const CHUNK = 4 << 20;
 type Req =
   | { rid: number; op: 'open'; name: string; key: string }
   | { rid: number; op: 'put'; key: string; bytes: Uint8Array; first: boolean; last: boolean }
-  | { rid: number; op: 'run'; sid: number; name: string; ep: string; feeds: { name: string; type: string; dims: number[]; bytes: Uint8Array }[] }
+  | { rid: number; op: 'run'; sid: number; name: string; ep: string; feeds: { name: string; type: string; dims: number[]; bytes: Uint8Array; q?: string }[]; u8Out?: boolean }
   | { rid: number; op: 'close'; sid: number };
 
 async function serve(port: MessagePort, m: Req) {
@@ -130,9 +131,9 @@ async function serve(port: MessagePort, m: Req) {
     }
     if (m.op === 'run') {
       const t = performance.now();
-      const feeds = await Promise.all(m.feeds.map(async (f) => ({ name: f.name, type: f.type, dims: f.dims, data: await toB64(f.bytes) })));
-      const r = await N.run({ sid: m.sid, feeds });
-      const outs = await Promise.all(r.outputs.map(async (o) => ({ name: o.name, type: o.type, dims: o.dims, bytes: await fromB64(o.data) })));
+      const feeds = await Promise.all(m.feeds.map(async (f) => ({ name: f.name, type: f.type, dims: f.dims, q: f.q, data: await toB64(f.bytes) })));
+      const r = await N.run({ sid: m.sid, feeds, u8Out: m.u8Out });
+      const outs = await Promise.all(r.outputs.map(async (o) => ({ name: o.name, type: o.type, dims: o.dims, q: o.q, bytes: await fromB64(o.data) })));
       nativeAiLog.push({ name: m.name, ep: m.ep, op: 'run', ms: r.ms, total: performance.now() - t });
       if (nativeAiLog.length > 200) nativeAiLog.splice(0, 100);
       return port.postMessage({ rid: m.rid, outputs: outs }, outs.map((o) => o.bytes.buffer as ArrayBuffer));

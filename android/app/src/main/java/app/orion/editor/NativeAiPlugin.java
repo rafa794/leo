@@ -201,14 +201,52 @@ public class NativeAiPlugin extends Plugin {
         }
     }
 
+    /**
+     * A feed's bytes as the model takes them. Bridge (docs/agents/native-engine.md): q "u8" = a float32 picture sent as
+     * one byte per value (n / 255), 4× less base64 than the floats.
+     */
+    private static ByteBuffer feedBuffer(JSONObject f) throws Exception {
+        byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
+        boolean u8 = "u8".equals(f.optString("q", ""));
+        ByteBuffer buf = ByteBuffer.allocateDirect(u8 ? b.length * 4 : b.length).order(ByteOrder.nativeOrder());
+        if (u8) {
+            java.nio.FloatBuffer fb = buf.asFloatBuffer();
+            for (byte x : b) fb.put((x & 255) / 255f);
+        } else buf.put(b);
+        buf.rewind();
+        return buf;
+    }
+
+    /** An output for the page; u8 (the caller asked, `u8Out`) = float32 values to 1/255 sent as bytes, q "u8". */
+    private static JSObject outFeed(String name, String type, Object[] dims, ByteBuffer bb, boolean u8) throws Exception {
+        bb = bb.duplicate().order(ByteOrder.nativeOrder());
+        JSObject o = new JSObject();
+        o.put("name", name);
+        o.put("type", type);
+        o.put("dims", new JSArray(dims));
+        byte[] b;
+        if (u8 && "float32".equals(type)) {
+            java.nio.FloatBuffer fb = bb.asFloatBuffer();
+            b = new byte[fb.remaining()];
+            for (int i = 0; i < b.length; i++) {
+                float v = fb.get(i) * 255f + 0.5f;
+                b[i] = (byte) (v <= 0 ? 0 : v >= 255 ? 255 : (int) v);
+            }
+            o.put("q", "u8");
+        } else {
+            b = new byte[bb.remaining()];
+            bb.get(b);
+        }
+        o.put("data", Base64.encodeToString(b, Base64.NO_WRAP));
+        return o;
+    }
+
     private static Map<String, OnnxTensor> ortFeeds(JSONArray in) throws Exception {
         OrtEnvironment env = OrtEnvironment.getEnvironment();
         Map<String, OnnxTensor> feeds = new LinkedHashMap<>();
         for (int i = 0; i < in.length(); i++) {
             JSONObject f = in.getJSONObject(i);
-            byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
-            ByteBuffer buf = ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());
-            buf.put(b).rewind();
+            ByteBuffer buf = feedBuffer(f);
             JSONArray d = f.getJSONArray("dims");
             long[] dims = new long[d.length()];
             for (int k = 0; k < dims.length; k++) dims[k] = d.getLong(k);
@@ -250,15 +288,7 @@ public class NativeAiPlugin extends Plugin {
                 JSArray outs = new JSArray();
                 for (Map.Entry<String, OnnxValue> e : res) {
                     OnnxTensor t = (OnnxTensor) e.getValue();
-                    ByteBuffer bb = t.getByteBuffer();
-                    byte[] b = new byte[bb.remaining()];
-                    bb.get(b);
-                    JSObject o = new JSObject();
-                    o.put("name", e.getKey());
-                    o.put("type", nameOf(t.getInfo().type));
-                    o.put("dims", new JSArray(toList(t.getInfo().getShape())));
-                    o.put("data", Base64.encodeToString(b, Base64.NO_WRAP));
-                    outs.put(o);
+                    outs.put(outFeed(e.getKey(), nameOf(t.getInfo().type), toList(t.getInfo().getShape()), t.getByteBuffer(), call.getBoolean("u8Out", false)));
                 }
                 JSObject r = new JSObject();
                 r.put("outputs", outs);
@@ -276,9 +306,9 @@ public class NativeAiPlugin extends Plugin {
         for (int i = 0; i < in.length(); i++) {
             JSONObject f = in.getJSONObject(i);
             if (!"float32".equals(f.getString("type"))) throw new Exception("gpu: float32 only");
-            byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
-            float[] a = new float[b.length / 4];
-            ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(a);
+            java.nio.FloatBuffer fb = feedBuffer(f).asFloatBuffer();
+            float[] a = new float[fb.remaining()];
+            fb.get(a);
             JSONArray d = f.getJSONArray("dims");
             int n = d.length(); // (c, h, w) from the last three dims; missing ones (a scalar like RIFE's time step) are 1
             dims[i] = new int[] { n > 2 ? d.getInt(n - 3) : 1, n > 1 ? d.getInt(n - 2) : 1, n > 0 ? d.getInt(n - 1) : 1 };
@@ -293,15 +323,10 @@ public class NativeAiPlugin extends Plugin {
         else gpuBusy(null);
         double ms = (System.nanoTime() - t0) / 1e6;
         if (out == null) throw new Exception("gpu run failed");
-        ByteBuffer bb = ByteBuffer.allocate(out.length * 4).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer bb = ByteBuffer.allocate(out.length * 4).order(ByteOrder.nativeOrder());
         bb.asFloatBuffer().put(out);
-        JSObject o = new JSObject();
-        o.put("name", outName);
-        o.put("type", "float32");
-        o.put("dims", new JSArray(new Object[] { 1, od[0], od[1], od[2] }));
-        o.put("data", Base64.encodeToString(bb.array(), Base64.NO_WRAP));
         JSArray outs = new JSArray();
-        outs.put(o);
+        outs.put(outFeed(outName, "float32", new Object[] { 1, od[0], od[1], od[2] }, bb, call.getBoolean("u8Out", false)));
         JSObject r = new JSObject();
         r.put("outputs", outs);
         r.put("ms", ms);
@@ -444,18 +469,7 @@ public class NativeAiPlugin extends Plugin {
                 }
                 OrtSession s = sessions.get(call.getInt("sid", 0));
                 if (s == null) throw new Exception("no session");
-                OrtEnvironment env = OrtEnvironment.getEnvironment();
-                JSONArray in = call.getArray("feeds");
-                for (int i = 0; i < in.length(); i++) {
-                    JSONObject f = in.getJSONObject(i);
-                    byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
-                    ByteBuffer buf = ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());
-                    buf.put(b).rewind();
-                    JSONArray d = f.getJSONArray("dims");
-                    long[] dims = new long[d.length()];
-                    for (int k = 0; k < dims.length; k++) dims[k] = d.getLong(k);
-                    feeds.put(f.getString("name"), OnnxTensor.createTensor(env, buf, dims, typeOf(f.getString("type"))));
-                }
+                feeds.putAll(ortFeeds(call.getArray("feeds")));
                 long t0 = System.nanoTime();
                 JSArray outs = new JSArray();
                 double ms;
@@ -464,15 +478,7 @@ public class NativeAiPlugin extends Plugin {
                     for (Map.Entry<String, OnnxValue> e : res) {
                         OnnxTensor t = (OnnxTensor) e.getValue();
                         TensorInfo info = t.getInfo();
-                        ByteBuffer bb = t.getByteBuffer();
-                        byte[] b = new byte[bb.remaining()];
-                        bb.get(b);
-                        JSObject o = new JSObject();
-                        o.put("name", e.getKey());
-                        o.put("type", nameOf(info.type));
-                        o.put("dims", new JSArray(toList(info.getShape())));
-                        o.put("data", Base64.encodeToString(b, Base64.NO_WRAP));
-                        outs.put(o);
+                        outs.put(outFeed(e.getKey(), nameOf(info.type), toList(info.getShape()), t.getByteBuffer(), call.getBoolean("u8Out", false)));
                     }
                 }
                 JSObject r = new JSObject();

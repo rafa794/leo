@@ -340,8 +340,21 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
   synthetic frame's empty 24 px band). Open (load + shader
   compile) 0.9–1.3 s on the S22; on the emulator's SwiftShader 1–4 **minutes** (meaningless; the emulator's picture
   check fell back to the CPU). About half of every frame is now the bridge (base64 floats, ~0.5 s) and the worker's
-  full-size detail pass (~0.5 s): sending uint8 instead of float32 is the next win, for every AI tool.
+  full-size detail pass (~0.5 s): now sent as bytes (see «Bridge» below).
 - Fixed with it: the lazy GPU open waited 8 s, less than a slow first shader compile → it fell back to the CPU and
   left the GPU loading; now 90 s (the page answers "no gpu" at once when there's no GPU path). The crash guard's
   `busy` is `model@pid`: a load / run still going in the same process (two workers) is no longer counted as a crash.
 - Not done: a real «Cámara lenta fluida» job on the phone; CapCut «Flujo óptico» comparison.
+
+### Bridge: pixels as bytes (13 Dec 2026)
+
+The web ↔ Java bridge sent every tensor as base64 float32 JSON (4 bytes a value, both ways). Now:
+- `ortSession.ts` `wrapNative`: an input whose values are all exactly `k/255` (pictures read from canvas) goes as one
+  byte a value with `q: 'u8'`; the plugin (`feedBuffer` in `NativeAiPlugin.java`) turns it back into float32.
+- `run(feeds, { u8Out: true })`: the plugin sends float32 outputs back as bytes (`v*255` rounded, clamped, `q: 'u8'`),
+  `wrapNative` turns them into `k/255` floats. Used where the result becomes 8-bit pixels anyway (RIFE `interp.worker.ts`,
+  Ampliar `upscale.worker.ts`); masks / anything else keep float32. The CPU / web fallback ignores the option.
+- Worker rounding fix: `Uint8ClampedArray` rounds to nearest by itself, the old `+ 0.5` biased by one level.
+- S22, Leo in front (ms, first / again): Ampliar ×4 gpu 6296/5114 → **2509/2191**; RIFE gpu32 whole frame
+  1139–1290 → **908–1012** (run+bridge 700–843 → 452–486), landscape and portrait. Picture vs before: max 2 levels
+  (the rounding fix), no pixel off by more than 10. Emulator cpu: RIFE frame 841 → 747 ms.

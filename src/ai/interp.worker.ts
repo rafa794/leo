@@ -170,7 +170,7 @@ self.onmessage = async (e: MessageEvent<InterpRequest>) => {
     const frames: ImageBitmap[] = [];
     for (const t of ts) {
       const t0 = performance.now();
-      const out = await s.run({ input: tensor, timestep: new s.Tensor('float32', new Float32Array([t]), []) });
+      const out = await s.run({ input: tensor, timestep: new s.Tensor('float32', new Float32Array([t]), []) }, { u8Out: true });
       if (runs++ < 3) console.info(`Leo: cámara lenta, 1 fotograma ${w}×${h} en ${Math.round(performance.now() - t0)} ms (${s.ep ?? (s.gpu ? 'gráfica' : 'procesador')})`);
       const o = out.output.data as Float32Array;
       out.output.dispose?.();
@@ -179,9 +179,9 @@ self.onmessage = async (e: MessageEvent<InterpRequest>) => {
         for (let x = 0; x < w; x++) {
           const i = y * w + x;
           const j = y * mw + x;
-          lo[i * 4] = o[j] * 255 + 0.5;
-          lo[i * 4 + 1] = o[mn + j] * 255 + 0.5;
-          lo[i * 4 + 2] = o[2 * mn + j] * 255 + 0.5;
+          lo[i * 4] = o[j] * 255; // (a Uint8ClampedArray rounds to the nearest by itself)
+          lo[i * 4 + 1] = o[mn + j] * 255;
+          lo[i * 4 + 2] = o[2 * mn + j] * 255;
           lo[i * 4 + 3] = 255;
         }
       const c = new OffscreenCanvas(W, H);
