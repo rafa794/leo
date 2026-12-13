@@ -6,6 +6,7 @@ import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
 import { CaptionTemplateGrid, CAPTION_COLOURS } from './CaptionLooks';
 import { captionTemplate, emojiFor, keywordIndex } from '../lib/captionStyles';
+import { hasNativeWhisper } from '../lib/nativeWhisper';
 import { captionsToSrt, generateCaptions, LANGUAGES, resolveWhisperModel, saveWhisperModel, savedWhisperModel, WHISPER_MODELS, type CaptionProgress } from '../ai/captions';
 import type { TextClip, TextStyle } from '../types';
 import { formatTime } from '../lib/util';
@@ -35,6 +36,7 @@ export default function CaptionsPanel() {
   const removeCaptions = useEditor((s) => s.removeCaptions);
   const updateClip = useEditor((s) => s.updateClip);
   const [model, setModel] = useState(savedWhisperModel);
+  const nativeWhisper = hasNativeWhisper();
   const [language, setLanguage] = useState('spanish');
   const [maxWords, setMaxWords] = useState(4);
   const [look, setLook] = useState('classic');
@@ -163,16 +165,21 @@ export default function CaptionsPanel() {
         </button>
         {adv && (
           <div className="cap-adv">
-            <div className="cap-row">
-              <span>Modelo</span>
-            </div>
-            <div className="cap-chips">
-              {WHISPER_MODELS.map((m) => (
-                <button key={m.id} className={`chip ${model === m.id ? 'active' : ''}`} onClick={() => (setModel(m.id), saveWhisperModel(m.id))}>
-                  {m.label}
-                </button>
-              ))}
-            </div>
+            {/* Android app: whisper.cpp picks the model itself (best one the phone runs well), no choice */}
+            {!nativeWhisper && (
+              <>
+                <div className="cap-row">
+                  <span>Modelo</span>
+                </div>
+                <div className="cap-chips">
+                  {WHISPER_MODELS.map((m) => (
+                    <button key={m.id} className={`chip ${model === m.id ? 'active' : ''}`} onClick={() => (setModel(m.id), saveWhisperModel(m.id))}>
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="cap-row">
               <span>
                 Palabras <b>{maxWords}</b>
@@ -207,7 +214,7 @@ export default function CaptionsPanel() {
             ))}
           </select>
         </div>
-        <div className="field">
+        <div className="field" hidden={nativeWhisper}>
           <label>Modelo</label>
           <select className="input wfull" value={model} onChange={(e) => (setModel(e.target.value), saveWhisperModel(e.target.value))}>
             {WHISPER_MODELS.map((m) => (

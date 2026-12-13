@@ -1,6 +1,7 @@
 import { mixTimelineAudio } from '../lib/audioMix';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import type { TextClip } from '../types';
+import { cancelNativeWhisper, closeNativeWhisper, dropWebWhisperCache, hasNativeWhisper, nativeTranscribe } from '../lib/nativeWhisper';
 
 export const WHISPER_MODELS = [
   { id: 'auto', label: 'Automático (el mejor para este dispositivo)' },
@@ -57,6 +58,8 @@ export interface CaptionProgress {
   stage: 'audio' | 'download' | 'load' | 'transcribe';
   progress: number;
   part?: string;
+  /** which engine the worker uses (wasm / webgpu / native…), for the measuring hook */
+  engine?: string;
 }
 
 type Chunk = { text: string; timestamp: [number, number | null] };
@@ -88,22 +91,46 @@ let worker: Worker | null = null;
 const WINDOW = 600; // transcribe 10 minutes at a time (keeps memory low on long projects)
 
 let rejectCurrent: ((e: Error) => void) | null = null;
+let cancelled = false;
+let usedNative = false;
 
 /** Stops a running transcription at once (the worker is thrown away; the model reloads from the cache next time). */
 export function cancelTranscribe() {
+  cancelled = true;
+  cancelNativeWhisper();
+  closeNativeWhisper();
   worker?.terminate();
   worker = null;
   rejectCurrent?.(new Error('cancelled'));
   rejectCurrent = null;
 }
 
-export function transcribe(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void) {
+/**
+ * Android app: whisper.cpp in the native plugin (GPU or CPU, its own model choice — `opts.model` is ignored);
+ * anything else, or when the native engine fails: the web worker below.
+ */
+export async function transcribe(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void): Promise<Chunk[]> {
+  cancelled = false;
+  if (hasNativeWhisper()) {
+    try {
+      const chunks = await nativeTranscribe(audio, opts.language, onProgress);
+      usedNative = true;
+      return chunks;
+    } catch (e) {
+      if (cancelled) throw new Error('cancelled');
+      console.warn('native whisper failed, using the web engine', e);
+    }
+  }
+  return transcribeWeb(audio, opts, onProgress);
+}
+
+function transcribeWeb(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void) {
   worker ??= new Worker(new URL('./whisper.worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Chunk[]>((resolve, reject) => {
     rejectCurrent = reject;
     worker!.onmessage = (e) => {
       const d = e.data;
-      if (d.type === 'progress') onProgress({ stage: d.stage, progress: d.progress });
+      if (d.type === 'progress') onProgress({ stage: d.stage, progress: d.progress, engine: d.engine });
       if (d.type === 'done') resolve(d.chunks);
       if (d.type === 'error') reject(new Error(d.message));
     };
@@ -128,6 +155,10 @@ export async function generateCaptions(
     const audio = mix.getChannelData(0).slice();
     const chunks = await transcribe(audio, opts, (p) => onProgress({ ...p, part }));
     for (const c of splitIntoCaptions(chunks, opts.maxWords, to - from)) out.push({ start: c.start + from, end: c.end + from, text: c.text });
+  }
+  if (usedNative) {
+    closeNativeWhisper();
+    void dropWebWhisperCache();
   }
   return out;
 }

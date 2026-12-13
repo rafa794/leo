@@ -68,6 +68,33 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   `whisper.worker.ts` reports progress through a `WhisperTextStreamer` (each 30 s window that moves 20 s, plus the timestamp reached inside it),
   and `CaptionsPanel` `overall()` maps the stages (audio 0–3 %, download 3–30 %, listening 30–100 %).
 
+## Subtítulos en Android: whisper.cpp on the GPU (13 Dec 2026)
+
+- The S22 WebView (158) exposes `navigator.gpu` but gives **no WebGPU adapter**, so transformers.js ran whisper-small
+  on WASM: 160 s for 57 s of speech. The Android app now uses **whisper.cpp** (MIT) natively:
+  `android/app/src/main/cpp/whisper/` (CMake FetchContent: whisper.cpp `c331e9c`, Vulkan-Headers v1.4.335 for
+  `vulkan.hpp`, SPIRV-Headers via a tiny generated package config; the shader generator gets a host toolchain file with
+  the SDK's ninja; Vulkan only on arm64 / x86_64, linked to the API-28 `libvulkan.so` — on Android < 9 the lib doesn't
+  load and the web path stays), JNI `leowhisper.cpp`, `NativeWhisperPlugin.java`, JS `src/lib/nativeWhisper.ts`.
+- `transcribe()` in `ai/captions.ts` tries the native engine first; any error (except cancel) → the web worker as
+  before. Model, decided by the plugin, **no choice on Android** (the model chips / select are hidden; computers keep
+  the menu): a Vulkan GPU, not marked broken, ≥ 5.5 GB RAM → `ggml-large-v3-turbo-q5_0.bin` (574 MB) on the GPU;
+  otherwise `ggml-small-q8_0.bin` (264 MB) on the CPU (4 threads). Downloaded once from huggingface.co/ggerganov/
+  whisper.cpp at a pinned revision into `getExternalFilesDir("whisper")` (size checked). Greedy decoding, as
+  transformers.js. After a native run the old web Whisper files are removed from Cache Storage.
+- Crash guard (prefs `leo_whisper`): `busy` around a GPU load / run; still set at the next start = a strike; two =
+  CPU + small for good. A GPU load / run that returns nothing → CPU at once (the JS retries once).
+- Audio goes over the bridge as 16-bit PCM in base64, 1 M samples per call; progress events `whisper`
+  (`download` / `load` / `transcribe` %) feed the same `CaptionProgress`; cancel = `wAbort` (whisper abort callback).
+  The model is freed (`close`) after the last 10-min window or on cancel.
+- **Measured** (57 s Spanish TTS speech, `say -v Mónica`; `await window.__orionWhisperBench(b64, model, lang)` over
+  CDP, `src/lib/whisperBench.ts`). whisper.cpp CLI on the S22 (Xclipse 920), greedy: small q8 CPU 43–51 s / Vulkan
+  31 s; medium q5 Vulkan 38 s; large-v3-turbo q5 Vulkan 30 s (CPU 160 s). In Leo on the S22: **29.7 s** with the model
+  loaded, 35 s with a reload, first time 55 s (13 s download + GPU warm-up) — vs 160 s before; text identical to the
+  reference except numbers as digits («12», «20»), better than small («qué», «increíble»). Emulator (no Vulkan GPU →
+  small on CPU): 11.7 s, text = whisper.cpp CLI. Not compared with CapCut; not tried with a real accented voice yet.
+  Beam search (whisper.cpp's default, 5) was ~10 % slower on the GPU with the same text, so greedy.
+
 ## Desenfoque de movimiento — frame echo (Dec 2026)
 
 - Effect `motionecho` («Efectos › Básicos › Desenfoque de movimiento», code 0, `echo: true`) is NOT a shader: `lib/frameEcho.ts`

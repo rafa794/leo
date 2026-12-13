@@ -309,3 +309,6 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
   the next open = one strike (driver crash, but also Android killing the app for memory, or the user closing it);
   two in a row = that model on the CPU; a finished run clears its strikes. (A first version turned the GPU off for
   every tool after one memory kill.)
+- Subtitles use a separate engine, **whisper.cpp with its own Vulkan backend** (`libleowhisper.so`, not ncnn: Whisper is
+  a transformer with a token loop, ggml runs it whole). S22: large-v3-turbo 30–35 s per 57 s of speech vs 160 s on the
+  old WASM path. Details in effects-ai.md «Subtítulos en Android».

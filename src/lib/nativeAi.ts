@@ -159,4 +159,6 @@ export function installNativeAi() {
   }
   window.Worker = LeoWorker;
   (window as { __orionAiBench?: unknown }).__orionAiBench = (only?: string[]) => import('./aiBench').then((m) => m.runAiBench(only));
+  (window as { __orionWhisperBench?: unknown }).__orionWhisperBench = (b64: string, model?: string, lang?: string) =>
+    import('./whisperBench').then((m) => m.runWhisperBench(b64, model, lang));
 }

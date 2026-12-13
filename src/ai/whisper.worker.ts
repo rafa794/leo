@@ -12,6 +12,7 @@ type Msg = { type: 'transcribe'; audio: Float32Array; model: string; language: s
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let asr: any = null;
 let loadedModel = '';
+let engine = '';
 
 async function load(model: string) {
   if (asr && loadedModel === model) return asr;
@@ -28,8 +29,10 @@ async function load(model: string) {
       dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' },
       progress_callback,
     });
+    engine = 'webgpu';
   } catch {
     asr = await pipeline('automatic-speech-recognition', model, { device: 'wasm', dtype: 'q8', progress_callback });
+    engine = 'wasm';
   }
   loadedModel = model;
   return asr;
@@ -40,7 +43,7 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
   try {
     self.postMessage({ type: 'progress', stage: 'load', progress: 0 });
     const t = await load(model);
-    self.postMessage({ type: 'progress', stage: 'transcribe', progress: 0 });
+    self.postMessage({ type: 'progress', stage: 'transcribe', progress: 0, engine });
     // real progress: the pipeline goes through 30 s windows that move 20 s at a time; the streamer tells us each
     // window's end and the time stamp Whisper has reached inside it
     const SR = 16000, WIN = 30 * SR, JUMP = 20 * SR;

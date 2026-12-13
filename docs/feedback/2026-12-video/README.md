@@ -85,7 +85,8 @@ horizontal ni vertical, en la app de móvil.
 ## Estado
 - 9 dic 2026: lista recogida y repartida en 4 sesiones (voz en off, timeline móvil, proxies y fluidez, silencios y
   reencuadre). Desde el 11 dic todo está en `main`; el estado actual de cada área, en `docs/agents/status.md`.
-- **Pendiente**: 12 (subtítulos con acento, más adelante), más stickers / memes propios (19), y que el maintainer pruebe
+- **12 (13 dic)**: en la app Android los subtítulos van con whisper.cpp: large-v3-turbo (el mejor modelo) en la GPU, ~30–35 s por minuto de voz en el S22 (antes small, 160 s); sin GPU usable, small en CPU nativa (~45 s). Falta que el maintainer lo pruebe con su voz / acento real.
+- **Pendiente**: 12 (probar con acento real), más stickers / memes propios (19), y que el maintainer pruebe
   todo en el S22 (voz en off, arrastrar el vídeo largo en 4K, paneles nuevos).
 - ✅ 1–9 y 26 (9 dic 2026, sesión «Vídeo · Timeline móvil · 1»): interruptores Audio / Textos bajo el visor
   (prefs `audioLink` / `attachToMain`, `lib/links.ts`), marco limpio, miniaturas a 120 px, ondas en el audio,
