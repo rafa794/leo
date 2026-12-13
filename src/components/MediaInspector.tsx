@@ -998,7 +998,7 @@ function SpeedTab({ clip }: { clip: MediaClip }) {
             onClick={() => store.updateClip(clip.id, { changePitch: !clip.changePitch })}
           />
         )}
-        {clip.type === 'video' && <SmoothSlow clip={clip} />}
+        {(clip.type === 'video' || clip.type === 'compound') && <SmoothSlow clip={clip} />}
       </Group>
       {(clip.type === 'video' || clip.speedCurve) && !compact && (
         <Group title="Curva de velocidad">

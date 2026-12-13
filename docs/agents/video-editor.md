@@ -256,3 +256,10 @@ Tests: `tests/unit/motionMath.test.ts`.
   Emulator (Dec 2026): YouTube 360p (30 MB) in 9 s, TikTok in 6 s, audio only OK.
 - No DRM / paywall bypass, ever. A legal note in the dialog. E2E: `LEO_NET=1 npx playwright test tests/app/desktop-download.spec.ts`
   (Big Buck Bunny, CC BY: lists 2160p60…144p + audio, downloads 360p joined with sound and the m4a; ~1 min).
+
+## Cámara lenta fluida on compound clips (13 Dec 2026, not tried on a phone yet)
+
+- `smoothableCompound` (lib/smoothSlow.ts): a compound clip of kind video (not a «Curva de velocidad» one) can be
+  smoothed. `flattenCompound` renders its whole content with the normal exporter (project size, the footage's frame
+  rate) to a generated video in Medios; then the usual RIFE job runs on it and the clip becomes a video clip with
+  `smoothFrom` (the flat video) and `compoundFrom` (the whole compound clip). «Quitar» puts the compound back.

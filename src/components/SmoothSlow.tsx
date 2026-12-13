@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import type { MediaClip } from '../types';
-import { canSmooth, cancelSmooth, onSmoothJobs, removeSmooth, smoothFactor, smoothJob, smoothSlowMotion } from '../lib/smoothSlow';
+import { smoothableCompound, canSmooth, cancelSmooth, onSmoothJobs, removeSmooth, smoothFactor, smoothJob, smoothSlowMotion } from '../lib/smoothSlow';
 
 /**
  * "Cámara lenta fluida" row for the speed panel: invents in-between frames with AI (lib/smoothSlow.ts) for a
@@ -10,7 +10,7 @@ import { canSmooth, cancelSmooth, onSmoothJobs, removeSmooth, smoothFactor, smoo
 export default function SmoothSlow({ clip }: { clip: MediaClip }) {
   const [, force] = useState(0);
   useEffect(() => onSmoothJobs(() => force((n) => n + 1)), []);
-  if (clip.type !== 'video') return null;
+  if (clip.type !== 'video' && !smoothableCompound(clip)) return null;
   const job = smoothJob(clip.id);
   const applied = !!clip.smoothFrom;
   const slow = clip.speed < 0.99;

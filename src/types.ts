@@ -285,6 +285,8 @@ export interface MediaClip extends BaseClip {
   /** clip turned into its reversed copy ("Revertir"): what it was, to undo it */
   reversedFrom?: { mediaId: string; trimStart: number };
   smoothFrom?: { mediaId: string; trimStart: number; factor: number };
+  /** «Cámara lenta fluida» on a compound clip: the compound before it was flattened to a video ("Quitar" brings it back) */
+  compoundFrom?: MediaClip;
   /** photo "Recortar y enderezar" (lib/geometry.ts): the picture before it and the settings used, to crop again from it */
   cropFrom?: { mediaId: string; geo: Geo };
   /** «Ritmo»: beats of this clip's sound, in SOURCE seconds (dots on the clip, and the magnet sticks to them) */

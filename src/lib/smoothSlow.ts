@@ -54,7 +54,15 @@ export function smoothSource(clip: MediaClip, mediaDuration = Infinity) {
 
 /** Video clip slowed down that doesn't have (enough) invented frames yet. */
 export const canSmooth = (clip: Clip | undefined): clip is MediaClip =>
-  !!clip && clip.type === 'video' && 'speed' in clip && clip.speed < 0.99 && (!clip.smoothFrom || smoothFactor(clip.speed) > clip.smoothFrom.factor);
+  !!clip &&
+  (clip.type === 'video' || smoothableCompound(clip)) &&
+  'speed' in clip &&
+  clip.speed < 0.99 &&
+  (!clip.smoothFrom || smoothFactor(clip.speed) > clip.smoothFrom.factor);
+
+/** A compound video clip (not a «Curva de velocidad» one): it is first flattened to a video (`flattenCompound`). */
+export const smoothableCompound = (clip: Clip | undefined): clip is MediaClip =>
+  !!clip && clip.type === 'compound' && (clip as MediaClip).compound?.kind === 'video' && !(clip as MediaClip).speedCurve;
 
 /**
  * Workers that run the model at the same time. Pages that are cross-origin isolated get WebAssembly threads (one
@@ -96,6 +104,28 @@ export function smoothSlowMotion(clipId: string): Promise<void> {
   const clip = find(clipId);
   if (!canSmooth(clip) || jobs.has(clipId)) return Promise.resolve();
   const st0 = useEditor.getState();
+  if (clip.type === 'compound') {
+    const job: SmoothJob = { clipId, progress: 0, label: 'En espera…', ctrl: new AbortController() };
+    jobs.set(clipId, job);
+    beginTask(taskId(clipId), job.label, () => cancelSmooth(clipId));
+    emit(job);
+    const run = queue.then(async () => {
+      let flat: MediaItem;
+      try {
+        flat = await flattenCompound(clip, job);
+      } catch (e) {
+        if (!job.ctrl.signal.aborted) useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo preparar el clip combinado');
+        jobs.delete(clipId);
+        endTask(taskId(clipId));
+        emit();
+        return;
+      }
+      // the compound's content seconds are the flat video's seconds: same trimStart / speed / keyframes
+      await doSmooth(clipId, { ...clip, type: 'video', mediaId: flat.id, compound: undefined }, flat, job, clip);
+    });
+    queue = run.catch(() => {});
+    return run;
+  }
   const src = smoothSource(clip);
   const media = st0.media.find((m) => m.id === src.mediaId);
   if (!media || media.kind !== 'video' || media.missing) {
@@ -111,7 +141,36 @@ export function smoothSlowMotion(clipId: string): Promise<void> {
   return run;
 }
 
-async function doSmooth(clipId: string, clip: MediaClip, media: MediaItem, job: SmoothJob) {
+/**
+ * Compound clip → one video of its whole content (pictures, texts, effects and sound inside it), made with the
+ * normal exporter at the project size and the fastest frame rate of the videos inside. Added to Medios (generated).
+ */
+async function flattenCompound(clip: MediaClip, job: SmoothJob): Promise<MediaItem> {
+  const st = useEditor.getState();
+  const content = clip.compound!;
+  const { sourceFps, nearestFps } = await import('./fps');
+  const src = await sourceFps(content.clips, st.media).catch(() => null);
+  const fps = src ? nearestFps(src) : st.settings.fps || 30;
+  job.label = 'Preparando el clip combinado…';
+  emit(job);
+  const { exportVideo } = await import('./exporter');
+  const out = await exportVideo(
+    { clips: content.clips, tracks: content.tracks, media: st.media, settings: st.settings },
+    { width: st.settings.width, height: st.settings.height, fps, quality: 'very-high' },
+    (p) => {
+      job.progress = 0.15 * p;
+      emit(job);
+    },
+    job.ctrl.signal,
+  );
+  if (!(out instanceof Blob)) throw new Error('No se pudo preparar el clip combinado');
+  const item = await importFile(new File([out], 'Combinado.mp4', { type: 'video/mp4' }));
+  item.generated = true;
+  useEditor.getState().addMedia(item);
+  return item;
+}
+
+async function doSmooth(clipId: string, clip: MediaClip, media: MediaItem, job: SmoothJob, compound?: MediaClip) {
   try {
     if (job.ctrl.signal.aborted) throw aborted();
     const { a, b } = smoothSource(clip, media.duration);
@@ -125,6 +184,32 @@ async function doSmooth(clipId: string, clip: MediaClip, media: MediaItem, job: 
     loadThumbnails(item).then((t) => t?.length && useEditor.getState().updateMedia(item.id, { thumbnails: t }));
     const cur = find(clipId);
     if (!cur) return;
+    if (compound) {
+      // the compound clip is replaced by the smooth video; it is kept whole for «Quitar»
+      if (cur.type !== 'compound' || Math.abs(cur.trimStart - clip.trimStart) > 1e-3 || Math.abs(cur.duration * cur.speed - clip.duration * clip.speed) > 1e-3) {
+        st.setStatus('El clip cambió mientras se hacía la cámara lenta fluida. Vuelve a intentarlo.');
+        return;
+      }
+      const { a: a0 } = smoothSource(clip, media.duration);
+      st.checkpoint();
+      st.updateClip(
+        cur.id,
+        {
+          type: 'video',
+          mediaId: item.id,
+          compound: undefined,
+          trimStart: 0,
+          keyframes: shiftKeys(cur.keyframes, a0),
+          smoothFrom: { mediaId: media.id, trimStart: a0, factor },
+          compoundFrom: cur,
+          stab: undefined,
+          reversedFrom: undefined,
+        } as Partial<MediaClip>,
+        false,
+      );
+      st.setStatus('Cámara lenta fluida lista');
+      return;
+    }
     const now = smoothSource(cur, media.duration);
     // the clip was trimmed / moved to another part of the video meanwhile: the new file doesn't cover it
     if (now.mediaId !== media.id || now.a < a - 1e-3 || now.b > b + 1e-3) {
@@ -160,6 +245,18 @@ export function removeSmooth(clipId: string) {
   const cur = find(clipId);
   const sf = cur?.smoothFrom;
   if (!cur || !sf) return;
+  if (cur.compoundFrom) {
+    // a smoothed compound clip: back to the compound itself (where it is now, as long as it is now)
+    const o = cur.compoundFrom;
+    st.checkpoint();
+    st.updateClip(
+      cur.id,
+      { ...o, id: cur.id, start: cur.start, trackId: cur.trackId, duration: cur.duration, speed: cur.speed, smoothFrom: undefined, compoundFrom: undefined, stab: undefined } as Partial<MediaClip>,
+      false,
+    );
+    st.setStatus('Cámara lenta fluida quitada');
+    return;
+  }
   if (!st.media.some((m) => m.id === sf.mediaId)) return st.setStatus('Falta el vídeo original de este clip');
   st.checkpoint();
   st.updateClip(cur.id, { mediaId: sf.mediaId, trimStart: sf.trimStart + cur.trimStart, keyframes: shiftKeys(cur.keyframes, -sf.trimStart), smoothFrom: undefined, stab: undefined }, false);
