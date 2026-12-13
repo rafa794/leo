@@ -1,0 +1,76 @@
+/**
+ * Measuring hook for the native AI work (docs/agents/native-engine.md, phase 1a): `await window.__orionAiBench()` in
+ * the Android app over CDP runs Quitar fondo (MODNet, ISNet if downloaded), Borrar (MI-GAN, LaMa — also Expandir's
+ * model) and Ampliar (×4) on the same synthetic picture and returns times plus small result thumbnails to compare.
+ * The engine is chosen by localStorage `orion.aiEp` (web = WebAssembly as before, nnapi16 / nnapi / xnnpack / cpu);
+ * reload the page between engines (workers keep their sessions).
+ */
+import { autoMask } from './cutout';
+import { eraseOnCanvas } from './objectRemoval';
+import { upscaleCanvas } from './aiUpscale';
+import { hasModel } from './modelCache';
+import { CUTOUT_MODELS, LAMA_URL } from './aiModels';
+import { nativeAiLog } from './nativeAi';
+
+function picture(w: number, h: number) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  const sky = g.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#7fb4e6');
+  sky.addColorStop(1, '#d9c9a0');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = '#3c6b2f';
+  g.fillRect(0, h * 0.7, w, h * 0.3);
+  // a "person": head + body
+  g.fillStyle = '#c98f6b';
+  g.beginPath();
+  g.arc(w / 2, h * 0.3, h * 0.09, 0, 7);
+  g.fill();
+  g.fillStyle = '#b0302c';
+  g.fillRect(w / 2 - h * 0.12, h * 0.39, h * 0.24, h * 0.45);
+  for (let i = 0; i < 400; i++) {
+    g.fillStyle = `hsl(${(i * 37) % 360} 40% ${30 + (i % 40)}%)`;
+    g.fillRect((i * 97) % w, h * 0.7 + ((i * 53) % (h * 0.3)), 3, 3);
+  }
+  return c;
+}
+const thumb = (c: HTMLCanvasElement) => {
+  const t = document.createElement('canvas');
+  t.width = 96;
+  t.height = Math.round((96 * c.height) / c.width);
+  t.getContext('2d')!.drawImage(c, 0, 0, t.width, t.height);
+  return t.toDataURL('image/png');
+};
+
+export async function runAiBench(only?: string[]) {
+  const out: Record<string, { first: number; again: number; thumb: string } | string> = {};
+  const want = (k: string) => !only || only.includes(k);
+  const time = async (k: string, f: () => Promise<HTMLCanvasElement>) => {
+    try {
+      let t = performance.now();
+      await f();
+      const first = performance.now() - t;
+      t = performance.now();
+      const r = await f();
+      out[k] = { first: Math.round(first), again: Math.round(performance.now() - t), thumb: thumb(r) };
+    } catch (e) {
+      out[k] = 'error: ' + String(e).slice(0, 200);
+    }
+  };
+  if (want('modnet')) await time('modnet', () => autoMask(picture(1024, 768), 'modnet'));
+  if (want('isnet') && (await hasModel(CUTOUT_MODELS.isnet.url))) await time('isnet', () => autoMask(picture(1024, 768), 'isnet'));
+  const erase = (q: 'fast' | 'high') => async () => {
+    const c = picture(1024, 768);
+    const m = new Uint8Array(c.width * c.height);
+    for (let y = 230; y < 650; y++) for (let x = 430; x < 600; x++) m[y * c.width + x] = 1;
+    await eraseOnCanvas(c, m, q);
+    return c;
+  };
+  if (want('migan')) await time('migan', erase('fast'));
+  if (want('lama') && (only?.includes('lama') || (await hasModel(LAMA_URL)))) await time('lama', erase('high'));
+  if (want('upscale')) await time('upscale', () => upscaleCanvas(picture(512, 384), 4));
+  return { ep: localStorage.getItem('orion.aiEp') || 'default', results: out, native: nativeAiLog.slice(-40) };
+}

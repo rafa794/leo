@@ -46,6 +46,24 @@ async function gpuSession(bytes: Uint8Array, opts: Opts) {
 
 /** `name` only labels the console note ("Leo: <name> en la gráfica"). `cpuOnly` skips the GPU try. */
 export async function createSession(bytes: Uint8Array, opts: Opts = {}, name = 'IA', cpuOnly = false): Promise<OrtSession> {
+  if (!cpuOnly) {
+    const n = await nativeSession(bytes, name).catch((e) => (console.info(`Leo: ${name} nativo no disponible`, String(e).slice(0, 120)), null));
+    if (n) {
+      // a native run that fails (an op NNAPI can't take…) goes on in WebAssembly for good
+      let c: Promise<OrtSession> | null = null;
+      return {
+        ...n,
+        run: (feeds) =>
+          c
+            ? c.then((x) => x.run(feeds))
+            : n.run(feeds).catch((e) => {
+                console.info(`Leo: ${name} falló en el motor nativo, se sigue en el procesador`, String(e).slice(0, 120));
+                c ??= createSession(bytes, opts, name, true);
+                return c.then((x) => x.run(feeds));
+              }),
+      };
+    }
+  }
   let g = cpuOnly ? null : await gpuSession(bytes, opts);
   let c: ort.InferenceSession | null = g ? null : await cpu(bytes, opts);
   console.info(`Leo: ${name} en ${g ? 'la gráfica (WebGPU)' : 'el procesador'}`);
@@ -98,4 +116,95 @@ export async function createSession(bytes: Uint8Array, opts: Opts = {}, name = '
       return c.run(toCpu(feeds));
   }
   return self;
+}
+
+// ---- Android app: native ONNX Runtime (NNAPI / XNNPACK) through the page (src/lib/nativeAi.ts) ----
+
+const inAndroidApp = () => typeof WorkerGlobalScope !== 'undefined' && /Android/.test(navigator.userAgent) && self.location.origin === 'https://localhost';
+
+let port: MessagePort | null = null;
+let rid = 0;
+const pending = new Map<number, (v: Record<string, unknown>) => void>();
+function ask(msg: Record<string, unknown>, transfer: Transferable[] = [], timeout = 0): Promise<Record<string, unknown>> {
+  if (!port) {
+    const ch = new MessageChannel();
+    port = ch.port1;
+    port.onmessage = (e) => {
+      const r = pending.get(e.data.rid);
+      pending.delete(e.data.rid);
+      r?.(e.data);
+    };
+    (self as unknown as Worker).postMessage({ __nai: ch.port2 }, [ch.port2]);
+  }
+  const id = ++rid;
+  return new Promise((resolve, reject) => {
+    pending.set(id, (v) => (v.error ? reject(new Error(String(v.error))) : resolve(v)));
+    if (timeout) setTimeout(() => pending.has(id) && (pending.delete(id), reject(new Error('sin respuesta'))), timeout);
+    port!.postMessage({ ...msg, rid: id }, transfer);
+  });
+}
+
+/** size + FNV-1a of the first and last 256 KB: names the model file kept on the phone */
+function modelKey(b: Uint8Array) {
+  let h = 0x811c9dc5;
+  const mix = (from: number, to: number) => {
+    for (let i = from; i < to; i++) h = Math.imul(h ^ b[i], 0x01000193);
+  };
+  mix(0, Math.min(b.length, 1 << 18));
+  mix(Math.max(0, b.length - (1 << 18)), b.length);
+  return `${b.length}-${(h >>> 0).toString(16)}`;
+}
+
+function rawBytes(t: ort.Tensor) {
+  const d = t.data as unknown as ArrayBufferView;
+  return new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
+}
+function typed(type: string, b: Uint8Array) {
+  const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  switch (type) {
+    case 'float16': return new Uint16Array(buf);
+    case 'uint8': case 'bool': return new Uint8Array(buf);
+    case 'int8': return new Int8Array(buf);
+    case 'int32': return new Int32Array(buf);
+    case 'int64': return new BigInt64Array(buf);
+    default: return new Float32Array(buf);
+  }
+}
+
+async function nativeSession(bytes: Uint8Array, name: string): Promise<OrtSession | null> {
+  if (!inAndroidApp()) return null;
+  const key = modelKey(bytes);
+  // the page answers at once if the bridge is there (an old page or a missing plugin: give up quickly)
+  let o = await ask({ op: 'open', name, key }, [], 8000);
+  if (o.need) {
+    const PART = 32 << 20;
+    for (let i = 0; i < bytes.length; i += PART) {
+      const part = bytes.slice(i, i + PART);
+      await ask({ op: 'put', key, bytes: part, first: i === 0, last: i + PART >= bytes.length }, [part.buffer]);
+    }
+    o = await ask({ op: 'open', name, key });
+  }
+  const sid = o.sid as number;
+  const ep = o.ep as string;
+  console.info(`Leo: ${name} en el motor nativo (${ep})`);
+  let queue: Promise<unknown> = Promise.resolve();
+  const run = async (feeds: Record<string, ort.Tensor>) => {
+    const fs = Object.entries(feeds).map(([n, t]) => ({ name: n, type: t.type, dims: [...t.dims], bytes: rawBytes(t) }));
+    const r = await ask({ op: 'run', sid, name, ep, feeds: fs }, fs.map((f) => f.bytes.buffer));
+    const res: Record<string, ort.Tensor> = {};
+    for (const x of r.outputs as { name: string; type: string; dims: number[]; bytes: Uint8Array }[])
+      res[x.name] = new ort.Tensor(x.type as 'float32', typed(x.type, x.bytes) as Float32Array, x.dims);
+    return res as ort.InferenceSession.OnnxValueMapType;
+  };
+  return {
+    Tensor: ort.Tensor,
+    inputNames: o.inputs as string[],
+    outputNames: o.outputs as string[],
+    gpu: ep.startsWith('nnapi'),
+    run(feeds) {
+      const r = queue.then(() => run(feeds));
+      queue = r.catch(() => undefined);
+      return r;
+    },
+  };
 }

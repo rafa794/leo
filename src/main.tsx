@@ -11,7 +11,10 @@ import { registerHandFonts } from './lib/handFont';
 import HandFontHost from './components/HandFontEditor';
 import { applyTheme } from './lib/themes';
 import { usePrefs } from './store/prefs';
+import { installNativeAi } from './lib/nativeAi';
 import './styles.css';
+
+installNativeAi();
 
 // Running as the Mac app (Electron): room for the window buttons, draggable title bar
 if (navigator.userAgent.includes('Electron')) document.documentElement.classList.add('is-app', /Mac/.test(navigator.platform) ? 'is-mac' : 'is-other');

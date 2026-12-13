@@ -222,3 +222,31 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
   `dumpsys activity activities | grep topResumedActivity` before any tap; he uses the phone meanwhile.
 - During tests: `settings put global stay_on_while_plugged_in 7` (restore 0) and portrait lock
   (`accelerometer_rotation 0`, restore 1). Restored on 12 Dec.
+
+## Phase 1a: native AI tools (13 Dec 2026)
+
+- `NativeAiPlugin.java` (ONNX Runtime Android 1.32, `com.microsoft.onnxruntime:onnxruntime-android`): generic
+  `has / put / open / run / close`. Models are copied once from the web cache to `filesDir/ort/<size-hash>.onnx`
+  (base64 chunks of 4 MB over the bridge); tensors travel as raw bytes in base64.
+- Hook: `createSession()` in `src/ai/ortSession.ts`. In the Android app a worker posts `{ __nai: MessagePort }`;
+  `installNativeAi()` (`src/lib/nativeAi.ts`, called in `main.tsx`) patches `window.Worker` to catch it before the
+  caller's `onmessage` and serves the port with the plugin. So every ONNX tool goes native with no per-tool code.
+  Fallbacks: no answer in 8 s / open error → WASM session; a native run error → WASM for good.
+- Engine per tool: `EP` / `DEFAULT_EP` in `nativeAi.ts` (now `cpu`); test override `localStorage['orion.aiEp']`
+  (`web` = old WASM path, `cpu`, `xnnpack`, `nnapi`, `nnapi16`).
+- MediaPipe (MagicTouch tap, face detection, video background removal) stays web: it already uses the WebGL GPU
+  delegate; video per-frame removal belongs in the native preview (phase 3), not over the bridge.
+- Measuring: `await window.__orionAiBench(['modnet','migan','lama','upscale','isnet'])` (`src/lib/aiBench.ts`) in a
+  debuggable build over CDP; synthetic 1024×768 picture, returns first / again times + thumbnails.
+- Emulator `Medium_Phone_API_35` (8 GB, 8 cores), second run, ms — all native results pixel-identical to web
+  (MODNet differs only by rounding on edges):
+
+| Tool (model) | web WASM | cpu | xnnpack | nnapi |
+|---|---|---|---|---|
+| Quitar fondo (MODNet) | 1476 | 337 | 526 | 383 |
+| Borrar rápido (MI-GAN) | 1740 | 587 | 864 | 632 |
+| Borrar / Expandir (LaMa, per 512 tile) | 23417 | 2688 | 4262 | 2708 |
+| Ampliar ×4 (Real-ESRGAN, 512×384) | 23141 | 3991 | 9219 | 4111 |
+
+- Not done: S22 numbers (NNAPI on the Exynos NPU / GPU may beat `cpu`; check it gives the same picture before
+  switching the default), ISNet («Preciso», 179 MB) not measured.

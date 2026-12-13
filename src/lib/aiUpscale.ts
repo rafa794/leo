@@ -161,7 +161,7 @@ function bleed(src: HTMLCanvasElement) {
  * Enlarges a picture with the AI model. `factor` 2 or 4 (lowered if the result would be bigger than 8192 px /
  * 40 MP). Progress: 0..1 with a label ("Descargando modelo… 3 / 5 MB", "Mejorando calidad… 40 %").
  */
-async function upscaleCanvas(
+export async function upscaleCanvas(
   src: HTMLCanvasElement | ImageBitmap,
   factor: 2 | 4,
   opts: { onProgress?: (p: number, label: string) => void; signal?: AbortSignal; budgetMs?: number; tile?: number; pad?: number } = {},

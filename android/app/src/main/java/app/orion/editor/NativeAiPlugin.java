@@ -1,0 +1,227 @@
+package app.orion.editor;
+
+import ai.onnxruntime.NodeInfo;
+import ai.onnxruntime.OnnxJavaType;
+import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.OnnxValue;
+import ai.onnxruntime.OrtEnvironment;
+import ai.onnxruntime.OrtSession;
+import ai.onnxruntime.TensorInfo;
+import ai.onnxruntime.providers.NNAPIFlags;
+import android.util.Base64;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Native AI (docs/agents/native-engine.md, phase 1a): runs the same .onnx models as the web tools with ONNX Runtime
+ * Android, on NNAPI (GPU / NPU) or XNNPACK (fast CPU) instead of WebAssembly in the WebView. Generic: the web side
+ * (src/lib/nativeAi.ts + src/ai/ortSession.ts) sends the model once (kept in filesDir/ort/), opens a session and runs
+ * it with raw tensor bytes (base64). Any failure on the web side falls back to the WebAssembly path.
+ */
+@CapacitorPlugin(name = "NativeAi")
+public class NativeAiPlugin extends Plugin {
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService runner = Executors.newSingleThreadExecutor();
+    private final Map<Integer, OrtSession> sessions = new HashMap<>();
+    private final Map<Integer, String> eps = new HashMap<>();
+    private int nextId = 1;
+
+    private File modelFile(String key) {
+        File dir = new File(getContext().getFilesDir(), "ort");
+        dir.mkdirs();
+        return new File(dir, key.replaceAll("[^A-Za-z0-9_.-]", "_") + ".onnx");
+    }
+
+    @PluginMethod
+    public void has(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("ok", modelFile(call.getString("key", "")).exists());
+        call.resolve(r);
+    }
+
+    /** model upload in chunks: {key, data (base64), first, last} */
+    @PluginMethod
+    public void put(PluginCall call) {
+        io.execute(() -> {
+            try {
+                File f = modelFile(call.getString("key", ""));
+                File part = new File(f.getPath() + ".part");
+                byte[] bytes = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
+                try (FileOutputStream out = new FileOutputStream(part, !call.getBoolean("first", false))) {
+                    out.write(bytes);
+                }
+                if (call.getBoolean("last", false) && !part.renameTo(f)) throw new Exception("rename failed");
+                call.resolve();
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    private OrtSession make(OrtEnvironment env, String path, String ep) throws Exception {
+        OrtSession.SessionOptions o = new OrtSession.SessionOptions();
+        o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+        int cores = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
+        switch (ep) {
+            case "nnapi16":
+                o.addNnapi(EnumSet.of(NNAPIFlags.USE_FP16));
+                break;
+            case "nnapi":
+                o.addNnapi();
+                break;
+            case "xnnpack": {
+                Map<String, String> x = new HashMap<>();
+                x.put("intra_op_num_threads", String.valueOf(cores));
+                o.addXnnpack(x);
+                o.setIntraOpNumThreads(1);
+                break;
+            }
+            default:
+                o.setIntraOpNumThreads(cores);
+        }
+        return env.createSession(path, o);
+    }
+
+    /** {key, ep: nnapi16 | nnapi | xnnpack | cpu} → {sid, ep, inputs, outputs}; a failing ep falls back to cpu */
+    @PluginMethod
+    public void open(PluginCall call) {
+        runner.execute(() -> {
+            try {
+                OrtEnvironment env = OrtEnvironment.getEnvironment();
+                String path = modelFile(call.getString("key", "")).getPath();
+                String ep = call.getString("ep", "xnnpack");
+                OrtSession s;
+                long t0 = System.nanoTime();
+                try {
+                    s = make(env, path, ep);
+                } catch (Throwable e) {
+                    android.util.Log.w("LeoAI", "ep " + ep + " failed, cpu: " + e);
+                    ep = "cpu";
+                    s = make(env, path, ep);
+                }
+                int sid = nextId++;
+                sessions.put(sid, s);
+                eps.put(sid, ep);
+                JSObject r = new JSObject();
+                r.put("sid", sid);
+                r.put("ep", ep);
+                r.put("ms", (System.nanoTime() - t0) / 1e6);
+                r.put("inputs", new JSArray(s.getInputNames().toArray()));
+                r.put("outputs", new JSArray(s.getOutputNames().toArray()));
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    private static OnnxJavaType typeOf(String t) {
+        switch (t) {
+            case "float16": return OnnxJavaType.FLOAT16;
+            case "uint8": return OnnxJavaType.UINT8;
+            case "int8": return OnnxJavaType.INT8;
+            case "int32": return OnnxJavaType.INT32;
+            case "int64": return OnnxJavaType.INT64;
+            case "bool": return OnnxJavaType.BOOL;
+            default: return OnnxJavaType.FLOAT;
+        }
+    }
+
+    private static String nameOf(OnnxJavaType t) {
+        switch (t) {
+            case FLOAT16: return "float16";
+            case UINT8: return "uint8";
+            case INT8: return "int8";
+            case INT32: return "int32";
+            case INT64: return "int64";
+            case BOOL: return "bool";
+            default: return "float32";
+        }
+    }
+
+    /** {sid, feeds: [{name, type, dims, data}]} → {outputs: [{name, type, dims, data}], ms} */
+    @PluginMethod
+    public void run(PluginCall call) {
+        runner.execute(() -> {
+            Map<String, OnnxTensor> feeds = new LinkedHashMap<>();
+            try {
+                OrtSession s = sessions.get(call.getInt("sid", 0));
+                if (s == null) throw new Exception("no session");
+                OrtEnvironment env = OrtEnvironment.getEnvironment();
+                JSONArray in = call.getArray("feeds");
+                for (int i = 0; i < in.length(); i++) {
+                    JSONObject f = in.getJSONObject(i);
+                    byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
+                    ByteBuffer buf = ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());
+                    buf.put(b).rewind();
+                    JSONArray d = f.getJSONArray("dims");
+                    long[] dims = new long[d.length()];
+                    for (int k = 0; k < dims.length; k++) dims[k] = d.getLong(k);
+                    feeds.put(f.getString("name"), OnnxTensor.createTensor(env, buf, dims, typeOf(f.getString("type"))));
+                }
+                long t0 = System.nanoTime();
+                JSArray outs = new JSArray();
+                double ms;
+                try (OrtSession.Result res = s.run(feeds)) {
+                    ms = (System.nanoTime() - t0) / 1e6;
+                    for (Map.Entry<String, OnnxValue> e : res) {
+                        OnnxTensor t = (OnnxTensor) e.getValue();
+                        TensorInfo info = t.getInfo();
+                        ByteBuffer bb = t.getByteBuffer();
+                        byte[] b = new byte[bb.remaining()];
+                        bb.get(b);
+                        JSObject o = new JSObject();
+                        o.put("name", e.getKey());
+                        o.put("type", nameOf(info.type));
+                        o.put("dims", new JSArray(toList(info.getShape())));
+                        o.put("data", Base64.encodeToString(b, Base64.NO_WRAP));
+                        outs.put(o);
+                    }
+                }
+                JSObject r = new JSObject();
+                r.put("outputs", outs);
+                r.put("ms", ms);
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            } finally {
+                for (OnnxTensor t : feeds.values()) t.close();
+            }
+        });
+    }
+
+    private static Object[] toList(long[] a) {
+        Object[] o = new Object[a.length];
+        for (int i = 0; i < a.length; i++) o[i] = a[i];
+        return o;
+    }
+
+    @PluginMethod
+    public void close(PluginCall call) {
+        runner.execute(() -> {
+            OrtSession s = sessions.remove(call.getInt("sid", 0));
+            eps.remove(call.getInt("sid", 0));
+            try {
+                if (s != null) s.close();
+            } catch (Throwable ignored) {}
+            call.resolve();
+        });
+    }
+}
