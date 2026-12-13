@@ -59,6 +59,9 @@ public class NativeAiPlugin extends Plugin {
     private static native void gpuFree(long h);
     private final Map<Integer, Long> gpuNets = new HashMap<>();
     private final Map<Integer, String> gpuOut = new HashMap<>();
+    /** models whose pre / post steps ncnn can't run (MI-GAN): those stay ONNX on the CPU around the GPU core */
+    private static class Split { OrtSession pre, post; String coreIn, coreOut; }
+    private final Map<Integer, Split> gpuSplit = new HashMap<>();
 
     /** ncnn model files: getExternalFilesDir("ncnn")/<file>, downloaded once from `url` + file */
     private File gpuFile(String name, String url) throws Exception {
@@ -117,6 +120,15 @@ public class NativeAiPlugin extends Plugin {
             gpuBusy(false);
             if (h == 0) return null;
             int sid = nextId++;
+            if (g.has("pre")) {
+                OrtEnvironment env = OrtEnvironment.getEnvironment();
+                Split sp = new Split();
+                sp.pre = make(env, gpuFile(g.getString("pre"), url).getPath(), "cpu");
+                sp.post = make(env, gpuFile(g.getString("post"), url).getPath(), "cpu");
+                sp.coreIn = g.getString("coreIn");
+                sp.coreOut = g.getString("coreOut");
+                gpuSplit.put(sid, sp);
+            }
             gpuNets.put(sid, h);
             String out = g.getString("output");
             gpuOut.put(sid, out);
@@ -134,6 +146,71 @@ public class NativeAiPlugin extends Plugin {
             android.util.Log.w("LeoAI", "gpu open failed: " + e);
             gpuBusy(false);
             return null;
+        }
+    }
+
+    private static Map<String, OnnxTensor> ortFeeds(JSONArray in) throws Exception {
+        OrtEnvironment env = OrtEnvironment.getEnvironment();
+        Map<String, OnnxTensor> feeds = new LinkedHashMap<>();
+        for (int i = 0; i < in.length(); i++) {
+            JSONObject f = in.getJSONObject(i);
+            byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
+            ByteBuffer buf = ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());
+            buf.put(b).rewind();
+            JSONArray d = f.getJSONArray("dims");
+            long[] dims = new long[d.length()];
+            for (int k = 0; k < dims.length; k++) dims[k] = d.getLong(k);
+            feeds.put(f.getString("name"), OnnxTensor.createTensor(env, buf, dims, typeOf(f.getString("type"))));
+        }
+        return feeds;
+    }
+
+    /** pre (ORT cpu) → core (ncnn GPU) → post (ORT cpu); same inputs / output as the whole ONNX model */
+    private void runSplit(PluginCall call, long h, Split sp) throws Exception {
+        OrtEnvironment env = OrtEnvironment.getEnvironment();
+        Map<String, OnnxTensor> feeds = ortFeeds(call.getArray("feeds"));
+        Map<String, OnnxTensor> postFeeds = new LinkedHashMap<>();
+        java.util.List<AutoCloseable> trash = new java.util.ArrayList<>(feeds.values());
+        long t0 = System.nanoTime();
+        try (OrtSession.Result pre = sp.pre.run(feeds)) {
+            OnnxTensor x = (OnnxTensor) pre.get(sp.coreIn).get();
+            long[] xs = x.getInfo().getShape();
+            float[] xa = new float[x.getFloatBuffer().remaining()];
+            x.getFloatBuffer().get(xa);
+            int[] od = new int[3];
+            gpuBusy(true);
+            float[] out = gpuRun(h, new Object[] { xa }, new Object[] { new int[] { (int) xs[1], (int) xs[2], (int) xs[3] } }, od);
+            gpuBusy(false);
+            if (out == null) throw new Exception("gpu run failed");
+            OnnxTensor core = OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(out), new long[] { 1, od[0], od[1], od[2] });
+            trash.add(core);
+            for (String n : sp.post.getInputNames()) {
+                if (n.equals(sp.coreOut)) postFeeds.put(n, core);
+                else if (feeds.containsKey(n)) postFeeds.put(n, feeds.get(n));
+                else postFeeds.put(n, (OnnxTensor) pre.get(n).get());
+            }
+            try (OrtSession.Result res = sp.post.run(postFeeds)) {
+                double ms = (System.nanoTime() - t0) / 1e6;
+                JSArray outs = new JSArray();
+                for (Map.Entry<String, OnnxValue> e : res) {
+                    OnnxTensor t = (OnnxTensor) e.getValue();
+                    ByteBuffer bb = t.getByteBuffer();
+                    byte[] b = new byte[bb.remaining()];
+                    bb.get(b);
+                    JSObject o = new JSObject();
+                    o.put("name", e.getKey());
+                    o.put("type", nameOf(t.getInfo().type));
+                    o.put("dims", new JSArray(toList(t.getInfo().getShape())));
+                    o.put("data", Base64.encodeToString(b, Base64.NO_WRAP));
+                    outs.put(o);
+                }
+                JSObject r = new JSObject();
+                r.put("outputs", outs);
+                r.put("ms", ms);
+                call.resolve(r);
+            }
+        } finally {
+            for (AutoCloseable c : trash) try { c.close(); } catch (Exception ignored) {}
         }
     }
 
@@ -302,7 +379,9 @@ public class NativeAiPlugin extends Plugin {
             try {
                 Long gh = gpuNets.get(call.getInt("sid", 0));
                 if (gh != null) {
-                    runGpu(call, gh, gpuOut.get(call.getInt("sid", 0)));
+                    Split sp = gpuSplit.get(call.getInt("sid", 0));
+                    if (sp != null) runSplit(call, gh, sp);
+                    else runGpu(call, gh, gpuOut.get(call.getInt("sid", 0)));
                     return;
                 }
                 OrtSession s = sessions.get(call.getInt("sid", 0));
@@ -362,6 +441,8 @@ public class NativeAiPlugin extends Plugin {
             Long gh = gpuNets.remove(call.getInt("sid", 0));
             if (gh != null) gpuFree(gh);
             gpuOut.remove(call.getInt("sid", 0));
+            Split sp = gpuSplit.remove(call.getInt("sid", 0));
+            if (sp != null) try { sp.pre.close(); sp.post.close(); } catch (Throwable ignored) {}
             OrtSession s = sessions.remove(call.getInt("sid", 0));
             eps.remove(call.getInt("sid", 0));
             try {

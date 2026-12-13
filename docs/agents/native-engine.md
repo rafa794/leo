@@ -263,7 +263,7 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
   (screen-capture timing), vs MODNet 0.34–0.47 s in Leo. ISNet not measured (179 MB model not downloaded there).
 - Still not done: S22 numbers (NNAPI on the Exynos NPU may beat `cpu`; check the picture before switching).
 
-## GPU AI: ncnn + Vulkan (13 Dec 2026, in progress)
+## GPU AI: ncnn + Vulkan (13 Dec 2026)
 
 - Goal (maintainer): the AI photo tools on the GPU of any Android phone, native CPU when the GPU can't. ONNX Runtime
   Android has no GPU engine for non-Qualcomm chips (S22 = Exynos 2200, Xclipse 920), so the GPU path is **ncnn
@@ -273,10 +273,12 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
   yet). It was built with a newer NDK: `leogpu.cpp` defines `std::__ndk1::__hash_memory`; NDK 29 in `build.gradle`.
 - Models: converted from the same ONNX files with pnnx 20261020 (`pnnx x.onnx inputshape=… inputshape2=…` for the
   dynamic ones). MODNet uses the fp32 ONNX (the app's int8 one has quant ops) and needed one `Expand` removed from the
-  param (SE block; ncnn broadcasts the multiply). MI-GAN can't convert (NonZero / GatherND / ScatterND / u8 casts) →
-  stays native CPU. LaMa converts (its FFT becomes Einsum) but is ~40 s on an M2 GPU → keep it on CPU.
+  param (SE block; ncnn broadcasts the multiply). MI-GAN's crop / mask / paste steps use ops ncnn lacks (NonZero / GatherND / ScatterND / u8): the ONNX is split
+  (`onnx.utils.extract_model`) into `migan_pre.onnx` + core (ncnn) + `migan_post.onnx`; pre / post run on ORT CPU in
+  the plugin (`Split`), same inputs / output as the whole model (split == full exactly). LaMa converts (its FFT becomes Einsum) but is ~40 s on an M2 GPU → keep it on CPU.
   Files `<model>.ncnn.param/.bin` load from `getExternalFilesDir("ncnn")`, else download from `GPU_URL`
-  (GitHub release `ai-gpu-1`, **not published yet**); the model is found by the ONNX size (`GPU_MODELS`).
+  (GitHub release `ai-gpu-1`, published 13 Dec, not marked latest); the model and its engine are found by the ONNX
+  size (`GPU_MODELS`, `ep: gpu | gpu32`); everything else uses `DEFAULT_EP = 'cpu'`.
 - Crash guard: a driver crash inside Vulkan kills the app; a `busy` flag (SharedPreferences `leo_gpu`) set around
   load / run and still set at the next open marks the GPU `broken` for good → native CPU.
 - Emulator: gfxstream host Vulkan **crashes the emulator** (`FATAL in unbox_VkPipeline`); start it with
@@ -284,3 +286,17 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
 - Emulator check (swiftshader): GPU picture = native CPU picture (×4 max diff 1, LaMa identical, MODNet mean 0.15 on
   edges — fp32 vs int8 model). Times (first/again ms): MODNet gpu 12579/2263, cpu 773/503; ×4 gpu 40170/25546, gpu32
   15978/11194, cpu 4887/4863; LaMa gpu32 45996/25743, cpu 5109/3357. Real speed must be measured on a phone (S22).
+- **S22 (Exynos 2200, Xclipse 920), Leo in front, first / again ms; picture vs native CPU:**
+
+| Tool | web (old) | native cpu | gpu (fp16) | gpu32 | chosen |
+|---|---|---|---|---|---|
+| Quitar fondo (MODNet) | 6401/4174 | 1775/1301 | 2135/665 **wrong matte** (mean diff 17) | 1890/930 (mean 0.11) | gpu32 |
+| Borrar rápido (MI-GAN) | 6063/4420 | 2804/2331 | 2187/1181 (max diff 2) | 5668/1602 | gpu |
+| Ampliar ×4 | 49640/48785 | 13986/13558 | 6296/5114 (max diff 2) | 8313/7275 | gpu |
+| Borrar / Expandir (LaMa) | — | 17600/14684 | app killed (out of memory) | — | cpu |
+
+  CapCut «Eliminar fondo» on the S22, same picture: ≈ 1 s (screen captures every second). ISNet not measured (model
+  not downloaded on the phone) → cpu. The first GPU run of a model compiles its shaders (up to seconds, once a
+  start); a run in the background can take minutes (Android throttles it).
+- Pending: when a tool runs on the GPU the ONNX file is still downloaded too (the worker fetches it before
+  `createSession`; it is the fallback). Better: fetch the ONNX only when the GPU fails.

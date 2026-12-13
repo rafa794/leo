@@ -21,30 +21,36 @@ const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<NativeAiAp
 
 /**
  * Fastest engine that gives the same result on the S22 (Exynos 2200), per tool (the `name` the worker gives).
- * Emulator 13 Dec 2026 (`__orionAiBench`, all 5 engines): cpu fastest on every model, all identical to web; nnapi not yet
+ * CPU engines (emulator): cpu fastest; GPU engines per model in GPU_MODELS (S22 numbers in native-engine.md); nnapi not yet
  * checked on a real NPU (S22), so cpu is the default. Override for tests: localStorage `orion.aiEp`.
  */
 const EP: Record<string, string> = {};
-const DEFAULT_EP = 'gpu';
+const DEFAULT_EP = 'cpu';
 
 /**
  * GPU versions (ncnn + Vulkan, any Vulkan GPU) of the ONNX models, found by the ONNX file size (first part of the
  * model key). Converted with pnnx (docs/agents/native-engine.md, "GPU AI"); downloaded once by the plugin from
- * GPU_URL. A model missing here (MI-GAN: ops ncnn lacks) or a phone without Vulkan runs on the native CPU instead.
+ * GPU_URL. A model missing here or a phone without Vulkan runs on the native CPU instead.
  */
-interface GpuModel { model: string; url: string; input: string[]; output: string }
+interface GpuModel { ep: 'gpu' | 'gpu32'; model: string; url: string; input: string[]; output: string; pre?: string; post?: string; coreIn?: string; coreOut?: string }
 const GPU_URL = 'https://github.com/rafa794/leo/releases/download/ai-gpu-1/';
 const GPU_MODELS: Record<string, Omit<GpuModel, 'url'>> = {
-  '6632188': { model: 'modnet', input: ['input'], output: 'output' },
-  '4866420': { model: 'upscale', input: ['input'], output: 'output' },
-  '208044816': { model: 'lama', input: ['image', 'mask'], output: 'output' },
-  '178648008': { model: 'isnet', input: ['input_image'], output: 'output_image' },
+  // S22 13 Dec 2026: fp16 gives a wrong MODNet matte (mean diff 17) → fp32
+  '6632188': { ep: 'gpu32', model: 'modnet', input: ['input'], output: 'output' },
+  '4866420': { ep: 'gpu', model: 'upscale', input: ['input'], output: 'output' },
+  // MI-GAN: its crop / mask / paste steps use ops ncnn lacks, so they run as two small ONNX models on the CPU
+  '28078952': {
+    ep: 'gpu', model: 'migan_core', input: ['image', 'mask'], output: 'result', pre: 'migan_pre.onnx', post: 'migan_post.onnx',
+    coreIn: '/Concat_23_output_0', coreOut: '/model/synthesis/b512/Add_1_output_0',
+  },
+  // LaMa: its FFT becomes huge Einsums in ncnn → the S22 runs out of memory; ISNet not measured yet → both CPU
 };
 const gpuFor = (key: string) => {
   const g = GPU_MODELS[key.split('-')[0]];
   return g && { ...g, url: GPU_URL };
 };
-const epFor = (name: string) => localStorage.getItem('orion.aiEp') || EP[name] || DEFAULT_EP;
+const epFor = (name: string, key = '') =>
+  localStorage.getItem('orion.aiEp') || GPU_MODELS[key.split('-')[0]]?.ep || EP[name] || DEFAULT_EP;
 
 /** last runs, for the measuring script */
 export const nativeAiLog: { name: string; ep: string; op: string; ms: number; total: number }[] = [];
@@ -70,10 +76,10 @@ async function serve(port: MessagePort, m: Req) {
   const N = Native!;
   try {
     if (m.op === 'open') {
-      if (epFor(m.name) === 'web') return port.postMessage({ rid: m.rid, error: 'web' });
+      if (epFor(m.name, m.key) === 'web') return port.postMessage({ rid: m.rid, error: 'web' });
       if (!(await N.has({ key: m.key })).ok) return port.postMessage({ rid: m.rid, need: true });
       const t = performance.now();
-      const ep = epFor(m.name);
+      const ep = epFor(m.name, m.key);
       const r = await N.open({ key: m.key, ep, gpu: ep.startsWith('gpu') ? gpuFor(m.key) : undefined });
       nativeAiLog.push({ name: m.name, ep: r.ep, op: 'open', ms: r.ms, total: performance.now() - t });
       console.info(`Leo: ${m.name} nativo (${r.ep}${r.device ? ` · ${r.device}` : ''})`);
