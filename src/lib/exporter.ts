@@ -27,6 +27,7 @@ import { audibleLeaves, mixTimelineAudio } from './audioMix';
 import { flattenLeaves } from './timeline';
 import { MAIN_TRACK } from '../store/editor';
 import { canvasBlob, newCanvas } from './canvas';
+import { exportVideoNative, nativeSegments } from './nativeExport';
 
 export interface ExportOptions {
   width: number;
@@ -35,6 +36,13 @@ export interface ExportOptions {
   quality: 'medium' | 'high' | 'very-high';
   /** a fixed video bitrate in bits/s (phone export settings); overrides `quality` for the video */
   bitrate?: number;
+  /** file name (with .mp4): the native Android engine then saves straight to Documentos/Leo and returns a SavedVideo */
+  saveName?: string;
+}
+
+/** A video the native engine already saved (no Blob round trip through the WebView). */
+export interface SavedVideo {
+  saved: { where: string; uri: string; size: number };
 }
 
 export interface ExportJob {
@@ -336,11 +344,23 @@ export async function exportVideo(
   opts: ExportOptions,
   onProgress: (p: number, label: string) => void,
   signal: AbortSignal,
-): Promise<Blob> {
+): Promise<Blob | SavedVideo> {
   const { clips, tracks, media } = job;
   const { width, height, fps } = opts;
   const duration = exportDuration(clips, tracks);
   if (duration <= 0) throw new Error('No hay nada visible que exportar (¿pistas ocultas?)');
+  // Android: the native engine (Media3) when the whole project is something it can do; otherwise (or if it fails) the web one
+  const tSeg = performance.now();
+  const nativeSegs = nativeSegments(job, fps);
+  if (nativeSegs) console.info(`[LeoNative] segments built in ${Math.round(performance.now() - tSeg)} ms`);
+  if (nativeSegs) {
+    try {
+      return await exportVideoNative(nativeSegs, job, opts, onProgress, signal);
+    } catch (e) {
+      if (signal.aborted || (e as Error).name === 'AbortError' || localStorage.getItem('orion.nativeOnly') === '1') throw e; // (nativeOnly: tests)
+      console.warn('[native export] failed, using the web exporter:', e);
+    }
+  }
   const used = new Set(flattenLeaves(clips, tracks).map((l) => l.clip.mediaId));
   const lost = media.filter((m) => m.missing && used.has(m.id));
   if (lost.length) throw new Error(`Faltan ${lost.length} vídeo(s): elige su carpeta en el aviso de arriba antes de exportar (${lost.map((m) => m.name).join(', ')})`);

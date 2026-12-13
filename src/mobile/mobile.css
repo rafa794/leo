@@ -421,11 +421,12 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .mx-cover { position: relative; margin-top: 36px; display: flex; align-items: center; justify-content: center; }
 .mx-pic { position: absolute; inset: 8px; border-radius: 12px; overflow: hidden; background: var(--panel-2); box-shadow: 0 18px 50px rgba(0,0,0,.45); }
 .mx-pic img, .mx-blank { width: 100%; height: 100%; object-fit: cover; display: block; }
-.mx-veil { position: absolute; left: 0; right: 0; top: 0; background: rgba(8, 8, 14, .62); backdrop-filter: saturate(.4); transition: height .3s linear; }
+/* the export page must cost the GPU almost nothing while the native engine uses it: no transitions, filters or
+   endless animations (each one redraws the WebView at the screen's 120 Hz and slowed the export) */
+.mx-veil { position: absolute; left: 0; right: 0; top: 0; background: rgba(8, 8, 14, .7); }
 .mx-frame { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .mx-frame path { fill: none; stroke-width: 4px; stroke-linecap: round; stroke-linejoin: round; }
 .mx-track { stroke: color-mix(in srgb, var(--text) 12%, transparent); }
-.mx-fill { transition: stroke-dashoffset .3s linear; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 70%, transparent)); }
 .mx-pct { position: relative; display: inline-flex; align-items: baseline; color: #fff; text-shadow: 0 2px 16px rgba(0,0,0,.55); font-variant-numeric: tabular-nums; }
 .mx-pct b { font-size: 52px; font-weight: 300; letter-spacing: -.03em; line-height: 1; }
 .mx-pct small { font-size: 18px; font-weight: 400; margin-left: 2px; opacity: .85; }
@@ -433,8 +434,7 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
   background: linear-gradient(135deg, var(--accent), var(--grad-2)); box-shadow: 0 8px 30px color-mix(in srgb, var(--accent) 45%, transparent); }
 .mx-phase { margin: 28px 0 0; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
 .mx-phase em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
-.mx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: mx-pulse 1.2s ease-in-out infinite; }
-@keyframes mx-pulse { 50% { opacity: .3; } }
+.mx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .mx-note { margin: auto 0 0; font-size: 12px; color: var(--muted); }
 .mx-actions { margin-top: 32px; display: flex; align-items: center; gap: 12px; }
 .mx-share { height: 46px; padding: 0 26px; border-radius: 999px; font-size: 15px; font-weight: 600; }

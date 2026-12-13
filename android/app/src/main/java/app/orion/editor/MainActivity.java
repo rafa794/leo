@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GalleryPlugin.class);
+        registerPlugin(NativeExportPlugin.class);
         super.onCreate(savedInstanceState);
         // Items picked in Leo's own gallery go straight to the editor's file input (real files, nothing copied);
         // any other file input still opens the system picker.

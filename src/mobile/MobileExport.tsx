@@ -152,6 +152,7 @@ export function ExportSettings() {
 /** «Exportar» on phones: starts straight away with the chosen settings. */
 export async function startPhoneExport() {
   const st = useEditor.getState();
+  const tTap = performance.now();
   const root = getRootTimeline();
   let src: number | null = null;
   try {
@@ -161,6 +162,7 @@ export async function startPhoneExport() {
     /* no videos: pictures only */
   }
   const r = resolve(useExportChoice.getState(), src);
+  console.info(`[LeoNative] tap → source fps read in ${Math.round(performance.now() - tTap)} ms`);
   const build = () => {
     const s = useEditor.getState();
     return { media: s.media, settings: s.settings, ...getRootTimeline() };
@@ -219,17 +221,62 @@ function Frame({ p }: { p: number }) {
 
 const fmtSecs = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s` : `${Math.max(1, Math.round(s))} s`);
 
+/**
+ * The percentage shown, moving smoothly between the exporter's reports (the native one reports every 250 ms in steps
+ * of ~0.5 %): it runs on at the measured speed, a little ahead of the last report at most, and never goes back.
+ * Updates ~30 times a second (not every display frame: redrawing the WebView at 120 Hz slowed Media3 down).
+ */
+function useSmoothProgress(target: number, running: boolean) {
+  const [shown, setShown] = useState(target);
+  const st = useRef({ shown: target, target, at: performance.now(), rate: 0 });
+  useEffect(() => {
+    const s = st.current;
+    const now = performance.now();
+    if (target < s.target - 0.05) Object.assign(s, { shown: target, rate: 0 }); // a new export
+    else if (target > s.target) {
+      const r = (target - s.target) / Math.max(0.05, (now - s.at) / 1000);
+      s.rate = s.rate ? s.rate * 0.7 + r * 0.3 : r;
+    }
+    s.target = target;
+    s.at = now;
+    if (!running) {
+      s.shown = target;
+      setShown(target);
+    }
+  }, [target, running]);
+  useEffect(() => {
+    if (!running) return;
+    let last = performance.now();
+    const id = window.setInterval(() => {
+      const s = st.current;
+      const now = performance.now();
+      const dt = (now - last) / 1000;
+      last = now;
+      // where the export probably is now, but no more than 2 % past the last report
+      const guess = Math.min(s.target + s.rate * ((now - s.at) / 1000), s.target + 0.02, 0.995);
+      const next = Math.max(s.shown, s.shown + (guess - s.shown) * Math.min(1, dt * 6));
+      if (Math.abs(next - s.shown) > 1e-5) {
+        s.shown = next;
+        setShown(next);
+      }
+    }, 33);
+    return () => window.clearInterval(id);
+  }, [running]);
+  return shown;
+}
+
 /** Full-screen export page on phones: the cover inside a frame that fills up with the real percentage. */
 export function PhoneExportScreen() {
   const tasks = useExports((s) => s.tasks);
   const t = tasks.find((x) => x.state === 'running' || x.state === 'saving' || x.state === 'queued') ?? [...tasks].reverse().find((x) => x.state === 'done' || x.state === 'error');
   const [pic] = useState(coverPicture);
+  const smooth = useSmoothProgress(Math.max(0, Math.min(1, t?.progress ?? 0)), t?.state === 'running');
   if (!t) return null;
   const s = useEditor.getState().settings;
   const ratio = s.width / s.height;
   const done = t.state === 'done';
   const failed = t.state === 'error';
-  const p = done ? 1 : Math.max(0, Math.min(1, t.progress));
+  const p = done ? 1 : smooth;
   const whole = Math.floor(p * 100);
   const tenth = Math.floor(p * 1000) % 10;
   const eta = /quedan ~(.+)$/.exec(t.label)?.[1];

@@ -109,9 +109,10 @@ async function runNext() {
   patch(task.id, { state: 'running', startedAt: Date.now(), label: 'Preparando…' });
   try {
     let lastUi = 0;
-    const blob = await exportVideo(
+    console.info(`[LeoNative] export task starts ${Math.round(performance.now() - t0)} ms after run`);
+    const out = await exportVideo(
       task.job,
-      task.opts,
+      { ...task.opts, saveName: `${task.name}.mp4` },
       (p, label) => {
         const now = performance.now();
         if (now - lastUi < 200 && p < 1) return; // don't re-render the panel on every frame
@@ -122,15 +123,18 @@ async function runNext() {
       },
       task.ctrl.signal,
     );
-    patch(task.id, { state: 'saving', progress: 1, label: 'Guardando…' });
-    const saved = await saveFile(blob, `${task.name}.mp4`);
+    let result: ExportTask['result'];
+    if ('saved' in out) {
+      // the native engine already wrote it to Documentos/Leo
+      result = { url: '', size: out.saved.size, where: out.saved.where, uri: out.saved.uri, secs: (performance.now() - t0) / 1000 };
+    } else {
+      patch(task.id, { state: 'saving', progress: 1, label: 'Guardando…' });
+      const saved = await saveFile(out, `${task.name}.mp4`);
+      result = { url: URL.createObjectURL(out), size: out.size, where: saved.where, uri: saved.uri, secs: (performance.now() - t0) / 1000, file: out instanceof File ? out.name : undefined };
+    }
+    console.info(`[LeoNative] export done in ${Math.round(performance.now() - t0)} ms total`);
     exportDoneChime();
-    patch(task.id, {
-      state: 'done',
-      label: 'Listo',
-      nudge: countExport(),
-      result: { url: URL.createObjectURL(blob), size: blob.size, where: saved.where, uri: saved.uri, secs: (performance.now() - t0) / 1000, file: blob instanceof File ? blob.name : undefined },
-    });
+    patch(task.id, { state: 'done', label: 'Listo', nudge: countExport(), result });
   } catch (e) {
     if ((e as Error).name === 'AbortError' || task.ctrl.signal.aborted) patch(task.id, { state: 'cancelled', label: 'Cancelada' });
     else patch(task.id, { state: 'error', error: e instanceof Error ? e.message : String(e), label: 'Error' });

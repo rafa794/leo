@@ -25,6 +25,149 @@ trigger on his project and could not change the decode + encode cost). Removed: 
 "draw the VideoFrame straight into the 2D renderer" tweak (it was slower). Kept: audio mixed in parallel, event-driven
 decoder wait. **Next: step 1, native export with Media3.**
 
+## Step 1 first result (13 Dec, S22) — native export works, ~2× CapCut
+
+`NativeExportPlugin.java` (Media3 1.8.0 Transformer) + `src/lib/nativeExport.ts`, called at the top of `exportVideo`.
+Supported: main-track video pieces (also inside compound clips, via `flattenLeaves`), trim, constant speed, mute,
+transform (x / y / scale / rotation) fixed or keyframed (sampled once per output frame in JS, interpolated in
+`MatrixTransformation`), black colour background. Anything else → the web exporter (`[native export] not eligible: …`
+in logcat says why). Output goes to the cache dir, read back with `convertFileSrc` + fetch, then the usual `saveFile`.
+Portrait output is encoded landscape + a −90° rotation tag (normal for Media3; players show it upright).
+
+| Football project (9 pieces, speed 1.19, keyframed zoom ×4–6 + 12–17° turn), 1080p30 12 Mbps | Time |
+|---|---|
+| Leo web exporter | 1 min 14 s (34 s video) |
+| **Leo native** | **20.0 s / 21.2 s** (34 s video; frames checked = same framing as the Leo preview) |
+| CapCut, same footage, its own 38 s project | ~9–10 s |
+
+≈ 0.6 s of work per video second vs CapCut's ≈ 0.25: still ~2.4× slower, far from the 90 % target. Not yet measured
+where the time goes. Suspects: one decoder / GL setup per piece (9 pieces), the source resolution / fps (decoding
+4K or 60 fps?), the audio speed processor, the bitrate. Next: log per-piece times, try a single-piece project,
+check the source format (`MediaMetadataRetriever`), and Media3's `experimentalSetMaxFramesInEncoder` / decoder reuse.
+
+## Speed work (13 Dec night, S22) — 20.5 s → 11.2 s, CapCut ≈ 10.7 s
+
+Measured with `[LeoNative]` / `LeoNative` logcat lines (JS tap → native start → first progress → each piece's first
+frame → parts done → saved) and `adb shell dumpsys media.metrics` (per-codec frames / lifetime, also CapCut's).
+
+- **Source**: 2468×2160, 30 fps, **118 Mbps** H.264, key frames ~1 s apart. Each piece must decode from the key frame
+  before its start: Leo and CapCut both decode **~1445 frames** for this project (1222 used). So the work is the same.
+- **CapCut** (`com.lemon.lvoverseas`): 2 decoders alternating (next piece prepared while one decodes), **HEVC**
+  encoder at 9.6 Mbps, operating-rate 120, encoder open 10.1 s; tap → file ≈ 10.7 s.
+- **What helped** (all in `NativeExportPlugin.java` / `NativeAssembler.java`):
+  1. **Light export page** (`mobile.css` `.mx-*`): no CSS transitions, no `drop-shadow` / `backdrop-filter`, no
+     endless pulse. They redrew the WebView at 120 Hz and took ~2 cores + GPU from Media3: −3 to −4 s.
+  2. **Parallel parts**: pieces split into 2 runs of neighbours (balanced by decoded seconds from the key frame before
+     each piece, via `MediaExtractor.seekTo(PREVIOUS_SYNC)`), one Transformer each: −4 s. 3 parts was not better
+     (static split gets unbalanced; HW is near its limit).
+  3. **`NativeAssembler`**: every part writes into ONE final MP4 straight in Documentos/Leo: the first unfinished
+     part writes live, later parts spill encoded samples to a cache file and are copied in as soon as the parts
+     before them finish. Replaced a post-export join (1.1–1.8 s) by ~0.5 s and the old JS blob read-back + base64
+     `saveFile` (native returns `{uri, where, size}` and `exportQueue` skips `saveFile`).
+  4. Decoder `setShouldConfigureOperatingRate(true)` (Media3 leaves it off): ~−1 s, noisy.
+- **Didn't help**: HEVC output, encoder priority/operating rate, `experimentalSetMaxFramesInEncoder`, portrait
+  encoding, giving Media3's GL thread a Looper (`LooperExecutor`, kept, harmless), `FrameDropEffect` (default one
+  copies every frame and dropped only 9; simple one needs an integer ratio) → output keeps 35.7 fps timestamps at
+  speed 1.19 (1222 frames instead of 1028).
+- **Pre-1 % wait**: now ~0.5–0.8 s (Transformer + codec start). JS side (fps probe, segments, bridge) < 0.1 s.
+- **Knobs for tests**: `adb shell setprop debug.leo.tune "par=2,rate=1,asm=1,hevc=0,drop=0,loop=1,prio=0,portrait=0,frames=0"`
+  (read per export; defaults are the values shown).
+- **Variance**: same config 11.2–15.7 s depending on memory pressure (`kswapd` at 100 %, 7 GB used) and the first run
+  after installing. Compare Leo and CapCut back to back.
+- **Open**: leaving the app freezes the export (Android freezes background apps) → step 3 foreground service.
+  Still to try: dynamic piece scheduling (a queue instead of static halves), a part order where earlier parts finish
+  first (spill copied while later parts run), dropping to 30 fps without an extra GL copy.
+
+## Features in the native engine (13 Dec, Mac emulator `Medium_Phone_API_35`)
+
+How each one works (`src/lib/nativeExport.ts` → `NativeExportPlugin.java`; eligibility in `nativeSegmentsWhy` /
+`unsupported`, a reason is logged as `[native export] not eligible: …`):
+- **Audio — all of it at once**: when the sound isn't a plain pass-through (music / audio tracks, volume, fades, volume
+  keys, voice effects, pitch), JS mixes the whole timeline with `mixTimelineAudio` into `cache/leo-mix.wav` (48 kHz
+  stereo 16-bit, 30 s windows) **while the video exports**; the video parts have no audio; `NativeAudio` waits for
+  `audioReady()`, encodes AAC with MediaCodec and `NativeAssembler` writes it as the final file's audio track (the
+  AAC format is fixed, csd `0x11 0x90`, so the track is added before the video starts). So the assembler is used even
+  with one part when there is a mix. **Don't** add the WAV as a 2nd `EditedMediaItemSequence`: tried, the video got
+  ~6× slower on the emulator (43 s instead of 7 s for 90 frames) and once hit the 25 s muxer watchdog.
+- **Texts / still stickers** (text clips and non-animated images on other tracks, no blend mode): Leo's own
+  `renderFrame` draws only those tracks on a transparent canvas at the export size → PNGs in `cache/leo-ov/`, one per
+  still stretch between clip edges, one per frame (output fps) while something moves (keyframes, animations, tracking,
+  effects). Native: a `BitmapOverlay` per piece picks the PNG by time (same "time since the piece's first frame" trick
+  as the keyframed transform). Full-frame bitmaps cover the frame exactly.
+- **Colour / filters / LUT** (per-pixel only: no vignette, sharpen, blur, clarity, dehaze, grain, effects, chroma,
+  mask; no colour keyframes): Leo's WebGL `colorPass.run` on a 33×1089 identity image → a 33³ cube (red fastest) →
+  `SingleColorLut.createFromCube` (`[r][g][b]`). Checked: bars within ±4/255 of the preview (Cine LUT, saturation +
+  contrast). ~40–90 ms in JS for 2 cubes.
+- **Crop / flip / opacity**: `Crop` (NDC) and a flip matrix before `Presentation`; opacity = RGB scaled (the encoder
+  has no alpha, background is black; `AlphaScale` did nothing). Opacity reads ~5 % darker than the preview (149 vs 161).
+- **Tests**: `localStorage orion.debug=1` exposes `window.__orion` in the APK (Chrome DevTools protocol through
+  `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`); `orion.nativeOnly=1` makes a native failure an
+  error instead of falling back to the web exporter (the web one hangs on 4K in the emulator).
+
+Numbers (emulator = software codecs, only comparable with itself; big run-to-run noise, e.g. same job 9 s / 56 s):
+- 4K 30 fps 40 Mbps source, 3 pieces (zoom keys, ×1.2, cut), 22.7 s → 1080p30 12 Mbps: plain **132 s**; with music,
+  volume + fade, text, sticker, 2 colour cubes, crop + flip + opacity **150 s** (+14 %). The JS mix ran concurrently
+  and took 108 s there (WebView starved by Media3) — didn't delay the end, but watch it on the phone.
+- Short 8.5 s version: 8.7–9.4 s with every feature above; first % at ~1.2–1.7 s after the tap.
+- **Not done yet** (still web): transitions, overlay video tracks / picture-in-picture, non-black or blurred
+  background, effects / AI effects / masks / chroma, animations on main-track clips, images on the main track.
+  Idea for colour background + true opacity: a last custom GlEffect `mix(bg, c, alpha)` if Presentation leaves alpha 0
+  outside the picture (check first). Transitions / overlay video need multi-sequence compositing — measure first,
+  multi-sequence was slow here.
+- **Not tried on a real phone yet** and no CapCut number for the 4K project (the emulator was wiped to fix its storage;
+  CapCut was reinstalled from its pulled APKs but asks to accept its terms again).
+
+### S22 test, same project in Leo and CapCut (13 Dec, 09:00)
+4K 30 fps 40 Mbps test video, 3 pieces (zoom keys, ×1.2 + volume 50 % + colour, crop + flip + opacity 60 %), text,
+image sticker, music track → 1080p30. Timed tap → file saved.
+- **Leo 10.2 s** (H.264 12 Mbps, 720 frames, 33.5 MB). JS extras ready at 0.4 s, first % at 1.4 s. Part 0 (pieces
+  A+B, 480 frames) 9.7 s, part 1 (C, 240 frames) 6.0 s → **parts unbalanced**; the WAV mix ended at 3.6 s and the AAC
+  encode took 6.1 s more (ends ≈ 9.7 s too) → **audio is also on the critical path**.
+- **CapCut ≈ 5.5 s** (HEVC 9.6 Mbps (6.4 real), 677 frames, 18.5 MB; encoder lived 5.2 s; two H.264 decoders 5.1 s /
+  3.7 s). Differences in its project: music was one of his songs (CapCut couldn't see the test tone), filters are Pro
+  so Ajustar (contrast + saturation) was used, no fade-in, zoom to 196 %, text 3 s instead of 10 s.
+- Next: balance parts by real decoded frames (A+B vs C here), encode AAC from the WAV in chunks while it's mixed (or
+  mix natively), try HEVC at CapCut's bitrate when the output allows it.
+
+### Speed round 2 (13 Dec, 09:30, S22, same 4K project) — 10.2 s → 7.2–8.3 s, CapCut ≈ 5.5 s
+- **Balanced parts** (`plan()` in `NativeExportPlugin.java`, replaces the old static `split()`): work = decoder start
+  + source seconds decoded from the key frame before each piece; a piece that straddles a part boundary is **cut at
+  a key frame of its source** (`SEEK_TO_CLOSEST_SYNC`, rounded up to the ms or the 2nd half decodes a whole extra GOP),
+  so no extra frames are decoded. Cut pieces carry `off` (output seconds from the original piece start) for keyframed
+  transforms; overlays use `outAt`. Here: 3 pieces → 4, parts 360 / 360 frames (was 480 / 240). One long clip is now
+  split too (before, `par` was capped by the number of pieces). Output checked: 720 frames, regular timestamps, no
+  jump at the cut.
+- **AAC encode 6.1 s → 0.6–1.0 s** (`NativeAudio`): the loop queued one input then waited 5 ms for one output (each
+  16 KB input makes 4 AAC frames). Now it fills every free input and drains every ready output. With the WAV mixed by
+  ~2.7–4.4 s, audio is off the critical path; chunked encoding / native mixing not needed for now.
+- **LUT on the small picture**: a LUT is its own GPU pass; before, crop / flip rendered a full 4K frame just for it.
+  Now a `Presentation` to the picture's fitted size (no bars, so borders stay black) goes before the LUT
+  (`displaySize()` reads width / height / rotation). Not timed alone (noise), not compared pixel by pixel to the old path.
+- **Overlays only on pieces that show one** (`touches()`): `OverlayEffect` is a full extra pass per frame; skipping
+  it on the whole project (`ov=0`) gave 6.5 s vs ~7.6 s.
+- **Didn't help**: HEVC at 9.6 Mbps (`hevc=1,br=9.6`: 8.3 s vs 7.6 s H.264, the Exynos HEVC encoder is slower);
+  3 parts even when balanced (`par=3`: 8.2–8.6 s; HW at its limit).
+- Runs (tap → file): 8.0, 7.55, 8.35, 7.2, 7.35 s; variance ~1 s. Timeline of a 7.3 s run: JS extras (cubes ~0.2 s,
+  overlay PNGs ~0.2 s) → native call at ~0.4 s, pieces ready +0.2 s, first frames ~+0.8 s, frames flow ~5.8 s for
+  720 frames (~125 fps over 2 parts), save + JS result ~0.45 s.
+- **Still between Leo and CapCut (~1.7 s)**: the overlay pass (texts + sticker cover most pieces), 720 vs 677 frames
+  (×1.2 piece keeps 36 fps; FrameDropEffect didn't help before), ~1.2 s before frames flow (JS cube + PNG work is
+  serial before the native call; Transformer / codec start). Next ideas: start the native export before the overlay
+  PNGs are written (latch like `audioReady`), merge texts + LUT into one custom `GlEffect` pass, drop frames of
+  sped-up pieces inside our own pass.
+- Test knobs added: `br` (Mbps), `ov=0`, `lut=0`, `lutsmall=0`.
+- **Smooth % on the export page** (`useSmoothProgress` in `MobileExport.tsx`): native reports come every 250 ms in
+  ~0.5 % steps, so the page runs on at the measured rate (≤ 2 % past the last report, never backwards), updating at
+  ~30 Hz with a timer — not rAF / CSS transitions, which redraw at 120 Hz and slowed Media3 (see round 1).
+
+## His decisions (13 Dec)
+
+- **Everything goes native**, not only what his projects use today: every feature that changes the picture or the
+  sound (audio / music, texts / stickers as overlays, filters / colour / LUT, transitions, overlay tracks, blurred
+  background, then AI effects pre-computed). The web exporter stays only for computers / web and as a safety net.
+- **The wait before 1 %**: in the native export there is a visible pause (loading) before the % starts moving. Measure
+  it (JS call → first progress → done) and cut it; it counts in the total.
+
 ## Plan
 
 **Step 0 (his call, 12 Dec): try the web first, decide with numbers.** He accepts ~90 % of CapCut's speed
