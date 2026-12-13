@@ -27,7 +27,7 @@ import { audibleLeaves, mixTimelineAudio } from './audioMix';
 import { flattenLeaves } from './timeline';
 import { MAIN_TRACK } from '../store/editor';
 import { canvasBlob, newCanvas } from './canvas';
-import { exportVideoNative, nativeSegments } from './nativeExport';
+import { exportVideoNative, nativeSegments, stageForNative } from './nativeExport';
 
 export interface ExportOptions {
   width: number;
@@ -351,11 +351,12 @@ export async function exportVideo(
   if (duration <= 0) throw new Error('No hay nada visible que exportar (¿pistas ocultas?)');
   // Android: the native engine (Media3) when the whole project is something it can do; otherwise (or if it fails) the web one
   const tSeg = performance.now();
-  const nativeSegs = nativeSegments(job, fps);
+  const staged = await stageForNative(job, fps).catch((e) => (console.warn('[LeoNative] stage failed', e), job));
+  const nativeSegs = nativeSegments(staged, fps);
   if (nativeSegs) console.info(`[LeoNative] segments built in ${Math.round(performance.now() - tSeg)} ms`);
   if (nativeSegs) {
     try {
-      return await exportVideoNative(nativeSegs, job, opts, onProgress, signal);
+      return await exportVideoNative(nativeSegs, staged, opts, onProgress, signal);
     } catch (e) {
       if (signal.aborted || (e as Error).name === 'AbortError' || localStorage.getItem('orion.nativeOnly') === '1') throw e; // (nativeOnly: tests)
       console.warn('[native export] failed, using the web exporter:', e);

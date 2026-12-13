@@ -880,6 +880,37 @@ public class NativeExportPlugin extends Plugin {
         });
     }
 
+    /** A video Leo made itself (slow motion, flattened compound…) copied to a file native can read: {key, data (base64), first, last} → {uri} */
+    @PluginMethod
+    public void stage(PluginCall call) {
+        new Thread(() -> {
+            try {
+                File dir = new File(getContext().getFilesDir(), "staged");
+                dir.mkdirs();
+                String key = call.getString("key", "x").replaceAll("[^A-Za-z0-9_.-]", "_");
+                File f = new File(dir, key + ".mp4");
+                JSObject r = new JSObject();
+                if (call.getBoolean("check", false)) {
+                    r.put("uri", f.exists() ? Uri.fromFile(f).toString() : null);
+                    call.resolve(r);
+                    return;
+                }
+                File part = new File(dir, key + ".part");
+                byte[] bytes = android.util.Base64.decode(call.getString("data", ""), android.util.Base64.DEFAULT);
+                try (FileOutputStream out = new FileOutputStream(part, !call.getBoolean("first", false))) {
+                    out.write(bytes);
+                }
+                if (call.getBoolean("last", false)) {
+                    if (!part.renameTo(f)) throw new Exception("rename failed");
+                    r.put("uri", Uri.fromFile(f).toString());
+                }
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void remove(PluginCall call) {
         String path = call.getString("path");

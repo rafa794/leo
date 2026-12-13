@@ -20,6 +20,7 @@ interface NativePlugin {
   cancel(): Promise<void>;
   audioReady(o: { ok: boolean }): Promise<void>;
   remove(o: { path: string }): Promise<void>;
+  stage(o: { key: string; data?: string; first?: boolean; last?: boolean; check?: boolean }): Promise<{ uri?: string | null }>;
   addListener(ev: 'progress', cb: (e: { progress: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 interface Seg {
@@ -64,6 +65,35 @@ export function nativeSegments(job: ExportJob, fps = 30): Plan | null {
   const r = nativeSegmentsWhy(job, fps);
   if (typeof r === 'string') console.info('[native export] not eligible: ' + r);
   return typeof r === 'string' ? null : r;
+}
+
+/**
+ * Videos Leo made itself (Cámara lenta fluida, a flattened compound, a reversed clip…) live in the web side only, so native
+ * can't read them. When they are all that keeps a project from the native export, copy them once to a file the app owns.
+ */
+export async function stageForNative(job: ExportJob, fps = 30): Promise<ExportJob> {
+  if (!Native || nativeSegments(job, fps)) return job;
+  const need = job.media.filter((m) => m.kind === 'video' && !m.sourceUri && !m.missing && m.file);
+  if (!need.length) return job;
+  const probe = { ...job, media: job.media.map((m) => (need.includes(m) ? { ...m, sourceUri: 'file:///pending' } : m)) };
+  if (typeof nativeSegmentsWhy(probe, fps) === 'string') return job; // something else needs the web exporter anyway
+  const uris = new Map<string, string>();
+  for (const m of need) {
+    const f = m.file as Blob;
+    const key = `${m.id}_${f.size}`;
+    let uri = (await Native.stage({ key, check: true })).uri ?? undefined;
+    const CH = 4 << 20;
+    for (let o = 0; !uri && o < f.size; o += CH) {
+      const buf = new Uint8Array(await f.slice(o, o + CH).arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      const r = await Native.stage({ key, data: btoa(bin), first: o === 0, last: o + CH >= f.size });
+      if (o + CH >= f.size) uri = r.uri ?? undefined;
+    }
+    if (!uri) return job;
+    uris.set(m.id, uri);
+  }
+  return { ...job, media: job.media.map((m) => (uris.has(m.id) ? { ...m, sourceUri: uris.get(m.id) } : m)) };
 }
 
 /** Texts and still pictures on the other tracks: Leo draws them; animated ones frame by frame. */
