@@ -248,5 +248,17 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
 | Borrar / Expandir (LaMa, per 512 tile) | 23417 | 2688 | 4262 | 2708 |
 | Ampliar ×4 (Real-ESRGAN, 512×384) | 23141 | 3991 | 9219 | 4111 |
 
-- Not done: S22 numbers (NNAPI on the Exynos NPU / GPU may beat `cpu`; check it gives the same picture before
-  switching the default), ISNet («Preciso», 179 MB) not measured.
+- Re-measured 13 Dec 2026 on the emulator (first / second run, ms; nnapi16 = NNAPI with fp16 allowed). Every
+  native engine gives the web picture (MI-GAN / LaMa / ×4 max diff 0–1; MODNet mean 0.07, a few edge pixels):
+
+| Model | web | cpu | xnnpack | nnapi | nnapi16 |
+|---|---|---|---|---|---|
+| MODNet | 2378/1527 | **471/337** | 626/510 | 590/372 | 594/351 |
+| MI-GAN | 2484/1833 | **776/535** | 1120/856 | 777/615 | 868/765 |
+| LaMa (512 tile) | 31978/23171 | **3840/2630** | 5771/4217 | 4965/2739 | 5420/2688 |
+| Real-ESRGAN ×4 | 23796/23558 | **4012/3993** | 9111/9046 | 4247/4093 | 4276/4095 |
+
+  `cpu` wins every model, so `DEFAULT_EP` stays `cpu` (the emulator has no NPU: NNAPI falls back to its CPU path).
+  CapCut «Remove background» on the same emulator and picture: ≈ 1 s from auto removal starting to the result
+  (screen-capture timing), vs MODNet 0.34–0.47 s in Leo. ISNet not measured (179 MB model not downloaded there).
+- Still not done: S22 numbers (NNAPI on the Exynos NPU may beat `cpu`; check the picture before switching).

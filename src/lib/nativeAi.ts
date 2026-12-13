@@ -21,7 +21,7 @@ const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<NativeAiAp
 
 /**
  * Fastest engine that gives the same result on the S22 (Exynos 2200), per tool (the `name` the worker gives).
- * Emulator 13 Dec 2026 (`__orionAiBench`): cpu ≈ nnapi < xnnpack, all identical to the web result; nnapi not yet
+ * Emulator 13 Dec 2026 (`__orionAiBench`, all 5 engines): cpu fastest on every model, all identical to web; nnapi not yet
  * checked on a real NPU (S22), so cpu is the default. Override for tests: localStorage `orion.aiEp`.
  */
 const EP: Record<string, string> = {};
