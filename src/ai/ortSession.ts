@@ -200,7 +200,7 @@ async function nativeSession(bytes: Uint8Array, name: string): Promise<OrtSessio
     Tensor: ort.Tensor,
     inputNames: o.inputs as string[],
     outputNames: o.outputs as string[],
-    gpu: ep.startsWith('nnapi'),
+    gpu: ep.startsWith('nnapi') || ep.startsWith('gpu'),
     run(feeds) {
       const r = queue.then(() => run(feeds));
       queue = r.catch(() => undefined);

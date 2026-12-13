@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(leogpu)
+# ncnn prebuilt (Vulkan), fetched by scripts/fetch-ncnn.mjs into android/app/ncnn/ (not in git)
+set(ncnn_DIR ${CMAKE_SOURCE_DIR}/../../../ncnn/${ANDROID_ABI}/lib/cmake/ncnn)
+find_package(ncnn REQUIRED)
+add_library(leogpu SHARED leogpu.cpp)
+target_link_libraries(leogpu ncnn android log)

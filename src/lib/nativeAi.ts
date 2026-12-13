@@ -12,7 +12,7 @@ type Feed = { name: string; type: string; dims: number[]; data: string };
 interface NativeAiApi {
   has(o: { key: string }): Promise<{ ok: boolean }>;
   put(o: { key: string; data: string; first: boolean; last: boolean }): Promise<void>;
-  open(o: { key: string; ep: string }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[] }>;
+  open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
   run(o: { sid: number; feeds: Feed[] }): Promise<{ outputs: Feed[]; ms: number }>;
   close(o: { sid: number }): Promise<void>;
 }
@@ -25,7 +25,25 @@ const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<NativeAiAp
  * checked on a real NPU (S22), so cpu is the default. Override for tests: localStorage `orion.aiEp`.
  */
 const EP: Record<string, string> = {};
-const DEFAULT_EP = 'cpu';
+const DEFAULT_EP = 'gpu';
+
+/**
+ * GPU versions (ncnn + Vulkan, any Vulkan GPU) of the ONNX models, found by the ONNX file size (first part of the
+ * model key). Converted with pnnx (docs/agents/native-engine.md, "GPU AI"); downloaded once by the plugin from
+ * GPU_URL. A model missing here (MI-GAN: ops ncnn lacks) or a phone without Vulkan runs on the native CPU instead.
+ */
+interface GpuModel { model: string; url: string; input: string[]; output: string }
+const GPU_URL = 'https://github.com/rafa794/leo/releases/download/ai-gpu-1/';
+const GPU_MODELS: Record<string, Omit<GpuModel, 'url'>> = {
+  '6632188': { model: 'modnet', input: ['input'], output: 'output' },
+  '4866420': { model: 'upscale', input: ['input'], output: 'output' },
+  '208044816': { model: 'lama', input: ['image', 'mask'], output: 'output' },
+  '178648008': { model: 'isnet', input: ['input_image'], output: 'output_image' },
+};
+const gpuFor = (key: string) => {
+  const g = GPU_MODELS[key.split('-')[0]];
+  return g && { ...g, url: GPU_URL };
+};
 const epFor = (name: string) => localStorage.getItem('orion.aiEp') || EP[name] || DEFAULT_EP;
 
 /** last runs, for the measuring script */
@@ -55,9 +73,10 @@ async function serve(port: MessagePort, m: Req) {
       if (epFor(m.name) === 'web') return port.postMessage({ rid: m.rid, error: 'web' });
       if (!(await N.has({ key: m.key })).ok) return port.postMessage({ rid: m.rid, need: true });
       const t = performance.now();
-      const r = await N.open({ key: m.key, ep: epFor(m.name) });
+      const ep = epFor(m.name);
+      const r = await N.open({ key: m.key, ep, gpu: ep.startsWith('gpu') ? gpuFor(m.key) : undefined });
       nativeAiLog.push({ name: m.name, ep: r.ep, op: 'open', ms: r.ms, total: performance.now() - t });
-      console.info(`Leo: ${m.name} nativo (${r.ep})`);
+      console.info(`Leo: ${m.name} nativo (${r.ep}${r.device ? ` · ${r.device}` : ''})`);
       return port.postMessage({ rid: m.rid, ...r });
     }
     if (m.op === 'put') {

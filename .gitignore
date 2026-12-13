@@ -28,3 +28,4 @@ tools/leo-stats/
 perf*.log
 
 tests/app/media/
+android/app/ncnn/

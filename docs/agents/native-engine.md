@@ -262,3 +262,25 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
   CapCut «Remove background» on the same emulator and picture: ≈ 1 s from auto removal starting to the result
   (screen-capture timing), vs MODNet 0.34–0.47 s in Leo. ISNet not measured (179 MB model not downloaded there).
 - Still not done: S22 numbers (NNAPI on the Exynos NPU may beat `cpu`; check the picture before switching).
+
+## GPU AI: ncnn + Vulkan (13 Dec 2026, in progress)
+
+- Goal (maintainer): the AI photo tools on the GPU of any Android phone, native CPU when the GPU can't. ONNX Runtime
+  Android has no GPU engine for non-Qualcomm chips (S22 = Exynos 2200, Xclipse 920), so the GPU path is **ncnn
+  (Tencent, BSD) on Vulkan**: `android/app/src/main/cpp/leogpu.cpp` (JNI: `gpuName / gpuLoad / gpuRun / gpuFree`),
+  called from `NativeAiPlugin` when the ep is `gpu` (fp16) or `gpu32`; `DEFAULT_EP = 'gpu'` in `nativeAi.ts`.
+- ncnn prebuilt `ncnn-20261020-android-vulkan` goes in `android/app/ncnn/<abi>/` (gitignored, not fetched by a script
+  yet). It was built with a newer NDK: `leogpu.cpp` defines `std::__ndk1::__hash_memory`; NDK 29 in `build.gradle`.
+- Models: converted from the same ONNX files with pnnx 20261020 (`pnnx x.onnx inputshape=… inputshape2=…` for the
+  dynamic ones). MODNet uses the fp32 ONNX (the app's int8 one has quant ops) and needed one `Expand` removed from the
+  param (SE block; ncnn broadcasts the multiply). MI-GAN can't convert (NonZero / GatherND / ScatterND / u8 casts) →
+  stays native CPU. LaMa converts (its FFT becomes Einsum) but is ~40 s on an M2 GPU → keep it on CPU.
+  Files `<model>.ncnn.param/.bin` load from `getExternalFilesDir("ncnn")`, else download from `GPU_URL`
+  (GitHub release `ai-gpu-1`, **not published yet**); the model is found by the ONNX size (`GPU_MODELS`).
+- Crash guard: a driver crash inside Vulkan kills the app; a `busy` flag (SharedPreferences `leo_gpu`) set around
+  load / run and still set at the next open marks the GPU `broken` for good → native CPU.
+- Emulator: gfxstream host Vulkan **crashes the emulator** (`FATAL in unbox_VkPipeline`); start it with
+  `-no-window -gpu swiftshader_indirect` (software Vulkan: right pictures, meaningless GPU times).
+- Emulator check (swiftshader): GPU picture = native CPU picture (×4 max diff 1, LaMa identical, MODNet mean 0.15 on
+  edges — fp32 vs int8 model). Times (first/again ms): MODNet gpu 12579/2263, cpu 773/503; ×4 gpu 40170/25546, gpu32
+  15978/11194, cpu 4887/4863; LaMa gpu32 45996/25743, cpu 5109/3357. Real speed must be measured on a phone (S22).

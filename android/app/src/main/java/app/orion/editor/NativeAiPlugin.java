@@ -43,6 +43,136 @@ public class NativeAiPlugin extends Plugin {
     private final Map<Integer, String> eps = new HashMap<>();
     private int nextId = 1;
 
+    // ---- GPU (ncnn + Vulkan, src/main/cpp/leogpu.cpp): any Vulkan GPU; falls back to the ONNX Runtime engines ----
+    private static boolean gpuLib;
+    static {
+        try {
+            System.loadLibrary("leogpu");
+            gpuLib = true;
+        } catch (Throwable e) {
+            android.util.Log.w("LeoAI", "no gpu lib: " + e);
+        }
+    }
+    private static native String gpuName();
+    private static native long gpuLoad(String param, String bin, boolean fp16);
+    private static native float[] gpuRun(long h, Object[] inputs, Object[] dims, int[] outDims);
+    private static native void gpuFree(long h);
+    private final Map<Integer, Long> gpuNets = new HashMap<>();
+    private final Map<Integer, String> gpuOut = new HashMap<>();
+
+    /** ncnn model files: getExternalFilesDir("ncnn")/<file>, downloaded once from `url` + file */
+    private File gpuFile(String name, String url) throws Exception {
+        File dir = getContext().getExternalFilesDir("ncnn");
+        if (dir == null) dir = new File(getContext().getFilesDir(), "ncnn");
+        dir.mkdirs();
+        File f = new File(dir, name.replaceAll("[^A-Za-z0-9_.-]", "_"));
+        if (f.exists() && f.length() > 0) return f;
+        if (url == null || url.isEmpty()) throw new Exception("no " + name);
+        File part = new File(f.getPath() + ".part");
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url + name).openConnection();
+        c.setInstanceFollowRedirects(true);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        if (c.getResponseCode() != 200) throw new Exception("download " + name + ": " + c.getResponseCode());
+        try (java.io.InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        if (!part.renameTo(f)) throw new Exception("rename failed");
+        return f;
+    }
+
+    /** {gpu: {model, url, input: [names], output: name}, fp16} → session on the GPU, or null (caller uses ORT) */
+    private android.content.SharedPreferences gpuPrefs() {
+        return getContext().getSharedPreferences("leo_gpu", 0);
+    }
+
+    /** Set while the GPU runs; still set at the next start = the app died inside the GPU driver → no GPU for good. */
+    private boolean gpuBroken() {
+        return gpuPrefs().getBoolean("busy", false) || gpuPrefs().getBoolean("broken", false);
+    }
+
+    private void gpuBusy(boolean on) {
+        gpuPrefs().edit().putBoolean("busy", on).commit();
+    }
+
+    private JSObject openGpu(PluginCall call, boolean fp16) {
+        try {
+            JSObject g = call.getObject("gpu");
+            if (!gpuLib || g == null) return null;
+            if (gpuBroken()) {
+                gpuPrefs().edit().putBoolean("broken", true).putBoolean("busy", false).commit();
+                return null;
+            }
+            gpuBusy(true);
+            String dev = gpuName();
+            if (dev == null) {
+                gpuBusy(false);
+                return null;
+            }
+            String model = g.getString("model"), url = g.getString("url");
+            long t0 = System.nanoTime();
+            File param = gpuFile(model + ".ncnn.param", url), bin = gpuFile(model + ".ncnn.bin", url);
+            long h = gpuLoad(param.getPath(), bin.getPath(), fp16);
+            gpuBusy(false);
+            if (h == 0) return null;
+            int sid = nextId++;
+            gpuNets.put(sid, h);
+            String out = g.getString("output");
+            gpuOut.put(sid, out);
+            String ep = fp16 ? "gpu" : "gpu32";
+            eps.put(sid, ep);
+            JSObject r = new JSObject();
+            r.put("sid", sid);
+            r.put("ep", ep);
+            r.put("device", dev);
+            r.put("ms", (System.nanoTime() - t0) / 1e6);
+            r.put("inputs", g.getJSONArray("input"));
+            r.put("outputs", new JSArray(new Object[] { out }));
+            return r;
+        } catch (Throwable e) {
+            android.util.Log.w("LeoAI", "gpu open failed: " + e);
+            gpuBusy(false);
+            return null;
+        }
+    }
+
+    private void runGpu(PluginCall call, long h, String outName) throws Exception {
+        JSONArray in = call.getArray("feeds");
+        Object[] inputs = new Object[in.length()], dims = new Object[in.length()];
+        for (int i = 0; i < in.length(); i++) {
+            JSONObject f = in.getJSONObject(i);
+            if (!"float32".equals(f.getString("type"))) throw new Exception("gpu: float32 only");
+            byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
+            float[] a = new float[b.length / 4];
+            ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(a);
+            JSONArray d = f.getJSONArray("dims");
+            int n = d.length();
+            dims[i] = new int[] { d.getInt(n - 3), d.getInt(n - 2), d.getInt(n - 1) };
+            inputs[i] = a;
+        }
+        int[] od = new int[3];
+        long t0 = System.nanoTime();
+        gpuBusy(true);
+        float[] out = gpuRun(h, inputs, dims, od);
+        gpuBusy(false);
+        double ms = (System.nanoTime() - t0) / 1e6;
+        if (out == null) throw new Exception("gpu run failed");
+        ByteBuffer bb = ByteBuffer.allocate(out.length * 4).order(ByteOrder.LITTLE_ENDIAN);
+        bb.asFloatBuffer().put(out);
+        JSObject o = new JSObject();
+        o.put("name", outName);
+        o.put("type", "float32");
+        o.put("dims", new JSArray(new Object[] { 1, od[0], od[1], od[2] }));
+        o.put("data", Base64.encodeToString(bb.array(), Base64.NO_WRAP));
+        JSArray outs = new JSArray();
+        outs.put(o);
+        JSObject r = new JSObject();
+        r.put("outputs", outs);
+        r.put("ms", ms);
+        call.resolve(r);
+    }
+
     private File modelFile(String key) {
         File dir = new File(getContext().getFilesDir(), "ort");
         dir.mkdirs();
@@ -107,6 +237,14 @@ public class NativeAiPlugin extends Plugin {
                 OrtEnvironment env = OrtEnvironment.getEnvironment();
                 String path = modelFile(call.getString("key", "")).getPath();
                 String ep = call.getString("ep", "xnnpack");
+                if (ep.startsWith("gpu")) {
+                    JSObject g = openGpu(call, !ep.equals("gpu32"));
+                    if (g != null) {
+                        call.resolve(g);
+                        return;
+                    }
+                    ep = "cpu"; // no Vulkan GPU, no ncnn model for this tool, or it failed to load
+                }
                 OrtSession s;
                 long t0 = System.nanoTime();
                 try {
@@ -162,6 +300,11 @@ public class NativeAiPlugin extends Plugin {
         runner.execute(() -> {
             Map<String, OnnxTensor> feeds = new LinkedHashMap<>();
             try {
+                Long gh = gpuNets.get(call.getInt("sid", 0));
+                if (gh != null) {
+                    runGpu(call, gh, gpuOut.get(call.getInt("sid", 0)));
+                    return;
+                }
                 OrtSession s = sessions.get(call.getInt("sid", 0));
                 if (s == null) throw new Exception("no session");
                 OrtEnvironment env = OrtEnvironment.getEnvironment();
@@ -216,6 +359,9 @@ public class NativeAiPlugin extends Plugin {
     @PluginMethod
     public void close(PluginCall call) {
         runner.execute(() -> {
+            Long gh = gpuNets.remove(call.getInt("sid", 0));
+            if (gh != null) gpuFree(gh);
+            gpuOut.remove(call.getInt("sid", 0));
             OrtSession s = sessions.remove(call.getInt("sid", 0));
             eps.remove(call.getInt("sid", 0));
             try {

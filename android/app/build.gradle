@@ -7,9 +7,12 @@ def keystoreFile = file(System.getenv('ORION_KEYSTORE_PROPERTIES') ?: "${System.
 if (keystoreFile.exists()) keystoreFile.withInputStream { keystoreProps.load(it) }
 
 android {
+    ndkVersion = '29.0.14206865'
+    externalNativeBuild { cmake { path = file('src/main/cpp/CMakeLists.txt'); version = '3.22.1' } }
     namespace = "app.orion.editor"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
         applicationId "app.orion.editor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
