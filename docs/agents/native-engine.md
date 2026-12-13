@@ -358,3 +358,25 @@ The web ↔ Java bridge sent every tensor as base64 float32 JSON (4 bytes a valu
 - S22, Leo in front (ms, first / again): Ampliar ×4 gpu 6296/5114 → **2509/2191**; RIFE gpu32 whole frame
   1139–1290 → **908–1012** (run+bridge 700–843 → 452–486), landscape and portrait. Picture vs before: max 2 levels
   (the rounding fix), no pixel off by more than 10. Emulator cpu: RIFE frame 841 → 747 ms.
+
+### Cámara lenta fluida, all native (13 Dec 2026)
+
+On Android the whole job is native; the web only sends the clip's file uri, seconds a…b and the factor.
+- `src/lib/smoothSlow.ts` `makeSmooth` → `smoothNative` (`nativeAi.ts`) → `NativeAi.smooth` (`NativeAiPlugin.java`) →
+  `SmoothSlow.java`: probe (display size + rotation; orientation picks `rife_l` / `rife_p`, fp32), MediaExtractor +
+  MediaCodec decode (YUV_420_888 `Image`s), `cpp/smooth.cpp` (same library as `leogpu.cpp`): YUV→RGB (BT.709, BT.601
+  when tagged / untagged SD) rotated to the display orientation, small pictures (separable Mitchell resize ≈ canvas
+  'high'), cut check (> 0.22), RIFE on ncnn, the worker's full-size detail pass, RGB→YUV into the encoder's `Image`;
+  MediaCodec H.264 (≈ 0.1 bit/px, KEY_FRAME_RATE = fps × factor, BT.709 limited) + MediaMuxer; the sound of a…b is
+  copied without re-encoding. Same rules as the web job: last frame before `a` kept, no frames over gaps > 0.5 s,
+  duplicate timestamps skipped. Progress event `smoothProgress` → busy card; `cancelSmooth` stops it.
+- Videos only on the web side (flattened compound, an earlier smooth / reversed clip) are copied once with
+  `NativeExport.stage` (`stageMedia` in `nativeExport.ts`). Web path is the fallback: no GPU (no native CPU version),
+  model broken, 10-bit HDR (decoder not YUV_420_888), any error. `localStorage['orion.smoothNative']='0'` = web path.
+- Measuring hook: `window.__orionSmoothBench({path, a, b, factor, web})` (video in the app's external files folder;
+  writes smooth-native.mp4 / smooth-web.mp4 there; shows the normal busy card). Needs a debuggable WebView build.
+- S22, synthetic 1080p30 clip, 2 s, ×4: 60 real + 177 invented frames in 89 s = **0.50 s per invented frame**
+  (model 0.445 s, everything else ≈ 60 ms; first GPU open 5.5 s). Was 0.9–1.0 s. Real frames vs the source: RGB
+  PSNR 36 dB after re-encoding. Not checked yet: invented frames vs the web path, portrait / rotated clip on the phone,
+  the job from the real button. Next speed idea: model ~0.445 s vs 0.36 s in the bench — the 6-channel input is
+  uploaded again for every phase (could stay on the GPU).

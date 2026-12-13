@@ -6,7 +6,7 @@ import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { mb } from './modelCache';
 import type { InterpReply, InterpRequest } from '../ai/interp.worker';
 import { newCanvas } from './canvas';
-import { fetchGpuModel, gpuModelMb, gpuModelReady } from './nativeAi';
+import { fetchGpuModel, gpuModelMb, gpuModelReady, smoothNative } from './nativeAi';
 
 /**
  * "Cámara lenta fluida" (like CapCut's "Flujo óptico"): when a video clip is slowed down, its frames are shown several
@@ -356,6 +356,20 @@ interface Pending {
 }
 
 async function makeSmooth(media: MediaItem, a: number, b: number, factor: number, job: SmoothJob): Promise<File> {
+  // Android: the whole job in native code (no frames over the bridge); any failure → the web path below
+  const name = `${media.name.replace(/\.[^.]+$/, '')} (cámara lenta fluida).mp4`;
+  // videos Leo made itself (flattened compound, an earlier smooth / reversed clip) are copied once to a file first
+  const uri = media.sourceUri ?? (gpuModelMb('rife_l') && !media.missing ? await import('./nativeExport').then((m) => m.stageMedia(media)).catch(() => undefined) : undefined);
+  if (uri) {
+    job.label = 'Cámara lenta fluida…';
+    emit(job);
+    const f = await smoothNative(uri, a, b, factor, (p) => {
+      job.progress = 0.02 + 0.96 * p;
+      emit(job);
+    }, job.ctrl.signal);
+    if (f) return new File([f], name, { type: 'video/mp4' });
+    job.progress = 0;
+  }
   const input = openInput(media.file);
   const vtrack = await input.getPrimaryVideoTrack();
   if (!vtrack) throw new Error('El archivo no tiene vídeo');
@@ -452,7 +466,6 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
     job.progress = 0.97;
     emit(job);
     await output.finalize();
-    const name = `${media.name.replace(/\.[^.]+$/, '')} (cámara lenta fluida).mp4`;
     return new File([output.target.buffer!], name, { type: 'video/mp4' });
   } finally {
     pool.close();
@@ -486,4 +499,46 @@ async function audioPiece(atrack: ConstructorParameters<typeof AudioBufferSink>[
   node.connect(off.destination);
   node.start();
   return off.startRendering();
+}
+
+/**
+ * Measuring hook (docs/agents/native-engine.md, "Cámara lenta fluida, all native"): `await window.__orionSmoothBench(
+ * {path, a, b, factor, web})` in the Android app over CDP. `path` = a video in the app's external files folder
+ * (adb push it to /sdcard/Android/data/app.orion.editor/files/). Makes seconds a…b with the native job, and with
+ * `web: true` also with the web path, and writes smooth-native.mp4 / smooth-web.mp4 next to it (adb pull, compare).
+ */
+export async function runSmoothBench(o: { path: string; a: number; b: number; factor: number; web?: boolean }) {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  const { Capacitor } = await import('@capacitor/core');
+  const { uri } = await Filesystem.getUri({ path: o.path, directory: Directory.External });
+  const file = new File([await (await fetch(Capacitor.convertFileSrc(uri))).blob()], o.path, { type: 'video/mp4' });
+  const media = { id: 'bench', kind: 'video', name: o.path, file, hasAudio: true, duration: 0 } as unknown as MediaItem;
+  const save = async (f: File, name: string) => {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    await Filesystem.writeFile({ path: name, data: btoa(bin), directory: Directory.External });
+  };
+  // shown in the app like a real job (card with progress + cancel), so the maintainer sees what's going on
+  const job = (): SmoothJob => {
+    const j: SmoothJob = { clipId: 'bench', progress: 0, label: 'Prueba: cámara lenta fluida…', ctrl: new AbortController() };
+    jobs.set('bench', j);
+    beginTask(taskId('bench'), j.label, () => cancelSmooth('bench'));
+    return j;
+  };
+  const done = () => (jobs.delete('bench'), endTask(taskId('bench')));
+  const out: Record<string, number> = {};
+  let t0 = performance.now();
+  const nat = await makeSmooth({ ...media, sourceUri: uri }, o.a, o.b, o.factor, job());
+  done();
+  out.nativeMs = performance.now() - t0;
+  await save(nat, 'smooth-native.mp4');
+  if (o.web) {
+    t0 = performance.now();
+    const web = await makeSmooth(media, o.a, o.b, o.factor, job());
+    done();
+    out.webMs = performance.now() - t0;
+    await save(web, 'smooth-web.mp4');
+  }
+  return out;
 }

@@ -18,6 +18,10 @@ interface NativeAiApi {
   open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
   run(o: { sid: number; feeds: Feed[]; u8Out?: boolean }): Promise<{ outputs: Feed[]; ms: number }>;
   close(o: { sid: number }): Promise<void>;
+  smooth(o: { uri: string; a: number; b: number; factor: number; url: string }): Promise<{ path: string; ms: number; openMs: number; modelMs: number; real: number; invented: number }>;
+  cancelSmooth(): Promise<void>;
+  removeFile(o: { path: string }): Promise<void>;
+  addListener(ev: 'smoothProgress', cb: (e: { progress: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<NativeAiApi>('NativeAi') : null;
@@ -82,6 +86,36 @@ export async function fetchGpuModel(id: string) {
   if (!gpuUsable(id)) return false;
   await Native!.fetchGpu({ files: gpuFiles(GPU_MODELS[id]), url: GPU_URL });
   return gpuModelReady(id);
+}
+
+/**
+ * Android: «Cámara lenta fluida» as one native job (decode, RIFE on the GPU, detail pass, encode: SmoothSlow.java,
+ * docs/agents/native-engine.md "Cámara lenta fluida, all native"). null = not possible here (no Android, no file the
+ * app can read, no GPU): the caller runs the web path. Throws AbortError when cancelled; other errors → web path too.
+ * `localStorage['orion.smoothNative'] = '0'` turns it off (to compare with the web path).
+ */
+export async function smoothNative(uri: string | undefined, a: number, b: number, factor: number, onProgress: (p: number) => void, signal: AbortSignal): Promise<File | null> {
+  if (!Native || !uri || localStorage.getItem('orion.smoothNative') === '0') return null;
+  const sub = await Native.addListener('smoothProgress', (e) => onProgress(e.progress));
+  const abort = () => void Native.cancelSmooth();
+  signal.addEventListener('abort', abort);
+  try {
+    const r = await Native.smooth({ uri, a, b, factor, url: GPU_URL });
+    console.info(`Leo: cámara lenta nativa, ${r.real} fotogramas reales + ${r.invented} inventados en ${Math.round(r.ms)} ms (${r.invented ? Math.round(r.ms / r.invented) : 0} ms por fotograma inventado, modelo ${r.invented ? Math.round(r.modelMs / r.invented) : 0} ms; abrir ${Math.round(r.openMs)} ms)`);
+    try {
+      const blob = await (await fetch(Capacitor.convertFileSrc(`file://${r.path}`))).blob();
+      return new File([blob], 'smooth.mp4', { type: 'video/mp4' });
+    } finally {
+      void Native.removeFile({ path: r.path });
+    }
+  } catch (e) {
+    if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
+    console.warn('Leo: cámara lenta nativa no disponible, se usa la web:', e);
+    return null;
+  } finally {
+    signal.removeEventListener('abort', abort);
+    void sub.remove();
+  }
 }
 
 /** last runs, for the measuring script */
@@ -166,6 +200,8 @@ export function installNativeAi() {
   }
   window.Worker = LeoWorker;
   (window as { __orionAiBench?: unknown }).__orionAiBench = (only?: string[]) => import('./aiBench').then((m) => m.runAiBench(only));
+  (window as { __orionSmoothBench?: unknown }).__orionSmoothBench = (o: { path: string; a: number; b: number; factor: number; web?: boolean }) =>
+    import('./smoothSlow').then((m) => m.runSmoothBench(o));
   (window as { __orionWhisperBench?: unknown }).__orionWhisperBench = (b64: string, model?: string, lang?: string) =>
     import('./whisperBench').then((m) => m.runWhisperBench(b64, model, lang));
 }

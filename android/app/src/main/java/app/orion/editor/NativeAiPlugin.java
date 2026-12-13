@@ -516,4 +516,72 @@ public class NativeAiPlugin extends Plugin {
             call.resolve();
         });
     }
+
+    // ---- «Cámara lenta fluida» as one native job (SmoothSlow.java + cpp/smooth.cpp) ----
+    private final ExecutorService smoothEx = Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean smoothCancel = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * {uri, a, b, factor, url} → {path, ms, modelMs, real, invented}: a new MP4 of seconds a…b with `factor`× the
+     * frames, made on the GPU. Rejects "nogpu" (no Vulkan / the RIFE model marked broken) and on any error: the web
+     * side then runs the old path. Progress: "smoothProgress" {progress}.
+     */
+    @PluginMethod
+    public void smooth(PluginCall call) {
+        smoothCancel.set(false);
+        smoothEx.execute(() -> {
+            String model = null;
+            long h = 0;
+            File out = null;
+            try {
+                String uri = call.getString("uri");
+                SmoothSlow.Probe pr = SmoothSlow.probe(getContext(), uri);
+                boolean portrait = pr.H > pr.W;
+                model = portrait ? "rife_p" : "rife_l";
+                if (!gpuLib || gpuBroken(model) || gpuName() == null) { call.reject("nogpu"); return; }
+                String url = call.getString("url", "");
+                File param = gpuFile(model + ".ncnn.param", url), bin = gpuFile(model + ".ncnn.bin", url);
+                gpuBusy(model);
+                long l0 = System.nanoTime();
+                h = gpuLoad(param.getPath(), bin.getPath(), false); // fp32: the exact picture, same speed (S22)
+                double loadMs = (System.nanoTime() - l0) / 1e6;
+                if (h == 0) { gpuBusy(null); call.reject("nogpu"); return; }
+                out = new File(getContext().getCacheDir(), "leo-smooth-" + System.currentTimeMillis() + ".mp4");
+                SmoothSlow.Stats st = SmoothSlow.run(getContext(), uri, pr, h, portrait ? 384 : 640, portrait ? 640 : 384,
+                        call.getDouble("a"), call.getDouble("b"), call.getInt("factor", 2), out,
+                        (p) -> { JSObject o = new JSObject(); o.put("progress", p); notifyListeners("smoothProgress", o); }, smoothCancel);
+                gpuOk(model);
+                android.util.Log.i("LeoSmooth", String.format(java.util.Locale.ROOT, "%dx%d rot %d, %d real + %d invented frames in %.0f ms (open %.0f ms, model %.0f ms, %.0f ms per invented frame, model %.0f ms)",
+                        pr.W, pr.H, pr.rot, st.real, st.invented, st.totalMs, loadMs, st.modelMs, st.invented > 0 ? st.totalMs / st.invented : 0, st.invented > 0 ? st.modelMs / st.invented : 0));
+                JSObject r = new JSObject();
+                r.put("path", out.getAbsolutePath());
+                r.put("ms", st.totalMs);
+                r.put("openMs", loadMs);
+                r.put("modelMs", st.modelMs);
+                r.put("real", st.real);
+                r.put("invented", st.invented);
+                call.resolve(r);
+            } catch (Throwable e) {
+                if (model != null) gpuBusy(null);
+                if (out != null) out.delete();
+                android.util.Log.w("LeoSmooth", "smooth failed: " + e);
+                call.reject(smoothCancel.get() ? "cancelled" : String.valueOf(e));
+            } finally {
+                if (h != 0) gpuFree(h);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelSmooth(PluginCall call) {
+        smoothCancel.set(true);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void removeFile(PluginCall call) {
+        String p = call.getString("path", "");
+        if (p.startsWith(getContext().getCacheDir().getAbsolutePath())) new File(p).delete();
+        call.resolve();
+    }
 }

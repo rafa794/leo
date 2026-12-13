@@ -79,21 +79,28 @@ export async function stageForNative(job: ExportJob, fps = 30): Promise<ExportJo
   if (typeof nativeSegmentsWhy(probe, fps) === 'string') return job; // something else needs the web exporter anyway
   const uris = new Map<string, string>();
   for (const m of need) {
-    const f = m.file as Blob;
-    const key = `${m.id}_${f.size}`;
-    let uri = (await Native.stage({ key, check: true })).uri ?? undefined;
-    const CH = 4 << 20;
-    for (let o = 0; !uri && o < f.size; o += CH) {
-      const buf = new Uint8Array(await f.slice(o, o + CH).arrayBuffer());
-      let bin = '';
-      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-      const r = await Native.stage({ key, data: btoa(bin), first: o === 0, last: o + CH >= f.size });
-      if (o + CH >= f.size) uri = r.uri ?? undefined;
-    }
+    const uri = await stageMedia(m);
     if (!uri) return job;
     uris.set(m.id, uri);
   }
   return { ...job, media: job.media.map((m) => (uris.has(m.id) ? { ...m, sourceUri: uris.get(m.id) } : m)) };
+}
+
+/** One video that lives only on the web side → a file:// uri native code can read (copied once, kept by id + size). */
+export async function stageMedia(m: MediaItem): Promise<string | undefined> {
+  if (!Native || !m.file) return undefined;
+  const f = m.file as Blob;
+  const key = `${m.id}_${f.size}`;
+  let uri = (await Native.stage({ key, check: true })).uri ?? undefined;
+  const CH = 4 << 20;
+  for (let o = 0; !uri && o < f.size; o += CH) {
+    const buf = new Uint8Array(await f.slice(o, o + CH).arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    const r = await Native.stage({ key, data: btoa(bin), first: o === 0, last: o + CH >= f.size });
+    if (o + CH >= f.size) uri = r.uri ?? undefined;
+  }
+  return uri;
 }
 
 /** Texts and still pictures on the other tracks: Leo draws them; animated ones frame by frame. */
