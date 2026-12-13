@@ -11,6 +11,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 type Feed = { name: string; type: string; dims: number[]; data: string };
 interface NativeAiApi {
   has(o: { key: string }): Promise<{ ok: boolean }>;
+  hasGpu(o: { files: string[] }): Promise<{ ok: boolean }>;
+  fetchGpu(o: { files: string[]; url: string }): Promise<void>;
   put(o: { key: string; data: string; first: boolean; last: boolean }): Promise<void>;
   open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
   run(o: { sid: number; feeds: Feed[] }): Promise<{ outputs: Feed[]; ms: number }>;
@@ -32,25 +34,48 @@ const DEFAULT_EP = 'cpu';
  * model key). Converted with pnnx (docs/agents/native-engine.md, "GPU AI"); downloaded once by the plugin from
  * GPU_URL. A model missing here or a phone without Vulkan runs on the native CPU instead.
  */
-interface GpuModel { ep: 'gpu' | 'gpu32'; model: string; url: string; input: string[]; output: string; pre?: string; post?: string; coreIn?: string; coreOut?: string }
+interface GpuModel { ep: 'gpu' | 'gpu32'; size: number; model: string; url: string; input: string[]; output: string; pre?: string; post?: string; coreIn?: string; coreOut?: string }
 const GPU_URL = 'https://github.com/rafa794/leo/releases/download/ai-gpu-1/';
+/** by id (what workers pass to createSessionLazy); `size` = the ONNX file size, to find it from a model key */
 const GPU_MODELS: Record<string, Omit<GpuModel, 'url'>> = {
-  // S22 13 Dec 2026: fp16 gives a wrong MODNet matte (mean diff 17) → fp32
-  '6632188': { ep: 'gpu32', model: 'modnet', input: ['input'], output: 'output' },
-  '4866420': { ep: 'gpu', model: 'upscale', input: ['input'], output: 'output' },
+  // the full fp32 MODNet (the CPU / web one is the int8 copy: on the S22 test picture it only kept the head, the GPU
+  // the whole figure); fp16 = fp32 (mean diff 0.04) and faster
+  modnet: { ep: 'gpu', size: 6632188, model: 'modnet', input: ['input'], output: 'output' },
+  isnet: { ep: 'gpu', size: 178648008, model: 'isnet', input: ['input_image'], output: 'output_image' },
+  upscale: { ep: 'gpu', size: 4866420, model: 'upscale', input: ['input'], output: 'output' },
   // MI-GAN: its crop / mask / paste steps use ops ncnn lacks, so they run as two small ONNX models on the CPU
-  '28078952': {
-    ep: 'gpu', model: 'migan_core', input: ['image', 'mask'], output: 'result', pre: 'migan_pre.onnx', post: 'migan_post.onnx',
+  migan: {
+    ep: 'gpu', size: 28078952, model: 'migan_core', input: ['image', 'mask'], output: 'result', pre: 'migan_pre.onnx', post: 'migan_post.onnx',
     coreIn: '/Concat_23_output_0', coreOut: '/model/synthesis/b512/Add_1_output_0',
   },
-  // LaMa: its FFT becomes huge Einsums in ncnn → the S22 runs out of memory; ISNet not measured yet → both CPU
+  // LaMa: its FFT becomes huge Einsums in ncnn → the S22 runs out of memory; LaMa stays on the CPU
 };
+/** key = "gpu:<id>" (GPU only, no ONNX sent: createSessionLazy) or "<onnx size>-<hash>" */
+const gpuModel = (key: string) =>
+  key.startsWith('gpu:') ? GPU_MODELS[key.slice(4)] : Object.values(GPU_MODELS).find((g) => String(g.size) === key.split('-')[0]);
 const gpuFor = (key: string) => {
-  const g = GPU_MODELS[key.split('-')[0]];
+  const g = gpuModel(key);
   return g && { ...g, url: GPU_URL };
 };
-const epFor = (name: string, key = '') =>
-  localStorage.getItem('orion.aiEp') || GPU_MODELS[key.split('-')[0]]?.ep || EP[name] || DEFAULT_EP;
+const epFor = (name: string, key = '') => localStorage.getItem('orion.aiEp') || gpuModel(key)?.ep || EP[name] || DEFAULT_EP;
+
+/** Android: the GPU version of `id` is already on the phone (so its ONNX file isn't needed to start) */
+const gpuFiles = (g: Omit<GpuModel, 'url'>) => [`${g.model}.ncnn.param`, `${g.model}.ncnn.bin`, ...(g.pre ? [g.pre, g.post!] : [])];
+const gpuUsable = (id: string) => !!Native && !!GPU_MODELS[id] && epFor('', `gpu:${id}`).startsWith('gpu');
+
+export async function gpuModelReady(id: string) {
+  if (!gpuUsable(id)) return false;
+  return (await Native!.hasGpu({ files: gpuFiles(GPU_MODELS[id]) }).catch(() => ({ ok: false }))).ok;
+}
+
+/** Android with a usable GPU: download the GPU model of `id` now (instead of the ONNX file); its size in MB or null */
+export const gpuModelMb = (id: string) => (gpuUsable(id) ? GPU_MB[id] ?? null : null);
+const GPU_MB: Record<string, number> = { modnet: 13, isnet: 88, upscale: 2, migan: 16 };
+export async function fetchGpuModel(id: string) {
+  if (!gpuUsable(id)) return false;
+  await Native!.fetchGpu({ files: gpuFiles(GPU_MODELS[id]), url: GPU_URL });
+  return gpuModelReady(id);
+}
 
 /** last runs, for the measuring script */
 export const nativeAiLog: { name: string; ep: string; op: string; ms: number; total: number }[] = [];
@@ -77,10 +102,14 @@ async function serve(port: MessagePort, m: Req) {
   try {
     if (m.op === 'open') {
       if (epFor(m.name, m.key) === 'web') return port.postMessage({ rid: m.rid, error: 'web' });
-      if (!(await N.has({ key: m.key })).ok) return port.postMessage({ rid: m.rid, need: true });
+      const gpuOnly = m.key.startsWith('gpu:');
+      if (gpuOnly && !(epFor(m.name, m.key).startsWith('gpu') && gpuFor(m.key))) return port.postMessage({ rid: m.rid, error: 'no gpu' });
+      if (!gpuOnly && !(await N.has({ key: m.key })).ok) return port.postMessage({ rid: m.rid, need: true });
       const t = performance.now();
       const ep = epFor(m.name, m.key);
       const r = await N.open({ key: m.key, ep, gpu: ep.startsWith('gpu') ? gpuFor(m.key) : undefined });
+      // GPU only: a CPU answer means the GPU failed, and there is no ONNX file on that side
+      if (gpuOnly && !r.ep.startsWith('gpu')) return port.postMessage({ rid: m.rid, error: 'no gpu' });
       nativeAiLog.push({ name: m.name, ep: r.ep, op: 'open', ms: r.ms, total: performance.now() - t });
       console.info(`Leo: ${m.name} nativo (${r.ep}${r.device ? ` · ${r.device}` : ''})`);
       return port.postMessage({ rid: m.rid, ...r });

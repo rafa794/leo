@@ -290,13 +290,22 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
 
 | Tool | web (old) | native cpu | gpu (fp16) | gpu32 | chosen |
 |---|---|---|---|---|---|
-| Quitar fondo (MODNet) | 6401/4174 | 1775/1301 | 2135/665 **wrong matte** (mean diff 17) | 1890/930 (mean 0.11) | gpu32 |
+| Quitar fondo (MODNet) | 6401/4174 | 1775/1301 | 6716/509 | 1890/930 | gpu |
+| Quitar fondo Preciso (ISNet) | — | 39840/21755 | 28358/1294 (identical) | app killed (memory) | gpu |
 | Borrar rápido (MI-GAN) | 6063/4420 | 2804/2331 | 2187/1181 (max diff 2) | 5668/1602 | gpu |
 | Ampliar ×4 | 49640/48785 | 13986/13558 | 6296/5114 (max diff 2) | 8313/7275 | gpu |
 | Borrar / Expandir (LaMa) | — | 17600/14684 | app killed (out of memory) | — | cpu |
 
-  CapCut «Eliminar fondo» on the S22, same picture: ≈ 1 s (screen captures every second). ISNet not measured (model
-  not downloaded on the phone) → cpu. The first GPU run of a model compiles its shaders (up to seconds, once a
+  MODNet on the GPU differs from the CPU (mean 17) because it is a different file: the GPU uses the full fp32 model,
+  the CPU / web the int8 copy (`model_quantized.onnx`); on the test picture the int8 one kept only the head, the GPU
+  the whole figure — better, not wrong. fp16 = fp32 there (mean 0.04).
+  CapCut «Eliminar fondo» on the S22, same picture: ≈ 1 s (screen captures every second). The first GPU run of a model compiles its shaders (up to seconds, once a
   start); a run in the background can take minutes (Android throttles it).
-- Pending: when a tool runs on the GPU the ONNX file is still downloaded too (the worker fetches it before
-  `createSession`; it is the fallback). Better: fetch the ONNX only when the GPU fails.
+- No double download: workers call `createSessionLazy(id, getBytes)` (ortSession.ts): it opens `gpu:<id>` first and
+  only downloads the ONNX when there is no GPU path or the GPU fails. `cutoutModelReady` also counts the GPU files
+  (`gpuModelReady`, plugin `hasGpu`); the «Preciso» download button fetches only the GPU files (`fetchGpuModel`,
+  88 MB instead of 179 MB).
+- Crash guard is per model (prefs `leo_gpu_v2`): the model being loaded / run is stored as `busy`; still there at
+  the next open = one strike (driver crash, but also Android killing the app for memory, or the user closing it);
+  two in a row = that model on the CPU; a finished run clears its strikes. (A first version turned the GPU off for
+  every tool after one memory kill.)

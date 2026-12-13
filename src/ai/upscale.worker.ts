@@ -9,15 +9,15 @@
  * Model: input `input` float32 [1, 3, H, W] RGB 0..1 (any H / W), output `output` float32 [1, 3, 4H, 4W] (clamped).
  */
 import * as ort from 'onnxruntime-web/wasm';
-import { createSession, type OrtSession } from './ortSession';
+import { createSessionLazy, type OrtSession } from './ortSession';
 import { fetchModel } from '../lib/modelCache';
 
 let session: Promise<OrtSession> | null = null;
 function load(url: string, id: number) {
   session ??= (async () => {
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-    const model = await fetchModel(url, (loaded, total) => self.postMessage({ id, loaded, total }));
-    return createSession(model, {}, 'mejorar calidad');
+    // Android: the GPU version first; the ONNX file is only downloaded when it is needed
+    return createSessionLazy('upscale', () => fetchModel(url, (loaded, total) => self.postMessage({ id, loaded, total })), {}, 'mejorar calidad');
   })().catch((e) => {
     session = null;
     throw e;

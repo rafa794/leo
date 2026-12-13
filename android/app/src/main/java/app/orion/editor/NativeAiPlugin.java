@@ -59,6 +59,7 @@ public class NativeAiPlugin extends Plugin {
     private static native void gpuFree(long h);
     private final Map<Integer, Long> gpuNets = new HashMap<>();
     private final Map<Integer, String> gpuOut = new HashMap<>();
+    private final Map<Integer, String> gpuModelOf = new HashMap<>();
     /** models whose pre / post steps ncnn can't run (MI-GAN): those stay ONNX on the CPU around the GPU core */
     private static class Split { OrtSession pre, post; String coreIn, coreOut; }
     private final Map<Integer, Split> gpuSplit = new HashMap<>();
@@ -87,37 +88,82 @@ public class NativeAiPlugin extends Plugin {
 
     /** {gpu: {model, url, input: [names], output: name}, fp16} → session on the GPU, or null (caller uses ORT) */
     private android.content.SharedPreferences gpuPrefs() {
-        return getContext().getSharedPreferences("leo_gpu", 0);
+        return getContext().getSharedPreferences("leo_gpu_v2", 0);
     }
 
-    /** Set while the GPU runs; still set at the next start = the app died inside the GPU driver → no GPU for good. */
-    private boolean gpuBroken() {
-        return gpuPrefs().getBoolean("busy", false) || gpuPrefs().getBoolean("broken", false);
+    /**
+     * Crash guard, per model: "busy" holds the model while the GPU loads / runs it. Still set at the next open = the
+     * app died meanwhile (a driver crash, but also Android killing it for memory or the user closing it), one strike
+     * for that model; two in a row = that model stays on the CPU for good. A finished run clears its strikes.
+     */
+    private boolean gpuBroken(String model) {
+        android.content.SharedPreferences p = gpuPrefs();
+        String busy = p.getString("busy", null);
+        if (busy != null) {
+            int n = p.getInt("strikes_" + busy, 0) + 1;
+            p.edit().remove("busy").putInt("strikes_" + busy, n).commit();
+            android.util.Log.w("LeoAI", "gpu died during " + busy + " (" + n + ")");
+        }
+        return p.getInt("strikes_" + model, 0) >= 2;
     }
 
-    private void gpuBusy(boolean on) {
-        gpuPrefs().edit().putBoolean("busy", on).commit();
+    private void gpuBusy(String model) {
+        if (model == null) gpuPrefs().edit().remove("busy").commit();
+        else gpuPrefs().edit().putString("busy", model).commit();
+    }
+
+    private void gpuOk(String model) {
+        gpuPrefs().edit().remove("busy").remove("strikes_" + model).commit();
+    }
+
+    /** {files: [names], url} → downloads the GPU model files that are missing (before the tool is first used) */
+    @PluginMethod
+    public void fetchGpu(PluginCall call) {
+        io.execute(() -> {
+            try {
+                JSONArray f = call.getArray("files");
+                for (int i = 0; i < f.length(); i++) gpuFile(f.getString(i), call.getString("url", ""));
+                call.resolve();
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    /** {files: [names]} → {ok}: every file of a GPU model is on the phone and the GPU isn't marked broken */
+    @PluginMethod
+    public void hasGpu(PluginCall call) {
+        boolean ok = gpuLib;
+        try {
+            JSONArray f = call.getArray("files");
+            String n0 = f.getString(0);
+            ok = ok && !gpuBroken(n0.substring(0, n0.indexOf('.')));
+            File dir = getContext().getExternalFilesDir("ncnn");
+            for (int i = 0; ok && i < f.length(); i++) ok = dir != null && new File(dir, f.getString(i)).length() > 0;
+        } catch (Throwable e) {
+            ok = false;
+        }
+        JSObject r = new JSObject();
+        r.put("ok", ok);
+        call.resolve(r);
     }
 
     private JSObject openGpu(PluginCall call, boolean fp16) {
         try {
             JSObject g = call.getObject("gpu");
             if (!gpuLib || g == null) return null;
-            if (gpuBroken()) {
-                gpuPrefs().edit().putBoolean("broken", true).putBoolean("busy", false).commit();
-                return null;
-            }
-            gpuBusy(true);
+            String model = g.getString("model"), url = g.getString("url");
+            if (gpuBroken(model)) return null;
+            gpuBusy(model);
             String dev = gpuName();
             if (dev == null) {
-                gpuBusy(false);
+                gpuBusy(null);
                 return null;
             }
-            String model = g.getString("model"), url = g.getString("url");
             long t0 = System.nanoTime();
             File param = gpuFile(model + ".ncnn.param", url), bin = gpuFile(model + ".ncnn.bin", url);
             long h = gpuLoad(param.getPath(), bin.getPath(), fp16);
-            gpuBusy(false);
+            gpuBusy(null);
             if (h == 0) return null;
             int sid = nextId++;
             if (g.has("pre")) {
@@ -130,6 +176,7 @@ public class NativeAiPlugin extends Plugin {
                 gpuSplit.put(sid, sp);
             }
             gpuNets.put(sid, h);
+            gpuModelOf.put(sid, model);
             String out = g.getString("output");
             gpuOut.put(sid, out);
             String ep = fp16 ? "gpu" : "gpu32";
@@ -144,7 +191,7 @@ public class NativeAiPlugin extends Plugin {
             return r;
         } catch (Throwable e) {
             android.util.Log.w("LeoAI", "gpu open failed: " + e);
-            gpuBusy(false);
+            gpuBusy(null);
             return null;
         }
     }
@@ -178,10 +225,14 @@ public class NativeAiPlugin extends Plugin {
             float[] xa = new float[x.getFloatBuffer().remaining()];
             x.getFloatBuffer().get(xa);
             int[] od = new int[3];
-            gpuBusy(true);
+            String mdl = gpuModelOf.get(call.getInt("sid", 0));
+            gpuBusy(mdl);
             float[] out = gpuRun(h, new Object[] { xa }, new Object[] { new int[] { (int) xs[1], (int) xs[2], (int) xs[3] } }, od);
-            gpuBusy(false);
-            if (out == null) throw new Exception("gpu run failed");
+            if (out == null) {
+                gpuBusy(null);
+                throw new Exception("gpu run failed");
+            }
+            gpuOk(mdl);
             OnnxTensor core = OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(out), new long[] { 1, od[0], od[1], od[2] });
             trash.add(core);
             for (String n : sp.post.getInputNames()) {
@@ -230,9 +281,11 @@ public class NativeAiPlugin extends Plugin {
         }
         int[] od = new int[3];
         long t0 = System.nanoTime();
-        gpuBusy(true);
+        String mdl = gpuModelOf.get(call.getInt("sid", 0));
+        gpuBusy(mdl);
         float[] out = gpuRun(h, inputs, dims, od);
-        gpuBusy(false);
+        if (out != null) gpuOk(mdl);
+        else gpuBusy(null);
         double ms = (System.nanoTime() - t0) / 1e6;
         if (out == null) throw new Exception("gpu run failed");
         ByteBuffer bb = ByteBuffer.allocate(out.length * 4).order(ByteOrder.LITTLE_ENDIAN);
@@ -441,6 +494,7 @@ public class NativeAiPlugin extends Plugin {
             Long gh = gpuNets.remove(call.getInt("sid", 0));
             if (gh != null) gpuFree(gh);
             gpuOut.remove(call.getInt("sid", 0));
+            gpuModelOf.remove(call.getInt("sid", 0));
             Split sp = gpuSplit.remove(call.getInt("sid", 0));
             if (sp != null) try { sp.pre.close(); sp.post.close(); } catch (Throwable ignored) {}
             OrtSession s = sessions.remove(call.getInt("sid", 0));

@@ -61,7 +61,7 @@ export async function runAiBench(only?: string[]) {
     }
   };
   if (want('modnet')) await time('modnet', () => autoMask(picture(1024, 768), 'modnet'));
-  if (want('isnet') && (await hasModel(CUTOUT_MODELS.isnet.url))) await time('isnet', () => autoMask(picture(1024, 768), 'isnet'));
+  if (want('isnet')) await time('isnet', () => autoMask(picture(1024, 768), 'isnet'));
   const erase = (q: 'fast' | 'high') => async () => {
     const c = picture(1024, 768);
     const m = new Uint8Array(c.width * c.height);

@@ -1,4 +1,5 @@
 import { CUTOUT_MODELS, type CutoutModel } from './aiModels';
+import { gpuModelReady } from './nativeAi';
 import { hasModel } from './modelCache';
 import { onToolRelease } from './toolMemory';
 import { newCanvas } from './canvas';
@@ -26,7 +27,7 @@ function getWorker() {
   return worker;
 }
 
-export const cutoutModelReady = (m: CutoutModel) => hasModel(CUTOUT_MODELS[m].url);
+export const cutoutModelReady = async (m: CutoutModel) => (await hasModel(CUTOUT_MODELS[m].url)) || gpuModelReady(m);
 
 /** how much of a matte autoMask made is kept (0…1, mean alpha) */
 const coverage = new WeakMap<HTMLCanvasElement, number>();

@@ -11,7 +11,7 @@
  * In: RGB(A) pixels already resized to the model's size. Out: the matte (Float32, 0…1) at that size.
  */
 import * as ort from 'onnxruntime-web/wasm';
-import { createSession, type OrtSession } from './ortSession';
+import { createSessionLazy, type OrtSession } from './ortSession';
 import { fetchModel } from '../lib/modelCache';
 import { CUTOUT_MODELS, type CutoutModel } from '../lib/aiModels';
 
@@ -20,10 +20,15 @@ const sessions: Partial<Record<CutoutModel, Promise<OrtSession>>> = {};
 function load(model: CutoutModel, progress: (p: number) => void) {
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
   sessions[model] ??= (async () => {
-    const bytes = await fetchModel(CUTOUT_MODELS[model].url, (l, t) => progress(t ? l / t : 0));
     // big model: no memory arena / pre-planned buffers, or WebAssembly runs out of memory (std::bad_alloc)
     const big = model === 'isnet';
-    return createSession(bytes, { graphOptimizationLevel: big ? 'basic' : 'all', enableCpuMemArena: !big, enableMemPattern: !big }, 'quitar fondo');
+    // Android: the GPU version first; the ONNX file is only downloaded when it is needed
+    return createSessionLazy(
+      model,
+      () => fetchModel(CUTOUT_MODELS[model].url, (l, t) => progress(t ? l / t : 0)),
+      { graphOptimizationLevel: big ? 'basic' : 'all', enableCpuMemArena: !big, enableMemPattern: !big },
+      'quitar fondo',
+    );
   })().catch((e) => {
     delete sessions[model];
     throw e;

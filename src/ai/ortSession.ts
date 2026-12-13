@@ -171,6 +171,31 @@ function typed(type: string, b: Uint8Array) {
   }
 }
 
+/**
+ * Android: try the GPU version of model `gpuId` first (src/lib/nativeAi.ts GPU_MODELS) WITHOUT downloading the ONNX
+ * file; `getBytes` (the ONNX download) only runs when there is no GPU path or the GPU fails.
+ */
+export async function createSessionLazy(gpuId: string, getBytes: () => Promise<Uint8Array>, opts: Opts = {}, name = 'IA'): Promise<OrtSession> {
+  const g = inAndroidApp()
+    ? await ask({ op: 'open', name, key: `gpu:${gpuId}` }, [], 8000)
+        .then((o) => (o.error || o.need ? null : wrapNative(o, name)))
+        .catch(() => null)
+    : null;
+  if (!g) return createSession(await getBytes(), opts, name);
+  let c: Promise<OrtSession> | null = null;
+  return {
+    ...g,
+    run: (feeds) =>
+      c
+        ? c.then((x) => x.run(feeds))
+        : g.run(feeds).catch((e) => {
+            console.info(`Leo: ${name} falló en la gráfica, se sigue en el procesador`, String(e).slice(0, 120));
+            c ??= getBytes().then((b) => createSession(b, opts, name));
+            return c.then((x) => x.run(feeds));
+          }),
+  };
+}
+
 async function nativeSession(bytes: Uint8Array, name: string): Promise<OrtSession | null> {
   if (!inAndroidApp()) return null;
   const key = modelKey(bytes);
@@ -184,6 +209,10 @@ async function nativeSession(bytes: Uint8Array, name: string): Promise<OrtSessio
     }
     o = await ask({ op: 'open', name, key });
   }
+  return wrapNative(o, name);
+}
+
+function wrapNative(o: Record<string, unknown>, name: string): OrtSession {
   const sid = o.sid as number;
   const ep = o.ep as string;
   console.info(`Leo: ${name} en el motor nativo (${ep})`);

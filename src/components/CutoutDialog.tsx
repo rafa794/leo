@@ -9,6 +9,7 @@ import { player } from '../lib/player';
 import { exportImage } from '../lib/exporter';
 import type { MediaClip } from '../types';
 import { replacePicture, sourceFrame } from '../lib/objectRemoval';
+import { fetchGpuModel, gpuModelMb } from '../lib/nativeAi';
 import { autoMask, composeCutout, cutoutModelReady, maskCoverage, tapMask, type Backdrop, type Outline } from '../lib/cutout';
 import { CUTOUT_MODELS, type CutoutModel } from '../lib/aiModels';
 import { GRADIENTS } from './CanvasBackground';
@@ -82,8 +83,11 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     if (ready.isnet || dl !== null) return;
     setDl(0);
     try {
-      const { fetchModel } = await import('../lib/modelCache');
-      await fetchModel(CUTOUT_MODELS.isnet.url, (l, t) => setDl(t ? l / t : 0));
+      // Android with a GPU: only its GPU version (88 MB); the ONNX file (179 MB) only if that can't be used
+      if (!(await fetchGpuModel('isnet').catch(() => false))) {
+        const { fetchModel } = await import('../lib/modelCache');
+        await fetchModel(CUTOUT_MODELS.isnet.url, (l, t) => setDl(t ? l / t : 0));
+      }
       setReady((r) => ({ ...r, isnet: true }));
     } catch {
       setStatus('No se pudo descargar. Revisa la conexión e inténtalo otra vez.');
@@ -688,7 +692,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
   const badge = (t: Tool) => {
     if (t !== 'modnet' && t !== 'isnet') return null;
     return ready[t] || job?.model === t ? null : (
-      <span className="look-dl" title={`Se descarga una vez (${CUTOUT_MODELS[t].mb} MB)`}>
+      <span className="look-dl" title={`Se descarga una vez (${gpuModelMb(t) ?? CUTOUT_MODELS[t].mb} MB)`}>
         <CloudDownload size={12} />
       </span>
     );
@@ -763,7 +767,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
               <button className={!lassoPrecise || !ready.isnet ? (dl === null ? 'active' : '') : ''} onClick={() => setLassoPrecise(false)}>
                 Rápido
               </button>
-              <button className={lassoPrecise && ready.isnet ? 'active' : ''} data-testid="lasso-precise" title={ready.isnet ? 'Bordes finos (pelo, dedos…)' : `Se descarga una vez (${CUTOUT_MODELS.isnet.mb} MB)`} onClick={() => void getPrecise()}>
+              <button className={lassoPrecise && ready.isnet ? 'active' : ''} data-testid="lasso-precise" title={ready.isnet ? 'Bordes finos (pelo, dedos…)' : `Se descarga una vez (${gpuModelMb('isnet') ?? CUTOUT_MODELS.isnet.mb} MB)`} onClick={() => void getPrecise()}>
                 Preciso{' '}
                 {dl !== null ? <b translate="no">{Math.round(dl * 100)} %</b> : !ready.isnet && <CloudDownload size={14} />}
               </button>
