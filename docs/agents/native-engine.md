@@ -334,7 +334,10 @@ Hardware decode/encode, GL composition, multi-sequence compositions, speed, crop
 | landscape (rife_l) | 772–810 / 1800–1930 | 458–593 / 1791–2033 | 337–394 / 1355–1487 | gpu32 |
 | portrait (rife_p) | 689–726 / 1638–1815 | 407–535 / 1697–1787 | 358–361 / 1363–1392 | gpu32 |
 
-  Picture vs native CPU: gpu32 max 7, mean 0.15 (same); fp16 max 49, mean 0.73 (edge pixels). Open (load + shader
+  Second round, back to back on another Wi-Fi (Leo in front throughout): gpu 246–512 / 1188–1558, gpu32 269–428 /
+  1139–1290 → same speed, so gpu32 (exact picture). Earlier fp16 numbers were slower because Leo wasn't in front.
+  Picture vs native CPU: gpu32 max 7, mean 0.15 (same); fp16 max 38–49, mean 0.73–0.83 (edge pixels, mostly the
+  synthetic frame's empty 24 px band). Open (load + shader
   compile) 0.9–1.3 s on the S22; on the emulator's SwiftShader 1–4 **minutes** (meaningless; the emulator's picture
   check fell back to the CPU). About half of every frame is now the bridge (base64 floats, ~0.5 s) and the worker's
   full-size detail pass (~0.5 s): sending uint8 instead of float32 is the next win, for every AI tool.
