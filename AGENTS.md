@@ -183,7 +183,7 @@ General
 - Keep IDE folders (`.idea/`, `.vscode/`), simulator state (`.wrangler/`), build output (`dist/`, `release/`,
   `site-dist/`) and test output out of git (already in `.gitignore`).
 - Before committing, scan the staged files for secrets and private data.
-- End commit messages with a `Co-Authored-By:` line for the AI that helped, if your tool adds one.
+- Commits are signed only as the maintainer (rafa794): **no `Co-Authored-By:` or other AI attribution lines** in commit messages or PRs (his rule, 13 Dec 2026), even if your tool adds one by default.
 
 ---
 
