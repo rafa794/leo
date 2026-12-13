@@ -375,8 +375,12 @@ On Android the whole job is native; the web only sends the clip's file uri, seco
   model broken, 10-bit HDR (decoder not YUV_420_888), any error. `localStorage['orion.smoothNative']='0'` = web path.
 - Measuring hook: `window.__orionSmoothBench({path, a, b, factor, web})` (video in the app's external files folder;
   writes smooth-native.mp4 / smooth-web.mp4 there; shows the normal busy card). Needs a debuggable WebView build.
-- S22, synthetic 1080p30 clip, 2 s, ×4: 60 real + 177 invented frames in 89 s = **0.50 s per invented frame**
-  (model 0.445 s, everything else ≈ 60 ms; first GPU open 5.5 s). Was 0.9–1.0 s. Real frames vs the source: RGB
-  PSNR 36 dB after re-encoding. Not checked yet: invented frames vs the web path, portrait / rotated clip on the phone,
-  the job from the real button. Next speed idea: model ~0.445 s vs 0.36 s in the bench — the 6-channel input is
-  uploaded again for every phase (could stay on the GPU).
+- S22, synthetic 1080p30 clip, 2 s, ×4 (60 real + 177 invented frames): first version 0.50 s per invented frame;
+  with the model input uploaded to the GPU once per pair (`VkCompute::record_upload`, kept for every phase) **0.45 s**
+  (model 0.40 s), same output bit for bit. Portrait (rotated 1080p, rife_p) 0.57 s (model 0.51 s: the portrait model is
+  slower on this GPU), rotation right. Times drift up ~25 % when the phone is warm (back-to-back runs: 0.57–0.61 s).
+  First GPU open 0.75–5.5 s.
+- vs the web path on the S22 (same 1 s clip, ×4; web forced with `orion.smoothNative = 0`): web 0.87 s, native
+  0.57–0.61 s per invented frame in the same warm session; picture the same to the eye, RGB PSNR 33–34 dB on both real
+  and invented frames (= colour conversion + encoder, not the model). Real frames vs the source: 36 dB.
+  Not checked: the job started from the real button on a real clip.

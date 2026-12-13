@@ -7,6 +7,8 @@
 // shrinking so it averages the pixels it covers.
 #include <jni.h>
 #include <net.h>
+#include <gpu.h>
+#include <command.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -102,6 +104,11 @@ struct Smooth {
     std::vector<uint8_t> upA, upB, still, upLo, out;
     std::vector<uint8_t> mask, loOut;
     ncnn::Mat input;
+    // the model input stays on the GPU for all the frames of one pair (uploaded once, not once per frame)
+    const ncnn::VulkanDevice *dev = nullptr;
+    ncnn::VkAllocator *blob = nullptr, *staging = nullptr;
+    ncnn::VkMat inGpu;
+    bool onGpu = false;
     Resizer down, up, up1;
 };
 
@@ -125,6 +132,8 @@ Java_app_orion_editor_SmoothSlow_smOpen(JNIEnv *, jclass, jlong net, jint W, jin
     s->w = std::max(2, (int) std::lround(W * k));
     s->h = std::max(2, (int) std::lround(H * k));
     s->small = k < 1;
+    s->dev = s->m->net.vulkan_device();
+    if (s->dev) { s->blob = s->dev->acquire_blob_allocator(); s->staging = s->dev->acquire_staging_allocator(); }
     for (int i = 0; i < 2; i++) { s->full[i].resize((size_t) W * H * 3); s->lo[i].resize((size_t) s->w * s->h * 3); }
     s->down.make(W, H, s->w, s->h);
     s->up.make(s->w, s->h, W, H);
@@ -195,6 +204,16 @@ Java_app_orion_editor_SmoothSlow_smPrep(JNIEnv *, jclass, jlong h) {
             }
         }
     });
+    s->onGpu = false;
+    if (s->dev) {
+        ncnn::Option opt = s->m->net.opt;
+        opt.blob_vkallocator = s->blob;
+        opt.workspace_vkallocator = s->blob;
+        opt.staging_vkallocator = s->staging;
+        ncnn::VkCompute cmd(s->dev);
+        cmd.record_upload(s->input, s->inGpu, opt);
+        s->onGpu = cmd.submit_and_wait() == 0 && !s->inGpu.empty();
+    }
     if (s->small) {
         s->up.run(pa, s->upA.data(), 3);
         s->up.run(pb, s->upB.data(), 3);
@@ -214,7 +233,8 @@ Java_app_orion_editor_SmoothSlow_smInterp(JNIEnv *, jclass, jlong h, jfloat t) {
     ncnn::Extractor ex = s->m->net.create_extractor();
     ncnn::Mat ts(1, 1, 1);
     ts[0] = t;
-    if (ex.input("in0", s->input) != 0 || ex.input("in1", ts) != 0) return -1;
+    if (s->onGpu) ex.set_blob_vkallocator(s->blob);
+    if ((s->onGpu ? ex.input("in0", s->inGpu) : ex.input("in0", s->input)) != 0 || ex.input("in1", ts) != 0) return -1;
     ncnn::Mat o;
     if (ex.extract("out0", o) != 0 || o.empty() || o.c < 3) return -2;
     const int w = s->w, mw = o.w, W = s->W, H = s->H;
@@ -273,6 +293,12 @@ Java_app_orion_editor_SmoothSlow_smWrite(JNIEnv *env, jclass, jlong h, jint whic
 }
 
 JNIEXPORT void JNICALL
-Java_app_orion_editor_SmoothSlow_smFree(JNIEnv *, jclass, jlong h) { delete (Smooth *) h; }
+Java_app_orion_editor_SmoothSlow_smFree(JNIEnv *, jclass, jlong h) {
+    auto *s = (Smooth *) h;
+    s->inGpu.release();
+    if (s->blob) s->dev->reclaim_blob_allocator(s->blob);
+    if (s->staging) s->dev->reclaim_staging_allocator(s->staging);
+    delete s;
+}
 
 }
