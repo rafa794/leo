@@ -522,6 +522,7 @@ public class NativeExportPlugin extends Plugin {
         }
         Ov.start(getContext().getCacheDir(), !overlays.isEmpty());
         final int ovLayers = Math.max(1, call.getInt("ovLayers", 1));
+        final JSONObject bgJson = call.getObject("bg"); // project background, see NativeBackground
         // pieces cut into `par` parts of about the same work (see plan())
         final List<JSONObject> subs = new ArrayList<>();
         final List<int[]> groups = plan(segs, Math.max(1, par), extractors, subs);
@@ -545,6 +546,9 @@ public class NativeExportPlugin extends Plugin {
             double fps = srcFps.get(uri);
             if (fast) video.add(new SpeedChangeEffect((float) speed));
             if (drop && fps > 0 && fps * speed > outFps * 1.02) video.add(FrameDropEffect.createDefaultFrameDropEffect((float) outFps));
+            final double op = s.optDouble("opacity", 1);
+            final NativeBackground bgFx = NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op);
+            if (bgFx != null && bgFx.capture() != null) video.add(bgFx.capture());
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");
             if (crop != null) video.add(new Crop((float) (-1 + 2 * crop.optDouble("l")), (float) (1 - 2 * crop.optDouble("r")), (float) (-1 + 2 * crop.optDouble("b")), (float) (1 - 2 * crop.optDouble("t"))));
@@ -576,9 +580,8 @@ public class NativeExportPlugin extends Plugin {
                 final Matrix m = leoTransform(width, height, s.optDouble("x", 0), s.optDouble("y", 0), s.optDouble("scale", 1), s.optDouble("rotation", 0));
                 video.add(logged(t -> m, i, t0));
             }
-            double op = s.optDouble("opacity", 1);
-            // opacity over Leo's black background = the picture darkened (the encoder has no alpha)
-            if (op < 0.999) video.add(new RgbAdjustment.Builder().setRedScale((float) op).setGreenScale((float) op).setBlueScale((float) op).build());
+            // background (colour / gradient / blurred) where the picture leaves alpha 0, and opacity as real transparency
+            if (bgFx != null) video.add(bgFx.composite());
             double segDur = (endMs - startMs) / 1000.0 / speed;
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)
             if (touches(overlays, outAt, outAt + segDur) && tune("ov", "1").equals("1")) {

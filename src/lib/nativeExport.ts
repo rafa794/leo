@@ -18,7 +18,7 @@ import { karaokeMotion, karaokeSplit } from './textDraw';
  * overlays, music…) keeps using the web exporter until the native one learns it.
  */
 interface NativePlugin {
-  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; ovSpans?: [number, number][]; ovLayers?: number }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
+  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; ovSpans?: [number, number][]; ovLayers?: number; bg?: Bg }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
   cancel(): Promise<void>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
@@ -50,6 +50,21 @@ interface Seg {
   opacity?: number;
   /** index in the job's colour cubes (adjustments / filter / LUT baked by Leo's own colour pass) */
   lut?: number;
+  /** «Fondo → Desenfocado» shows this piece's own frame blurred behind it (clips straight on the main track) */
+  bgBlur?: boolean;
+}
+
+/** The project background for native: top / bottom colours 0…1 (equal for a plain colour), blur 0…1 for Desenfocado. */
+type Bg = { top: number[]; bottom: number[]; blur?: number };
+
+/** A CSS colour as [r, g, b] 0…1, or null when it isn't opaque (the canvas normalises it to #rrggbb then). */
+function cssRgb(c: string | undefined): number[] | null {
+  const x = document.createElement('canvas').getContext('2d');
+  if (!x) return null;
+  x.fillStyle = '#000';
+  x.fillStyle = c || '#000';
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(x.fillStyle));
+  return m ? [1, 2, 3].map((i) => parseInt(m[i], 16) / 255) : null;
 }
 
 /** Everything the native export needs besides the pieces, prepared in JS right before it starts. */
@@ -58,6 +73,8 @@ interface Extras {
   mix: boolean;
   /** texts / stickers on other tracks, drawn by Leo into transparent images */
   overlays: Clip[];
+  /** project background (absent = black) */
+  bg?: Bg;
   /** clips whose colour is baked into a cube (seg.lut = index) */
   colour: MediaClip[];
 }
@@ -180,7 +197,14 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   const badOv = overlays.find((c) => !overlayOk(c, job.media));
   if (badOv) return `other track: ${badOv.type}${badOv.type !== 'text' && badOv.blend ? ' blend' : ''}`;
   const st = job.settings;
-  if ((st.bgStyle && st.bgStyle !== 'color') || !/^#0{3}(0{3})?$/i.test(st.background ?? '#000')) return `background ${st.bgStyle} ${st.background}`;
+  // the background: colour, gradient (top → bottom) or Desenfocado (filled with the colour first, as in renderFrame)
+  if (st.bgStyle === 'transparent') return 'background transparent';
+  const grad = st.bgStyle === 'gradient' && st.bgGradient;
+  const top = cssRgb(grad ? st.bgGradient![0] : st.background);
+  const bottom = cssRgb(grad ? st.bgGradient![1] : st.background);
+  if (!top || !bottom) return `background ${st.bgStyle} ${st.background} ${st.bgGradient}`;
+  const bg: Bg | undefined = st.bgStyle === 'blur' || [...top, ...bottom].some((v) => v > 0)
+    ? { top, bottom, ...(st.bgStyle === 'blur' ? { blur: (st.bgBlur ?? 50) / 100 } : {}) } : undefined;
   const main = job.clips.filter((c) => c.trackId === MAIN_TRACK);
   if (!main.length || main.some((c) => !isMediaClip(c) || (c.type !== 'video' && c.type !== 'compound'))) return 'clips that are not video on the main track';
   for (const c of main) {
@@ -208,10 +232,11 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     segs.push({
       uri: m.sourceUri, startMs: Math.round(l.src0 * 1000), endMs: Math.round((l.src0 + (l.t1 - l.t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false,
       ...c.transform, ...sampleTransform(l, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut,
+      bgBlur: !!bg?.blur && main.some((x) => x.id === c.id),
     });
     at = l.t1;
   }
-  return segs.length ? { segs, extras: { mix, overlays, colour } } : 'empty';
+  return segs.length ? { segs, extras: { mix, overlays, colour, bg } } : 'empty';
 }
 
 const CUBE = 33;
@@ -564,7 +589,7 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   signal.addEventListener('abort', abort);
   try {
     // (export is called first: Capacitor runs calls in order, so audioReady always arrives after it)
-    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, ovSpans, ovLayers: extras.overlays.some((c) => c.type === 'text' && (c as TextClip).style.karaoke) ? 2 : 1 });
+    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, bg: extras.bg, ovSpans, ovLayers: extras.overlays.some((c) => c.type === 'text' && (c as TextClip).style.karaoke) ? 2 : 1 });
     // texts / stickers: drawn now, while native exports (it waits for them only if it gets ahead)
     const drawing = extras.overlays.length
       ? writeOverlays(job, extras.overlays, opts.width, opts.height, opts.fps, Fs!, signal).then(

@@ -118,8 +118,16 @@ How each one works (`src/lib/nativeExport.ts` → `NativeExportPlugin.java`; eli
   mask; no colour keyframes): Leo's WebGL `colorPass.run` on a 33×1089 identity image → a 33³ cube (red fastest) →
   `SingleColorLut.createFromCube` (`[r][g][b]`). Checked: bars within ±4/255 of the preview (Cine LUT, saturation +
   contrast). ~40–90 ms in JS for 2 cubes.
-- **Crop / flip / opacity**: `Crop` (NDC) and a flip matrix before `Presentation`; opacity = RGB scaled (the encoder
-  has no alpha, background is black; `AlphaScale` did nothing). Opacity reads ~5 % darker than the preview (149 vs 161).
+- **Crop / flip / opacity**: `Crop` (NDC) and a flip matrix before `Presentation`; opacity: see Background below.
+- **Background + opacity** (14 Dec, `NativeBackground.java`): the canvas-sized Presentation / transform pass leaves
+  alpha 0 outside the picture (`BaseGlShaderProgram` clears to 0,0,0,0), so one last pass before the texts paints
+  `mix(bg, picture, alpha × opacity)`: any colour, gradient (top → bottom) and real opacity (replaces the RGB scaling,
+  which was only right over black). «Desenfocado»: a pass-through first effect (after speed / frame drop; hands the same
+  texture on, no copy) draws the raw frame "cover" ×1.08 into a ⅛-size texture (4×4 taps), Gaussian σ = max(W, H) ×
+  (0.01 + 0.05 × amount) / 8 in two passes, × 0.85 — the same as `drawBlurredBackground`; copies are keyed by frame
+  time for the composite pass. Leaves inside a compound get the plain colour (as in render.ts). Only black + opacity 1
+  skips the pass. JS: `cssRgb` (canvas-normalised colours, non-opaque → web exporter), `extras.bg`, `seg.bgBlur`;
+  'transparent' still goes to the web exporter. **Not tested on a device yet** (Mac too loaded by parallel emulators).
 - **Tests**: `localStorage orion.debug=1` exposes `window.__orion` in the APK (Chrome DevTools protocol through
   `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`); `orion.nativeOnly=1` makes a native failure an
   error instead of falling back to the web exporter (the web one hangs on 4K in the emulator).
@@ -129,10 +137,8 @@ Numbers (emulator = software codecs, only comparable with itself; big run-to-run
   volume + fade, text, sticker, 2 colour cubes, crop + flip + opacity **150 s** (+14 %). The JS mix ran concurrently
   and took 108 s there (WebView starved by Media3) — didn't delay the end, but watch it on the phone.
 - Short 8.5 s version: 8.7–9.4 s with every feature above; first % at ~1.2–1.7 s after the tap.
-- **Not done yet** (still web): transitions, overlay video tracks / picture-in-picture, non-black or blurred
-  background, effects / AI effects / masks / chroma, animations on main-track clips, images on the main track.
-  Idea for colour background + true opacity: a last custom GlEffect `mix(bg, c, alpha)` if Presentation leaves alpha 0
-  outside the picture (check first). Transitions / overlay video need multi-sequence compositing — measure first,
+- **Not done yet** (still web): transitions, overlay video tracks / picture-in-picture, effects / AI effects / masks / chroma, animations on main-track clips, images on the main track.
+  Transitions / overlay video need multi-sequence compositing — measure first,
   multi-sequence was slow here.
 - **Not tried on a real phone yet** and no CapCut number for the 4K project (the emulator was wiped to fix its storage;
   CapCut was reinstalled from its pulled APKs but asks to accept its terms again).
