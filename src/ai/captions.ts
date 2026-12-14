@@ -111,11 +111,11 @@ export function cancelTranscribe() {
  * Android app: whisper.cpp in the native plugin (GPU or CPU, its own model choice — `opts.model` is ignored);
  * anything else, or when the native engine fails: the web worker below.
  */
-export async function transcribe(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void): Promise<Chunk[]> {
+export async function transcribe(audio: Float32Array, opts: { model: string; language: string }, onProgress: (p: CaptionProgress) => void, onPiece?: (chunks: Chunk[]) => void): Promise<Chunk[]> {
   cancelled = false;
   if (hasNativeWhisper()) {
     try {
-      const chunks = await nativeTranscribe(audio, opts.language, onProgress);
+      const chunks = await nativeTranscribe(audio, opts.language, onProgress, onPiece);
       usedNative = true;
       return chunks;
     } catch (e) {
@@ -143,6 +143,8 @@ function transcribeWeb(audio: Float32Array, opts: { model: string; language: str
 export async function generateCaptions(
   opts: { model: string; language: string; maxWords: number; /** 'main' = only the main track's sound (not music / extra audio) */ source?: 'all' | 'main' },
   onProgress: (p: CaptionProgress) => void,
+  /** Android: the captions so far while it runs (they can go on the timeline before the end) */
+  onPartial?: (items: { start: number; end: number; text: string }[]) => void,
 ) {
   const s = useEditor.getState();
   const total = projectDuration(s.clips);
@@ -155,8 +157,14 @@ export async function generateCaptions(
     // Whisper expects 16 kHz mono audio
     const mix = await mixTimelineAudio({ clips: heard, tracks: s.tracks, media: s.media }, 16000, 1, { from, to });
     const audio = mix.getChannelData(0).slice();
-    const chunks = await transcribe(audio, opts, (p) => onProgress({ ...p, part, seconds: to - from }));
-    for (const c of splitIntoCaptions(chunks, opts.maxWords, to - from)) out.push({ start: c.start + from, end: c.end + from, text: c.text });
+    const toItems = (chunks: Chunk[]) => splitIntoCaptions(chunks, opts.maxWords, to - from).map((c) => ({ start: c.start + from, end: c.end + from, text: c.text }));
+    const chunks = await transcribe(
+      audio,
+      opts,
+      (p) => onProgress({ ...p, part, seconds: to - from }),
+      onPartial && ((so) => !cancelled && onPartial([...out, ...toItems(so)])),
+    );
+    out.push(...toItems(chunks));
   }
   if (usedNative) {
     closeNativeWhisper();

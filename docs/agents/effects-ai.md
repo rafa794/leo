@@ -98,6 +98,20 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   (audio 0.8 s, model load 2.5 s, transcription 31 s, 38 captions, very good text); CapCut ≈ 10 s (his timing; CapCut
   transcribes on its servers, Leo on the phone). Ideas not tried yet: whisper.cpp VAD (skip silence / music), flash
   attention / q8 vs q5 on Vulkan, showing captions as segments come out.
+- **Speed pass (14 Dec)**, his new 76.8 s talking-head project on the S22, turbo q5 Vulkan, whisper's own timings
+  (`options: "log=1"` on `run` prints them to logcat, tag LeoWhisper): before 33–36 s = encoder 8.6–10 s per 30 s window
+  × 3 + decoder 6 s (15 ms/token) + load 1.6 s. Now **~25 s, same text**: (1) flash attention off (`wLoad` options,
+  `fa=1` turns it back on): encoder 7 s/window — the Xclipse 920 has fp16 but no matrix cores / int dot; (2) the audio is
+  cut in pieces of ≤ 28 s at the quietest 20 ms of their last 4 s and each piece is encoded with `audio_ctx` = its own
+  length (50 frames/s + 16) instead of a padded 30 s window (−4 s); (3) `warm()` when the Subtítulos sheet opens:
+  loads the model and runs 1 s of silence (shaders), never downloads; (4) each finished piece is sent to JS
+  (`whisperPiece`) and put on the timeline (`addCaptions(…, more)` = same track, one undo step) — he says this
+  doesn't help while the progress window covers the screen. Tried, no gain: turbo q8_0 (encoder same, decoder 12 ms),
+  Silero VAD (slower: 45 s), pieces of 20 / 14 / 10 s (repeated sentences, 10 s = 57 s). small q8 on the GPU = 14 s
+  but worse text («por cara demasiado buena» for «porque eres…»), not used. **CapCut does it on the phone** (works in
+  airplane mode, ~12–13 s for 1:14) — its own model, probably on the NPU; NPUs are per vendor (QNN, Samsung ENN,
+  NeuroPilot; NNAPI deprecated, LiteRT NPU not for Exynos), not pursued. Possible later: a «Rápido» (small) / «Preciso»
+  (turbo) choice if he wants it.
 - Phone sheet layout (13 Dec, like CapCut's): cards «Generar desde ›», «Idioma ›», «Plantillas ›» (a strip of looks,
   `CaptionTemplateStrip`; › opens the full grid), «Opciones avanzadas» (emojis / keywords / words, model only off
   Android), a big «Generar»; while it runs a centred window (`.cap-busy`, portal) with a wave, % and «Cancelar»

@@ -116,7 +116,8 @@ interface EditorState extends Snapshot {
   setAudioFx: (ids: string[], fx: AudioFx) => void;
   /** `placeholder`: the text is a sample that typing replaces */
   addText: (text?: string, style?: Partial<TextStyle>, anim?: TextClip['anim'], placeholder?: boolean) => void;
-  addCaptions: (items: { start: number; end: number; text: string; wordColors?: Record<string, string> }[], style?: Partial<TextStyle>, animation?: TextClip['animation']) => void;
+  /** `more` = update captions added moments ago (they arrive piece by piece): same track, same undo step */
+  addCaptions: (items: { start: number; end: number; text: string; wordColors?: Record<string, string> }[], style?: Partial<TextStyle>, animation?: TextClip['animation'], more?: boolean) => void;
   removeCaptions: () => void;
   updateClip: (id: string, patch: Partial<MediaClip> | Partial<TextClip>, commit?: boolean) => void;
   /** change position/size at the playhead (sets a keyframe if the clip is animated) */
@@ -688,12 +689,13 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ selectedIds: [clip.id] });
     },
 
-    addCaptions: (items, style, animation = 'pop') => {
+    addCaptions: (items, style, animation = 'pop', more = false) => {
       if (!items.length) return;
-      checkpoint();
       const { clips } = get();
+      const prev = more ? clips.find((c) => c.type === 'text' && c.caption)?.trackId : undefined;
+      if (!prev) checkpoint();
       const kept = clips.filter((c) => !(c.type === 'text' && c.caption));
-      const { tracks, track } = createTrack(get().tracks, 'text');
+      const { tracks, track } = prev ? { tracks: get().tracks, track: { id: prev } } : createTrack(get().tracks, 'text');
       const caps: TextClip[] = items.map((it) => ({
         id: uid(),
         type: 'text',

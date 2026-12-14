@@ -38,10 +38,10 @@ public class NativeWhisperPlugin extends Plugin {
         }
     }
     private static native String wGpu();
-    private static native long wLoad(String path, boolean gpu);
+    private static native long wLoad(String path, boolean gpu, String options);
     private static native void wFree(long h);
     private static native void wAbort();
-    private native Object[] wRun(long h, float[] pcm, String language, int threads);
+    private native Object[] wRun(long h, float[] pcm, String language, int threads, String options);
 
     /** pinned revision of huggingface.co/ggerganov/whisper.cpp; file name + exact size */
     private static final String URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
@@ -56,6 +56,7 @@ public class NativeWhisperPlugin extends Plugin {
     private float[] pcm;
     private String gpuName;
     private volatile boolean cancelled;
+    private boolean warming;
 
     @Override
     public void load() {
@@ -98,7 +99,32 @@ public class NativeWhisperPlugin extends Plugin {
     /** called from leowhisper.cpp while whisper_full runs */
     @SuppressWarnings("unused")
     private void onWhisperProgress(int p) {
-        event("transcribe", p);
+        if (!warming) event("transcribe", p);
+    }
+
+    /** called from leowhisper.cpp each time a piece of the audio is done (not the last one): captions so far */
+    @SuppressWarnings("unused")
+    private void onWhisperPiece(float[] t, Object[] texts) {
+        JSObject o = new JSObject();
+        o.put("chunks", chunks(t, texts));
+        notifyListeners("whisperPiece", o);
+    }
+
+    private static JSArray chunks(float[] t, Object[] texts) {
+        JSArray chunks = new JSArray();
+        for (int i = 0; i < texts.length; i++) {
+            JSObject c = new JSObject();
+            c.put("text", new String((byte[]) texts[i], StandardCharsets.UTF_8));
+            JSArray ts = new JSArray();
+            try {
+                ts.put(t[i * 2]);
+                ts.put(t[i * 2 + 1]);
+            } catch (Exception ignored) {
+            }
+            c.put("timestamp", ts);
+            chunks.put(c);
+        }
+        return chunks;
     }
 
     private File ensure(String name, long size) throws Exception {
@@ -180,13 +206,18 @@ public class NativeWhisperPlugin extends Plugin {
                 File f = ensure(name, g ? GPU_SIZE : CPU_SIZE);
                 if (cancelled) throw new Exception("cancelled");
                 if (g) prefs().edit().putBoolean("busy", true).commit();
-                if (ctx == 0 || !name.equals(ctxModel)) {
+                String lo = call.getString("load", "");
+                if (ctx == 0 || !(name + lo).equals(ctxModel)) {
                     if (ctx != 0) wFree(ctx);
                     event("load", 0);
-                    ctx = wLoad(f.getPath(), g);
-                    ctxModel = ctx == 0 ? null : name;
+                    ctx = wLoad(f.getPath(), g, lo);
+                    ctxModel = ctx == 0 ? null : name + lo;
                 }
-                if (ctx != 0) out = wRun(ctx, pcm, call.getString("language", ""), Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors())));
+                if (ctx != 0) {
+                    long t0 = System.nanoTime();
+                    out = wRun(ctx, pcm, call.getString("language", ""), call.getInt("threads", Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()))), call.getString("options", ""));
+                    android.util.Log.w("LeoWhisper", "run " + pcm.length / 16000.0 + " s audio in " + (System.nanoTime() - t0) / 1e6 + " ms, opts " + call.getString("options", ""));
+                }
                 if (g) prefs().edit().remove("busy").commit();
                 if (cancelled) throw new Exception("cancelled");
                 if (out == null && g) {
@@ -199,18 +230,7 @@ public class NativeWhisperPlugin extends Plugin {
                 }
                 if (out == null) throw new Exception("whisper failed");
                 if (g) prefs().edit().remove("strikes").commit();
-                float[] t = (float[]) out[0];
-                Object[] texts = (Object[]) out[1];
-                JSArray chunks = new JSArray();
-                for (int i = 0; i < texts.length; i++) {
-                    JSObject c = new JSObject();
-                    c.put("text", new String((byte[]) texts[i], StandardCharsets.UTF_8));
-                    JSArray ts = new JSArray();
-                    ts.put(t[i * 2]);
-                    ts.put(t[i * 2 + 1]);
-                    c.put("timestamp", ts);
-                    chunks.put(c);
-                }
+                JSArray chunks = chunks((float[]) out[0], (Object[]) out[1]);
                 JSObject o = new JSObject();
                 o.put("chunks", chunks);
                 o.put("gpu", g);
@@ -220,6 +240,37 @@ public class NativeWhisperPlugin extends Plugin {
                 if (prefs().getBoolean("busy", false)) prefs().edit().remove("busy").commit();
                 call.reject(String.valueOf(e));
             }
+        });
+    }
+
+    /**
+     * Subtítulos sheet opened: load the model now and run it on one second of silence (the GPU builds its shaders
+     * on the first run), so «Generar» doesn't wait for that. Never downloads; does nothing if the model is loaded.
+     */
+    @PluginMethod
+    public void warm(PluginCall call) {
+        call.resolve();
+        runner.execute(() -> {
+            try {
+                if (!lib) return;
+                boolean g = useGpu();
+                String name = g ? GPU_MODEL : CPU_MODEL;
+                File f = modelFile(name);
+                if (f.length() != (g ? GPU_SIZE : CPU_SIZE) || (ctx != 0 && name.equals(ctxModel))) return;
+                if (g) prefs().edit().putBoolean("busy", true).commit();
+                if (ctx != 0) wFree(ctx);
+                long t0 = System.nanoTime();
+                ctx = wLoad(f.getPath(), g, "");
+                ctxModel = ctx == 0 ? null : name;
+                warming = true;
+                if (ctx != 0) wRun(ctx, new float[16000], "es", 4, "");
+                warming = false;
+                if (g) prefs().edit().remove("busy").commit();
+                android.util.Log.w("LeoWhisper", "warm " + name + " " + (System.nanoTime() - t0) / 1e6 + " ms");
+            } catch (Throwable e) {
+                if (prefs().getBoolean("busy", false)) prefs().edit().remove("busy").commit();
+            }
+            warming = false;
         });
     }
 

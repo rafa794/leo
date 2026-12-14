@@ -7,7 +7,7 @@ import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
 import { CaptionTemplateGrid, CaptionTemplateStrip, CAPTION_COLOURS } from './CaptionLooks';
 import { captionTemplate, emojiFor, keywordIndex } from '../lib/captionStyles';
-import { hasNativeWhisper } from '../lib/nativeWhisper';
+import { hasNativeWhisper, warmNativeWhisper } from '../lib/nativeWhisper';
 import { cancelTranscribe, captionsToSrt, generateCaptions, LANGUAGES, resolveWhisperModel, saveWhisperModel, savedWhisperModel, WHISPER_MODELS, type CaptionProgress } from '../ai/captions';
 import type { TextClip, TextStyle } from '../types';
 import { formatTime } from '../lib/util';
@@ -135,19 +135,22 @@ export default function CaptionsPanel() {
   const run = async () => {
     setError(null);
     try {
-      const items = await generateCaptions({ model, language, maxWords, source }, setProgress);
-      if (!items.length) setError('No se ha detectado voz en el audio.');
       const tpl = captionTemplate(look) ?? captionTemplate('classic')!;
       const kw = CAPTION_COLOURS[0] === tpl.style.karaoke?.color ? '#22c55e' : CAPTION_COLOURS[0];
-      addCaptions(
+      const dress = (items: { start: number; end: number; text: string }[]) =>
         items.map((it) => {
           const e = emojis ? emojiFor(it.text) : null;
           const i = keywords ? keywordIndex(it.text) : -1;
           return { ...it, text: e ? `${it.text} ${e}` : it.text, ...(i >= 0 ? { wordColors: { [i]: kw } } : {}) };
-        }),
-        tpl.style,
-        tpl.animation,
-      );
+        });
+      // Android: captions go on the timeline piece by piece (~every 28 s of audio), the last call replaces them all
+      let shown = false;
+      const items = await generateCaptions({ model, language, maxWords, source }, setProgress, (so) => {
+        addCaptions(dress(so), tpl.style, tpl.animation, shown);
+        shown = true;
+      });
+      if (!items.length) setError('No se ha detectado voz en el audio.');
+      addCaptions(dress(items), tpl.style, tpl.animation, shown);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       if (m !== 'cancelled') setError(m);
@@ -159,6 +162,7 @@ export default function CaptionsPanel() {
   // ✓ on phones: «Generar» is its own button now, so ✓ only closes (not while it runs: the window shows progress)
   captionsDone = () => !progress;
   useEffect(() => () => void (captionsDone = null), []);
+  useEffect(() => warmNativeWhisper(), []);
 
   const downloadSrt = () => {
     const blob = new Blob([captionsToSrt(captions)], { type: 'text/plain' });

@@ -12,9 +12,11 @@ interface NativeWhisperApi {
   begin(o: { samples: number }): Promise<void>;
   put(o: { offset: number; data: string }): Promise<void>;
   run(o: { language: string }): Promise<{ chunks: Chunk[]; gpu: boolean; model: string }>;
+  warm(): Promise<void>;
   cancel(): Promise<void>;
   close(): Promise<void>;
   addListener(e: 'whisper', f: (p: { stage: CaptionProgress['stage']; progress: number }) => void): Promise<PluginListenerHandle>;
+  addListener(e: 'whisperPiece', f: (p: { chunks: Chunk[] }) => void): Promise<PluginListenerHandle>;
 }
 
 const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<NativeWhisperApi>('NativeWhisper') : null;
@@ -36,7 +38,16 @@ function b64(bytes: Uint8Array) {
   return btoa(s);
 }
 
-export async function nativeTranscribe(audio: Float32Array, language: string, onProgress: (p: CaptionProgress) => void) {
+/**
+ * Subtítulos sheet opened: load the model and run it once on a second of silence (GPU shaders get built), so
+ * «Generar» starts at once. Only when the model is already on the phone (never starts a download).
+ */
+export function warmNativeWhisper() {
+  if (Native && !broken) void Native.warm().catch(() => {});
+}
+
+/** `onPiece`: the captions so far, each time a piece of the audio (~28 s, cut at a pause) is done */
+export async function nativeTranscribe(audio: Float32Array, language: string, onProgress: (p: CaptionProgress) => void, onPiece?: (chunks: Chunk[]) => void) {
   if (!Native || broken) throw new Error('no native whisper');
   const info = await Native.info();
   if (!info.available) {
@@ -44,6 +55,11 @@ export async function nativeTranscribe(audio: Float32Array, language: string, on
     throw new Error('no native whisper');
   }
   const sub = await Native.addListener('whisper', (p) => onProgress({ stage: p.stage, progress: p.progress, engine: info.useGpu ? 'native-gpu' : 'native-cpu' }));
+  const so: Chunk[] = [];
+  const pieces = await Native.addListener('whisperPiece', (p) => {
+    so.push(...p.chunks);
+    onPiece?.(so.slice());
+  });
   try {
     await Native.begin({ samples: audio.length });
     // 16-bit samples, 1 M at a time (2 MB per bridge call)
@@ -63,6 +79,7 @@ export async function nativeTranscribe(audio: Float32Array, language: string, on
     }
   } finally {
     void sub.remove();
+    void pieces.remove();
   }
 }
 
