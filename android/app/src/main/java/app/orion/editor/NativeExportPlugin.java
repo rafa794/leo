@@ -20,6 +20,7 @@ import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.DefaultVideoFrameProcessor;
 import androidx.media3.effect.FrameDropEffect;
 import androidx.media3.effect.RgbAdjustment;
+import androidx.media3.effect.RgbMatrix;
 import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.Crop;
 import androidx.media3.effect.OverlayEffect;
@@ -109,10 +110,6 @@ public class NativeExportPlugin extends Plugin {
         return m;
     }
 
-    /**
-     * Keyframed transform: samples [x, y, scale, rotation] every 1/fps s of the piece's output, interpolated by the
-     * frame's time since the piece's first frame (timestamps the effect sees may not start at 0).
-     */
     /** A colour cube sent by Leo: {n, data: base64 RGBA bytes, red fastest then green then blue}. */
     static int[][][] cube(JSONObject o) throws Exception {
         int n = o.getInt("n");
@@ -255,19 +252,58 @@ public class NativeExportPlugin extends Plugin {
         };
     }
 
-    static MatrixTransformation animatedTransform(final int w, final int h, JSONArray keys, final double fps, final double off) throws Exception {
-        final double[] k = new double[keys.length()];
-        for (int i = 0; i < k.length; i++) k[i] = keys.getDouble(i);
-        final int n = k.length / 4;
-        final long[] base = { Long.MIN_VALUE };
-        return t -> {
-            if (base[0] == Long.MIN_VALUE || t < base[0]) base[0] = t;
-            double f = Math.max(0, ((t - base[0]) / 1e6 + off) * fps); // off: where this part of a cut piece starts
+    /**
+     * Animated piece: Leo's samples, keyN values every 1/fps s of the piece's output — [x, y, scale, rotation] or
+     * [x, y, scale, rotation, sx, sy, alpha, flash] — read by the frame's time since the piece's first frame
+     * (timestamps the effects see may not start at 0) and interpolated linearly.
+     */
+    static final class Samples {
+        final double[] k;
+        final int stride, n;
+        final double fps, off;
+        long base = Long.MIN_VALUE;
+
+        Samples(JSONArray keys, int stride, double fps, double off) throws Exception {
+            k = new double[keys.length()];
+            for (int i = 0; i < k.length; i++) k[i] = keys.getDouble(i);
+            this.stride = stride;
+            this.n = k.length / stride;
+            this.fps = fps;
+            this.off = off;
+        }
+
+        synchronized double[] at(long t) {
+            if (base == Long.MIN_VALUE || t < base) base = t;
+            double f = Math.max(0, ((t - base) / 1e6 + off) * fps); // off: where this part of a cut piece starts
             int i = Math.min(n - 2, (int) Math.floor(f));
             double a = Math.min(1, f - i);
-            double[] v = new double[4];
-            for (int j = 0; j < 4; j++) v[j] = k[i * 4 + j] + (k[(i + 1) * 4 + j] - k[i * 4 + j]) * a;
-            return leoTransform(w, h, v[0], v[1], v[2], v[3]);
+            double[] v = new double[stride];
+            for (int j = 0; j < stride; j++) v[j] = k[i * stride + j] + (k[(i + 1) * stride + j] - k[i * stride + j]) * a;
+            return v;
+        }
+    }
+
+    static MatrixTransformation animatedTransform(final int w, final int h, final Samples k) {
+        return t -> {
+            double[] v = k.at(t);
+            Matrix m = leoTransform(w, h, v[0], v[1], Math.max(1e-4, v[2]), v[3]);
+            // squeeze / flip-in / jelly…: the picture's own width / height, before it's turned (render.ts ctx.scale)
+            if (k.stride >= 8 && (v[4] != 1 || v[5] != 1)) m.preScale((float) Math.max(1e-4, Math.abs(v[4])) * (v[4] < 0 ? -1 : 1), (float) Math.max(1e-4, Math.abs(v[5])) * (v[5] < 0 ? -1 : 1));
+            return m;
+        };
+    }
+
+    /**
+     * Fades and «Destello» of animated pieces: the picture times alpha over Leo's black background (the encoder has no
+     * alpha), then white at `flash` on top — c · alpha · (1 − flash) + flash. Media3 merges this with the matrices into
+     * one pass, and only the picture's own quad is coloured (the rest stays black, like Leo's flash over the picture).
+     */
+    static RgbMatrix animatedColour(final Samples k) {
+        return (t, hdr) -> {
+            double[] v = k.at(t);
+            float g = (float) (Math.max(0, Math.min(1, v[6])) * (1 - v[7])), f = (float) Math.max(0, Math.min(1, v[7]));
+            // column-major 4×4 applied to (r, g, b, 1): last column = the white added
+            return new float[] { g, 0, 0, 0, 0, g, 0, 0, 0, 0, g, 0, f, f, f, 1 };
         };
     }
 
@@ -577,13 +613,18 @@ public class NativeExportPlugin extends Plugin {
             video.add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT));
             JSONArray keys = s.optJSONArray("keys");
             // (consecutive matrix effects are merged into one GPU pass by Media3, so the logging wrapper is free)
-            if (keys != null && keys.length() >= 8) video.add(logged(animatedTransform(width, height, keys, s.optDouble("keyFps", 30), s.optDouble("off", 0)), i, t0));
+            int keyN = s.optInt("keyN", 4);
+            Samples smp = keys != null && keys.length() >= 2 * keyN ? new Samples(keys, keyN, s.optDouble("keyFps", 30), s.optDouble("off", 0)) : null;
+            if (smp != null) video.add(logged(animatedTransform(width, height, smp), i, t0));
             else {
                 final Matrix m = leoTransform(width, height, s.optDouble("x", 0), s.optDouble("y", 0), s.optDouble("scale", 1), s.optDouble("rotation", 0));
                 video.add(logged(t -> m, i, t0));
             }
+            if (smp != null && keyN >= 8) video.add(animatedColour(smp));
+            double op = smp != null && keyN >= 8 ? 1 : s.optDouble("opacity", 1); // animated: alpha already has it
             // background (colour / gradient / blurred) where the picture leaves alpha 0, and opacity as real transparency
             if (bgFx != null) video.add(bgFx.composite());
+            else if (op < 0.999) video.add(new RgbAdjustment.Builder().setRedScale((float) op).setGreenScale((float) op).setBlueScale((float) op).build());
             double segDur = (endMs - startMs) / 1000.0 / speed;
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)
             if (touches(overlays, outAt, outAt + segDur) && tune("ov", "1").equals("1")) {

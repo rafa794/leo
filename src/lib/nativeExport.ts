@@ -5,7 +5,7 @@ import { flattenLeaves, type Leaf } from './timeline';
 import { animated } from './keyframes';
 import type { ExportJob, ExportOptions, SavedVideo } from './exporter';
 import type { BlendMode, Clip, MediaItem, TextClip, Track } from '../types';
-import { renderFrame, type FrameSource } from './render';
+import { renderFrame, animState as clipAnim, type FrameSource } from './render';
 import { mixTimelineAudio } from './audioMix';
 import { colorPass, needsColorPass } from './gl';
 import { projectDuration } from '../store/editor';
@@ -41,9 +41,11 @@ interface Seg {
   y: number;
   scale: number;
   rotation: number;
-  /** keyframed transform: [x, y, scale, rotation] every 1/fps s of this piece's output (overrides the fixed one) */
+  /** animated piece (keyframes, Animaciones, Movimiento): every 1/fps s of this piece's output, `keyN` values each:
+   * [x, y, scale, rotation] (4) or [x, y, scale, rotation, sx, sy, alpha, flash] (8); overrides the fixed ones */
   keys?: number[];
   keyFps?: number;
+  keyN?: number;
   crop?: { l: number; t: number; r: number; b: number };
   flipX?: boolean;
   flipY?: boolean;
@@ -206,9 +208,10 @@ const audioKey = (p: string) => p === 'volume';
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    c.transition || c.effect || c.aiFx || c.chroma || c.mask || c.animIn || c.animOut || c.animLoop || c.motion || c.removeBg ||
-    c.stab || c.relight || (c.type === 'compound' && c.blend) || !perPixelColour(c) ||
-    Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !audioKey(p)) ||
+    c.transition || c.effect || c.aiFx || c.chroma || c.mask || c.removeBg ||
+    c.stab || c.relight || c.blend || !perPixelColour(c) || !animOk(c) ||
+    (outer && c.type === 'compound' && (c.animIn || c.animOut || c.animLoop || c.motion)) ||
+    Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && p !== 'opacity' && !audioKey(p)) ||
     (outer && c.type === 'compound' && (c.transform.x || c.transform.y || c.transform.scale !== 1 || c.transform.rotation || c.crop || c.flipX || c.flipY || c.opacity !== 1 || needsColorPass(c)));
   if (!bad) return '';
   const def: Record<string, unknown> = { volume: 1, opacity: 1, speed: 1, removeBg: false, adjust: undefined, transform: undefined, keyframes: undefined, muted: undefined, fadeIn: 0, fadeOut: 0 };
@@ -219,18 +222,35 @@ function unsupported(c: MediaClip, outer = false): string {
     .join(' ') + (!isDefaultAdjust(c.adjust) ? ' adjust=' + JSON.stringify(c.adjust) : '') + (Object.values(c.keyframes ?? {}).some((k) => k?.length) ? ' keyframes=' + Object.keys(c.keyframes!).join(',') : '');
 }
 
-/** The animated transform of a piece, sampled once per output frame (native interpolates between samples). */
-function sampleTransform(l: Leaf, fps: number): { keys?: number[]; keyFps?: number } {
+/** Clip animations the native engine draws: moves, zooms, turns, squeezes, fades and flashes (not blur, wipes, iris). */
+const NO_NATIVE_ANIM = new Set(['blur', 'zoom-blur', 'shrink', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'iris']);
+const animOk = (c: MediaClip) => ![c.animIn, c.animOut].some((a) => a && NO_NATIVE_ANIM.has(a.name));
+const moves = (c: MediaClip) =>
+  !!(c.animIn || c.animOut || c.animLoop || c.motion || c.keyframes?.opacity?.length) ||
+  Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && p.startsWith('transform.'));
+
+/**
+ * The animated piece, sampled once per output frame (native interpolates between samples): keyframes + Animaciones +
+ * Movimiento, as drawMedia in render.ts does it — [x, y, scale, rotation] (+ [sx, sy, alpha, flash] when animated).
+ */
+function sampleTransform(l: Leaf, fps: number): { keys?: number[]; keyFps?: number; keyN?: number } {
   const c = l.clip;
-  if (!Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && p.startsWith('transform.'))) return {};
+  if (!moves(c)) return {};
+  const anim = !!(c.animIn || c.animOut || c.animLoop || c.motion || c.keyframes?.opacity?.length);
   const keys: number[] = [];
   const n = Math.ceil((l.t1 - l.t0) * fps) + 1;
   for (let i = 0; i <= n; i++) {
     const local = c.start + (l.src0 + (i / fps) * l.rate - c.trimStart) / c.speed; // this clip's own timeline time
-    const t = animated(c, local).transform;
-    keys.push(t.x, t.y, t.scale, t.rotation);
+    const k = animated(c, local);
+    const t = k.transform;
+    if (!anim) {
+      keys.push(t.x, t.y, t.scale, t.rotation);
+      continue;
+    }
+    const a = clipAnim(k, local);
+    keys.push(t.x + a.dx, t.y + a.dy, t.scale * a.scale, t.rotation + a.rot, a.sx, a.sy, Math.max(0, Math.min(1, k.opacity * a.alpha)), a.flash);
   }
-  return { keys, keyFps: fps };
+  return { keys, keyFps: fps, keyN: anim ? 8 : 4 };
 }
 
 function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
