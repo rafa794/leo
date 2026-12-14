@@ -89,7 +89,7 @@ How each one works (`src/lib/nativeExport.ts` → `NativeExportPlugin.java`; eli
   AAC format is fixed, csd `0x11 0x90`, so the track is added before the video starts). So the assembler is used even
   with one part when there is a mix. **Don't** add the WAV as a 2nd `EditedMediaItemSequence`: tried, the video got
   ~6× slower on the emulator (43 s instead of 7 s for 90 frames) and once hit the 25 s muxer watchdog.
-- **Texts / stickers** (text clips and non-animated images on other tracks, no blend mode; animated texts and AI
+- **Texts / stickers** (text clips and non-animated images on other tracks, blend modes too (see below); animated texts and AI
   captions too). Leo's own `renderFrame` draws only those tracks (`writeOverlays`), native composites them with one
   `OverlayEffect` per piece. Redone 14 Dec after AI captions stuck exports at 0 % (S22, 76.8 s, 70 captions):
   - **Cropped pictures with a place**: each picture is cropped to what it covers (box found on a ¼-size render of
@@ -128,6 +128,21 @@ How each one works (`src/lib/nativeExport.ts` → `NativeExportPlugin.java`; eli
   time for the composite pass. Leaves inside a compound get the plain colour (as in render.ts). Only black + opacity 1
   skips the pass. JS: `cssRgb` (canvas-normalised colours, non-opaque → web exporter), `extras.bg`, `seg.bgBlur`;
   'transparent' still goes to the web exporter. **Not tested on a device yet** (Mac too loaded by parallel emulators).
+- **Blend modes** (`c.blend`, all 13 of `BlendMode`; 14 Dec):
+  - *Stickers / images on other tracks*: in a stretch where one is blended, `blendGroups` splits the overlays
+    back → front into groups (each blended sticker alone, the plain ones between them together); each group is its own
+    picture on layer `ovLayers + g` with `blend` = index in `BLENDS` (= `BlendOverlay.MODES`). Native adds `ovBlend`
+    (`blendLayers`: most groups at once) `BlendOverlay` passes after the `OverlayEffect`: a custom `GlEffect` that
+    samples the frame + the picture (premultiplied → unpremultiplied) and does `(1−αs)·Cb + αs·B(Cb, Cs)` with the
+    W3C formulas the canvas uses (overlay, soft-light, luminosity's SetLum / ClipColor included). Mode 0 = normal, so
+    texts above a blended sticker are a later layer. Blended pictures can't use the GPU text animation (`k`): per frame.
+  - *Main-track clips* (not compounds or leaves inside them): Leo draws them over the black background, so the blend
+    is a per-pixel function of the colour, `blendOnBlack`, baked into the clip's 33³ cube after the colour pass.
+  - Checked on the emulator (`Leo_Bl`): 4 stickers per run (one at 70 % opacity) over a mid-tone gradient video, all 13
+    modes, frame 45 native vs web exporter: mean |diff| 1.4–3.2 / 255 inside the stickers (background 0.3), p99 5–13
+    (overlay highest: it doubles slopes; sharp band edges + 4:2:0). Test video of saturated bars hides overlay /
+    soft-light (B(0 or 1, s) = b) — use mid tones. Times (720p 3 s, emulator): native 12–16 s warm (first run ~30 s),
+    web 51–65 s. Not timed on the S22.
 - **Tests**: `localStorage orion.debug=1` exposes `window.__orion` in the APK (Chrome DevTools protocol through
   `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`); `orion.nativeOnly=1` makes a native failure an
   error instead of falling back to the web exporter (the web one hangs on 4K in the emulator).

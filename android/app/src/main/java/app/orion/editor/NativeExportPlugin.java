@@ -146,7 +146,7 @@ public class NativeExportPlugin extends Plugin {
             synchronized (list) {
                 for (int i = 0; i < items.length(); i++) {
                     JSONObject o = items.getJSONObject(i);
-                    list.add(new Object[] { new File(dir, o.getString("file")).getPath(), o.getDouble("t0"), o.getDouble("t1"), o.optDouble("x", 0), o.optDouble("y", 0), o.optLong("off", -1), o.optInt("len", 0), anim(o), o.optInt("layer", 0) });
+                    list.add(new Object[] { new File(dir, o.getString("file")).getPath(), o.getDouble("t0"), o.getDouble("t1"), o.optDouble("x", 0), o.optDouble("y", 0), o.optLong("off", -1), o.optInt("len", 0), anim(o), o.optInt("layer", 0), o.optInt("blend", 0) });
                 }
                 until = Math.max(until, upTo);
                 list.notifyAll();
@@ -523,6 +523,8 @@ public class NativeExportPlugin extends Plugin {
         Ov.start(getContext().getCacheDir(), !overlays.isEmpty());
         final int ovLayers = Math.max(1, call.getInt("ovLayers", 1));
         final JSONObject bgJson = call.getObject("bg"); // project background, see NativeBackground
+        // layers ovLayers… : stretches with a blended sticker (multiply, screen…), one layer per group, see BlendOverlay
+        final int ovBlend = Math.max(0, call.getInt("ovBlend", 0));
         // pieces cut into `par` parts of about the same work (see plan())
         final List<JSONObject> subs = new ArrayList<>();
         final List<int[]> groups = plan(segs, Math.max(1, par), extractors, subs);
@@ -589,6 +591,7 @@ public class NativeExportPlugin extends Plugin {
                 ImmutableList.Builder<TextureOverlay> layers = ImmutableList.builder();
                 for (int l = 0; l < ovLayers; l++) layers.add(timedOverlay(outAt, width, height, l));
                 video.add(new OverlayEffect(layers.build()));
+                for (int l = 0; l < ovBlend; l++) video.add(new BlendOverlay(outAt, ovLayers + l));
             }
             outAt += segDur;
             eb.setEffects(new Effects(fast ? ImmutableList.of(new SpeedChangingAudioProcessor(constantSpeed((float) speed))) : ImmutableList.of(), video.build()));
