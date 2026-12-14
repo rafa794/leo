@@ -142,7 +142,8 @@ How each one works (`src/lib/nativeExport.ts` → `NativeExportPlugin.java`; eli
     modes, frame 45 native vs web exporter: mean |diff| 1.4–3.2 / 255 inside the stickers (background 0.3), p99 5–13
     (overlay highest: it doubles slopes; sharp band edges + 4:2:0). Test video of saturated bars hides overlay /
     soft-light (B(0 or 1, s) = b) — use mid tones. Times (720p 3 s, emulator): native 12–16 s warm (first run ~30 s),
-    web 51–65 s. Not timed on the S22.
+    web 51–65 s. Not timed on the S22. **Main-track blend not run yet** (own AVD never booted with 7 emulators up):
+    `node blendtest.mjs r5 screen,multiply hard-light` style check still to do.
 - **Tests**: `localStorage orion.debug=1` exposes `window.__orion` in the APK (Chrome DevTools protocol through
   `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`); `orion.nativeOnly=1` makes a native failure an
   error instead of falling back to the web exporter (the web one hangs on 4K in the emulator).
