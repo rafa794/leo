@@ -23,6 +23,7 @@ import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.RgbMatrix;
 import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.Crop;
+import androidx.media3.effect.GaussianBlur;
 import androidx.media3.effect.OverlayEffect;
 import androidx.media3.effect.StaticOverlaySettings;
 import androidx.media3.common.OverlaySettings;
@@ -209,12 +210,16 @@ public class NativeExportPlugin extends Plugin {
                 String f = e[0] + "#" + e[5];
                 if (!f.equals(cur)) {
                     Bitmap b = null;
-                    if ((long) e[5] < 0) b = BitmapFactory.decodeFile((String) e[0]);
+                    // straight alpha: Media3's overlay shader multiplies by alpha itself (premultiplied pictures had
+                    // half-transparent pixels — text edges, shadows, effect decorations — come out too dark)
+                    BitmapFactory.Options straight = new BitmapFactory.Options();
+                    straight.inPremultiplied = false;
+                    if ((long) e[5] < 0) b = BitmapFactory.decodeFile((String) e[0], straight);
                     else try (java.io.RandomAccessFile r = new java.io.RandomAccessFile((String) e[0], "r")) {
                         byte[] buf = new byte[(int) e[6]];
                         r.seek((long) e[5]);
                         r.readFully(buf);
-                        b = BitmapFactory.decodeByteArray(buf, 0, buf.length);
+                        b = BitmapFactory.decodeByteArray(buf, 0, buf.length, straight);
                     } catch (java.io.IOException x) {
                         Log.w(TAG, "overlay read " + x);
                     }
@@ -547,6 +552,8 @@ public class NativeExportPlugin extends Plugin {
         final List<SingleColorLut> luts = new ArrayList<>();
         JSArray lutArr = call.getArray("luts", new JSArray());
         for (int i = 0; i < lutArr.length(); i++) luts.add(SingleColorLut.createFromCube(cube(lutArr.getJSONObject(i))));
+        // Leo's whole colour pass as a shader (effects, vignette, sharpen, grain…): see NativeShader
+        final JSArray shaders = call.getArray("shaders", new JSArray());
         // texts / stickers drawn by Leo: transparent full-frame images, each shown between two timeline times
         // texts / stickers drawn by Leo: pictures cropped to what they cover, each with its place and time. They come
         // while the video exports (overlaysMore, in time order): ovSpans says only where something will be shown
@@ -589,6 +596,22 @@ public class NativeExportPlugin extends Plugin {
             if (bgFx != null && bgFx.capture() != null) video.add(bgFx.capture());
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");
+            int sh = s.optInt("shader", -1);
+            if (sh >= 0) {
+                // like the preview: run on the whole source picture (before the crop) at the size it's shown, never above
+                // the source (so 4K footage is processed at about export size)
+                int[] wh = displaySize(extractors, uri);
+                if (wh != null) {
+                    double cw = wh[0], ch = wh[1];
+                    if (crop != null) {
+                        cw *= 1 - crop.optDouble("l") - crop.optDouble("r");
+                        ch *= 1 - crop.optDouble("t") - crop.optDouble("b");
+                    }
+                    double k = Math.min(1, Math.min(width / cw, height / ch) * Math.max(0.05, s.optDouble("scale", 1)));
+                    if (k < 0.98) video.add(Presentation.createForWidthAndHeight(Math.max(2, (int) Math.round(wh[0] * k) & ~1), Math.max(2, (int) Math.round(wh[1] * k) & ~1), Presentation.LAYOUT_SCALE_TO_FIT));
+                }
+                video.add(new NativeShader(shaders.getJSONObject(sh), s.optDouble("fxT0", 0) + s.optDouble("off", 0)));
+            }
             if (crop != null) video.add(new Crop((float) (-1 + 2 * crop.optDouble("l")), (float) (1 - 2 * crop.optDouble("r")), (float) (-1 + 2 * crop.optDouble("b")), (float) (1 - 2 * crop.optDouble("t"))));
             final boolean fx = s.optBoolean("flipX"), fy = s.optBoolean("flipY");
             if (fx || fy) video.add((MatrixTransformation) t -> { Matrix m = new Matrix(); m.postScale(fx ? -1 : 1, fy ? -1 : 1); return m; });
@@ -624,6 +647,9 @@ public class NativeExportPlugin extends Plugin {
             double op = smp != null && keyN >= 8 ? 1 : s.optDouble("opacity", 1); // animated: alpha already has it
             // background (colour / gradient / blurred) where the picture leaves alpha 0, and opacity as real transparency
             if (bgFx != null) video.add(bgFx.composite());
+            double blur = s.optDouble("blur", 0);
+            // «Desenfocar»: the canvas blur(px) of the preview, in output pixels (px given for 1920 wide)
+            if (blur > 0) video.add(new GaussianBlur((float) (blur * width / 1920)));
             else if (op < 0.999) video.add(new RgbAdjustment.Builder().setRedScale((float) op).setGreenScale((float) op).setBlueScale((float) op).build());
             double segDur = (endMs - startMs) / 1000.0 / speed;
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)

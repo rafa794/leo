@@ -985,40 +985,8 @@ class ColorPass {
     );
   }
 
-  run(c: MediaClip, image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, t = 0): HTMLCanvasElement | null {
-    try {
-      if (!this.init()) return null;
-    } catch (e) {
-      console.warn('Leo: WebGL color pass disabled', e);
-      this.failed = true;
-      return null;
-    }
-    const gl = this.gl!;
-    const u = this.u;
-    // process at the size it will be shown (never more than the source)
-    const w = Math.max(1, Math.round(Math.min(srcW, outW, 4096)));
-    const h = Math.max(1, Math.round(Math.min(srcH, outH, 4096)));
-    if (this.canvas!.width !== w || this.canvas!.height !== h) {
-      this.canvas!.width = w;
-      this.canvas!.height = h;
-    }
-    gl.viewport(0, 0, w, h);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    // a photo never changes: upload it once (a 12 MP picture took tens of ms per redraw on phones, so dragging a
-    // mask or a layer stuttered). Videos and canvases change every frame: always uploaded.
-    const still = isStill(image);
-    // on screen a big photo is shown far smaller than it is: use the screen-size copy made in the background
-    // (`prepare`) when it's big enough — the first filter tap uploaded a 28 MP photo in ~0.4 s on a Galaxy S22
-    if (still) {
-      const sm = this.small.get(image as object);
-      if (sm && sm !== 'pending' && sm.width >= w && sm.height >= h) image = sm;
-    }
-    if (!still || image !== this.uploaded) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image as TexImageSource);
-      this.uploaded = still ? image : null;
-    }
-
+  /** Every uniform of the colour pass for this clip (also recorded for Android's native export by `nativeSpec`). */
+  private setUniforms(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation | null>, c: MediaClip, srcW: number, srcH: number, w: number, h: number, t: number) {
     const a = c.adjust;
     const k = (v: number) => v / 100;
     gl.uniform2f(u.px, 1 / srcW, 1 / srcH);
@@ -1103,6 +1071,73 @@ class ColorPass {
     gl.uniform1f(u.fxT, fx ? t * (c.effect!.speed || 1) : 0);
     const P = fx?.p ?? [0, 0, 0, 0];
     gl.uniform4f(u.fxP, P[0], P[1], P[2], P[3]);
+  }
+
+  /**
+   * The colour pass as Android's native export runs it (NativeShader.java): the same shader (pictures there are
+   * upside down: `tex` is read through leoTex), its uniforms as [kind, name, …values], and the LUT / tone tables.
+   * `fxT` is set per frame natively; `size` is the processed size there.
+   */
+  nativeSpec(c: MediaClip, srcW: number, srcH: number) {
+    const calls: (string | number)[][] = [];
+    let unit = 0;
+    let lut: { size: number; data: number[] } | undefined;
+    let tone: number[] | undefined;
+    const rec = (kind: string) => (name: string, ...v: unknown[]) => calls.push([kind, name, ...(v.flatMap((x) => (typeof x === 'number' ? [x] : Array.from(x as ArrayLike<number>))))]);
+    const fake = {
+      uniform1f: rec('1f'), uniform2f: rec('2f'), uniform3f: rec('3f'), uniform4f: rec('4f'), uniform1i: rec('1i'), uniform3fv: rec('3fv'),
+      TEXTURE1: 1, TEXTURE2: 2, TEXTURE_2D: 0, TEXTURE_3D: 0, RGBA: 0, RGBA16F: 0, FLOAT: 0, UNSIGNED_BYTE: 0,
+      activeTexture: (n: number) => (unit = n),
+      texImage2D: (...x: unknown[]) => unit === 2 && (tone = [...(x[8] as Uint8Array)]),
+      texImage3D: (...x: unknown[]) => (lut = { size: x[3] as number, data: [...(x[9] as Float32Array)].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)) }),
+    } as unknown as WebGL2RenderingContext;
+    const names = new Proxy({}, { get: (_, n) => n }) as Record<string, WebGLUniformLocation | null>;
+    const [l0, t0] = [this.lutLoaded, this.toneLoaded];
+    this.lutLoaded = this.toneLoaded = '';
+    try {
+      this.setUniforms(fake, names, c, srcW, srcH, 1, 1, 0);
+    } finally {
+      [this.lutLoaded, this.toneLoaded] = [l0, t0];
+    }
+    const fs = FS.replace('uniform sampler2D tex;', 'uniform sampler2D tex;\nvec4 leoTex(sampler2D s, vec2 p) { return texture(s, vec2(p.x, 1.0 - p.y)); }').replaceAll('texture(tex,', 'leoTex(tex,');
+    return { vs: VS, fs, calls: calls.filter((x) => x[1] !== 'fxT' && x[1] !== 'size'), lut, tone, fxSpeed: c.effect?.speed || 1 };
+  }
+
+  run(c: MediaClip, image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, t = 0): HTMLCanvasElement | null {
+    try {
+      if (!this.init()) return null;
+    } catch (e) {
+      console.warn('Leo: WebGL color pass disabled', e);
+      this.failed = true;
+      return null;
+    }
+    const gl = this.gl!;
+    const u = this.u;
+    // process at the size it will be shown (never more than the source)
+    const w = Math.max(1, Math.round(Math.min(srcW, outW, 4096)));
+    const h = Math.max(1, Math.round(Math.min(srcH, outH, 4096)));
+    if (this.canvas!.width !== w || this.canvas!.height !== h) {
+      this.canvas!.width = w;
+      this.canvas!.height = h;
+    }
+    gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    // a photo never changes: upload it once (a 12 MP picture took tens of ms per redraw on phones, so dragging a
+    // mask or a layer stuttered). Videos and canvases change every frame: always uploaded.
+    const still = isStill(image);
+    // on screen a big photo is shown far smaller than it is: use the screen-size copy made in the background
+    // (`prepare`) when it's big enough — the first filter tap uploaded a 28 MP photo in ~0.4 s on a Galaxy S22
+    if (still) {
+      const sm = this.small.get(image as object);
+      if (sm && sm !== 'pending' && sm.width >= w && sm.height >= h) image = sm;
+    }
+    if (!still || image !== this.uploaded) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image as TexImageSource);
+      this.uploaded = still ? image : null;
+    }
+
+    this.setUniforms(gl, u, c, srcW, srcH, w, h, t);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
