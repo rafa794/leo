@@ -15,6 +15,7 @@ import {
   quickRemoveSilences,
   type SilenceLevel,
   SPEED_CURVES,
+  curvePath,
   cancelReframe,
   findClipSilences,
   markBeats,
@@ -309,12 +310,18 @@ export function VoiceEnhancePanel({ clip }: { clip: MediaClip }) {
 }
 
 /* ---------- Curva de velocidad ---------- */
-export function CurveIcon({ pts }: { pts: [number, number][] }) {
-  const d = pts.map(([u, v], i) => `${i ? 'L' : 'M'}${(u * 44 + 2).toFixed(1)},${(26 - (Math.log(v) / Math.log(3)) * 11 - 2).toFixed(1)}`).join(' ');
+/** A speed curve as a smooth line (how it really eases between points) over dashed guides: 1× in the middle. */
+export function CurveIcon({ pts, w = 56, h = 40 }: { pts: [number, number][]; w?: number; h?: number }) {
+  const pad = 5;
+  const x = (u: number) => pad + u * (w - 2 * pad);
+  // log scale, 1/3×…3× over the height (faster = up)
+  const y = (v: number) => h / 2 - Math.max(-1, Math.min(1, Math.log(v) / Math.log(3))) * (h / 2 - pad);
   return (
-    <svg width="48" height="30" viewBox="0 0 48 30">
-      <line x1="2" x2="46" y1="13" y2="13" stroke="currentColor" strokeOpacity=".25" strokeDasharray="2 3" />
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <svg className="curve-ico" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      {[pad, h / 2, h - pad].map((yy, i) => (
+        <line key={i} x1={pad} x2={w - pad} y1={yy} y2={yy} stroke="currentColor" strokeOpacity={i === 1 ? 0.35 : 0.15} strokeDasharray="2 3" />
+      ))}
+      <path d={curvePath(pts, x, y)} fill="none" stroke="var(--key)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

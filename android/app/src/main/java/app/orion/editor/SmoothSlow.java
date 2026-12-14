@@ -22,11 +22,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * real frames (RIFE on the GPU) and MediaCodec encodes them (H.264); the sound of a…b is copied as it is.
  */
 final class SmoothSlow {
-    static native long smOpen(long net, int W, int H, int boxW, int boxH);
-    static native void smPush(long s, ByteBuffer y, ByteBuffer u, ByteBuffer v, int yRow, int uvRow, int uvPix, int cw, int ch, int cx, int cy, int rot, boolean bt709, boolean next);
-    static native int smPrep(long s);
-    static native int smInterp(long s, float t);
-    static native void smWrite(long s, int which, ByteBuffer y, ByteBuffer u, ByteBuffer v, int yRow, int uvRow, int uvPix);
+    static native long smLoad(String param, String bin, int engine);
+    static native long smOpen(int W, int H, int boxW, int boxH, int ring);
+    static native void smAddNet(long s, long net);
+    static native void smPush(long s, int slot, ByteBuffer y, ByteBuffer u, ByteBuffer v, int yRow, int uvRow, int uvPix, int cw, int ch, int cx, int cy, int rot, int step, boolean bt709);
+    static native int smSubmit(long s, int a, int b, float[] ts);
+    static native void smWriteReal(long s, int slot, ByteBuffer y, ByteBuffer u, ByteBuffer v, int yRow, int uvRow, int uvPix);
+    static native int smWriteInv(long s, int job, int k, ByteBuffer y, ByteBuffer u, ByteBuffer v, int yRow, int uvRow, int uvPix);
+    static native void smDone(long s, int job);
     static native void smFree(long s);
 
     /** No frames are invented across gaps longer than this (seconds), as MAX_GAP in smoothSlow.ts. */
@@ -35,7 +38,7 @@ final class SmoothSlow {
     interface Progress { void on(double p); }
 
     /** Size of the picture as shown (rotation applied), the rotation, and the video track. */
-    static final class Probe { int W, H, rot, track; MediaFormat fmt; }
+    static final class Probe { int W, H, rot, track, step = 1; MediaFormat fmt; }
 
     static Probe probe(Context ctx, String uri) throws Exception {
         MediaExtractor ex = new MediaExtractor();
@@ -61,8 +64,11 @@ final class SmoothSlow {
             p.rot = ((p.rot % 360) + 360) % 360;
             int w = p.fmt.getInteger(MediaFormat.KEY_WIDTH), h = p.fmt.getInteger(MediaFormat.KEY_HEIGHT);
             boolean turn = p.rot == 90 || p.rot == 270;
-            p.W = (turn ? h : w) & ~1; // the encoder needs even sizes
-            p.H = (turn ? w : h) & ~1;
+            // 4K and bigger: worked on (and saved) at half size, 2×2 pixels averaged. The model sees a small box anyway, and
+            // full-size 4K made every other step (colour, detail pass, encoder) four times slower (S22: 30 s for 1.5 s).
+            p.step = Math.min(w, h) > 1440 ? 2 : 1;
+            p.W = ((turn ? h : w) / p.step) & ~1; // the encoder needs even sizes
+            p.H = ((turn ? w : h) / p.step) & ~1;
             return p;
         } finally {
             ex.release();
@@ -70,15 +76,39 @@ final class SmoothSlow {
     }
 
     /** Stats of the last job, for the log / the measuring. */
-    static final class Stats { int real, invented; double modelMs, totalMs; }
+    static final class Stats { int real, invented; double modelMs, totalMs, pushMs, prepMs, putMs; }
 
-    static Stats run(Context ctx, String uri, Probe pr, long net, int boxW, int boxH, double a, double b, int factor, File out,
-                     Progress progress, AtomicBoolean cancel) throws Exception {
+    /** Frames kept in memory (real frames of the pairs still being invented, ~6 MB each at 1080p). */
+    private static final int RING = 6;
+
+    /** A pair of real frames waiting to be written: ring index of its first frame, its time, the job (−1 cut, −2 none). */
+    private static final class Pend { int n, job; double t, gap; }
+
+    /**
+     * `cpuNet` (smLoad engine 2) starts at once; `gpuNet` (may be null) loads on its own thread and joins when ready
+     * (opening the GPU takes 4–5 s on the S22, longer than the whole job used to wait for nothing).
+     */
+    static Stats run(Context ctx, String uri, Probe pr, long cpuNet, java.util.concurrent.Callable<Long> gpuNet, int boxW, int boxH,
+                     double a, double b, int factor, File out, Progress progress, AtomicBoolean cancel) throws Exception {
         long t0 = System.nanoTime();
         Stats st = new Stats();
         final long aUs = Math.round(a * 1e6), bUs = Math.round(b * 1e6);
         final int W = pr.W, H = pr.H;
-        long sm = smOpen(net, W, H, boxW, boxH);
+        final long sm = smOpen(W, H, boxW, boxH, RING);
+        final Object lock = new Object();
+        final boolean[] closed = { false };
+        if (cpuNet != 0) smAddNet(sm, cpuNet);
+        if (gpuNet != null) {
+            Thread gt = new Thread(() -> {
+                try {
+                    long g = gpuNet.call();
+                    synchronized (lock) { if (g != 0 && !closed[0]) smAddNet(sm, g); }
+                } catch (Throwable t) {
+                    android.util.Log.w("LeoSmooth", "gpu not used: " + t);
+                }
+            }, "LeoSmoothGpu");
+            gt.start();
+        }
         MediaExtractor vex = new MediaExtractor(), aex = null;
         MediaCodec dec = null, enc = null;
         MediaMuxer mux = null;
@@ -118,11 +148,13 @@ final class SmoothSlow {
                 if (aex.getTrackFormat(i).getString(MediaFormat.KEY_MIME, "").startsWith("audio/")) { atrack = i; break; }
             mux = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
-            Enc e = new Enc(enc, mux, sm, W, H, aex, atrack, aUs, bUs, cancel);
+            Enc e = new Enc(enc, mux, sm, W, H, aex, atrack, aUs, bUs, cancel, st);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inDone = false, outDone = false, havePrev = false, started = false;
             double prevT = 0, span = b - a, lastP = -1;
             Boolean bt709 = null;
+            int idx = -1;
+            java.util.ArrayDeque<Pend> pend = new java.util.ArrayDeque<>();
             while (!outDone) {
                 if (cancel.get()) throw new InterruptedException("cancelled");
                 if (!inDone) {
@@ -160,34 +192,32 @@ final class SmoothSlow {
                     if (!havePrev || (before && !started) || t > prevT) {
                         Image.Plane[] p = im.getPlanes();
                         Rect cr = im.getCropRect();
-                        int cw = cr.width(), ch = cr.height();
                         boolean next = havePrev && !(before && !started);
-                        smPush(sm, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride(),
-                                cw, ch, cr.left, cr.top, pr.rot, bt709, next);
+                        if (next) idx++;
+                        else if (idx < 0) idx = 0;
+                        // the ring slot is free once the pair that used it is written
+                        while (!pend.isEmpty() && idx - pend.peek().n >= RING) emit(e, pend.poll(), factor, st);
+                        long q0 = System.nanoTime();
+                        smPush(sm, idx % RING, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride(),
+                                cr.width(), cr.height(), cr.left, cr.top, pr.rot, pr.step, bt709);
+                        st.pushMs += (System.nanoTime() - q0) / 1e6;
                         if (next) {
-                            // the pair prev → this frame
-                            double gap = t - prevT;
-                            if (factor > 1 && gap <= MAX_GAP) {
-                                boolean cut = smPrep(sm) == 1;
-                                e.put(0, prevT);
-                                for (int i = 1; i < factor; i++) {
-                                    float ph = (float) i / factor;
-                                    double tt = prevT + i * gap / factor;
-                                    if (cut) e.put(ph < 0.5 ? 0 : 1, tt);
-                                    else {
-                                        long m0 = System.nanoTime();
-                                        int r = smInterp(sm, ph);
-                                        if (r != 0) throw new Exception("gpu run " + r);
-                                        st.modelMs += (System.nanoTime() - m0) / 1e6;
-                                        st.invented++;
-                                        e.put(2, tt);
-                                    }
-                                    if (cancel.get()) throw new InterruptedException("cancelled");
-                                }
-                            } else e.put(0, prevT);
-                            st.real++;
+                            // the pair prev → this frame goes to the model workers now; it's written later, in order
+                            Pend pd = new Pend();
+                            pd.n = idx - 1;
+                            pd.t = prevT;
+                            pd.gap = t - prevT;
+                            pd.job = -2;
+                            if (factor > 1 && pd.gap <= MAX_GAP) {
+                                float[] ts = new float[factor - 1];
+                                for (int i = 1; i < factor; i++) ts[i - 1] = (float) i / factor;
+                                long q1 = System.nanoTime();
+                                pd.job = smSubmit(sm, (idx - 1) % RING, idx % RING, ts);
+                                st.prepMs += (System.nanoTime() - q1) / 1e6;
+                            }
+                            pend.add(pd);
                             double pg = Math.min(1, t / span);
-                            if (pg - lastP > 0.005) { progress.on(pg); lastP = pg; }
+                            if (pg - lastP > 0.005) { progress.on(pg * 0.9); lastP = pg; }
                         }
                         if (!before) started = true;
                         havePrev = true;
@@ -197,7 +227,8 @@ final class SmoothSlow {
                 dec.releaseOutputBuffer(oi, false);
                 if (eos) outDone = true;
             }
-            if (havePrev) { e.put(1, prevT); st.real++; } // the last real frame (it's in the "current" slot)
+            while (!pend.isEmpty()) emit(e, pend.poll(), factor, st);
+            if (havePrev) { e.putReal(idx % RING, prevT); st.real++; } // the last real frame
             e.finish();
             mux.stop();
             st.totalMs = (System.nanoTime() - t0) / 1e6;
@@ -208,8 +239,22 @@ final class SmoothSlow {
             if (mux != null) try { mux.release(); } catch (Throwable ignored) {}
             vex.release();
             if (aex != null) aex.release();
-            smFree(sm);
+            synchronized (lock) { closed[0] = true; smFree(sm); }
         }
+    }
+
+    /** A pair, in order: its first real frame, then the invented ones (a cut: the nearer real frame instead). */
+    private static void emit(Enc e, Pend p, int factor, Stats st) throws Exception {
+        final int A = p.n % RING, B = (p.n + 1) % RING;
+        e.putReal(A, p.t);
+        st.real++;
+        if (p.job == -2) return;
+        for (int i = 1; i < factor; i++) {
+            double tt = p.t + i * p.gap / factor;
+            if (p.job < 0) e.putReal((float) i / factor < 0.5 ? A : B, tt);
+            else { e.putInv(p.job, i - 1, tt); st.invented++; }
+        }
+        if (p.job >= 0) smDone(e.sm, p.job);
     }
 
     /** The encoder + muxer: frames go in as `which` slot of smooth.cpp at a time (seconds from a). */
@@ -220,18 +265,30 @@ final class SmoothSlow {
         final int W, H, atrack;
         final MediaExtractor aex;
         final AtomicBoolean cancel;
+        final Stats st;
         final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         int vt = -1;
         long last = -1;
 
-        Enc(MediaCodec enc, MediaMuxer mux, long sm, int W, int H, MediaExtractor aex, int atrack, long aUs, long bUs, AtomicBoolean cancel) {
+        Enc(MediaCodec enc, MediaMuxer mux, long sm, int W, int H, MediaExtractor aex, int atrack, long aUs, long bUs, AtomicBoolean cancel, Stats st) {
+            this.st = st;
             this.enc = enc; this.mux = mux; this.sm = sm; this.W = W; this.H = H; this.aex = aex; this.atrack = atrack;
             this.aUs = aUs; this.bUs = bUs; this.cancel = cancel;
         }
 
-        void put(int which, double t) throws Exception {
+        void putReal(int slot, double t) throws Exception { put(slot, -1, 0, t); }
+
+        void putInv(int job, int k, double t) throws Exception { put(0, job, k, t); }
+
+        /** a real frame (ring `slot`) or moment `k` of model job `job` */
+        private void put(int slot, int job, int k, double t) throws Exception {
             long pts = Math.round(t * 1e6);
             if (pts <= last) return; // never two frames at the same moment
+            long q0 = System.nanoTime();
+            try { put1(slot, job, k, pts); } finally { st.putMs += (System.nanoTime() - q0) / 1e6; }
+        }
+
+        private void put1(int slot, int job, int k, long pts) throws Exception {
             int ii;
             while ((ii = enc.dequeueInputBuffer(5000)) < 0) {
                 drain(false);
@@ -240,7 +297,11 @@ final class SmoothSlow {
             Image im = enc.getInputImage(ii);
             if (im == null) throw new Exception("encoder has no picture input");
             Image.Plane[] p = im.getPlanes();
-            smWrite(sm, which, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride());
+            if (job < 0) smWriteReal(sm, slot, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride());
+            else {
+                int r = smWriteInv(sm, job, k, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride());
+                if (r != 0) throw new Exception("model run " + r);
+            }
             enc.queueInputBuffer(ii, 0, W * H * 3 / 2, pts, 0);
             last = pts;
             drain(false);

@@ -86,6 +86,47 @@ public class NativeAiPlugin extends Plugin {
         return f;
     }
 
+    /**
+     * RIFE (rife_l, 640×384) for another box: the network works at any size except its one fixed blob, the sampling
+     * grid of GridSample (MemoryData 640×384×2: x and y from −1 to 1). Written once next to the original as
+     * rife_box_<w>x<h>.ncnn.param / .bin with that grid rebuilt for w×h.
+     */
+    private static String fmt(double v) { return String.format(java.util.Locale.ROOT, "%.1f", v); }
+
+    private static File[] boxModel(File param, File bin, int w, int h) throws Exception {
+        File p2 = new File(param.getParentFile(), "rife_box2_" + w + "x" + h + ".ncnn.param");
+        File b2 = new File(param.getParentFile(), "rife_box2_" + w + "x" + h + ".ncnn.bin");
+        if (p2.exists() && b2.exists() && b2.length() > 0) return new File[] { p2, b2 };
+        String ptxt = new String(java.nio.file.Files.readAllBytes(param.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        String key = " 0=640 1=384 2=2";
+        if (ptxt.indexOf(key) < 0 || ptxt.indexOf(key) != ptxt.lastIndexOf(key)) throw new Exception("rife grid not found");
+        // the flow is turned into grid units by dividing by (w − 1) / 2 and (h − 1) / 2: 16 more constants of the size
+        if (ptxt.split(" 2=319.5\n", -1).length != 9 || ptxt.split(" 2=191.5\n", -1).length != 9) throw new Exception("rife size constants not found");
+        byte[] all = java.nio.file.Files.readAllBytes(bin.toPath());
+        java.nio.FloatBuffer fb = ByteBuffer.wrap(all).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+        int n = fb.limit(), at = -1;
+        float s1 = -1f + 2f / 639f;
+        for (int i = 0; i + 640 * 384 * 2 <= n; i++)
+            if (fb.get(i) == -1f && Math.abs(fb.get(i + 1) - s1) < 1e-6f && fb.get(i + 639) == 1f && fb.get(i + 640) == -1f
+                    && fb.get(i + 640 * 384) == -1f && fb.get(i + 640 * 384 * 2 - 1) == 1f) { at = i; break; }
+        if (at < 0) throw new Exception("rife grid data not found");
+        ByteBuffer grid = ByteBuffer.allocate(w * h * 2 * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) grid.putFloat(-1f + 2f * x / (w - 1));
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) grid.putFloat(-1f + 2f * y / (h - 1));
+        File pt = new File(p2.getPath() + ".part"), bt = new File(b2.getPath() + ".part");
+        try (FileOutputStream o = new FileOutputStream(bt)) {
+            o.write(all, 0, at * 4);
+            o.write(grid.array());
+            int end = (at + 640 * 384 * 2) * 4;
+            o.write(all, end, all.length - end);
+        }
+        java.nio.file.Files.write(pt.toPath(), ptxt.replace(key, " 0=" + w + " 1=" + h + " 2=2")
+                .replace(" 2=319.5\n", " 2=@W\n").replace(" 2=191.5\n", " 2=@H\n")
+                .replace("@W", fmt((w - 1) / 2.0)).replace("@H", fmt((h - 1) / 2.0)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (!pt.renameTo(p2) || !bt.renameTo(b2)) throw new Exception("rename failed");
+        return new File[] { p2, b2 };
+    }
+
     /** {gpu: {model, url, input: [names], output: name}, fp16} → session on the GPU, or null (caller uses ORT) */
     private android.content.SharedPreferences gpuPrefs() {
         return getContext().getSharedPreferences("leo_gpu_v2", 0);
@@ -526,33 +567,63 @@ public class NativeAiPlugin extends Plugin {
      * frames, made on the GPU. Rejects "nogpu" (no Vulkan / the RIFE model marked broken) and on any error: the web
      * side then runs the old path. Progress: "smoothProgress" {progress}.
      */
+    /**
+     * Smooth-motion models stay loaded between jobs ("cpu:<box>" / "gpu:<box>" → smLoad handle): the GPU one takes
+     * 4–5 s to open on the S22. A GPU model still loading is shared: the next job waits for that same load.
+     */
+    private static final Map<String, java.util.concurrent.Future<Long>> smoothNets = new HashMap<>();
+    private static final java.util.concurrent.ExecutorService smoothLoader = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private synchronized java.util.concurrent.Future<Long> smoothNet(String key, File param, File bin, int engine) {
+        java.util.concurrent.Future<Long> f = smoothNets.get(key);
+        if (f == null) {
+            final boolean gpu = engine < 2;
+            f = smoothLoader.submit(() -> SmoothSlow.smLoad(param.getPath(), bin.getPath(), engine));
+            smoothNets.put(key, f);
+        }
+        return f;
+    }
+
+    /**
+     * {uri, a, b, factor, box} → {path, ms, modelMs, real, invented}: a new MP4 of seconds a…b with `factor`× the
+     * frames. RIFE runs at once on the CPU and, when the phone has a usable GPU, on the GPU too as soon as it has
+     * loaded (the two share the pairs). Rejects on any error: the web side then runs the old path. Progress:
+     * "smoothProgress" {progress}.
+     */
     @PluginMethod
     public void smooth(PluginCall call) {
         smoothCancel.set(false);
         smoothEx.execute(() -> {
-            String model = null;
-            long h = 0;
             File out = null;
+            boolean busy = false;
             try {
                 String uri = call.getString("uri");
                 SmoothSlow.Probe pr = SmoothSlow.probe(getContext(), uri);
                 boolean portrait = pr.H > pr.W;
-                model = portrait ? "rife_p" : "rife_l";
-                if (!gpuLib || gpuBroken(model) || gpuName() == null) { call.reject("nogpu"); return; }
+                // the model's box: long side `box` (640 = the original file), short side 3/5 of it, both multiples of 64
+                int box = Math.max(256, Math.min(640, call.getInt("box", 640) / 64 * 64));
+                int bs = Math.max(128, (int) Math.round(box * 0.6 / 64) * 64);
+                int bw = portrait ? bs : box, bh = portrait ? box : bs;
                 String url = call.getString("url", "");
-                File param = gpuFile(model + ".ncnn.param", url), bin = gpuFile(model + ".ncnn.bin", url);
-                gpuBusy(model);
+                File param = gpuFile("rife_l.ncnn.param", url), bin = gpuFile("rife_l.ncnn.bin", url);
+                if (bw != 640 || bh != 384) { File[] pb = boxModel(param, bin, bw, bh); param = pb[0]; bin = pb[1]; }
                 long l0 = System.nanoTime();
-                h = gpuLoad(param.getPath(), bin.getPath(), false); // fp32: the exact picture, same speed (S22)
+                long cpu = smoothNet("cpu:" + bw + "x" + bh, param, bin, 2).get();
                 double loadMs = (System.nanoTime() - l0) / 1e6;
-                if (h == 0) { gpuBusy(null); call.reject("nogpu"); return; }
+                if (cpu == 0) throw new Exception("model not loaded");
+                boolean useGpu = gpuLib && !gpuBroken("rife_l") && gpuName() != null;
+                // crash guard: a GPU driver crash while loading / running marks rife_l (twice = CPU only from then on)
+                if (useGpu) { gpuBusy("rife_l"); busy = true; }
+                java.util.concurrent.Future<Long> gf = useGpu ? smoothNet("gpu:" + bw + "x" + bh, param, bin, 1) : null;
                 out = new File(getContext().getCacheDir(), "leo-smooth-" + System.currentTimeMillis() + ".mp4");
-                SmoothSlow.Stats st = SmoothSlow.run(getContext(), uri, pr, h, portrait ? 384 : 640, portrait ? 640 : 384,
+                SmoothSlow.Stats st = SmoothSlow.run(getContext(), uri, pr, cpu, gf == null ? null : gf::get, bw, bh,
                         call.getDouble("a"), call.getDouble("b"), call.getInt("factor", 2), out,
                         (p) -> { JSObject o = new JSObject(); o.put("progress", p); notifyListeners("smoothProgress", o); }, smoothCancel);
-                gpuOk(model);
-                android.util.Log.i("LeoSmooth", String.format(java.util.Locale.ROOT, "%dx%d rot %d, %d real + %d invented frames in %.0f ms (open %.0f ms, model %.0f ms, %.0f ms per invented frame, model %.0f ms)",
-                        pr.W, pr.H, pr.rot, st.real, st.invented, st.totalMs, loadMs, st.modelMs, st.invented > 0 ? st.totalMs / st.invented : 0, st.invented > 0 ? st.modelMs / st.invented : 0));
+                if (busy) { gpuOk("rife_l"); busy = false; }
+                android.util.Log.i("LeoSmooth", String.format(java.util.Locale.ROOT, "box %dx%d step %d gpu %b; push %.0f submit %.0f put %.0f ms",
+                        bw, bh, pr.step, gf != null, st.pushMs, st.prepMs, st.putMs));
+                android.util.Log.i("LeoSmooth", String.format(java.util.Locale.ROOT, "%dx%d rot %d, %d real + %d invented frames in %.0f ms (open %.0f ms)",
+                        pr.W, pr.H, pr.rot, st.real, st.invented, st.totalMs, loadMs));
                 JSObject r = new JSObject();
                 r.put("path", out.getAbsolutePath());
                 r.put("ms", st.totalMs);
@@ -562,12 +633,36 @@ public class NativeAiPlugin extends Plugin {
                 r.put("invented", st.invented);
                 call.resolve(r);
             } catch (Throwable e) {
-                if (model != null) gpuBusy(null);
+                if (busy) gpuBusy(null);
                 if (out != null) out.delete();
                 android.util.Log.w("LeoSmooth", "smooth failed: " + e);
                 call.reject(smoothCancel.get() ? "cancelled" : String.valueOf(e));
-            } finally {
-                if (h != 0) gpuFree(h);
+            }
+        });
+    }
+
+    /**
+     * {portrait, url}: loads the smooth-motion models (both boxes, CPU + GPU) in the background, so the GPU's slow first
+     * open (4–5 s on the S22) happens while the user is still in the Velocidad sheet. Resolves at once.
+     */
+    @PluginMethod
+    public void warmSmooth(PluginCall call) {
+        boolean portrait = Boolean.TRUE.equals(call.getBoolean("portrait", false));
+        String url = call.getString("url", "");
+        call.resolve();
+        smoothLoader.execute(() -> {
+            try {
+                File param = gpuFile("rife_l.ncnn.param", url), bin = gpuFile("rife_l.ncnn.bin", url);
+                boolean useGpu = gpuLib && !gpuBroken("rife_l") && gpuName() != null;
+                for (int box : new int[] { 320, 448 }) {
+                    int bs = Math.max(128, (int) Math.round(box * 0.6 / 64) * 64);
+                    int bw = portrait ? bs : box, bh = portrait ? box : bs;
+                    File[] pb = boxModel(param, bin, bw, bh);
+                    smoothNet("cpu:" + bw + "x" + bh, pb[0], pb[1], 2);
+                    if (useGpu) smoothNet("gpu:" + bw + "x" + bh, pb[0], pb[1], 1);
+                }
+            } catch (Throwable e) {
+                android.util.Log.w("LeoSmooth", "warm failed: " + e);
             }
         });
     }

@@ -289,17 +289,55 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .spd-tiles button:first-child .spd-tile, .spd-tiles button:nth-child(2) .spd-tile { color: var(--text); }
 .spd-tiles button.active { color: var(--text); font-weight: 600; }
 .spd-tiles button.active .spd-tile { border-color: var(--text); }
-.spd-tile.fx { position: relative; overflow: hidden; color: #fff; background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--fx) 70%, transparent), transparent 70%), #17171c; }
-.spd-tile.fx.blur svg { filter: drop-shadow(-4px 0 1px rgba(255, 255, 255, .35)) drop-shadow(-8px 0 2px rgba(255, 255, 255, .15)); }
-.spd-tile.fx.zoom svg { transform: scale(1.15); }
-.spd-tile.fx.fade { background: linear-gradient(90deg, #17171c, #000 50%, #17171c); }
+.spd-tile .curve-ico { color: var(--muted); }
+/* speed effects: a little night-pitch scene (a picture, so fixed colours) + the curve under it */
+.spd-tile.fx { overflow: hidden; padding: 0; background: #0d0f16; }
+.spd-scene { display: flex; flex-direction: column; width: 100%; height: 100%; }
+.spd-scene > svg:first-child { display: block; width: 100%; height: 50px; }
+.spd-scene .curve-ico { display: block; color: #fff; background: #0d0f16; }
+.spd-scene-sky { fill: #1b2340; }
+.spd-scene-lamp { fill: #ffe9a8; filter: drop-shadow(0 0 3px #ffe9a8); }
+.spd-scene-pitch { fill: #2f7d5b; }
+.spd-scene-lines { fill: none; stroke: rgba(255, 255, 255, .55); stroke-width: 1; }
+.spd-scene-b { fill: #fff; stroke: #222; stroke-width: .6; }
+.spd-scene-trail { stroke: rgba(255, 255, 255, .7); stroke-width: 1.4; stroke-linecap: round; }
+.spd-scene-flash { fill: #fff; opacity: 0; }
+.spd-scene-world { transform-origin: 35px 34px; }
+/* the ball crosses fast, slows down in the middle (where the look happens), speeds up again */
+.spd-scene-ball { animation: spd-ball 2.4s infinite; }
+@keyframes spd-ball {
+  0% { transform: translate(6px, 38px); }
+  38% { transform: translate(30px, 35px); }
+  62% { transform: translate(38px, 35px); }
+  100% { transform: translate(66px, 38px); }
+}
+.spd-scene.flash .spd-scene-flash { animation: spd-flash 2.4s infinite; }
+@keyframes spd-flash { 0%, 36% { opacity: 0; } 40% { opacity: .95; } 52%, 100% { opacity: 0; } }
+.spd-scene.blur .spd-scene-trail { animation: spd-trail 2.4s infinite; }
+@keyframes spd-trail { 0%, 30% { opacity: 1; } 40%, 62% { opacity: 0; } 75%, 100% { opacity: 1; } }
+.spd-scene.zoom .spd-scene-world { animation: spd-zoom 2.4s infinite; }
+@keyframes spd-zoom { 0%, 36% { transform: scale(1); } 42% { transform: scale(1.35); } 62% { transform: scale(1.25); } 75%, 100% { transform: scale(1); } }
+.spd-scene.shake .spd-scene-world { animation: spd-shake 2.4s infinite; }
+@keyframes spd-shake {
+  0%, 38%, 56%, 100% { transform: translate(0, 0); }
+  40% { transform: translate(-2.5px, 1.5px) rotate(-2deg); }
+  43% { transform: translate(2.5px, -1.5px) rotate(2deg); }
+  46% { transform: translate(-2px, -1px) rotate(-1deg); }
+  50% { transform: translate(1.5px, 1px) rotate(1deg); }
+}
+.spd-scene.fade .spd-scene-world { animation: spd-fade 2.4s infinite; }
+@keyframes spd-fade { 0%, 34% { opacity: 1; } 46% { opacity: .1; } 60%, 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .spd-scene * { animation: none !important; }
+  .spd-scene-ball { transform: translate(34px, 35px); }
+}
 .spd-editor-head { display: flex; align-items: center; gap: 6px; }
 .spd-graph { width: 100%; height: auto; max-height: 190px; border-radius: 14px; background: var(--panel-2); touch-action: none; user-select: none; }
 .spd-graph line { stroke: var(--muted); stroke-opacity: .25; stroke-dasharray: 3 4; }
 .spd-graph line.mid { stroke-opacity: .5; }
 .spd-graph text { fill: var(--muted); font-size: 10px; pointer-events: none; }
 .spd-graph line { pointer-events: none; }
-.spd-graph path { fill: none; stroke: var(--hi); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.spd-graph path { fill: none; stroke: var(--key); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .spd-graph circle { fill: var(--panel); stroke: var(--hi); stroke-width: 2.5; cursor: grab; }
 .spd-graph circle.on { fill: var(--hi); }
 .spd-hint.center { margin-top: -4px; }

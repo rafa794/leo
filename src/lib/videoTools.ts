@@ -206,7 +206,7 @@ export const SPEED_CURVES: { id: string; label: string; pts: [number, number][] 
   { id: 'flashOut', label: 'Salida rápida', pts: [[0, 1], [0.5, 1], [1, 3]] },
   { id: 'slowEnd', label: 'Frenada', pts: [[0, 1.5], [0.6, 1], [1, 0.3]] },
 ];
-const curveAt = (pts: [number, number][], u: number) => {
+export const curveAt = (pts: [number, number][], u: number) => {
   for (let i = 1; i < pts.length; i++)
     if (u <= pts[i][0]) {
       const [a, va] = pts[i - 1];
@@ -216,6 +216,15 @@ const curveAt = (pts: [number, number][], u: number) => {
     }
   return pts[pts.length - 1][1];
 };
+/** SVG path of a speed curve as it really plays (the eased line between points, sampled), for icons and the editor */
+export function curvePath(pts: [number, number][], x: (u: number) => number, y: (v: number) => number, n = 64) {
+  let d = '';
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    d += `${i ? 'L' : 'M'}${x(u).toFixed(1)},${y(curveAt(pts, u)).toFixed(1)}`;
+  }
+  return d;
+}
 
 /**
  * Applies a speed curve: the clip becomes a compound of 18 short pieces, each at its own speed (so preview, export,
@@ -225,10 +234,10 @@ const curveAt = (pts: [number, number][], u: number) => {
  * «Efectos de velocidad»: a speed change with a look right where it happens (`hit`, 0…1 of the footage): a white
  * flash, motion blur while it runs fast, a dip to black, a zoom punch or a shake. Plain pieces, no AI.
  */
-export const SPEED_EFFECTS: { id: string; label: string; hit: number; look: 'flash' | 'blur' | 'fade' | 'zoom' | 'shake'; pts: [number, number][] }[] = [
+export const SPEED_EFFECTS: { id: string; label: string; hit: number; look: 'flash' | 'blur' | 'fade' | 'zoom' | 'shake'; pts: [number, number][]; old?: boolean }[] = [
   { id: 'fx-flash', label: 'Flash', hit: 0.45, look: 'flash', pts: [[0, 2], [0.38, 2], [0.47, 0.3], [0.62, 0.3], [0.72, 1.6], [1, 1.6]] },
   { id: 'fx-blur', label: 'Movimiento', hit: 0.5, look: 'blur', pts: [[0, 1], [0.25, 3], [0.45, 3], [0.55, 0.4], [0.75, 0.4], [1, 1]] },
-  { id: 'fx-fade', label: 'Desvanecer', hit: 0.5, look: 'fade', pts: [[0, 1.5], [0.4, 1.5], [0.5, 0.35], [0.65, 0.35], [0.75, 1.5], [1, 1.5]] },
+  { id: 'fx-fade', label: 'Desvanecer', hit: 0.5, look: 'fade', pts: [[0, 1.5], [0.4, 1.5], [0.5, 0.35], [0.65, 0.35], [0.75, 1.5], [1, 1.5]], old: true }, // off the list: going dark right on the slow moment hid it; kept for projects that use it
   { id: 'fx-zoom', label: 'Zoom retro', hit: 0.42, look: 'zoom', pts: [[0, 2.2], [0.35, 2.2], [0.45, 0.4], [0.7, 0.4], [0.8, 1.5], [1, 1.5]] },
   { id: 'fx-shake', label: 'Impacto', hit: 0.48, look: 'shake', pts: [[0, 2.5], [0.42, 2.5], [0.5, 0.3], [0.68, 0.3], [0.78, 1.2], [1, 1.2]] },
 ];

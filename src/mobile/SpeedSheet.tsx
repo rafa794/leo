@@ -7,7 +7,8 @@ import { CurveIcon } from '../components/VideoTools';
 import { useEditor, MIN_CLIP } from '../store/editor';
 import { sourceDuration } from '../lib/timeline';
 import { clamp } from '../lib/util';
-import { FLAT_CURVE, SPEED_CURVES, SPEED_EFFECTS, curvePoints, setSpeedCurve } from '../lib/videoTools';
+import { FLAT_CURVE, SPEED_CURVES, SPEED_EFFECTS, curvePath, curvePoints, setSpeedCurve } from '../lib/videoTools';
+import { warmSmoothNative } from '../lib/nativeAi';
 import { canSmooth, cancelSmooth, modeFactor, onSmoothJobs, removeSmooth, smoothableCompound, smoothJob, smoothSlowMotion } from '../lib/smoothSlow';
 
 /**
@@ -64,6 +65,11 @@ const L1 = Math.log(10);
 function NormalTab({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
   const media = useEditor((s) => s.media.find((m) => m.id === clip.mediaId));
+  // Android: the smooth-motion models load while the sheet is open (the GPU's first open takes seconds)
+  const portrait = !!media && (media.height ?? 0) > (media.width ?? 0);
+  useEffect(() => {
+    if (clip.type === 'video' && clip.speed < 1) warmSmoothNative(portrait);
+  }, [clip.type, clip.speed < 1, portrait]);
   const hasAudio = clip.type === 'audio' || !!media?.hasAudio || clip.type === 'compound';
   const setSpeed = (speed: number, commit = true) => {
     speed = clamp(Math.round(speed * 100) / 100, 0.1, 10);
@@ -271,7 +277,7 @@ function CurveEditor({ clip, onBack }: { clip: MediaClip; onBack: () => void }) 
       return n;
     });
   };
-  const line = pts.map(([u, v], i) => `${i ? 'L' : 'M'}${x(u).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const line = curvePath(pts, x, y, 120); // the eased line the clip really plays, not straight segments
   return (
     <>
       <div className="spd-editor-head">
@@ -357,7 +363,30 @@ function CurveEditor({ clip, onBack }: { clip: MediaClip; onBack: () => void }) 
 
 /* ---------- Efectos de velocidad ---------- */
 
-const LOOK_TINT: Record<string, string> = { 'fx-flash': '#fff7d6', 'fx-blur': '#9ad8ff', 'fx-fade': '#3b3b46', 'fx-zoom': '#ffb37a', 'fx-shake': '#ff7a9a' };
+/**
+ * A tiny animated scene per speed effect (a ball crossing a pitch at night, the look happening as it slows down), with
+ * the effect's speed curve under it. Pure SVG + CSS (mobile.css «.spd-scene»); still when the phone asks for less motion.
+ */
+function EffectScene({ look, pts }: { look: (typeof SPEED_EFFECTS)[number]['look']; pts: [number, number][] }) {
+  return (
+    <span className={`spd-scene ${look}`}>
+      <svg viewBox="0 0 70 50" aria-hidden="true">
+        <g className="spd-scene-world">
+          <rect width="70" height="50" className="spd-scene-sky" />
+          <circle cx="56" cy="10" r="3.2" className="spd-scene-lamp" />
+          <path d="M-5 50 L18 26 H52 L75 50 Z" className="spd-scene-pitch" />
+          <path d="M8 40 H62 M35 26 V50" className="spd-scene-lines" />
+          <g className="spd-scene-ball">
+            {look === 'blur' && <path d="M-14 -1 H-4 M-18 2 H-5 M-12 5 H-4" className="spd-scene-trail" />}
+            <circle r="3.6" className="spd-scene-b" />
+          </g>
+        </g>
+        {look === 'flash' && <rect width="70" height="50" className="spd-scene-flash" />}
+      </svg>
+      <CurveIcon pts={pts} w={70} h={18} />
+    </span>
+  );
+}
 
 function EffectsTab({ clip }: { clip: MediaClip }) {
   const cur = clip.speedCurve?.id ?? null;
@@ -371,16 +400,16 @@ function EffectsTab({ clip }: { clip: MediaClip }) {
           </span>
           Ninguno
         </button>
-        {SPEED_EFFECTS.map((f) => (
+        {SPEED_EFFECTS.filter((f) => !f.old || f.id === cur).map((f) => (
           <button key={f.id} className={cur === f.id ? 'active' : ''} data-speedfx={f.id} onClick={() => setSpeedCurve(clip.id, f.id)}>
-            <span className={`spd-tile fx ${f.look}`} style={{ ['--fx' as string]: LOOK_TINT[f.id] }}>
-              <CurveIcon pts={f.pts} />
+            <span className="spd-tile fx">
+              <EffectScene look={f.look} pts={f.pts} />
             </span>
             {f.label}
           </button>
         ))}
       </div>
-      <p className="spd-hint">Un cambio de velocidad con un efecto justo donde frena: destello, desenfoque, fundido, golpe de zoom o temblor.</p>
+      <p className="spd-hint">Un cambio de velocidad con un efecto justo donde frena: destello, estela de movimiento, golpe de zoom o temblor.</p>
     </>
   );
 }

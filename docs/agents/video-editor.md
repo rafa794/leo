@@ -264,7 +264,7 @@ Tests: `tests/unit/motionMath.test.ts`.
   rate) to a generated video in Medios; then the usual RIFE job runs on it and the clip becomes a video clip with
   `smoothFrom` (the flat video) and `compoundFrom` (the whole compound clip). «Quitar» puts the compound back.
 
-## Phone «Velocidad» sheet (14 Dec 2026, built, not tried on a phone yet)
+## Phone «Velocidad» sheet (14 Dec 2026, used on the S22)
 
 - `src/mobile/SpeedSheet.tsx` (sheet kind `speed`, opened by the phone tools «Velocidad» and «Curva»), laid out like
   phone editors: tabs **Normal / Curva / Efectos de velocidad**.
@@ -281,3 +281,7 @@ Tests: `tests/unit/motionMath.test.ts`.
     Flash (brightness / whites), Movimiento (zoom blur on fast pieces), Desvanecer (opacity dip), Zoom retro (scale
     punch), Impacto (shake). No AI, plain clip settings.
 - **Pending (maintainer, 14 Dec)**: make Cámara lenta fluida itself faster (now S22 ≈ 0.45 s per invented frame).
+- Icons (14 Dec): curves are drawn as they really play (`curvePath` samples `curveAt`, the eased line) in `--key` yellow over
+  dashed guides (`CurveIcon`), also in Personalizar. Efectos de velocidad tiles: `EffectScene` (animated night-pitch
+  scene: ball slows in the middle where the look happens + the curve below; still with reduced motion). «Desvanecer»
+  is off the list (`old: true`, kept for projects using it): a dip to black hid the slow moment.

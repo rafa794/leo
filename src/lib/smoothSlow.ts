@@ -359,6 +359,13 @@ interface Pending {
   inter?: Promise<InterpResult>;
 }
 
+/**
+ * Long side of the native model's box (Android GPU): Mayor velocidad / Mejor calidad. The 640 box cost 0.46 s an
+ * invented frame on the S22; see docs/agents/native-engine.md for the numbers behind these.
+ */
+const NATIVE_BOX_FAST = 320;
+const NATIVE_BOX = 448;
+
 async function makeSmooth(media: MediaItem, a: number, b: number, factor: number, job: SmoothJob): Promise<File> {
   // Android: the whole job in native code (no frames over the bridge); any failure → the web path below
   const name = `${media.name.replace(/\.[^.]+$/, '')} (cámara lenta fluida).mp4`;
@@ -367,7 +374,7 @@ async function makeSmooth(media: MediaItem, a: number, b: number, factor: number
   if (uri) {
     job.label = 'Cámara lenta fluida…';
     emit(job);
-    const f = await smoothNative(uri, a, b, factor, (p) => {
+    const f = await smoothNative(uri, a, b, factor, job.fast ? NATIVE_BOX_FAST : NATIVE_BOX, (p) => {
       job.progress = 0.02 + 0.96 * p;
       emit(job);
     }, job.ctrl.signal);

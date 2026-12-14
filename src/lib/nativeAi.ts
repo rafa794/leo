@@ -18,8 +18,9 @@ interface NativeAiApi {
   open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
   run(o: { sid: number; feeds: Feed[]; u8Out?: boolean }): Promise<{ outputs: Feed[]; ms: number }>;
   close(o: { sid: number }): Promise<void>;
-  smooth(o: { uri: string; a: number; b: number; factor: number; url: string }): Promise<{ path: string; ms: number; openMs: number; modelMs: number; real: number; invented: number }>;
+  smooth(o: { uri: string; a: number; b: number; factor: number; box: number; url: string }): Promise<{ path: string; ms: number; openMs: number; modelMs: number; real: number; invented: number }>;
   cancelSmooth(): Promise<void>;
+  warmSmooth(o: { portrait: boolean; url: string }): Promise<void>;
   removeFile(o: { path: string }): Promise<void>;
   addListener(ev: 'smoothProgress', cb: (e: { progress: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
@@ -94,13 +95,18 @@ export async function fetchGpuModel(id: string) {
  * app can read, no GPU): the caller runs the web path. Throws AbortError when cancelled; other errors → web path too.
  * `localStorage['orion.smoothNative'] = '0'` turns it off (to compare with the web path).
  */
-export async function smoothNative(uri: string | undefined, a: number, b: number, factor: number, onProgress: (p: number) => void, signal: AbortSignal): Promise<File | null> {
+/** Android: start loading the smooth-motion models now (the Velocidad sheet is open), so the job starts at full speed. */
+export function warmSmoothNative(portrait: boolean) {
+  if (Native && localStorage.getItem('orion.smoothNative') !== '0') void Native.warmSmooth({ portrait, url: GPU_URL }).catch(() => {});
+}
+
+export async function smoothNative(uri: string | undefined, a: number, b: number, factor: number, box: number, onProgress: (p: number) => void, signal: AbortSignal): Promise<File | null> {
   if (!Native || !uri || localStorage.getItem('orion.smoothNative') === '0') return null;
   const sub = await Native.addListener('smoothProgress', (e) => onProgress(e.progress));
   const abort = () => void Native.cancelSmooth();
   signal.addEventListener('abort', abort);
   try {
-    const r = await Native.smooth({ uri, a, b, factor, url: GPU_URL });
+    const r = await Native.smooth({ uri, a, b, factor, box, url: GPU_URL });
     console.info(`Leo: cámara lenta nativa, ${r.real} fotogramas reales + ${r.invented} inventados en ${Math.round(r.ms)} ms (${r.invented ? Math.round(r.ms / r.invented) : 0} ms por fotograma inventado, modelo ${r.invented ? Math.round(r.modelMs / r.invented) : 0} ms; abrir ${Math.round(r.openMs)} ms)`);
     try {
       const blob = await (await fetch(Capacitor.convertFileSrc(`file://${r.path}`))).blob();

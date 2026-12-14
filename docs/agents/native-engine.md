@@ -384,3 +384,28 @@ On Android the whole job is native; the web only sends the clip's file uri, seco
   0.57–0.61 s per invented frame in the same warm session; picture the same to the eye, RGB PSNR 33–34 dB on both real
   and invented frames (= colour conversion + encoder, not the model). Real frames vs the source: 36 dB.
   Not checked: the job started from the real button on a real clip.
+
+### Cámara lenta fluida, faster (14 Dec 2026)
+
+The maintainer timed ~30 s for a 1.5 s clip on the S22 (CapCut ≈ 2 s, both modes). Measured from the real button on his
+project (1.4 s 1080p portrait clip at 0.75×, 41 real + 40 invented frames; logcat `LeoSmooth` prints every step):
+before **22 s** = model 15 s (0.46 s a frame at 384×640) + GPU open 0.5–4.5 s + ~6.5 s full-size CPU work. Now:
+- **Box per mode**: `box` (long side) from JS: Mayor velocidad 320 (192×320), Mejor calidad 448 (256×448). rife_l has one
+  fixed blob (the GridSample grid, MemoryData 640×384×2) and 16 size constants (`2=319.5` / `2=191.5` = (w−1)/2,
+  (h−1)/2); `boxModel` (NativeAiPlugin) writes `rife_box2_<w>x<h>.ncnn.*` with both rebuilt (checked: building 384×640
+  from rife_l reproduces rife_p exactly, so rife_p is no longer needed).
+- **Workers**: `smooth.cpp` runs RIFE on worker threads, one CPU (`smLoad` engine 2, 4 threads, fp16 arithmetic) and one
+  GPU (engine 1 = fp16, 124 ms vs 145 ms fp32 at 192×320); the CPU starts at once, the GPU joins when loaded; with the
+  GPU there the CPU only takes pairs when ≥ 3 wait (else it slowed the main thread). Pairs go out of order to the
+  workers and are written in order (ring of 6 real frames, `Pend` queue in SmoothSlow).
+- **YUV pipeline**: frames are kept in the video's own YUV turned to display orientation; real frames are copied into
+  the encoder untouched; the detail pass is bilinear per plane straight into the encoder buffer; the small RGB for the
+  model comes from Y/U/V shrunk (k×k average, then Mitchell). SD (BT.601) sources: invented frames use the source
+  matrix, but the file is still tagged BT.709 (as before for every file).
+- `par()` hands out rows from a shared counter (an even split waited for the slow little cores).
+- Models stay loaded (`smoothNets`), and `warmSmooth` loads both boxes when the Velocidad sheet opens (the GPU's first
+  open is 4–5 s). 4K and bigger work at half size (`Probe.step`).
+- Result (app kept open, models warm): Mayor velocidad **5.0 s**, Mejor calidad **6.8 s** (before the CPU-yield change;
+  not re-measured after it because Leo reuses a result of the same mode/factor). Main thread is now the limit (shrink
+  ≈ 1 s, detail ≈ 1.7 s, decode/encode); next steps: NEON for the detail pass, or the detail pass on the GPU. Not done:
+  a 4K source, the picture compared side by side with the old 640 box (eye check only on the phone).
