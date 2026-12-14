@@ -856,9 +856,9 @@ registerProjectExtra(
 
 /* ---------- the pass ---------- */
 
-const MASK_TYPES: Record<MaskShape, number> = { linear: 1, mirror: 2, circle: 3, rect: 4, star: 5, heart: 6 };
+export const MASK_TYPES: Record<MaskShape, number> = { linear: 1, mirror: 2, circle: 3, rect: 4, star: 5, heart: 6 };
 
-function hexRgb(hex: string): [number, number, number] {
+export function hexRgb(hex: string): [number, number, number] {
   const n = parseInt(hex.replace('#', ''), 16) || 0;
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }

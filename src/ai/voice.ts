@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { AudioFx, MediaItem } from '../types';
 import { decodeAudioRange } from '../lib/media';
 import { applyVoiceChanger, isVoiceChanger } from '../lib/voiceChanger';
+import { loadFx, saveFx } from './voiceCache';
 import { beginTask, endTask, updateTask } from '../lib/busy';
 
 const SR = 48000;
@@ -160,14 +161,23 @@ export function getPreviewFx(media: MediaItem, from: number, to: number, fx: Exc
         if (ids.length) s.setAudioFx(ids, 'none');
       });
     });
-  entry.done = decodeRaw(media, a, b, fx, (p) => {
+  // the result is kept on disk: reopening the project (or exporting right after) doesn't process it all again
+  const disk = isEnhance(fx) ? `${media.id}-${(media.file as Blob | undefined)?.size ?? 0}-${fx}-${a.toFixed(2)}-${b.toFixed(2)}` : null;
+  const process = () => decodeRaw(media, a, b, fx, (p) => {
     // tell the UI every whole percent
     if (Math.floor(p * 100) > Math.floor(entry.progress * 100)) {
       entry.progress = p;
       if (job) updateTask(job, { progress: p });
       listeners.forEach((l) => l());
     }
-  })
+  });
+  entry.done = (disk ? loadFx(disk, SR) : Promise.resolve(null))
+    .then(async (saved) => {
+      if (saved) return saved;
+      const made = await process();
+      if (made && disk) void saveFx(disk, made);
+      return made;
+    })
     .then((buffer) => {
       entry.status = buffer ? 'ready' : 'error';
       entry.buffer = buffer ?? undefined;

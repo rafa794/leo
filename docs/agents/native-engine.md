@@ -144,6 +144,33 @@ How each one works (`src/lib/nativeExport.ts` → `NativeExportPlugin.java`; eli
     soft-light (B(0 or 1, s) = b) — use mid tones. Times (720p 3 s, emulator): native 12–16 s warm (first run ~30 s),
     web 51–65 s. Not timed on the S22. **Main-track blend not run yet** (own AVD never booted with 7 emulators up):
     check still to do (test script: `window.__orionExport.exportVideo` with `orion.nativeExport` 1 vs 0, compare a frame).
+- **Crop / flip / opacity**: `Crop` (NDC) and a flip matrix before `Presentation`; opacity = RGB scaled (the encoder
+  has no alpha, background is black; `AlphaScale` did nothing). Opacity reads ~5 % darker than the preview (149 vs 161).
+- **Transitions** (14 Dec; all 16 basic + the ~335 «gl:» ones; still web: a transition next to a compound clip,
+  or a «gl:» one if its catalog failed to load — logged as `not eligible: transition …`). Each transition window
+  [cut − h, cut + h] is **its own part** (A and B are cut short by h each): a Composition of 3 sequences — a 16 px
+  black PNG at the output fps (the "clock": Media3's `DefaultVideoCompositor` makes one output frame per frame of
+  input 0 and the others give their nearest frame, so an input that ran out holds its last frame), the outgoing
+  clip's tail and the incoming clip's head, each with its usual effects. `NativeTransition.sideBySide` composites
+  them into a 2W × H frame (A left, B right; Presentation leaves alpha 0 in the black bars and it survives),
+  then the composition effect `NativeTransition.Mix` runs the transition's GLSL (GL Transitions API:
+  `getFromColor` / `getToColor`, `progress` = eased, plus `leoP` linear, `leoSide` with alpha, `leoRes`) and outputs
+  W × H; texts / stickers go on after it. The shaders come from JS (`src/lib/nativeTransitions.ts`: the 16 canvas
+  ones of `transitions.ts` rewritten as GLSL — keep them in step — and the catalog GLSL as is). Before its first
+  frame the incoming clip shows that frame (like the preview): a 20 ms piece slowed down to last the wait (`hold`).
+  Parts now start at most `par` at a time (tune `run`), biggest first; `run=3` made the emulator's encoder fail.
+  Projects with transitions always use Leo's audio mix.
+  - Checked: all 351 shaders compile + link in WebGL1 with the native template; the 16 basic ones vs the canvas code
+    in a browser: mean diff ≤ 0.8/255 with full-frame clips and with letterboxed clips (alpha 0 in the bars).
+    Emulator export vs the canvas formulas applied to the source frames (slide-left, fade): 27–39 dB PSNR (the
+    encoder alone gives ~33 dB), no frame offset (±1 frame in source or progress is worse). Vertical direction and
+    letterboxing checked on a 720×1280 export. Web exporter can't run on the emulator ("Encoding error").
+  - Times (emulator, 10.5 s 720p project, 2 transitions of 1 s, host load ~80, noisy): 19.5–24.4 s vs 11.8–14.3 s
+    without transitions. A 30-frame transition part takes ~9 s there (~4 fps vs ~17 fps for plain parts:
+    double-width composite + shader on the emulator's software GL, 2 decoders). **Not measured on a phone yet.**
+  - **Sources with B-frames lose the last 2–3 frames before a cut in mid-GOP** (Media3 drops the P frame past the
+    clip end, so the B frames before it can't be decoded): seen as a tiny freeze before each transition on x264
+    test files; pre-existing for any clip trimmed mid-GOP. Phone camera files usually have no B-frames.
 - **Tests**: `localStorage orion.debug=1` exposes `window.__orion` in the APK (Chrome DevTools protocol through
   `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`); `orion.nativeOnly=1` makes a native failure an
   error instead of falling back to the web exporter (the web one hangs on 4K in the emulator).
@@ -155,6 +182,10 @@ Numbers (emulator = software codecs, only comparable with itself; big run-to-run
 - Short 8.5 s version: 8.7–9.4 s with every feature above; first % at ~1.2–1.7 s after the tap.
 - **Not done yet** (still web): transitions, overlay video tracks / picture-in-picture, effects / AI effects / masks / chroma, animations on main-track clips, images on the main track.
   Transitions / overlay video need multi-sequence compositing — measure first,
+- **Not done yet** (still web): overlay video tracks / picture-in-picture, non-black or blurred
+  background, effects / AI effects / masks / chroma, animations on main-track clips, images on the main track.
+  Idea for colour background + true opacity: a last custom GlEffect `mix(bg, c, alpha)` if Presentation leaves alpha 0
+  outside the picture (check first). Transitions / overlay video need multi-sequence compositing — measure first,
   multi-sequence was slow here.
 - **Not tried on a real phone yet** and no CapCut number for the 4K project (the emulator was wiped to fix its storage;
   CapCut was reinstalled from its pulled APKs but asks to accept its terms again).
@@ -451,3 +482,25 @@ before **22 s** = model 15 s (0.46 s a frame at 384×640) + GPU open 0.5–4.5 s
   not re-measured after it because Leo reuses a result of the same mode/factor). Main thread is now the limit (shrink
   ≈ 1 s, detail ≈ 1.7 s, decode/encode); next steps: NEON for the detail pass, or the detail pass on the GPU. Not done:
   a 4K source, the picture compared side by side with the old 640 box (eye check only on the phone).
+
+### All the native branches together (15 Dec 2026, S22, branch `claude/native-export-complete`)
+
+Why his project (77 s, 56 clips, 720×1292 → 1080×1938) exported slowly: transitions, overlay videos and mask / chroma were
+never merged, and the 14 Dec merge kept an old `unsupported()` condition that also switched off native effects and
+main-track blends. **One unsupported thing = the whole project on the web exporter, silently**: check logcat for
+`[native export] not eligible` first. Time: 66 s → **32 s** (video alone ready in ~29 s).
+- **Parts first**: `parts` (runs of pieces + transitions, output order) is built before the pieces, so overlay videos are
+  cut at every part's edge, transitions included. In a transition part the compositor frame is (2 + layers)·W wide: both
+  sides, then one column per overlay video; `NativeTransition.Mix` draws the transition, then the overlay videos over it.
+- **Alpha is straight** (Media3's compositor and `NativeBackground` expect it): `MaskKeyEffect` outputs (c, a); fades are
+  `AlphaFade` when something other than black is behind (overlay videos, coloured / blurred background).
+- **Iluminación**: `relightNative` (relightGL.ts) sends Leo's shader + the faces of every output frame (`dyn`) to `NativeShader`.
+- **After the last main clip** (texts / music / overlay video go on): a piece with `uri: ''` = empty picture.
+- **Animated stickers / avatars**: drawn per frame in `writeOverlays`, as WebP.
+- **«Mejorar voz»** is kept on disk (`src/ai/voiceCache.ts`): it only lived in memory, and a reopened project processed the
+  whole file (~60 s) during the export. The first run still costs that.
+- Next gain: native waits for the overlay pictures (avatar + emoji + captions as one big picture per frame, ~22 s): give
+  animated stickers their own layer at their own size, scaled by the GPU.
+- Not run on a device: mask / chroma, overlay video with opacity / animation, coloured background after this merge, GL
+  transitions. Still web: Efectos IA, remove background, stabilizer, «Desenfoque de movimiento», photos on the main track, text
+  below an overlay video, blended stickers over an overlay video, transitions next to a compound.

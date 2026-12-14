@@ -21,6 +21,8 @@ import androidx.media3.effect.DefaultVideoFrameProcessor;
 import androidx.media3.effect.FrameDropEffect;
 import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.RgbMatrix;
+import androidx.media3.common.VideoCompositorSettings;
+import androidx.media3.effect.AlphaScale;
 import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.Crop;
 import androidx.media3.effect.GaussianBlur;
@@ -192,6 +194,11 @@ public class NativeExportPlugin extends Plugin {
 
     /** Leo's overlay pictures over one piece of the output starting at `from`: picked by the frame's time, decoded when needed. */
     static TextureOverlay timedOverlay(final double from, final int W, final int H, final int layer) {
+        return timedOverlay(from, W, H, layer, null);
+    }
+
+    /** …showing nothing while `mute` ([from, to) output seconds) says a picture-in-picture layer in front draws them. */
+    static TextureOverlay timedOverlay(final double from, final int W, final int H, final int layer, final List<double[]> mute) {
         final Bitmap none = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
         final int[] idx = { 0 };
         return new BitmapOverlay() {
@@ -204,7 +211,9 @@ public class NativeExportPlugin extends Plugin {
             public Bitmap getBitmap(long t) {
                 if (base == Long.MIN_VALUE || t < base) base = t;
                 double at = from + (t - base) / 1e6 + 1e-4;
-                Object[] e = Ov.at(at, idx, layer);
+                boolean muted = false;
+                if (mute != null) for (double[] m : mute) if (at >= m[0] && at < m[1]) muted = true;
+                Object[] e = muted ? null : Ov.at(at, idx, layer);
                 if (e == null) { shown = null; place = new StaticOverlaySettings.Builder().build(); return none; }
                 // one file per picture, or all of them in one file (off / len: where this one is)
                 String f = e[0] + "#" + e[5];
@@ -286,6 +295,36 @@ public class NativeExportPlugin extends Plugin {
             for (int j = 0; j < stride; j++) v[j] = k[i * stride + j] + (k[(i + 1) * stride + j] - k[i * stride + j]) * a;
             return v;
         }
+    }
+
+    /** Chroma key + shape mask (+ the piece's colour cube) in one pass: see MaskKeyEffect and `maskKey` in nativeExport.ts. */
+    static MaskKeyEffect maskKeyEffect(JSONObject s, JSONObject key, JSONObject mask, int[][][] cube, JSONObject crop) throws Exception {
+        float l = 0, t = 0, w = 1, h = 1;
+        if (crop != null) {
+            l = (float) crop.optDouble("l"); t = (float) crop.optDouble("t");
+            w = 1 - l - (float) crop.optDouble("r"); h = 1 - t - (float) crop.optDouble("b");
+        }
+        float[] col = null;
+        if (key != null) {
+            JSONArray c = key.getJSONArray("col");
+            col = new float[] { (float) c.getDouble(0), (float) c.getDouble(1), (float) c.getDouble(2) };
+        }
+        double[] v = new double[MaskKeyEffect.N];
+        JSONArray mk = s.optJSONArray("mk");
+        if (mk != null && mk.length() >= 2 * MaskKeyEffect.N) {
+            v = new double[mk.length()];
+            for (int i = 0; i < v.length; i++) v[i] = mk.getDouble(i);
+        } else {
+            JSONArray mv = mask != null ? mask.getJSONArray("v") : null;
+            for (int i = 0; i < 7; i++) v[i] = mv != null ? mv.getDouble(i) : 0;
+            v[7] = key != null ? key.getDouble("sim") : 0;
+            v[8] = key != null ? key.getDouble("soft") : 0;
+        }
+        float[] size = { 1, 1 };
+        if (mask != null) size = new float[] { (float) mask.getJSONArray("size").getDouble(0), (float) mask.getJSONArray("size").getDouble(1) };
+        return new MaskKeyEffect(cube, new float[] { l, t, w, h }, s.optBoolean("flipX"), s.optBoolean("flipY"), col,
+            key != null ? (float) key.optDouble("expo", 0) : 0, mask != null ? mask.getInt("type") : 0, mask != null && mask.optBoolean("inv"),
+            size, v, s.optDouble("mkFps", 30), s.optDouble("off", 0));
     }
 
     static MatrixTransformation animatedTransform(final int w, final int h, final Samples k) {
@@ -521,6 +560,8 @@ public class NativeExportPlugin extends Plugin {
             for (LooperExecutor e : gl) new Handler(Looper.getMainLooper()).postDelayed(e::shutdown, 3000);
         }
         boolean finished = false;
+        /** parts that finished (they start a few at a time) */
+        volatile boolean[] partDone = new boolean[0];
     }
 
     private Job job = null;
@@ -550,8 +591,12 @@ public class NativeExportPlugin extends Plugin {
             NativeAudio.wavReady = new java.util.concurrent.CountDownLatch(call.getBoolean("audioPending", false) ? 1 : 0);
         }
         final List<SingleColorLut> luts = new ArrayList<>();
+        final List<int[][][]> cubes = new ArrayList<>();
         JSArray lutArr = call.getArray("luts", new JSArray());
-        for (int i = 0; i < lutArr.length(); i++) luts.add(SingleColorLut.createFromCube(cube(lutArr.getJSONObject(i))));
+        for (int i = 0; i < lutArr.length(); i++) {
+            cubes.add(cube(lutArr.getJSONObject(i)));
+            luts.add(SingleColorLut.createFromCube(cubes.get(i)));
+        }
         // Leo's whole colour pass as a shader (effects, vignette, sharpen, grain…): see NativeShader
         final JSArray shaders = call.getArray("shaders", new JSArray());
         // texts / stickers drawn by Leo: transparent full-frame images, each shown between two timeline times
@@ -571,33 +616,98 @@ public class NativeExportPlugin extends Plugin {
         // pieces cut into `par` parts of about the same work (see plan())
         final List<JSONObject> subs = new ArrayList<>();
         final List<int[]> groups = plan(segs, Math.max(1, par), extractors, subs);
+        // transitions (NativeTransition): their two sides are pieces too ("side": built like the others, exported
+        // together in a part of their own)
+        JSArray trArr = call.getArray("transitions", new JSArray());
+        final int nTr = trArr.length();
+        final int[][] trItems = new int[nTr][]; // pieces: outgoing, incoming, incoming's first frame held (or -1)
+        final double[] trAt = new double[nTr], trDur = new double[nTr];
+        final String[] trGlsl = new String[nTr];
+        for (int t = 0; t < nTr; t++) {
+            JSONObject o = trArr.getJSONObject(t);
+            trAt[t] = o.getDouble("at");
+            trDur[t] = o.getDouble("dur");
+            trGlsl[t] = o.getString("glsl");
+            JSONObject a = o.getJSONObject("a"), b = o.getJSONObject("b"), hold = o.optJSONObject("hold");
+            a.put("side", true);
+            b.put("side", true);
+            trItems[t] = new int[] { subs.size(), subs.size() + 1, -1 };
+            subs.add(a);
+            subs.add(b);
+            if (hold != null) {
+                hold.put("side", true);
+                trItems[t][2] = subs.size();
+                subs.add(hold);
+            }
+        }
+        // parts in output order: runs of pieces ({from, to}), each transition ({-1, t}) between the pieces around it
+        final List<int[]> parts = new ArrayList<>();
+        int nextTr = 0;
+        for (int[] r : groups) {
+            int from = r[0];
+            for (int i = r[0]; i < r[1]; i++) {
+                double st = subs.get(i).optDouble("at", 0) + subs.get(i).optDouble("off", 0);
+                while (nextTr < nTr && trAt[nextTr] < st - 0.003) {
+                    if (i > from) parts.add(new int[] { from, i });
+                    from = i;
+                    parts.add(new int[] { -1, nextTr++ });
+                }
+            }
+            parts.add(new int[] { from, r[1] });
+        }
+        while (nextTr < nTr) parts.add(new int[] { -1, nextTr++ });
+        // overlay video tracks (picture-in-picture): their pieces cut at the parts' edges, exported as extra sequences
+        final double[] partAt = new double[parts.size() + 1];
+        for (int g = 0; g < parts.size(); g++) {
+            int[] r = parts.get(g);
+            partAt[g + 1] = partAt[g];
+            if (r[0] < 0) partAt[g + 1] += trDur[r[1]];
+            else for (int i = r[0]; i < r[1]; i++) partAt[g + 1] += (subs.get(i).getLong("endMs") - subs.get(i).getLong("startMs")) / 1000.0 / subs.get(i).optDouble("speed", 1);
+        }
+        final List<JSONObject> ovSubs = overlayPieces(call.getArray("layers", new JSArray()), partAt);
+        final List<JSONObject> all = new ArrayList<>(subs);
+        all.addAll(ovSubs);
+        final List<EditedMediaItem> ovItems = new ArrayList<>();
+        final double[] ovCost = new double[parts.size()];
         double outAt = 0; // this piece's start in the output (s)
-        for (int i = 0; i < subs.size(); i++) {
-            JSONObject s = subs.get(i);
+        for (int i = 0; i < all.size(); i++) {
+            JSONObject s = all.get(i);
+            final boolean isOv = i >= subs.size();
+            if (s.has("at")) outAt = s.getDouble("at") + s.optDouble("off", 0);
+            final boolean side = s.optBoolean("side");
             String uri = s.getString("uri");
-            if (!srcFps.containsKey(uri)) srcFps.put(uri, sourceFps(uri));
+            final boolean empty = uri.isEmpty(); // nothing on the main track (the project goes on with texts / overlay videos)
+            if (!empty && !srcFps.containsKey(uri)) srcFps.put(uri, sourceFps(uri));
             long startMs = s.getLong("startMs"), endMs = s.getLong("endMs");
             MediaItem mi = new MediaItem.Builder()
                 .setUri(Uri.parse(uri))
                 .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build())
                 .build();
-            boolean muted = s.optBoolean("muted", false) || audioPath != null;
+            boolean muted = s.optBoolean("muted", false) || audioPath != null || isOv;
             anyAudio |= !muted;
-            EditedMediaItem.Builder eb = new EditedMediaItem.Builder(mi).setRemoveAudio(muted);
+            EditedMediaItem.Builder eb = empty ? clear(Math.max(1000, (endMs - startMs) * 1000), outFps) : new EditedMediaItem.Builder(mi).setRemoveAudio(muted);
             double speed = s.optDouble("speed", 1);
             boolean fast = Math.abs(speed - 1) > 1e-6;
             ImmutableList.Builder<Effect> video = ImmutableList.builder();
             // a sped-up 30 fps clip would hand the encoder 30 × speed frames a second: keep only what the output needs
-            double fps = srcFps.get(uri);
+            double fps = empty ? outFps : srcFps.get(uri);
             if (fast) video.add(new SpeedChangeEffect((float) speed));
             if (drop && fps > 0 && fps * speed > outFps * 1.02) video.add(FrameDropEffect.createDefaultFrameDropEffect((float) outFps));
-            final double op = s.optDouble("opacity", 1);
-            final NativeBackground bgFx = NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op);
+            JSONArray keys = s.optJSONArray("keys");
+            int keyN = s.optInt("keyN", 4);
+            Samples smp = keys != null && keys.length() >= 2 * keyN ? new Samples(keys, keyN, s.optDouble("keyFps", 30), s.optDouble("off", 0)) : null;
+            final boolean fades = smp != null && keyN >= 8;
+            final double op = fades ? 1 : s.optDouble("opacity", 1); // animated: the samples already have it
+            JSONObject keyJ = s.optJSONObject("key"), maskJ = s.optJSONObject("mask");
+            final boolean maskKey = keyJ != null || maskJ != null;
+            // (an overlay video keeps its transparency: the compositor blends it over what is behind)
+            final NativeBackground bgFx = isOv ? null : NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op, maskKey);
             if (bgFx != null && bgFx.capture() != null) video.add(bgFx.capture());
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");
             int sh = s.optInt("shader", -1);
-            if (sh >= 0) {
+            JSONObject light = s.optJSONObject("light"); // «Iluminación», before the colour pass like render.ts
+            if (sh >= 0 || light != null) {
                 // like the preview: run on the whole source picture (before the crop) at the size it's shown, never above
                 // the source (so 4K footage is processed at about export size)
                 int[] wh = displaySize(extractors, uri);
@@ -610,13 +720,14 @@ public class NativeExportPlugin extends Plugin {
                     double k = Math.min(1, Math.min(width / cw, height / ch) * Math.max(0.05, s.optDouble("scale", 1)));
                     if (k < 0.98) video.add(Presentation.createForWidthAndHeight(Math.max(2, (int) Math.round(wh[0] * k) & ~1), Math.max(2, (int) Math.round(wh[1] * k) & ~1), Presentation.LAYOUT_SCALE_TO_FIT));
                 }
-                video.add(new NativeShader(shaders.getJSONObject(sh), s.optDouble("fxT0", 0) + s.optDouble("off", 0)));
+                if (light != null) video.add(new NativeShader(light, 0, s.optDouble("off", 0)));
+                if (sh >= 0) video.add(new NativeShader(shaders.getJSONObject(sh), s.optDouble("fxT0", 0) + s.optDouble("off", 0), 0));
             }
             if (crop != null) video.add(new Crop((float) (-1 + 2 * crop.optDouble("l")), (float) (1 - 2 * crop.optDouble("r")), (float) (-1 + 2 * crop.optDouble("b")), (float) (1 - 2 * crop.optDouble("t"))));
             final boolean fx = s.optBoolean("flipX"), fy = s.optBoolean("flipY");
             if (fx || fy) video.add((MatrixTransformation) t -> { Matrix m = new Matrix(); m.postScale(fx ? -1 : 1, fy ? -1 : 1); return m; });
             int lut = s.optInt("lut", -1);
-            if (lut >= 0 && tune("lut", "1").equals("1")) {
+            if (maskKey || (lut >= 0 && tune("lut", "1").equals("1"))) {
                 // the LUT is a full pass of its own: run it on the picture already scaled down to the export size
                 // (before, crop / flip rendered a 4K frame just for it); no black bars there, so they stay black
                 int[] wh = displaySize(extractors, uri);
@@ -631,32 +742,48 @@ public class NativeExportPlugin extends Plugin {
                     int ph = a > (double) width / height ? (int) Math.round(width / a) : height;
                     video.add(Presentation.createForWidthAndHeight(Math.max(2, pw & ~1), Math.max(2, ph & ~1), Presentation.LAYOUT_SCALE_TO_FIT));
                 }
-                video.add(luts.get(lut));
+                if (maskKey) video.add(maskKeyEffect(s, keyJ, maskJ, lut >= 0 ? cubes.get(lut) : null, crop));
+                else video.add(luts.get(lut));
             }
             video.add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT));
-            JSONArray keys = s.optJSONArray("keys");
             // (consecutive matrix effects are merged into one GPU pass by Media3, so the logging wrapper is free)
-            int keyN = s.optInt("keyN", 4);
-            Samples smp = keys != null && keys.length() >= 2 * keyN ? new Samples(keys, keyN, s.optDouble("keyFps", 30), s.optDouble("off", 0)) : null;
             if (smp != null) video.add(logged(animatedTransform(width, height, smp), i, t0));
             else {
                 final Matrix m = leoTransform(width, height, s.optDouble("x", 0), s.optDouble("y", 0), s.optDouble("scale", 1), s.optDouble("rotation", 0));
                 video.add(logged(t -> m, i, t0));
             }
-            if (smp != null && keyN >= 8) video.add(animatedColour(smp));
-            double animatedOp = smp != null && keyN >= 8 ? 1 : op; // animated: alpha already has it
-            // background (colour / gradient / blurred) where the picture leaves alpha 0, and opacity as real transparency
-            if (bgFx != null) video.add(bgFx.composite());
+            // over plain black a fade is just a darker picture (free: merged with the matrix pass); over anything else, real alpha
+            if (fades) video.add(isOv || bgFx != null ? new AlphaFade(smp) : animatedColour(smp));
             double blur = s.optDouble("blur", 0);
             // «Desenfocar»: the canvas blur(px) of the preview, in output pixels (px given for 1920 wide)
             if (blur > 0) video.add(new GaussianBlur((float) (blur * width / 1920)));
-            else if (animatedOp < 0.999) video.add(new RgbAdjustment.Builder().setRedScale((float) animatedOp).setGreenScale((float) animatedOp).setBlueScale((float) animatedOp).build());
+            // background (colour / gradient / blurred) where the picture leaves alpha 0, and opacity as real transparency
+            if (bgFx != null) video.add(bgFx.composite());
             double segDur = (endMs - startMs) / 1000.0 / speed;
+            if (isOv) {
+                // a picture-in-picture piece; the texts / stickers of the moments when it is the front-most layer shown
+                // are drawn on it (in a transition part they are drawn at the end, over everything)
+                final int g = s.optInt("ovG");
+                if (op < 0.999) video.add(new AlphaScale((float) op));
+                double at0 = partAt[g] + s.optDouble("ovT0");
+                if (parts.get(g)[0] >= 0 && touches(overlays, at0, at0 + segDur) && tune("ov", "1").equals("1")) {
+                    ImmutableList.Builder<TextureOverlay> layers = ImmutableList.builder();
+                    List<double[]> front = ovSpans(ovSubs, partAt, s.optInt("ovL"));
+                    for (int l = 0; l < ovLayers; l++) layers.add(timedOverlay(at0, width, height, l, front));
+                    video.add(new OverlayEffect(layers.build()));
+                }
+                eb.setEffects(new Effects(ImmutableList.of(), video.build()));
+                ovItems.add(eb.build());
+                ovCost[g] += 0.3 + (endMs - keyBefore(extractors, uri, startMs)) / 1000.0 * 0.33;
+                continue;
+            }
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)
-            if (touches(overlays, outAt, outAt + segDur) && tune("ov", "1").equals("1")) {
+            if (!side && touches(overlays, outAt, outAt + segDur) && tune("ov", "1").equals("1")) {
                 // layer 1: the jumping word of word-by-word captions, over the rest of the caption
                 ImmutableList.Builder<TextureOverlay> layers = ImmutableList.builder();
-                for (int l = 0; l < ovLayers; l++) layers.add(timedOverlay(outAt, width, height, l));
+                // (while a picture-in-picture layer shows, that layer draws them: they must be in front of it)
+                List<double[]> pip = ovSpans(ovSubs, partAt, Integer.MAX_VALUE);
+                for (int l = 0; l < ovLayers; l++) layers.add(timedOverlay(outAt, width, height, l, pip.isEmpty() ? null : pip));
                 video.add(new OverlayEffect(layers.build()));
                 for (int l = 0; l < ovBlend; l++) video.add(new BlendOverlay(outAt, ovLayers + l));
             }
@@ -680,25 +807,32 @@ public class NativeExportPlugin extends Plugin {
         // time, then joined without re-encoding (they share the same encoder settings).
         final Job j = new Job();
         job = j;
-        final File[] partFiles = new File[groups.size()];
-        final double[] partCost = new double[groups.size()];
-        final long[] partDur = new long[groups.size()];
-        final int[] left = { groups.size() };
+        final int nParts = parts.size();
+        final File[] partFiles = new File[nParts];
+        final double[] partCost = new double[nParts];
+        final long[] partDur = new long[nParts];
+        final int[] left = { nParts };
         final long stamp = System.currentTimeMillis();
         double total = 0;
-        for (int g = 0; g < groups.size(); g++) {
-            int[] r = groups.get(g);
-            for (int i = r[0]; i < r[1]; i++) {
+        for (int g = 0; g < nParts; g++) {
+            int[] r = parts.get(g);
+            if (r[0] < 0) {
+                // two decoders + the compositor for a short window
+                partCost[g] = 0.6 + trDur[r[1]] * 2 * 0.33;
+                partDur[g] = Math.round(trDur[r[1]] * 1000) * 1000;
+            } else for (int i = r[0]; i < r[1]; i++) {
                 partCost[g] += cost.get(i);
                 partDur[g] += durUs.get(i);
             }
+            partCost[g] += ovCost[g];
             total += partCost[g];
         }
+        if (nTr > 0) Log.i(TAG, nTr + " transitions, " + nParts + " parts");
         final double totalCost = total;
         // parts written straight into the final file while they export (see NativeAssembler)
         NativeAssembler asm0 = null;
         Object[] dest0 = null;
-        if (name != null && (groups.size() > 1 || audioPath != null) && tune("asm", "1").equals("1")) {
+        if (name != null && (nParts > 1 || audioPath != null) && tune("asm", "1").equals("1")) {
             dest0 = destFor(name);
             try {
                 asm0 = new NativeAssembler(((File) dest0[0]).getAbsolutePath(), partDur, getContext().getCacheDir());
@@ -721,19 +855,69 @@ public class NativeExportPlugin extends Plugin {
                 ((File) dest[0]).delete();
             }
         };
-        for (int g = 0; g < groups.size(); g++) {
+        // at most `run` parts at a time, the biggest first: as many encoders as before (par); without transitions
+        // that's every part at once, as before. (run=3 made the emulator's software encoder fail to configure.)
+        final int maxRun = Math.max(1, Integer.parseInt(tune("run", String.valueOf(par))));
+        final Transformer[] started = new Transformer[nParts];
+        final Runnable[] starters = new Runnable[nParts];
+        final List<Integer> queue = new ArrayList<>();
+        final Runnable startMore = () -> {
+            synchronized (queue) {
+                int running = 0;
+                for (int g = 0; g < nParts; g++) if (started[g] != null && !j.partDone[g]) running++;
+                while (running < maxRun && !queue.isEmpty() && !j.finished) {
+                    starters[queue.remove(0)].run();
+                    running++;
+                }
+            }
+        };
+        j.partDone = new boolean[nParts];
+        final boolean anyAudioF = anyAudio;
+        for (int g = 0; g < nParts; g++) {
             final int gi = g;
-            int[] r = groups.get(g);
-            Log.i(TAG, "part " + g + ": pieces " + r[0] + "-" + (r[1] - 1));
-            EditedMediaItemSequence seq = new EditedMediaItemSequence.Builder(items.subList(r[0], r[1]).toArray(new EditedMediaItem[0])).build();
-            Composition composition = new Composition.Builder(seq).experimentalSetForceAudioTrack(anyAudio && audioPath == null).build();
+            int[] r = parts.get(g);
+            Composition composition;
+            if (r[0] < 0) {
+                int t = r[1];
+                int[] it = trItems[t];
+                Log.i(TAG, "part " + g + ": transition " + t + " at " + trAt[t] + " s, " + trDur[t] + " s, pieces " + it[0] + " / " + it[1] + (it[2] >= 0 ? " (first frame held: " + it[2] + ")" : ""));
+                EditedMediaItemSequence clock = new EditedMediaItemSequence.Builder(NativeTransition.clock(getContext(), Math.round(trDur[t] * 1000), outFps)).build();
+                EditedMediaItemSequence from = new EditedMediaItemSequence.Builder(items.get(it[0])).build();
+                EditedMediaItemSequence to = it[2] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[2]), items.get(it[1])).build() : new EditedMediaItemSequence.Builder(items.get(it[1])).build();
+                ImmutableList.Builder<Effect> fx = ImmutableList.builder();
+                final List<List<double[]>> shown = new ArrayList<>();
+                List<EditedMediaItemSequence> seqs = new ArrayList<>(java.util.Arrays.asList(clock, from, to));
+                seqs.addAll(overlaySequences(g, ovSubs, ovItems, trDur[t], outFps, shown));
+                if (!shown.isEmpty()) Log.i(TAG, "part " + g + ": " + shown.size() + " overlay video layer(s)");
+                fx.add(new NativeTransition.Mix(trGlsl[t], trDur[t], shown.size()));
+                if (touches(overlays, trAt[t], trAt[t] + trDur[t]) && tune("ov", "1").equals("1")) {
+                    ImmutableList.Builder<TextureOverlay> layers = ImmutableList.builder();
+                    for (int l = 0; l < ovLayers; l++) layers.add(timedOverlay(trAt[t], width, height, l));
+                    fx.add(new OverlayEffect(layers.build()));
+                    for (int l = 0; l < ovBlend; l++) fx.add(new BlendOverlay(trAt[t], ovLayers + l));
+                }
+                composition = new Composition.Builder(seqs)
+                    .setVideoCompositorSettings(NativeTransition.sideBySide(width, height, shown))
+                    .setEffects(new Effects(ImmutableList.of(), fx.build()))
+                    .build();
+            } else {
+                Log.i(TAG, "part " + g + ": pieces " + r[0] + "-" + (r[1] - 1));
+                EditedMediaItemSequence seq = new EditedMediaItemSequence.Builder(items.subList(r[0], r[1]).toArray(new EditedMediaItem[0])).build();
+                composition = layered(g, seq, ovSubs, ovItems, partAt, outFps);
+                if (composition == null) composition = new Composition.Builder(seq).experimentalSetForceAudioTrack(anyAudioF && audioPath == null).build();
+            }
             final File out = new File(getContext().getCacheDir(), "native-export-" + stamp + "-" + g + ".mp4");
             partFiles[g] = out;
             final Transformer t = buildTransformer(bitrate, j, asm == null ? null : asm.factory(g), new Transformer.Listener() {
                 @Override
                 public void onCompleted(Composition c, ExportResult res) {
                     Log.i(TAG, "part " + gi + " done at " + ms(t0) + " ms, " + res.videoFrameCount + " frames, encoder " + res.videoEncoderName);
-                    if (j.finished || --left[0] > 0) return;
+                    j.partDone[gi] = true;
+                    if (j.finished) return;
+                    if (--left[0] > 0) {
+                        startMore.run();
+                        return;
+                    }
                     j.finished = true;
                     j.releaseThreads();
                     if (job == j) job = null;
@@ -791,9 +975,16 @@ public class NativeExportPlugin extends Plugin {
                     call.reject(e.getErrorCodeName() + ": " + e.getMessage());
                 }
             });
-            j.parts.add(t);
-            t.start(composition, out.getAbsolutePath());
+            final Composition comp = composition;
+            starters[g] = () -> {
+                started[gi] = t;
+                j.parts.add(t);
+                t.start(comp, out.getAbsolutePath());
+            };
+            queue.add(g);
         }
+        java.util.Collections.sort(queue, (x, y) -> Double.compare(partCost[y], partCost[x]));
+        startMore.run();
         Log.i(TAG, "transformers started at " + ms(t0) + " ms");
         final ProgressHolder holder = new ProgressHolder();
         final boolean[] first = { false };
@@ -803,9 +994,10 @@ public class NativeExportPlugin extends Plugin {
                 public void run() {
                     if (j.finished) return;
                     double p = 0;
-                    for (int g = 0; g < j.parts.size(); g++) {
-                        int st = j.parts.get(g).getProgress(holder);
-                        double pg = st == Transformer.PROGRESS_STATE_AVAILABLE ? holder.progress / 100.0 : st == Transformer.PROGRESS_STATE_NOT_STARTED && left[0] < j.parts.size() ? 1 : 0;
+                    for (int g = 0; g < nParts; g++) {
+                        if (started[g] == null) continue;
+                        int st = started[g].getProgress(holder);
+                        double pg = j.partDone[g] ? 1 : st == Transformer.PROGRESS_STATE_AVAILABLE ? holder.progress / 100.0 : 0;
                         p += pg * partCost[g] / totalCost;
                     }
                     if (!first[0] && p > 0) {
@@ -844,6 +1036,130 @@ public class NativeExportPlugin extends Plugin {
             .setEncoderFactory(new DefaultEncoderFactory.Builder(getContext()).setRequestedVideoEncoderSettings(enc.build()).build())
             .addListener(listener)
             .build();
+    }
+
+    /**
+     * Overlay video pieces (one list per Leo track, front-most first, each piece with t0 / t1 in output seconds) cut at
+     * the parts' edges. Each copy gets ovL (layer), ovG (part), ovT0 / ovT1 (seconds from the part's start).
+     */
+    private static List<JSONObject> overlayPieces(JSArray layers, double[] partAt) throws Exception {
+        List<JSONObject> out = new ArrayList<>();
+        for (int L = 0; L < layers.length(); L++) {
+            JSONArray layer = layers.getJSONArray(L);
+            for (int k = 0; k < layer.length(); k++) {
+                JSONObject s = layer.getJSONObject(k);
+                double t0 = s.getDouble("t0"), t1 = s.getDouble("t1"), sp = s.optDouble("speed", 1);
+                long st = s.getLong("startMs");
+                for (int g = 0; g + 1 < partAt.length; g++) {
+                    double a = Math.max(t0, partAt[g]), b = Math.min(t1, partAt[g + 1]);
+                    if (b - a < 0.02) continue;
+                    JSONObject p = sub(s, k, st + Math.round((a - t0) * sp * 1000), st + Math.round((b - t0) * sp * 1000), s.optDouble("off", 0) + a - t0);
+                    p.put("ovL", L);
+                    p.put("ovG", g);
+                    p.put("ovT0", a - partAt[g]);
+                    p.put("ovT1", b - partAt[g]);
+                    out.add(p);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Nothing shown on an overlay track for `secs`: a tiny transparent picture held at the output frame rate, hidden by
+     * the compositor. (Media3's own addGap needs no file, but as the leading sequence it was the slow one.)
+     */
+    private void gap(EditedMediaItemSequence.Builder b, double secs, double fps) throws Exception {
+        b.addItem(clear(Math.round(secs * 1e6), fps).build());
+    }
+
+    private EditedMediaItem.Builder clear(long us, double fps) throws Exception {
+        File f = new File(getContext().getCacheDir(), "leo-clear.png");
+        if (!f.exists()) {
+            Bitmap bm = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        }
+        MediaItem mi = new MediaItem.Builder().setUri(Uri.fromFile(f)).setImageDurationMs(Math.max(1, us / 1000)).build();
+        return new EditedMediaItem.Builder(mi).setDurationUs(us).setFrameRate((int) Math.round(fps));
+    }
+
+    /** When the overlay layers in front of layer `below` show something: [from, to) in output seconds. */
+    private static List<double[]> ovSpans(List<JSONObject> ov, double[] partAt, int below) {
+        List<double[]> out = new ArrayList<>();
+        for (JSONObject o : ov) {
+            if (o.optInt("ovL") >= below) continue;
+            double g0 = partAt[o.optInt("ovG")];
+            out.add(new double[] { g0 + o.optDouble("ovT0"), g0 + o.optDouble("ovT1") });
+        }
+        return out;
+    }
+
+    /**
+     * A part with overlay videos: one sequence per overlay track (gaps where it shows nothing) + the main track, mixed by
+     * Media3's compositor, which draws the first sequence in front. Returns null when the part has none (the plain
+     * single-sequence path is much cheaper). Texts / stickers are drawn by the front-most video shown at each moment (see
+     * the pieces' OverlayEffect): on a leading picture or as the Composition's own effect, Media3 1.8 drew the main video
+     * inside the overlay video's place.
+     */
+    private Composition layered(int g, EditedMediaItemSequence main, List<JSONObject> ovSubs, List<EditedMediaItem> ovItems, double[] partAt, double fps) throws Exception {
+        final double len = partAt[g + 1] - partAt[g];
+        final List<List<double[]>> shown = new ArrayList<>(); // when each overlay sequence shows something
+        List<EditedMediaItemSequence> over = overlaySequences(g, ovSubs, ovItems, len, fps, shown);
+        if (over.isEmpty()) return null;
+        List<EditedMediaItemSequence> seqs = new ArrayList<>();
+        // the first sequence leads the compositor (its frames set the output's), and one that switches between gaps and
+        // videos made the export ~2× slower on the emulator: lead with an always-hidden transparent picture instead
+        EditedMediaItemSequence.Builder d = new EditedMediaItemSequence.Builder(new ArrayList<>());
+        gap(d, len, fps);
+        seqs.add(d.experimentalSetForceVideoTrack(true).build());
+        seqs.addAll(over);
+        seqs.add(main);
+        final OverlaySettings plain = new StaticOverlaySettings.Builder().build();
+        final OverlaySettings hidden = new StaticOverlaySettings.Builder().setAlphaScale(0f).build();
+        VideoCompositorSettings vcs = new VideoCompositorSettings() {
+            @Override
+            public androidx.media3.common.util.Size getOutputSize(List<androidx.media3.common.util.Size> sizes) {
+                return sizes.get(sizes.size() - 1); // the main track's (Presentation made it the export size)
+            }
+
+            @Override
+            public OverlaySettings getOverlaySettings(int input, long tUs) {
+                if (input == 0) return hidden;
+                if (input > shown.size()) return plain;
+                double t = tUs / 1e6;
+                for (double[] sp : shown.get(input - 1)) if (t >= sp[0] - 1e-4 && t < sp[1]) return plain;
+                return hidden; // a gap
+            }
+        };
+        Log.i(TAG, "part " + g + ": " + shown.size() + " overlay video layer(s)");
+        return new Composition.Builder(seqs).setVideoCompositorSettings(vcs).build();
+    }
+
+    /** A part's overlay tracks (front-most first) as sequences with hidden gaps; `shown` gets each one's [t0, t1) in the part's seconds. */
+    private List<EditedMediaItemSequence> overlaySequences(int g, List<JSONObject> ovSubs, List<EditedMediaItem> ovItems, double len, double fps, List<List<double[]>> shown) throws Exception {
+        List<EditedMediaItemSequence> seqs = new ArrayList<>();
+        int nL = 0;
+        for (JSONObject o : ovSubs) if (o.optInt("ovG") == g) nL = Math.max(nL, o.optInt("ovL") + 1);
+        for (int L = 0; L < nL; L++) {
+            EditedMediaItemSequence.Builder b = null;
+            List<double[]> spans = new ArrayList<>();
+            double cur = 0;
+            for (int i = 0; i < ovSubs.size(); i++) {
+                JSONObject o = ovSubs.get(i);
+                if (o.optInt("ovG") != g || o.optInt("ovL") != L) continue;
+                double a = o.getDouble("ovT0"), e = o.getDouble("ovT1");
+                if (b == null) b = new EditedMediaItemSequence.Builder(new ArrayList<>());
+                if (a - cur > 0.001) gap(b, a - cur, fps);
+                b.addItem(ovItems.get(i));
+                spans.add(new double[] { a, e });
+                cur = e;
+            }
+            if (b == null) continue;
+            if (len - cur > 0.001) gap(b, len - cur, fps);
+            seqs.add(b.experimentalSetForceVideoTrack(true).build());
+            shown.add(spans);
+        }
+        return seqs;
     }
 
     /**
@@ -921,6 +1237,7 @@ public class NativeExportPlugin extends Plugin {
 
     /** The key frame of a source video nearest to `ms` (ms; `ms` itself if unknown). */
     private long syncNear(Map<String, MediaExtractor> open, String uri, long ms) {
+        if (uri.isEmpty()) return ms;
         try {
             keyBefore(open, uri, ms); // opens the extractor on the video track
             MediaExtractor e = open.get(uri);
@@ -953,6 +1270,7 @@ public class NativeExportPlugin extends Plugin {
 
     /** The time (ms) of the key frame at or before `ms` in a source video: where its decoder has to start. */
     private long keyBefore(Map<String, MediaExtractor> open, String uri, long ms) {
+        if (uri.isEmpty()) return ms;
         try {
             MediaExtractor ex = open.get(uri);
             if (ex == null) {

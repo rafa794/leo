@@ -166,3 +166,25 @@ export function relightGL(img: TexImageSource, w: number, h: number, faces: read
     return null;
   }
 }
+
+/** The same light for Android's native export (NativeShader.java): faces per output frame in `dyn`, 30 values each. */
+export function relightNative(frames: readonly (readonly FaceAt[])[], fps: number, rig: LightRig) {
+  const dyn: number[] = [];
+  for (const faces of frames) {
+    const fs = faces.slice(0, MAX_FACES);
+    const A = new Array<number>(MAX_FACES * 4).fill(0), B = new Array<number>(MAX_FACES * 3).fill(0);
+    fs.forEach((f, i) => {
+      [f.x, f.y, Math.max(1e-4, f.rx), Math.max(1e-4, f.ry)].forEach((v, k) => (A[i * 4 + k] = v));
+      [-Math.sin(f.angle), Math.cos(f.angle), f.w].forEach((v, k) => (B[i * 3 + k] = v));
+    });
+    dyn.push(...A, ...B, fs.length, Math.max(0, ...fs.map((f) => f.w)));
+  }
+  // (Media3's textures have y up; faces come in units of the picture width)
+  const fs = FS.replace('texture(src, p / size)', 'texture(src, vec2(p.x / size.x, 1.0 - p.y / size.y))')
+    .replace('p - fA[i].xy', 'p - fA[i].xy * size.x').replace('/ fA[i].z', '/ (fA[i].z * size.x)').replace('/ fA[i].w', '/ (fA[i].w * size.x)');
+  const calls = [
+    ['3f', 'l1', ...rig.l1], ['3f', 'c1', ...rig.c1], ['3f', 'l2', ...rig.l2], ['3f', 'c2', ...rig.c2], ['3f', 'tint', ...rig.tint],
+    ['1f', 'spec', rig.spec], ['1f', 'dark', rig.dark], ['1f', 'tintAmt', rig.tintAmt],
+  ];
+  return { vs: VS, fs, calls, dyn, dynFps: fps };
+}

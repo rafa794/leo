@@ -7,12 +7,21 @@ import type { ExportJob, ExportOptions, SavedVideo } from './exporter';
 import type { BlendMode, Clip, MediaItem, TextClip, Track } from '../types';
 import { renderFrame, animState as clipAnim, type FrameSource } from './render';
 import { mixTimelineAudio } from './audioMix';
-import { colorPass, needsColorPass } from './gl';
+import { colorPass, hexRgb, MASK_TYPES, needsColorPass } from './gl';
+import { animFrame, animsReady } from './animatedImage';
+import { avatarFrame, releaseAvatarSlot } from './avatars';
 import { effectDef } from './effects';
 import { drawFxOverlay } from './fxOverlay';
 import { projectDuration } from '../store/editor';
 import { animState } from './textStyles';
 import { karaokeMotion, karaokeSplit } from './textDraw';
+import { relightNative } from './relightGL';
+import { relightRig } from './relight';
+import { facesAt } from './faceTrack';
+import { exportDuration } from './exporter';
+import { transitionWindows } from './transitions';
+import { glAssetsReady } from './glTransition';
+import { nativeTransitionGlsl } from './nativeTransitions';
 
 /**
  * Native export on Android (AndroidX Media3, see android/.../NativeExportPlugin.java and docs/agents/native-engine.md).
@@ -20,7 +29,7 @@ import { karaokeMotion, karaokeSplit } from './textDraw';
  * overlays, music…) keeps using the web exporter until the native one learns it.
  */
 interface NativePlugin {
-  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number][]; ovLayers?: number; ovBlend?: number; bg?: Bg }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
+  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number][]; ovLayers?: number; ovBlend?: number; bg?: Bg; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
   cancel(): Promise<void>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
@@ -62,6 +71,20 @@ interface Seg {
   fxT0?: number;
   /** «Desenfocar» (adjust.blur, px at 1920 wide) */
   blur?: number;
+  /** where this piece starts in the output (s) */
+  at?: number;
+  /** chroma key (gl.ts uniforms): colour 0…1, similarity, softness, exposure (keying sees the exposed colour) */
+  key?: { col: [number, number, number]; sim: number; soft: number; expo: number };
+  /** shape mask: gl.ts mask type, invert, the `size` uniform Leo uses, [x, y, w, h, rotation, feather, round] */
+  mask?: { type: number; inv: boolean; size: [number, number]; v: number[] };
+  /** keyframed mask / chroma: [x, y, w, h, rotation, feather, round, sim, soft] every 1/mkFps s of this piece's output */
+  mk?: number[];
+  mkFps?: number;
+  /** «Iluminación»: Leo's light shader with the faces of every output frame */
+  light?: ReturnType<typeof relightNative>;
+  /** overlay video (picture-in-picture) only: when it is on screen, in output seconds */
+  t0?: number;
+  t1?: number;
 }
 
 /** The project background for native: top / bottom colours 0…1 (equal for a plain colour), blur 0…1 for Desenfocado. */
@@ -77,6 +100,18 @@ function cssRgb(c: string | undefined): number[] | null {
   return m ? [1, 2, 3].map((i) => parseInt(m[i], 16) / 255) : null;
 }
 
+/** A transition between two main-track clips, exported natively as its own short part (see nativeTransitions.ts):
+ *  `a` = the outgoing clip over the window (it holds its last frame if the source ends), `b` = the incoming one,
+ *  after `hold` (its first frame, slowed down to last `dur` of the window before `b` starts) when its source starts late. */
+interface TrSeg {
+  at: number;
+  dur: number;
+  glsl: string;
+  a: Seg;
+  b: Seg;
+  hold?: Seg;
+}
+
 /** Everything the native export needs besides the pieces, prepared in JS right before it starts. */
 interface Extras {
   /** the sound has to be mixed by Leo (music, volume, fades, voice effects…) */
@@ -89,8 +124,10 @@ interface Extras {
   colour: MediaClip[];
   /** clips whose colour pass runs natively as Leo's own shader (seg.shader = index), with their source size */
   shaders: { clip: MediaClip; w: number; h: number }[];
+  /** overlay video tracks (picture-in-picture), front-most first: each a list of pieces with their t0 / t1 */
+  layers: Seg[][];
 }
-type Plan = { segs: Seg[]; extras: Extras };
+type Plan = { segs: Seg[]; trs: TrSeg[]; extras: Extras };
 
 const Native = Capacitor.isNativePlatform() ? registerPlugin<NativePlugin>('NativeExport') : null;
 
@@ -108,7 +145,9 @@ export function nativeSegments(job: ExportJob, fps = 30): Plan | null {
  * can't read them. When they are all that keeps a project from the native export, copy them once to a file the app owns.
  */
 export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: number, label: string) => void): Promise<ExportJob> {
-  if (!Native || nativeSegments(job, fps)) return job;
+  if (!Native) return job;
+  await glAssetsReady(job.clips).catch(() => undefined); // the GL transitions' shaders (nativeTransitions.ts)
+  if (nativeSegments(job, fps)) return job;
   const need = job.media.filter((m) => m.kind === 'video' && !m.sourceUri && !m.missing && m.file);
   if (!need.length) return job;
   const probe = { ...job, media: job.media.map((m) => (need.includes(m) ? { ...m, sourceUri: 'file:///pending' } : m)) };
@@ -197,7 +236,7 @@ const overlayOk = (c: Clip, media: MediaItem[]) => {
   if (c.type === 'text') return true;
   if (c.type !== 'image') return false;
   const m = media.find((x) => x.id === c.mediaId);
-  return !!m && !m.missing && !m.avatar;
+  return !!m && !m.missing;
 };
 const isAnimated = (c: Clip, media: MediaItem[]) => {
   if (Object.values(c.keyframes ?? {}).some((k) => k?.length) || c.track) return true;
@@ -205,13 +244,14 @@ const isAnimated = (c: Clip, media: MediaItem[]) => {
     const t = c as TextClip;
     return !!(t.anim?.in || t.anim?.out || t.anim?.loop || (t.animation && t.animation !== 'none') || t.style.karaoke);
   }
-  return !!(c.animIn || c.animOut || c.animLoop || c.motion || c.effect || c.aiFx || media.find((x) => x.id === c.mediaId)?.animated);
+  const m = media.find((x) => x.id === c.mediaId);
+  return !!(c.animIn || c.animOut || c.animLoop || c.motion || c.effect || c.aiFx || m?.animated || m?.avatar);
 };
 
 /** Colour that is the same for every pixel of a given colour (so it can become a cube): no vignette, blur, grain… */
 const perPixelColour = (c: MediaClip) => {
   const a = c.adjust ?? ({} as MediaClip['adjust']);
-  return !(a.vignette || a.sharpen || a.blur || a.clarity || a.dehaze || a.grain || c.effect || c.aiFx || c.chroma || c.mask);
+  return !(a.vignette || a.sharpen || a.blur || a.clarity || a.dehaze || a.grain || c.effect || c.aiFx);
 };
 /** The effect's camera / film decoration (REC, VHS clock, film strip…), drawn by Leo with the texts. */
 const decoration = (c: MediaClip) => (c.effect && c.effect.intensity > 0 ? effectDef(c.effect.id)?.overlay : undefined);
@@ -220,11 +260,12 @@ const audioKey = (p: string) => p === 'volume';
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    c.transition || c.aiFx || c.chroma || c.mask || c.removeBg ||
-    c.stab || c.relight || c.blend || !perPixelColour(c) || !animOk(c) ||
-    (outer && c.type === 'compound' && (c.animIn || c.animOut || c.animLoop || c.motion)) ||
-    Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && p !== 'opacity' && !audioKey(p)) ||
-    (outer && c.type === 'compound' && (c.transform.x || c.transform.y || c.transform.scale !== 1 || c.transform.rotation || c.crop || c.flipX || c.flipY || c.opacity !== 1 || needsColorPass(c)));
+    c.aiFx || c.removeBg || c.stab || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)?.echo) || !animOk(c) ||
+    // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
+    ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
+    Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && !audioKey(p)) ||
+    (outer && c.type === 'compound' && (c.animIn || c.animOut || c.animLoop || c.motion || blended(c) || c.mask || c.chroma?.on || c.keyframes?.opacity?.length ||
+      c.transform.x || c.transform.y || c.transform.scale !== 1 || c.transform.rotation || c.crop || c.flipX || c.flipY || c.opacity !== 1 || needsColorPass(c)));
   if (!bad) return '';
   const def: Record<string, unknown> = { volume: 1, opacity: 1, speed: 1, removeBg: false, adjust: undefined, transform: undefined, keyframes: undefined, muted: undefined, fadeIn: 0, fadeOut: 0 };
   const skip = ['id', 'trackId', 'start', 'duration', 'mediaId', 'type', 'trimStart', 'compound', 'link'];
@@ -265,14 +306,75 @@ function sampleTransform(l: Leaf, fps: number): { keys?: number[]; keyFps?: numb
   return { keys, keyFps: fps, keyN: anim ? 8 : 4 };
 }
 
+/** The clip without chroma key / mask: what its colour cube holds (those two are done by native's own pass). */
+const colourOnly = (c: MediaClip): MediaClip => ({ ...c, chroma: undefined, mask: undefined });
+
+/** Chroma key + shape mask of a piece, as gl.ts sets its uniforms (keyframed values sampled per output frame). */
+function maskKey(l: Leaf, m: MediaItem, W: number, H: number, fps: number): Pick<Seg, 'key' | 'mask' | 'mk' | 'mkFps'> {
+  const c = l.clip;
+  const ch = c.chroma?.on ? c.chroma : undefined;
+  if (!ch && !c.mask) return {};
+  const vals = (x: MediaClip): number[] => {
+    const k = x.mask, h = x.chroma;
+    return [k?.x ?? 0, k?.y ?? 0, k?.w ?? 1, k?.h ?? 1, k?.rotation ?? 0, (k?.feather ?? 0) / 100, (k?.round ?? 0) / 100,
+      0.02 + ((h?.intensity ?? 0) / 100) * 0.3, ((h?.shadow ?? 0) / 100) * 0.2];
+  };
+  const at = (i: number) => animated(c, c.start + (l.src0 + (i / fps) * l.rate - c.trimStart) / c.speed);
+  const v0 = vals(at(0));
+  const out: Pick<Seg, 'key' | 'mask' | 'mk' | 'mkFps'> = {};
+  if (ch) out.key = { col: hexRgb(ch.color), sim: v0[7], soft: v0[8], expo: (c.adjust?.exposure ?? 0) / 100 };
+  if (c.mask) {
+    // gl.ts `size`: the cropped picture's drawn size, never more than the source (only its shape matters here)
+    const cr = c.crop;
+    const sw = m.width * (cr ? 1 - cr.l - cr.r : 1), sh = m.height * (cr ? 1 - cr.t - cr.b : 1);
+    const fit = Math.min(W / sw, H / sh) * at(0).transform.scale;
+    out.mask = { type: MASK_TYPES[c.mask.shape], inv: !!c.mask.invert, size: [Math.max(1, Math.round(Math.min(m.width, sw * fit))), Math.max(1, Math.round(Math.min(m.height, sh * fit)))], v: v0.slice(0, 7) };
+  }
+  if (Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && (p.startsWith('mask.') || p.startsWith('chroma.')))) {
+    const mk: number[] = [];
+    const n = Math.ceil((l.t1 - l.t0) * fps) + 1;
+    for (let i = 0; i <= n; i++) mk.push(...vals(at(i)));
+    out.mk = mk;
+    out.mkFps = fps;
+  }
+  return out;
+}
+
+/** What a piece of footage needs besides its place: its file and its colour (cube or shader). */
+interface Look { l: Leaf; m: MediaItem; lut?: number; shader?: number; blur?: number; bgBlur?: boolean }
+
+/** «Iluminación» of a piece (render.ts relightFrame), or undefined without one. */
+function lightOf(l: Leaf, fps: number) {
+  const r = l.clip.relight;
+  if (!r?.on || !r.data || r.strength <= 0) return undefined;
+  const n = Math.ceil((l.t1 - l.t0) * fps) + 1;
+  return relightNative(Array.from({ length: n }, (_, i) => facesAt(r.data!, l.src0 + (i / fps) * l.rate)), fps, relightRig(r));
+}
+
+/** The piece of a leaf between timeline times t0 and t1 (its source can start before 0: the caller clamps). */
+function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: number): Seg {
+  const { l, m } = k;
+  const c = l.clip as MediaClip;
+  const src0 = l.src0 + (t0 - l.t0) * l.rate;
+  const at = { ...l, t0, t1, src0 };
+  return {
+    uri: m.sourceUri!, startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false,
+    ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
+    shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
+    ...maskKey(at, m, W, H, fps), light: lightOf(at, fps), at: t0,
+  };
+}
+
 function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   if (!Native || localStorage.getItem('orion.nativeExport') === '0') return 'off';
   const tracks = job.tracks.filter((t) => !t.hidden);
   const visible = (c: Clip) => tracks.some((t) => t.id === c.trackId);
   const others = job.clips.filter((c) => c.trackId !== MAIN_TRACK && visible(c));
-  const overlays = others.filter((c) => c.type !== 'audio');
+  const isVid = (c: Clip): c is MediaClip => c.type === 'video' || c.type === 'compound';
+  const overlays: Clip[] = others.filter((c) => c.type !== 'audio' && !isVid(c));
+  const vids = others.filter(isVid);
   const badOv = overlays.find((c) => !overlayOk(c, job.media));
-  if (badOv) return `other track: ${badOv.type}${badOv.type !== 'text' && badOv.blend ? ' blend' : ''}`;
+  if (badOv) return `other track: ${badOv.type}`;
   const st = job.settings;
   // the background: colour, gradient (top → bottom) or Desenfocado (filled with the colour first, as in renderFrame)
   if (st.bgStyle === 'transparent') return 'background transparent';
@@ -283,36 +385,31 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   const bg: Bg | undefined = st.bgStyle === 'blur' || [...top, ...bottom].some((v) => v > 0)
     ? { top, bottom, ...(st.bgStyle === 'blur' ? { blur: (st.bgBlur ?? 50) / 100 } : {}) } : undefined;
   const main = job.clips.filter((c) => c.trackId === MAIN_TRACK);
-  if (!main.length || main.some((c) => !isMediaClip(c) || (c.type !== 'video' && c.type !== 'compound'))) return 'clips that are not video on the main track';
-  for (const c of main) {
-    const u = isMediaClip(c) ? unsupported(c, true) : '';
+  if (!main.length || !main.every(isVid)) return 'clips that are not video on the main track';
+  for (const c of [...main, ...vids] as MediaClip[]) {
+    const u = unsupported(c, true);
     if (u) return 'outer clip: ' + u;
   }
-  const leaves = flattenLeaves(main, job.tracks).sort((a, b) => a.t0 - b.t0);
-  const segs: Seg[] = [];
   const colour: MediaClip[] = [];
   const shaders: Extras['shaders'] = [];
-  for (const l of leaves) {
-    if (!decoration(l.clip)) continue;
-    if (!main.includes(l.clip)) return 'effect decoration inside a compound clip';
-    overlays.push(l.clip);
-  }
   let mix = others.some((c) => c.type === 'audio');
-  let at = 0;
-  for (const l of leaves) {
+  /** the file and the colour of a piece of footage, or why native can't do it */
+  const look = (l: Leaf): Look | string => {
     const c = l.clip;
-    if (c.type !== 'video' || Math.abs(l.t0 - at) > 0.002) return `leaf type/gap ${c.type} ${l.t0} ${at}`;
+    if (c.type !== 'video') return `leaf type ${c.type}`;
     const m = job.media.find((x) => x.id === c.mediaId);
     if (!m || m.missing || m.animated || m.avatar || !m.sourceUri) return `media: missing=${m?.missing} uri=${m?.sourceUri}`;
     const u = unsupported(c);
     if (u) return 'leaf: ' + u;
+    if (blended(c) && !main.includes(c)) return 'blend inside a compound / on an overlay video';
+    if (decoration(c) && !main.includes(c)) return 'effect decoration inside a compound / on an overlay video';
     if (l.envelopes.some((e) => e.volume !== 1 || e.fadeIn || e.fadeOut || e.vol) || (l.fx && l.fx !== 'none') || c.changePitch) mix = true;
     let lut: number | undefined, shader: number | undefined;
     const { blur, ...rest } = c.adjust ?? ({} as MediaClip['adjust']);
-    const cc = { ...c, adjust: { ...rest, blur: 0 } } as MediaClip;
-    if (blended(c) && !main.includes(c)) return 'blend inside a compound';
-    if (needsColorPass(cc) && perPixelColour(cc)) {
-      const k = colour.findIndex((x) => JSON.stringify([x.adjust, x.lut, x.blend]) === JSON.stringify([cc.adjust, cc.lut, cc.blend]));
+    const cc = { ...colourOnly(c), adjust: { ...rest, blur: 0 } } as MediaClip;
+    if (blended(cc) || (needsColorPass(cc) && perPixelColour(cc))) {
+      const key = (x: MediaClip) => JSON.stringify([x.adjust, x.lut, x.blend]);
+      const k = colour.findIndex((x) => key(x) === key(cc));
       lut = k >= 0 ? k : colour.push(cc) - 1;
     } else if (needsColorPass(cc)) {
       // effects, vignette, sharpen, clarity, dehaze, grain: Leo's whole colour pass, run natively
@@ -320,15 +417,85 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
       const k = shaders.findIndex((x) => key(x.clip) === key(cc) && x.w === m.width && x.h === m.height);
       shader = k >= 0 ? k : shaders.push({ clip: cc, w: m.width, h: m.height }) - 1;
     }
-    segs.push({
-      uri: m.sourceUri, startMs: Math.round(l.src0 * 1000), endMs: Math.round((l.src0 + (l.t1 - l.t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false,
-      ...c.transform, ...sampleTransform(l, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut,
-      shader, fxT0: shader !== undefined ? (l.src0 - c.trimStart) / c.speed : undefined, blur: blur || undefined,
-      bgBlur: !!bg?.blur && main.some((x) => x.id === c.id),
-    });
+    return { l, m, lut, shader, blur: blur || undefined, bgBlur: !!bg?.blur && main.some((x) => x.id === c.id) };
+  };
+  const piece = (k: Look, t0: number, t1: number) => pieceOf(k, t0, t1, fps, st.width, st.height);
+
+  const leaves = flattenLeaves(main, job.tracks).sort((a, b) => a.t0 - b.t0);
+  const segs: Seg[] = [];
+  const trs: TrSeg[] = [];
+  const tw = transitionWindows(main);
+  let at = 0;
+  for (const l of leaves) {
+    if (Math.abs(l.t0 - at) > 0.002) return `leaf gap ${l.t0} ${at}`;
+    const k = look(l);
+    if (typeof k === 'string') return k;
+    if (decoration(l.clip)) overlays.push(l.clip);
+    // transitions (main-track clips, top level): each clip gives half of it to the window at its edges
+    const top = tw.get(l.key.split('/')[0]);
+    if ((top?.pre || top?.post) && l.key !== l.clip.id) return 'transition next to a compound';
+    const t0 = l.t0 + (top?.pre?.h ?? 0), t1 = l.t1 - (top?.post?.h ?? 0);
+    if (t1 - t0 > 0.002) segs.push(piece(k, t0, t1));
+    if (top?.post) {
+      // the incoming clip is the next leaf; it must be a plain video clip of the main track too
+      const nl = leaves.find((x) => Math.abs(x.t0 - l.t1) < 0.002 && x.key === x.clip.id && tw.get(x.clip.id)?.pre === top.post);
+      if (!nl) return 'transition next to a compound';
+      const nk = look(nl);
+      if (typeof nk === 'string') return nk;
+      const sh = nativeTransitionGlsl(top.post.id);
+      if (typeof sh === 'string') return sh;
+      const { cut, h } = top.post;
+      const a = piece(k, cut - h, cut + h);
+      if (k.m.duration > 0) a.endMs = Math.min(a.endMs, Math.floor(k.m.duration * 1000)); // then it holds its last frame
+      let b = piece(nk, cut - h, cut + h);
+      let hold: Seg | undefined;
+      if (b.startMs < 0) {
+        // before its first frame: the preview shows that frame, so does native
+        const wait = -b.startMs / 1000 / nl.rate;
+        b = piece(nk, cut - h + wait, cut + h);
+        b.startMs = Math.max(0, b.startMs);
+        hold = { ...piece(nk, cut - h, cut - h + 1 / fps), startMs: b.startMs, endMs: b.startMs + 20, speed: 0.02 / wait };
+      }
+      trs.push({ at: cut - h, dur: 2 * h, glsl: sh.glsl, a: { ...a, muted: true }, b: { ...b, muted: true }, hold: hold && { ...hold, muted: true } });
+    }
     at = l.t1;
   }
-  return segs.length ? { segs, extras: { mix, overlays, colour, shaders, bg } } : 'empty';
+  // texts, overlay videos or music that go on after the last main clip: over the empty background
+  const end = exportDuration(job.clips, job.tracks);
+  if (end - at > 0.02) {
+    segs.push({ uri: '', startMs: 0, endMs: Math.round((end - at) * 1000), speed: 1, muted: true, x: 0, y: 0, scale: 1, rotation: 0, at });
+    at = end;
+    mix = true;
+  }
+  if (trs.length) mix = true; // the clips' own sound overlaps nothing: Leo's mix plays them as the preview does
+
+  // overlay video tracks (picture-in-picture): one native layer per track, in Leo's order (tracks[0] in front).
+  // Native draws texts / stickers over all of them, so one below an overlay video must stay with the web exporter.
+  const layers: Seg[][] = [];
+  if (vids.length) {
+    const tIdx = (c: Clip) => tracks.findIndex((t) => t.id === c.trackId);
+    for (const o of overlays) {
+      const over = vids.filter((v) => v.start < o.start + o.duration && o.start < v.start + v.duration);
+      if (!over.length) continue;
+      if (o.trackId === MAIN_TRACK) return 'effect decoration below an overlay video';
+      if (over.some((v) => tIdx(o) > tIdx(v))) return `${o.type} below an overlay video`;
+      if (blended(o)) return 'blended sticker over an overlay video';
+    }
+    for (const tr of tracks) {
+      const mine = vids.filter((c) => c.trackId === tr.id);
+      if (!mine.length) continue;
+      const layer: Seg[] = [];
+      for (const l of flattenLeaves(mine, job.tracks).sort((a, b) => a.t0 - b.t0)) {
+        const k = look(l);
+        if (typeof k === 'string') return 'overlay ' + k;
+        const t1 = Math.min(l.t1, at);
+        layer.push({ ...piece(k, l.t0, t1), muted: true, t0: l.t0, t1 });
+      }
+      layers.push(layer);
+    }
+    mix = true; // overlay videos' sound: Leo mixes the whole timeline
+  }
+  return segs.length || trs.length ? { segs, trs, extras: { mix, overlays, colour, shaders, bg, layers } } : 'empty';
 }
 
 const CUBE = 33;
@@ -438,7 +605,23 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
     img.src = m.url;
     await img.decode();
     images.set(c.mediaId, { image: img, width: img.naturalWidth, height: img.naturalHeight });
+    if (m.animated) await animsReady([m.url]);
   }
+  const avatarSlots = new Set<string>();
+  /** a sticker's picture at a moment (animated ones and talking avatars change with the clip's own time) */
+  const source = (time: number) => (c: MediaClip): FrameSource | null => {
+    const still = images.get(c.mediaId) ?? null;
+    const m = still && job.media.find((x) => x.id === c.mediaId);
+    if (!still || !(m?.animated || m?.avatar)) return still;
+    const t = c.trimStart + (time - c.start) * c.speed;
+    if (m.avatar) {
+      const slot = `n:${c.id}`;
+      avatarSlots.add(slot);
+      return { ...still, image: avatarFrame(m.avatar, t, slot) };
+    }
+    const f = animFrame(m.url, t);
+    return f ? { ...still, image: f } : still;
+  };
   const tracks = job.tracks.filter((t) => t.id !== MAIN_TRACK && !t.hidden);
   const settings = { ...job.settings, bgStyle: 'transparent' as const, frame: undefined };
   const canvas = document.createElement('canvas');
@@ -467,7 +650,7 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
   /** the frame drawn at ¼ size: its pixels, and the box around the visible ones (output pixels), or null when empty */
   const look = (time: number, on: Clip[]) => {
     pctx.clearRect(0, 0, pw, ph);
-    renderFrame(pctx, pw, ph, { time, tracks, clips: on, settings, getSource: (c) => images.get(c.mediaId) ?? null, pool });
+    renderFrame(pctx, pw, ph, { time, tracks, clips: on, settings, getSource: source(time), pool });
     drawDecorations(pctx, pw, ph, time, on, job.media);
     const px = new Uint32Array(pctx.getImageData(0, 0, pw, ph).data.buffer);
     let x0 = pw, y0 = ph, x1 = -1, y1 = -1;
@@ -507,19 +690,20 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
   };
   // PNGs are made by workers (one per spare core) from a copy of the picture; the canvas is free again at once
   const nw = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
-  const src = `onmessage=async(e)=>{const{id,bmp}=e.data;const c=new OffscreenCanvas(bmp.width,bmp.height);c.getContext('2d').drawImage(bmp,0,0);bmp.close();postMessage({id,blob:await c.convertToBlob({type:'image/png'})})}`;
+  const src = `onmessage=async(e)=>{const{id,bmp,type,quality}=e.data;const c=new OffscreenCanvas(bmp.width,bmp.height);c.getContext('2d').drawImage(bmp,0,0);bmp.close();postMessage({id,blob:await c.convertToBlob({type,quality})})}`;
   const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
   const workers = typeof OffscreenCanvas !== 'undefined' ? Array.from({ length: nw }, () => new Worker(url)) : [];
   const waiting = new Map<number, (b: Blob) => void>();
   for (const w of workers) w.onmessage = (e: MessageEvent<{ id: number; blob: Blob }>) => (waiting.get(e.data.id)?.(e.data.blob), waiting.delete(e.data.id));
   let jobs = 0;
-  const encode = async (c: HTMLCanvasElement): Promise<Blob> => {
-    if (!workers.length) return new Promise<Blob>((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error('png'))), 'image/png'));
+  // (animated stickers make a picture per frame: WebP is ~10× lighter than PNG, and all of it crosses the bridge)
+  const encode = async (c: HTMLCanvasElement, webp = false): Promise<Blob> => {
+    if (!workers.length) return new Promise<Blob>((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error('png'))), webp ? 'image/webp' : 'image/png', 0.95));
     const id = jobs++;
     const bmp = await createImageBitmap(c);
     return new Promise<Blob>((ok) => {
       waiting.set(id, ok);
-      workers[id % workers.length].postMessage({ id, bmp }, [bmp]);
+      workers[id % workers.length].postMessage({ id, bmp, type: webp ? 'image/webp' : 'image/png', quality: 0.95 }, [bmp]);
     });
   };
   // several pictures at once, each on its own small canvas
@@ -537,7 +721,7 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
     landed++;
     if (pending > 1 << 20 || performance.now() - sentAt > 300) await flush();
   };
-  const save = async (box: { x: number; y: number; w: number; h: number }, t0: number, t1: number, more?: Partial<OvPic>) => {
+  const save = async (box: { x: number; y: number; w: number; h: number }, t0: number, t1: number, more?: Partial<OvPic>, webp = false) => {
     if (more?.k && more.px !== undefined && more.py !== undefined) {
       // the GPU turns / scales around the pivot, which must lie inside the picture (the still part of a caption with
       // its word taken out may not cover the caption's centre)
@@ -552,7 +736,7 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
     const e: OvPic = { file, off: 0, len: 0, t0, t1, x: box.x, y: box.y, ...more };
     area += box.w * box.h;
     out.push(e);
-    flying.push({ e, c, blob: encode(c) });
+    flying.push({ e, c, blob: encode(c, webp) });
     lapse('encode');
     if (flying.length > 3 * nw + 2) await land();
     lapse('save');
@@ -604,7 +788,7 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
           lasts[g] = null;
           if (!box) continue;
           ctx.clearRect(0, 0, W, H);
-          renderFrame(ctx, W, H, { time, tracks, clips: groups[g], settings, getSource: (c) => images.get(c.mediaId) ?? null, pool });
+          renderFrame(ctx, W, H, { time, tracks, clips: groups[g], settings, getSource: source(time), pool });
           await save(box, t, t1, { layer: blendBase + g, blend: modes[g] });
           lasts[g] = out[out.length - 1];
           growing.add(lasts[g]!);
@@ -704,10 +888,10 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
       last = null;
       if (!box) continue;
       ctx.clearRect(0, 0, W, H);
-      renderFrame(ctx, W, H, { time, tracks, clips: on, settings, getSource: (c) => images.get(c.mediaId) ?? null, pool });
+      renderFrame(ctx, W, H, { time, tracks, clips: on, settings, getSource: source(time), pool });
       drawDecorations(ctx, W, H, time, on, job.media);
       lapse('draw');
-      await save(box, t, t1);
+      await save(box, t, t1, undefined, moving);
       lapse('save');
       last = out[out.length - 1];
     }
@@ -715,6 +899,7 @@ async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number
   at = performance.now();
   while (flying.length) await land();
   workers.forEach((w) => w.terminate());
+  avatarSlots.forEach(releaseAvatarSlot);
   URL.revokeObjectURL(url);
   last = null;
   now = end;
@@ -750,7 +935,7 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   signal.addEventListener('abort', abort);
   try {
     // (export is called first: Capacitor runs calls in order, so audioReady always arrives after it)
-    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, ovSpans, ovLayers, ovBlend: blendLayers(extras.overlays, job.tracks) });
+    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans, ovLayers, ovBlend: blendLayers(extras.overlays, job.tracks) });
     // texts / stickers: drawn now, while native exports (it waits for them only if it gets ahead)
     const drawing = extras.overlays.length
       ? writeOverlays(job, extras.overlays, opts.width, opts.height, opts.fps, Fs!, signal, ovLayers).then(

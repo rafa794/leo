@@ -26,15 +26,19 @@ final class NativeShader implements GlEffect {
     /** the clip's own time (s) at this piece's first frame */
     private final double t0;
 
-    NativeShader(JSONObject spec, double t0) {
+    /** seconds of the piece already played where this part of it starts (for `dyn`, see lightSpec in nativeExport.ts) */
+    private final double off;
+
+    NativeShader(JSONObject spec, double t0, double off) {
         this.spec = spec;
         this.t0 = t0;
+        this.off = off;
     }
 
     @Override
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
         try {
-            return new Program(spec, t0);
+            return new Program(spec, t0, off);
         } catch (JSONException e) {
             throw new VideoFrameProcessingException(e);
         }
@@ -45,9 +49,20 @@ final class NativeShader implements GlEffect {
         private final double t0, speed;
         private long base = Long.MIN_VALUE;
         private int w, h;
+        private static final int DYN = 30; // 4 faces × (fA 4 + fB 3) + nFaces + faceAmt
+        private float[] dyn;
+        private final double dynFps, off;
 
-        Program(JSONObject spec, double t0) throws JSONException, VideoFrameProcessingException {
+        Program(JSONObject spec, double t0, double off) throws JSONException, VideoFrameProcessingException {
             super(false, 1);
+            this.off = off;
+            // «Iluminación»: the faces of each output frame
+            JSONArray dj = spec.optJSONArray("dyn");
+            if (dj != null) {
+                dyn = new float[dj.length()];
+                for (int i = 0; i < dyn.length; i++) dyn[i] = (float) dj.getDouble(i);
+            }
+            dynFps = spec.optDouble("dynFps", 30);
             this.t0 = t0;
             this.speed = spec.optDouble("fxSpeed", 1);
             prog = GLES30.glCreateProgram();
@@ -164,6 +179,14 @@ final class NativeShader implements GlEffect {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, inputTexId);
             GLES30.glUniform1f(uT, (float) ((t0 + (presentationTimeUs - base) / 1e6) * speed));
             GLES30.glUniform2f(uSize, w, h);
+            if (dyn != null && dyn.length >= DYN) {
+                int i = (int) Math.round(((presentationTimeUs - base) / 1e6 + off) * dynFps);
+                i = Math.max(0, Math.min(dyn.length / DYN - 1, i)) * DYN;
+                GLES30.glUniform4fv(GLES30.glGetUniformLocation(prog, "fA"), 4, dyn, i);
+                GLES30.glUniform3fv(GLES30.glGetUniformLocation(prog, "fB"), 4, dyn, i + 16);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(prog, "nFaces"), (int) dyn[i + 28]);
+                GLES30.glUniform1f(GLES30.glGetUniformLocation(prog, "faceAmt"), dyn[i + 29]);
+            }
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo);
             GLES30.glEnableVertexAttribArray(aP);
             GLES30.glVertexAttribPointer(aP, 2, GLES30.GL_FLOAT, false, 0, 0);

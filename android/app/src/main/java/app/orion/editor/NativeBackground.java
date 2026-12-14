@@ -40,11 +40,11 @@ final class NativeBackground {
     private final int sw, sh;
 
     /** bg = {top: [r,g,b] 0…1, bottom: [r,g,b], blur: 0…1 (absent = no blur)}; null when nothing is needed. */
-    static NativeBackground of(JSONObject bg, int W, int H, boolean blurHere, double opacity) {
+    static NativeBackground of(JSONObject bg, int W, int H, boolean blurHere, double opacity, boolean force) {
         boolean blur = bg != null && bg.has("blur") && blurHere;
         float[] t = rgb(bg, "top"), b = rgb(bg, "bottom");
         boolean black = t[0] + t[1] + t[2] + b[0] + b[1] + b[2] == 0;
-        if (!blur && black && opacity >= 0.999) return null;
+        if (!force && !blur && black && opacity >= 0.999) return null; // (force: the picture has holes, a mask / key)
         return new NativeBackground(W, H, blur, t, b, bg != null ? (float) bg.optDouble("blur", 0.5) : 0.5f, (float) opacity);
     }
 
