@@ -103,6 +103,12 @@ JNIEXPORT jobjectArray JNICALL Java_app_orion_editor_NativeWhisperPlugin_wRun(JN
     if (!opt("ac").empty()) wp.audio_ctx = std::stoi(opt("ac"));
     if (opt("nf") == "1") wp.temperature_inc = 0.0f;
     if (opt("nt") == "1") wp.no_timestamps = true;
+    if (opt("warm") == "1") { // warm-up: one encoder pass and one token, no retries (silence made it decode for 27 s)
+        wp.max_tokens = 1;
+        wp.single_segment = true;
+        wp.temperature_inc = 0.0f;
+        wp.no_timestamps = true;
+    }
     if (!vad.empty()) {
         wp.vad = true;
         wp.vad_model_path = vad.c_str();

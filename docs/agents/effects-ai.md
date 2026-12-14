@@ -104,7 +104,7 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   `fa=1` turns it back on): encoder 7 s/window — the Xclipse 920 has fp16 but no matrix cores / int dot; (2) the audio is
   cut in pieces of ≤ 28 s at the quietest 20 ms of their last 4 s and each piece is encoded with `audio_ctx` = its own
   length (50 frames/s + 16) instead of a padded 30 s window (−4 s); (3) `warm()` when the Subtítulos sheet opens:
-  loads the model and runs 1 s of silence (shaders), never downloads; (4) each finished piece is sent to JS
+  loads the model and runs 1 s of silence (shaders) with `warm=1` (1 token, no retries: without it whisper hallucinated on the silence for 27 s and «Generar» waited for it — his first test took ~1 min), 5 s, never downloads; measured from the button: tap → captions **27.7 s** (run 24.8 s); (4) each finished piece is sent to JS
   (`whisperPiece`) and put on the timeline (`addCaptions(…, more)` = same track, one undo step) — he says this
   doesn't help while the progress window covers the screen. Tried, no gain: turbo q8_0 (encoder same, decoder 12 ms),
   Silero VAD (slower: 45 s), pieces of 20 / 14 / 10 s (repeated sentences, 10 s = 57 s). small q8 on the GPU = 14 s

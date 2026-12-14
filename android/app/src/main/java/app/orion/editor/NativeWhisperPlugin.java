@@ -263,7 +263,7 @@ public class NativeWhisperPlugin extends Plugin {
                 ctx = wLoad(f.getPath(), g, "");
                 ctxModel = ctx == 0 ? null : name;
                 warming = true;
-                if (ctx != 0) wRun(ctx, new float[16000], "es", 4, "");
+                if (ctx != 0) wRun(ctx, new float[16000], "es", 4, "warm=1");
                 warming = false;
                 if (g) prefs().edit().remove("busy").commit();
                 android.util.Log.w("LeoWhisper", "warm " + name + " " + (System.nanoTime() - t0) / 1e6 + " ms");
