@@ -644,13 +644,13 @@ public class NativeExportPlugin extends Plugin {
                 video.add(logged(t -> m, i, t0));
             }
             if (smp != null && keyN >= 8) video.add(animatedColour(smp));
-            double op = smp != null && keyN >= 8 ? 1 : s.optDouble("opacity", 1); // animated: alpha already has it
+            double animatedOp = smp != null && keyN >= 8 ? 1 : op; // animated: alpha already has it
             // background (colour / gradient / blurred) where the picture leaves alpha 0, and opacity as real transparency
             if (bgFx != null) video.add(bgFx.composite());
             double blur = s.optDouble("blur", 0);
             // «Desenfocar»: the canvas blur(px) of the preview, in output pixels (px given for 1920 wide)
             if (blur > 0) video.add(new GaussianBlur((float) (blur * width / 1920)));
-            else if (op < 0.999) video.add(new RgbAdjustment.Builder().setRedScale((float) op).setGreenScale((float) op).setBlueScale((float) op).build());
+            else if (animatedOp < 0.999) video.add(new RgbAdjustment.Builder().setRedScale((float) animatedOp).setGreenScale((float) animatedOp).setBlueScale((float) animatedOp).build());
             double segDur = (endMs - startMs) / 1000.0 / speed;
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)
             if (touches(overlays, outAt, outAt + segDur) && tune("ov", "1").equals("1")) {

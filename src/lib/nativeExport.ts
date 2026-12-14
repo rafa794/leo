@@ -56,6 +56,12 @@ interface Seg {
   lut?: number;
   /** «Fondo → Desenfocado» shows this piece's own frame blurred behind it (clips straight on the main track) */
   bgBlur?: boolean;
+  /** index in the job's shaders: Leo's whole colour pass run natively (effects, vignette, sharpen, grain…) */
+  shader?: number;
+  /** the clip's own time (s) where this piece starts, for animated effects */
+  fxT0?: number;
+  /** «Desenfocar» (adjust.blur, px at 1920 wide) */
+  blur?: number;
 }
 
 /** The project background for native: top / bottom colours 0…1 (equal for a plain colour), blur 0…1 for Desenfocado. */
@@ -69,12 +75,6 @@ function cssRgb(c: string | undefined): number[] | null {
   x.fillStyle = c || '#000';
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(x.fillStyle));
   return m ? [1, 2, 3].map((i) => parseInt(m[i], 16) / 255) : null;
-  /** index in the job's shaders: Leo's whole colour pass run natively (effects, vignette, sharpen, grain…) */
-  shader?: number;
-  /** the clip's own time (s) where this piece starts, for animated effects */
-  fxT0?: number;
-  /** «Desenfocar» (adjust.blur, px at 1920 wide) */
-  blur?: number;
 }
 
 /** Everything the native export needs besides the pieces, prepared in JS right before it starts. */
