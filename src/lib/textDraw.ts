@@ -781,8 +781,9 @@ export function drawText(ctx: Ctx, W: number, H: number, clip: TextClip, time: n
   const yShift = R ? -sgn * (sag / 2) : 0; // keep the bent text centred on its box
 
   /* ---- behind the text ---- */
-  if (s.bubble) drawBubble(ctx, s.bubble, boxW - padX, boxH - padY, px, s.bubbleColor ?? '#ffffff');
-  if (s.background && fx !== 'box') {
+  const wordOnly = karaokeSplit.part === 'word' && !!s.karaoke;
+  if (s.bubble && !wordOnly) drawBubble(ctx, s.bubble, boxW - padX, boxH - padY, px, s.bubbleColor ?? '#ffffff');
+  if (s.background && fx !== 'box' && !wordOnly) {
     const r = clamp(s.bgRadius ?? 0.4, 0, 1) * Math.min(boxH / 2, px * 0.7);
     ctx.fillStyle = withAlpha(s.background, s.bgOpacity ?? 1);
     ctx.beginPath();
@@ -1351,6 +1352,24 @@ export function activeWord(words: string[], u: number) {
   return { i: words.length - 1, k: 1 };
 }
 
+/**
+ * Native export of word-by-word captions: draw only the still part (`base`: everything but the jumping word) or only
+ * the jumping word at rest (`word`), so the GPU can animate the word (see nativeExport.ts). '' = normal drawing.
+ */
+export const karaokeSplit: { part: '' | 'base' | 'word' } = { part: '' };
+
+/** The word being said and how it jumps: scale (around its centre) and lift (font sizes, up = negative). */
+export function karaokeMotion(clip: TextClip, time: number, words: string[] = applyCase(clip.text, clip.style).split(/\s+/).filter(Boolean)) {
+  const K = clip.style.karaoke;
+  const mode = K?.mode;
+  const u = clip.duration > 0 ? clamp((time - clip.start) / clip.duration, 0, 0.9999) : 0;
+  const { i: act, k } = K ? activeWord(words, u) : { i: -1, k: 0 };
+  const jumps = mode === 'pop' || mode === 'one' || mode === 'bounce';
+  const scale = jumps ? 1 + 0.22 * Math.sin(Math.min(1, k * 4) * Math.PI) * (k < 0.25 ? 1 : 0) + (mode === 'pop' || mode === 'one' ? 0.12 : 0) : 1;
+  const lift = mode === 'bounce' ? -Math.sin(Math.min(1, k * 3) * Math.PI) * 0.18 : 0;
+  return { act, k, jumps, scale, lift, rest: jumps && mode !== 'bounce' ? 1.12 : 1 };
+}
+
 function karaokeLayout(ctx: Ctx, clip: TextClip, time: number, lines: string[], ls: number, spacing: number, lineLeft: (i: number) => number, lineY: (i: number) => number, px: number) {
   const s = clip.style;
   const K = s.karaoke;
@@ -1371,18 +1390,20 @@ function karaokeLayout(ctx: Ctx, clip: TextClip, time: number, lines: string[], 
     }
   });
   if (!words.length) return null;
-  const u = clip.duration > 0 ? clamp((time - clip.start) / clip.duration, 0, 0.9999) : 0;
-  const { i: act, k } = K ? activeWord(words.map((w) => w.text), u) : { i: -1, k: 0 };
+  const mo = karaokeMotion(clip, time, words.map((w) => w.text));
+  const { act } = mo;
   const mode = K?.mode;
+  const part = mo.jumps ? karaokeSplit.part : '';
   const coloured = (w: number) => (K && (w === act || (mode === 'fill' && w < act)) ? (mode === 'box' ? null : K.color) : (colors?.[w] ?? null));
   const redraw = (w: number) => coloured(w) !== null || (K && w === act && (mode === 'pop' || mode === 'bounce' || mode === 'one'));
   const hide: CharFx = (_i, _n, w) => {
+    if (part === 'word') return { alpha: 0 };
     if (K && (mode === 'reveal' || mode === 'one') && w > act) return { alpha: 0 };
     if (K && mode === 'one' && w < act) return { alpha: 0 };
     return redraw(w) ? { alpha: 0 } : {};
   };
-  // a little pop as each word starts
-  const popK = 1 + 0.22 * Math.sin(Math.min(1, k * 4) * Math.PI) * (k < 0.25 ? 1 : 0) + (mode === 'pop' || mode === 'one' ? 0.12 : 0);
+  // a little pop as each word starts (split: the word at rest, the GPU makes it jump)
+  const popK = part === 'word' ? mo.rest : mo.scale;
   const draw = (alpha: number) => {
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -1390,10 +1411,11 @@ function karaokeLayout(ctx: Ctx, clip: TextClip, time: number, lines: string[], 
     ctx.textAlign = 'left';
     words.forEach((wb, w) => {
       if (!redraw(w)) return;
+      if ((part === 'word' && w !== act) || (part === 'base' && w === act)) return;
       if (K && (mode === 'reveal' || mode === 'one') && w > act) return;
       ctx.save();
       const cx = wb.x + wb.w / 2;
-      ctx.translate(cx, wb.y + (K && w === act && mode === 'bounce' ? -Math.sin(Math.min(1, k * 3) * Math.PI) * px * 0.18 : 0));
+      ctx.translate(cx, wb.y + (K && w === act && part !== 'word' ? mo.lift * px : 0));
       if (K && w === act && (mode === 'pop' || mode === 'one' || mode === 'bounce')) ctx.scale(popK, popK);
       const x = -wb.w / 2;
       if (s.strokeWidth > 0) {
@@ -1408,7 +1430,7 @@ function karaokeLayout(ctx: Ctx, clip: TextClip, time: number, lines: string[], 
     });
     ctx.restore();
   };
-  const ab = K && mode === 'box' && act >= 0 ? words[act] : null;
+  const ab = K && mode === 'box' && act >= 0 && part !== 'word' ? words[act] : null;
   return { hide, draw, box: ab ? { x: ab.x, y: ab.y, w: ab.w, color: K!.box ?? K!.color } : null };
 }
 

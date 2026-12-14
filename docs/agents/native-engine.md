@@ -89,11 +89,31 @@ How each one works (`src/lib/nativeExport.ts` → `NativeExportPlugin.java`; eli
   AAC format is fixed, csd `0x11 0x90`, so the track is added before the video starts). So the assembler is used even
   with one part when there is a mix. **Don't** add the WAV as a 2nd `EditedMediaItemSequence`: tried, the video got
   ~6× slower on the emulator (43 s instead of 7 s for 90 frames) and once hit the 25 s muxer watchdog.
-- **Texts / still stickers** (text clips and non-animated images on other tracks, no blend mode): Leo's own
-  `renderFrame` draws only those tracks on a transparent canvas at the export size → PNGs in `cache/leo-ov/`, one per
-  still stretch between clip edges, one per frame (output fps) while something moves (keyframes, animations, tracking,
-  effects). Native: a `BitmapOverlay` per piece picks the PNG by time (same "time since the piece's first frame" trick
-  as the keyframed transform). Full-frame bitmaps cover the frame exactly.
+- **Texts / stickers** (text clips and non-animated images on other tracks, no blend mode; animated texts and AI
+  captions too). Leo's own `renderFrame` draws only those tracks (`writeOverlays`), native composites them with one
+  `OverlayEffect` per piece. Redone 14 Dec after AI captions stuck exports at 0 % (S22, 76.8 s, 70 captions):
+  - **Cropped pictures with a place**: each picture is cropped to what it covers (box found on a ¼-size render of
+    the same frame, which is also how unchanged frames are skipped); entries `{file, off, len, t0, t1, x, y}`; native
+    puts the top-left at (x, y) with `StaticOverlaySettings` (overlay keeps its pixel size).
+  - **One file, sent while exporting**: every PNG is appended to `cache/leo-ov/all.bin` (one bridge call per ~1 MB;
+    one call per picture cost ~0.16 s each = 109 s for 664 on the emulator) and handed over with
+    `overlaysMore({items, until})` while the export runs (`ovSpans` in the export call says where overlays will be,
+    for `touches()`). `Ov.at` on the GL thread waits if a frame is past `until` (gives up after 30 s; Transformer's
+    muxer watchdog raised to 90 s for this). On failure JS sends `done` and cancels → web exporter.
+  - **The GPU animates whole texts**: a text whose animation only fades / moves / scales / turns it as a whole
+    (captions' «pop», «fade», «slide», Animaciones without blur / wipe / per-letter) is drawn once at rest; `k` gives
+    per output frame `[alpha, sx, sy, deg clockwise, dx, dy]` around the pivot (text centre, kept inside the picture:
+    `setOverlayFrameAnchor` throws outside −1…1). 553 → 70 pictures.
+  - **Word-by-word captions that jump** (karaoke pop / one / bounce): per active word, layer 0 = the caption without
+    that word (`karaokeSplit.part = 'base'` in textDraw), layer 1 = the word at rest (`'word'`), the GPU makes it jump
+    (`karaokeMotion`, composed with the caption's own animation). Two overlay layers (`ovLayers`). Other karaoke modes
+    (colour, fill, box, reveal) and anything else animated: per-frame path (only changed frames saved).
+  - PNGs encoded by up to 4 workers (`OffscreenCanvas.convertToBlob`); CPU canvases (`willReadFrequently`, pref
+    `orion.ovCpu=0` for GPU ones: reading GPU canvases back was slow on the emulator).
+  - S22, his 76.8 s 464×832 project → 1080p: no texts 8.2–8.4 s; 70 «pop» captions 8.9–9.1 s (pictures ready at
+    1.2–2 s); same captions word-by-word «pop» 11.1 s (was 14.2–15.5 with per-frame pictures; 480 pictures ready at
+    5.3 s). Checked frames: position, pop-in, yellow jumping word. Not measured: colour / fill / box karaoke, stickers
+    with Animaciones. Emulator timings are useless for this (software encoder shares the CPU; 63–200 s for the same job).
 - **Colour / filters / LUT** (per-pixel only: no vignette, sharpen, blur, clarity, dehaze, grain, effects, chroma,
   mask; no colour keyframes): Leo's WebGL `colorPass.run` on a 33×1089 identity image → a 33³ cube (red fastest) →
   `SingleColorLut.createFromCube` (`[r][g][b]`). Checked: bars within ±4/255 of the preview (Cine LUT, saturation +

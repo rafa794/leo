@@ -23,6 +23,8 @@ import androidx.media3.effect.RgbAdjustment;
 import androidx.media3.effect.BitmapOverlay;
 import androidx.media3.effect.Crop;
 import androidx.media3.effect.OverlayEffect;
+import androidx.media3.effect.StaticOverlaySettings;
+import androidx.media3.common.OverlaySettings;
 import androidx.media3.effect.SingleColorLut;
 import androidx.media3.effect.TextureOverlay;
 import android.graphics.Bitmap;
@@ -128,27 +130,127 @@ public class NativeExportPlugin extends Plugin {
         return false;
     }
 
-    /** Leo's overlay images over one piece [from, to) of the output: picked by the frame's time, decoded when needed. */
-    static TextureOverlay timedOverlay(final List<Object[]> all, double from, double to) {
-        final List<Object[]> ov = new ArrayList<>();
-        for (Object[] o : all) if ((double) o[2] > from && (double) o[1] < to) ov.add(o);
+    /** Leo's overlay pictures, sent while the video exports: all of them up to `until` (output seconds) are here. */
+    static final class Ov {
+        static final List<Object[]> list = new ArrayList<>();
+        static volatile double until = Double.MAX_VALUE;
+        static File dir;
+        static void start(File cache, boolean coming) {
+            synchronized (list) {
+                list.clear();
+                dir = cache;
+                until = coming ? -1 : Double.MAX_VALUE;
+            }
+        }
+        static void add(JSONArray items, double upTo) throws Exception {
+            synchronized (list) {
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject o = items.getJSONObject(i);
+                    list.add(new Object[] { new File(dir, o.getString("file")).getPath(), o.getDouble("t0"), o.getDouble("t1"), o.optDouble("x", 0), o.optDouble("y", 0), o.optLong("off", -1), o.optInt("len", 0), anim(o), o.optInt("layer", 0) });
+                }
+                until = Math.max(until, upTo);
+                list.notifyAll();
+            }
+        }
+        /** {px, py, k: [alpha, sx, sy, deg, dx, dy] per frame, kf} → double[] {px, py, kf, k…}, or null */
+        static double[] anim(JSONObject o) throws Exception {
+            JSONArray k = o.optJSONArray("k");
+            if (k == null || k.length() < 6) return null;
+            double[] a = new double[3 + k.length()];
+            a[0] = o.optDouble("px", 0);
+            a[1] = o.optDouble("py", 0);
+            a[2] = o.optDouble("kf", 30);
+            for (int i = 0; i < k.length(); i++) a[3 + i] = k.getDouble(i);
+            return a;
+        }
+        static void finish() {
+            synchronized (list) {
+                until = Double.MAX_VALUE;
+                list.notifyAll();
+            }
+        }
+        /** the picture shown at `at`, waiting (on the GL thread) until Leo has drawn that far */
+        static Object[] at(double at, int[] from, int layer) {
+            synchronized (list) {
+                long give = System.currentTimeMillis() + 30000; // Leo stuck: go on without texts rather than hang
+                while (at >= until && System.currentTimeMillis() < give) {
+                    try { list.wait(50); } catch (InterruptedException e) { return null; }
+                }
+                // times only grow within a piece: start looking where the last one was
+                int i = Math.min(from[0], list.size());
+                if (i > 0 && (double) list.get(i - 1)[1] > at + 1e-6) i = 0; // went back in time (restart): look from the start
+                for (; i < list.size(); i++) {
+                    Object[] o = list.get(i);
+                    if ((double) o[1] > at) break;
+                    if ((int) o[8] == layer && at < (double) o[2]) { from[0] = i; return o; }
+                }
+                from[0] = i;
+                return null;
+            }
+        }
+    }
+
+    static float clamp1(double v) { return (float) Math.max(-1, Math.min(1, v)); }
+
+    /** Leo's overlay pictures over one piece of the output starting at `from`: picked by the frame's time, decoded when needed. */
+    static TextureOverlay timedOverlay(final double from, final int W, final int H, final int layer) {
         final Bitmap none = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+        final int[] idx = { 0 };
         return new BitmapOverlay() {
             long base = Long.MIN_VALUE;
             String cur;
             Bitmap bmp = none;
+            Object[] shown;
+            OverlaySettings place = new StaticOverlaySettings.Builder().build();
             @Override
             public Bitmap getBitmap(long t) {
                 if (base == Long.MIN_VALUE || t < base) base = t;
                 double at = from + (t - base) / 1e6 + 1e-4;
-                String f = null;
-                for (Object[] o : ov) if (at >= (double) o[1] && at < (double) o[2]) f = (String) o[0];
-                if (f == null) return none;
+                Object[] e = Ov.at(at, idx, layer);
+                if (e == null) { shown = null; place = new StaticOverlaySettings.Builder().build(); return none; }
+                // one file per picture, or all of them in one file (off / len: where this one is)
+                String f = e[0] + "#" + e[5];
                 if (!f.equals(cur)) {
-                    Bitmap b = BitmapFactory.decodeFile(f);
+                    Bitmap b = null;
+                    if ((long) e[5] < 0) b = BitmapFactory.decodeFile((String) e[0]);
+                    else try (java.io.RandomAccessFile r = new java.io.RandomAccessFile((String) e[0], "r")) {
+                        byte[] buf = new byte[(int) e[6]];
+                        r.seek((long) e[5]);
+                        r.readFully(buf);
+                        b = BitmapFactory.decodeByteArray(buf, 0, buf.length);
+                    } catch (java.io.IOException x) {
+                        Log.w(TAG, "overlay read " + x);
+                    }
                     if (b != null) { bmp = b; cur = f; }
                 }
+                double[] k = (double[]) e[7];
+                if (k != null) {
+                    // whole-text animation: the picture's pivot (the text's centre) moved, scaled, turned and faded
+                    double x = (double) e[3], y = (double) e[4];
+                    int n = (k.length - 3) / 6;
+                    int fi = Math.max(0, Math.min(n - 1, (int) Math.floor((at - (double) e[1]) * k[2] + 1e-3)));
+                    int b = 3 + fi * 6;
+                    place = new StaticOverlaySettings.Builder()
+                        .setAlphaScale((float) Math.max(0, Math.min(1, k[b])))
+                        .setScale((float) Math.max(1e-3, k[b + 1]), (float) Math.max(1e-3, k[b + 2]))
+                        .setRotationDegrees((float) -k[b + 3])
+                        .setOverlayFrameAnchor(clamp1(2 * (k[0] - x) / bmp.getWidth() - 1), clamp1(1 - 2 * (k[1] - y) / bmp.getHeight()))
+                        .setBackgroundFrameAnchor((float) (2 * (k[0] + k[b + 4]) / W - 1), (float) (1 - 2 * (k[1] + k[b + 5]) / H))
+                        .build();
+                    shown = e;
+                } else if (e != shown) {
+                    shown = e;
+                    // the picture keeps its pixel size; its top-left corner goes to (x, y) of the output frame
+                    place = new StaticOverlaySettings.Builder()
+                        .setOverlayFrameAnchor(-1f, 1f)
+                        .setBackgroundFrameAnchor((float) (2 * (double) e[3] / W - 1), (float) (1 - 2 * (double) e[4] / H))
+                        .build();
+                }
                 return bmp;
+            }
+            @Override
+            public OverlaySettings getOverlaySettings(long t) {
+                return place;
             }
         };
     }
@@ -290,6 +392,19 @@ public class NativeExportPlugin extends Plugin {
         call.resolve();
     }
 
+    /** More of Leo's overlay pictures: {items:[{file, off, len, t0, t1, x, y}], until, done} */
+    @PluginMethod
+    public void overlaysMore(PluginCall call) {
+        try {
+            if (call.getBoolean("done", false)) Ov.finish();
+            else Ov.add(call.getArray("items", new JSArray()), call.getDouble("until", 0.0));
+            call.resolve();
+        } catch (Exception e) {
+            Ov.finish();
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
     @PluginMethod
     public void export(final PluginCall call) {
         main.post(() -> {
@@ -397,12 +512,16 @@ public class NativeExportPlugin extends Plugin {
         JSArray lutArr = call.getArray("luts", new JSArray());
         for (int i = 0; i < lutArr.length(); i++) luts.add(SingleColorLut.createFromCube(cube(lutArr.getJSONObject(i))));
         // texts / stickers drawn by Leo: transparent full-frame images, each shown between two timeline times
+        // texts / stickers drawn by Leo: pictures cropped to what they cover, each with its place and time. They come
+        // while the video exports (overlaysMore, in time order): ovSpans says only where something will be shown
         final List<Object[]> overlays = new ArrayList<>();
-        JSArray ovArr = call.getArray("overlays", new JSArray());
-        for (int i = 0; i < ovArr.length(); i++) {
-            JSONObject o = ovArr.getJSONObject(i);
-            overlays.add(new Object[] { new File(getContext().getCacheDir(), o.getString("file")).getPath(), o.getDouble("t0"), o.getDouble("t1") });
+        JSArray spanArr = call.getArray("ovSpans", new JSArray());
+        for (int i = 0; i < spanArr.length(); i++) {
+            JSONArray sp = spanArr.getJSONArray(i);
+            overlays.add(new Object[] { "", sp.getDouble(0), sp.getDouble(1) });
         }
+        Ov.start(getContext().getCacheDir(), !overlays.isEmpty());
+        final int ovLayers = Math.max(1, call.getInt("ovLayers", 1));
         // pieces cut into `par` parts of about the same work (see plan())
         final List<JSONObject> subs = new ArrayList<>();
         final List<int[]> groups = plan(segs, Math.max(1, par), extractors, subs);
@@ -462,7 +581,12 @@ public class NativeExportPlugin extends Plugin {
             if (op < 0.999) video.add(new RgbAdjustment.Builder().setRedScale((float) op).setGreenScale((float) op).setBlueScale((float) op).build());
             double segDur = (endMs - startMs) / 1000.0 / speed;
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)
-            if (touches(overlays, outAt, outAt + segDur) && tune("ov", "1").equals("1")) video.add(new OverlayEffect(ImmutableList.of(timedOverlay(overlays, outAt, outAt + segDur))));
+            if (touches(overlays, outAt, outAt + segDur) && tune("ov", "1").equals("1")) {
+                // layer 1: the jumping word of word-by-word captions, over the rest of the caption
+                ImmutableList.Builder<TextureOverlay> layers = ImmutableList.builder();
+                for (int l = 0; l < ovLayers; l++) layers.add(timedOverlay(outAt, width, height, l));
+                video.add(new OverlayEffect(layers.build()));
+            }
             outAt += segDur;
             eb.setEffects(new Effects(fast ? ImmutableList.of(new SpeedChangingAudioProcessor(constantSpeed((float) speed))) : ImmutableList.of(), video.build()));
             items.add(eb.build());
@@ -632,6 +756,8 @@ public class NativeExportPlugin extends Plugin {
         if (tune("prio", "0").equals("1")) enc.setEncoderPerformanceParameters(Integer.MAX_VALUE, 0);
         Transformer.Builder b = new Transformer.Builder(getContext());
         if (muxer != null) b.setMuxerFactory(muxer);
+        // a part may wait for Leo's text pictures (Ov.at gives up after 30 s on its own): no 25 s "stuck" abort
+        b.setMaxDelayBetweenMuxerSamplesMs(90_000);
         if (tune("loop", "1").equals("1")) {
             LooperExecutor ex = new LooperExecutor("LeoNativeGL" + j.gl.size());
             j.gl.add(ex);
@@ -864,6 +990,7 @@ public class NativeExportPlugin extends Plugin {
 
     @PluginMethod
     public void cancel(final PluginCall call) {
+        Ov.finish();
         NativeAudio.wavOk = false;
         NativeAudio.wavReady.countDown();
         main.post(() -> {
