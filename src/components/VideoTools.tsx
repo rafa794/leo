@@ -90,29 +90,24 @@ const LEVELS: { id: SilenceLevel; label: string; hint: string; icon: React.React
 ];
 export function SilenceQuickPanel() {
   const [level, setLevel] = useState<SilenceLevel | null>(null);
-  const [p, setP] = useState<number | null>(null);
-  const busy = p !== null;
+  // the progress shows in the editor-wide loader (busy card), like every other tool
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const pick = async (l: SilenceLevel) => {
     setLevel(l);
-    setP(0);
+    setBusy(true);
     setMsg(null);
     try {
-      const r = await quickRemoveSilences(undefined, l, setP);
+      const r = await quickRemoveSilences(undefined, l);
       if (!r.count) setMsg('No hay pausas que quitar');
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
     } finally {
-      setP(null);
+      setBusy(false);
     }
   };
   return (
     <div className="vt sq" data-testid="vt-silence">
-      {busy && (
-        <div className="vt-loader">
-          <JobProgress progress={p} label="Buscando pausas…" />
-        </div>
-      )}
       <div className="sq-chips" role="radiogroup">
         {LEVELS.map((l) => (
           <button key={l.id} role="radio" aria-checked={level === l.id} className={level === l.id ? 'active' : ''} disabled={busy} onClick={() => void pick(l.id)}>
@@ -395,12 +390,7 @@ export function ReframePanel() {
   };
   return (
     <div className="vt" data-testid="vt-reframe">
-      {p !== null && (
-        <div className="vt-loader">
-          {/* the editor-wide loader (busy task) shows progress + cancel */}
-          <p className="hint">Reencuadrando… {Math.round((p ?? 0) * 100)} %</p>
-        </div>
-      )}
+      {/* progress + cancel: the editor-wide loader (busy task), like every other tool */}
       <div className="vt-formats">
         {REFRAME_FORMATS.map((f) => (
           <button key={f.id} className={settings.width === f.w && settings.height === f.h ? 'active' : ''} data-reframe={f.id} disabled={p !== null} onClick={() => void go(f.id)}>
@@ -468,12 +458,7 @@ export function CameraFollowPanel({ clip }: { clip: MediaClip }) {
   );
   return (
     <div className="vt" data-testid="vt-follow">
-      {busy && (
-        <div className="vt-loader">
-          {/* the editor-wide loader (busy task) shows progress + cancel */}
-          <p className="hint">Siguiendo… {Math.round((p ?? 0) * 100)} %</p>
-        </div>
-      )}
+      {/* progress + cancel: the editor-wide loader (busy task), like every other tool */}
       <div className="vt-formats vt-follow-modes">
         {FOLLOW_MODES.map(([id, label, hint]) => (
           <button key={id} className={mode === id ? 'active' : ''} data-follow={id} title={hint} disabled={busy} onClick={() => setMode(id)}>

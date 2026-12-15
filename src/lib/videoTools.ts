@@ -49,7 +49,7 @@ let lastQuick: { past: number } | null = null;
  * previous quick cut, so levels replace each other instead of piling up. Used by the phone panel and the timeline's
  * quick button. Writes the status bar and returns what was cut.
  */
-export async function quickRemoveSilences(clipId?: string, level: SilenceLevel = 'normal', onProgress?: (p: number) => void): Promise<{ count: number; seconds: number }> {
+export async function quickRemoveSilences(clipId?: string, level: SilenceLevel = 'normal'): Promise<{ count: number; seconds: number }> {
   if (lastQuick && st().past.length === lastQuick.past) st().undo();
   lastQuick = null;
   const p = prefs();
@@ -63,21 +63,20 @@ export async function quickRemoveSilences(clipId?: string, level: SilenceLevel =
   const pieces = new Map<string, MediaClip[]>();
   let count = 0;
   let seconds = 0;
-  // a panel that shows its own loader (AiLoader) passes onProgress; otherwise the busy card shows it
-  if (!onProgress) beginTask('silence', 'Buscando pausas');
+  // the editor-wide loader (busy card) shows the progress, like every other tool
+  beginTask('silence', 'Buscando pausas');
   try {
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const found = await findClipSilences(c.id, o).catch(() => [] as [number, number][]);
-      if (onProgress) onProgress((i + 1) / list.length);
-      else updateTask('silence', { progress: (i + 1) / list.length });
+      updateTask('silence', { progress: (i + 1) / list.length });
       if (!found.length) continue;
       count += found.length;
       seconds += found.reduce((a, [x, y]) => a + y - x, 0);
       pieces.set(c.id, keepPieces(c, invertRanges(found, c.start, c.start + c.duration)) as MediaClip[]);
     }
   } finally {
-    if (!onProgress) endTask('silence');
+    endTask('silence');
   }
   if (count) {
     // main track: the magnet closes the gaps; another track: what comes after moves up by what was cut before it

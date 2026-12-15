@@ -76,7 +76,6 @@ test('Reencuadre: 9:16 changes the project format and adds camera moves; undo', 
   await expect.poll(() => state<string>(page, '(s) => `${s.settings.width}x${s.settings.height}`')).toMatch(/^(\d+)x(\d+)$/);
   await expect.poll(() => state<boolean>(page, '(s) => s.settings.height > s.settings.width'), { timeout: 240_000 }).toBe(true);
   await waitJobs(page);
-  await expect(aiPanel().getByTestId('vt-reframe').locator('.vt-loader')).toHaveCount(0, { timeout: 240_000 });
   await undo(page);
   await expect.poll(() => state<number>(page, '(s) => s.settings.width')).toBe(w0);
 });
