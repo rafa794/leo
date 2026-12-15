@@ -190,4 +190,52 @@ public class GalleryPlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= 34) requestPermissionForAlias(alias(), call, "afterPermission");
         else query(call);
     }
+
+    /**
+     * A HEIC / HEIF photo (phone cameras) as a JPEG file in the cache: the WebView can't decode HEIC. Reads a gallery
+     * `uri`, or the bytes in `data` (base64). ImageDecoder applies the EXIF turn. Answers { path }.
+     */
+    @PluginMethod
+    public void toJpeg(PluginCall call) {
+        String uri = call.getString("uri");
+        String data = call.getString("data");
+        thumbs.execute(() -> {
+            try {
+                java.io.File dir = new java.io.File(getContext().getCacheDir(), "heic");
+                dir.mkdirs();
+                java.io.File[] old = dir.listFiles(); // earlier conversions: already copied into their projects
+                if (old != null) for (java.io.File f : old) if (f.lastModified() < System.currentTimeMillis() - 600_000) f.delete();
+                java.io.File src = null;
+                Bitmap b;
+                if (uri == null) {
+                    src = java.io.File.createTempFile("source", ".heic", dir);
+                    try (java.io.FileOutputStream o = new java.io.FileOutputStream(src)) {
+                        o.write(Base64.decode(data, Base64.DEFAULT));
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= 28) {
+                    android.graphics.ImageDecoder.Source s = uri != null
+                        ? android.graphics.ImageDecoder.createSource(getContext().getContentResolver(), Uri.parse(uri))
+                        : android.graphics.ImageDecoder.createSource(src);
+                    b = android.graphics.ImageDecoder.decodeBitmap(s, (d, info, source) -> d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE));
+                } else {
+                    b = uri != null
+                        ? android.graphics.BitmapFactory.decodeStream(getContext().getContentResolver().openInputStream(Uri.parse(uri)))
+                        : android.graphics.BitmapFactory.decodeFile(src.getAbsolutePath());
+                }
+                if (src != null) src.delete();
+                if (b == null) throw new Exception("No se pudo leer la foto");
+                java.io.File out = java.io.File.createTempFile("photo", ".jpg", dir);
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(out)) {
+                    b.compress(Bitmap.CompressFormat.JPEG, 92, o);
+                }
+                b.recycle();
+                JSObject ret = new JSObject();
+                ret.put("path", out.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Throwable e) {
+                call.reject("No se pudo leer la foto: " + e.getMessage());
+            }
+        });
+    }
 }

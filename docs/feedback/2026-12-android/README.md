@@ -42,3 +42,12 @@ in as the same `type: 'audio'` clip «Extraer audio» makes (`AddMediaOptions.au
 `placeMedia`); no image clip is added. The old «Importar tu música o audio» button in «Tuyos» moved here.
 Checked on the S22 with files made in the WebView (3 s tone, webm): both pickers open, each file lands as an audio
 clip in ~0.2 s. Not checked with a real file picked by hand.
+**HEIC photos (found 15 Dec on the S22).** Photos from his camera are HEIC; the Android WebView can't decode
+`image/heic` (`<img>` and `createImageBitmap` both fail), so every camera photo failed to import with «No se pudo leer
+la imagen» (old bug, not from phase 2). Fix: `importFile` (`src/lib/media.ts`) hands HEIC/HEIF to
+`GalleryPlugin.toJpeg` (`heicToJpeg` in `GalleryPicker.tsx`): ImageDecoder (EXIF turn applied) → JPEG 92 in
+`cache/heic` (old ones cleared after 10 min), read back as a `.jpg` File. Gallery items go by uri, other files as bytes.
+S22: one 12 MP HEIC 2.0 s; a new project with 2 HEIC photos 2.1 s; its native export 2.6 s total, no fallback
+(engine log empty). Also checked D18 on the S22: 2 real 9 MP photos + 10.7 s phone video (20.7 s) exported natively in
+11.7 s (engine 4.9 s), photo brightness 115.7 / 120.6 vs source 117.7 / 122.6 (not darker). Not checked: the uri
+branch of `toJpeg` (the tests reached it as bytes), comparing frames with the web exporter on the phone.

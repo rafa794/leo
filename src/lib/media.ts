@@ -248,6 +248,15 @@ export const sourceUris = new WeakMap<File, string>();
 
 /** Reads what's needed to edit right away (duration, size, audio). The filmstrip comes later (loadThumbnails). */
 export async function importFile(file: File): Promise<MediaItem> {
+  if (/^image\/hei[cf]/.test(file.type) || /\.hei[cf]$/i.test(file.name)) {
+    // phone camera photos: the Android WebView can't decode HEIC, so the app turns them into JPEG first
+    const { hasGallery, heicToJpeg } = await import('../mobile/GalleryPicker');
+    if (hasGallery) {
+      const uri = sourceUris.get(file);
+      file = await heicToJpeg(file, uri);
+      if (uri) sourceUris.set(file, uri);
+    }
+  }
   const kind = detectKind(file);
   if (!kind) throw new Error(`Formato no soportado: ${file.name}`);
   const url = URL.createObjectURL(file);

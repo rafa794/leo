@@ -28,6 +28,7 @@ interface GalleryApi {
   thumb(o: { uri: string; size?: number }): Promise<{ src: string }>;
   queue(o: { uris: string[] }): Promise<void>;
   chooseMore(): Promise<{ items: GalleryItem[]; denied?: boolean; limited?: boolean }>;
+  toJpeg(o: { uri?: string; data?: string }): Promise<{ path: string }>;
 }
 
 const Gallery = registerPlugin<GalleryApi>('Gallery');
@@ -37,6 +38,23 @@ export const hasGallery = Capacitor.getPlatform() === 'android' && Capacitor.isP
 
 /** The gallery's own (instant) thumbnail of an item, as an image URL. */
 export const galleryThumb = (uri: string, size = 200) => Gallery.thumb({ uri, size }).then((r) => r.src);
+
+/**
+ * HEIC / HEIF photos (phone cameras) as a JPEG File: the WebView can't decode them, Android can. Gallery items are
+ * read by their uri; other files are sent over as bytes. The EXIF turn is applied by the decoder.
+ */
+export async function heicToJpeg(file: File, uri?: string): Promise<File> {
+  let data: string | undefined;
+  if (!uri) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    data = btoa(s);
+  }
+  const { path } = await Gallery.toJpeg({ uri, data });
+  const blob = await (await fetch(Capacitor.convertFileSrc(path))).blob();
+  return new File([blob], file.name.replace(/\.(heic|heif)$/i, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
+}
 
 /** Hands the picked items to the next file input the editor opens. */
 export const queuePicked = (uris: string[]) => Gallery.queue({ uris });
