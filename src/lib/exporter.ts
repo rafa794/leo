@@ -28,6 +28,7 @@ import { flattenLeaves } from './timeline';
 import { MAIN_TRACK } from '../store/editor';
 import { canvasBlob, newCanvas } from './canvas';
 import { exportVideoNative, nativeSegments, stageForNative } from './nativeExport';
+import { noteEngine } from './engineLog';
 
 export interface ExportOptions {
   width: number;
@@ -352,14 +353,14 @@ export async function exportVideo(
   // Android: the native engine (Media3) when the whole project is something it can do; otherwise (or if it fails) the web one
   const tSeg = performance.now();
   const staged = await stageForNative(job, fps, onProgress).catch((e) => (console.warn('[LeoNative] stage failed', e), job));
-  const nativeSegs = nativeSegments(staged, fps);
+  const nativeSegs = nativeSegments(staged, fps, true);
   if (nativeSegs) console.info(`[LeoNative] segments built in ${Math.round(performance.now() - tSeg)} ms`);
   if (nativeSegs) {
     try {
       return await exportVideoNative(nativeSegs, staged, opts, onProgress, signal);
     } catch (e) {
       if (signal.aborted || (e as Error).name === 'AbortError' || localStorage.getItem('orion.nativeOnly') === '1') throw e; // (nativeOnly: tests)
-      console.warn('[native export] failed, using the web exporter:', e);
+      noteEngine('export', 'web', `native failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   const used = new Set(flattenLeaves(clips, tracks).map((l) => l.clip.mediaId));

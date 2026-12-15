@@ -23,6 +23,7 @@ import { exportDuration } from './exporter';
 import { transitionWindows } from './transitions';
 import { glAssetsReady } from './glTransition';
 import { nativeTransitionGlsl } from './nativeTransitions';
+import { noteEngine } from './engineLog';
 
 /**
  * Native export on Android (AndroidX Media3, see android/.../NativeExportPlugin.java and docs/agents/native-engine.md).
@@ -130,10 +131,10 @@ const Native = Capacitor.isNativePlatform() ? registerPlugin<NativePlugin>('Nati
 
 const isDefaultAdjust = (a: MediaClip['adjust']) => Object.values(a ?? {}).every((v) => !v);
 
-/** The native segments for this job, or null when something in it is not supported natively yet. */
-export function nativeSegments(job: ExportJob, fps = 30): Plan | null {
+/** The native segments for this job, or null when something in it is not supported natively yet (the reason is logged). */
+export function nativeSegments(job: ExportJob, fps = 30, log = false): Plan | null {
   const r = nativeSegmentsWhy(job, fps);
-  if (typeof r === 'string') console.info('[native export] not eligible: ' + r);
+  if (typeof r === 'string' && log && r !== 'off') noteEngine('export', 'web', r);
   return typeof r === 'string' ? null : r;
 }
 
