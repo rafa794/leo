@@ -183,6 +183,15 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     delay, the counter / sync, frames per second with overlay videos, scrub (seek speed), the switch at transitions,
     and sound sync. Scripts: `/tmp/s22build.sh` (signed build with WebView debugging only for that build → S22),
     `/tmp/s22play.sh`, `/tmp/s22measure.sh` (SurfaceFlinger frames of Leo's SurfaceView layers).
+  - S22, later (port changes: he gives it): parts now switch by time; 56-clip project starts in < 1 s. **Diagnosis**
+    (`/tmp/s22frames.sh`, every frame of the surface over 15 s): with its overlay video the picture **stops ~1 s into
+    the last part** while the clock goes on (CompositionPlayer with several sequences / MultipleInputVideoGraph; gaps as
+    black video instead of a still picture didn't help and cost fps: reverted). With `setprop debug.leo.tune pvov=0`
+    (preview without overlay videos) it plays to the end at 27.7 fps avg, 30 fps between cuts, **~200 ms hitch at
+    every cut** between clips (the sequence doesn't get the next decoder ready).
+  - Plan: (1) overlay video tracks as their own single-sequence players on translucent SurfaceViews stacked over the
+    main one (no multi-input graph); (2) seamless cuts: the main track split over two players / surfaces playing
+    alternate clips, the next one prepared and paused on its first frame before the cut (like the web's LEAD).
   - Fall-back item 1 (compound with its own place / animation / crop / colour) done in TS. Next: the S22 check of all
     of today's compound work (place, animated, crop, colour, nested, blend inside) + read `orion.engineLog` there;
     then phase 3 or 4 (his choice). (Lighter testing from here, his ask: 1 build, 1 native

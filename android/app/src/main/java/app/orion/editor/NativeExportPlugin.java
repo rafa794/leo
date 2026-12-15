@@ -625,7 +625,8 @@ public class NativeExportPlugin extends Plugin {
             if (r[0] < 0) partAt[g + 1] += trDur[r[1]];
             else for (int i = r[0]; i < r[1]; i++) partAt[g + 1] += (subs.get(i).getLong("endMs") - subs.get(i).getLong("startMs")) / 1000.0 / subs.get(i).optDouble("speed", 1);
         }
-        final List<JSONObject> ovSubs = overlayPieces(call.getArray("layers", new JSArray()), partAt);
+        // (debug: `setprop debug.leo.tune pvov=0` plays the preview without overlay videos)
+        final List<JSONObject> ovSubs = preview && tune("pvov", "1").equals("0") ? new ArrayList<>() : overlayPieces(call.getArray("layers", new JSArray()), partAt);
         final List<JSONObject> all = new ArrayList<>(subs);
         all.addAll(ovSubs);
         final List<EditedMediaItem> ovItems = new ArrayList<>();
