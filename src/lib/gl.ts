@@ -956,7 +956,23 @@ class ColorPass {
     this.canvas = canvas;
     this.gl = gl;
     this.prog = prog;
+    // Android drops WebGL contexts under memory pressure: start again on the next run instead of drawing into a dead
+    // one (the filter / effect tiles stayed blank until Leo restarted)
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      if (this.gl === gl) this.drop();
+    });
     return true;
+  }
+
+  /** Forgets the GPU objects of a lost context; the next `run` makes a new one. */
+  private drop() {
+    this.gl = null;
+    this.prog = this.tex = this.lutTex = this.toneTex = null;
+    this.canvas = null;
+    this.uploaded = null;
+    this.lutLoaded = this.toneLoaded = '';
+    this.u = {};
   }
 
   /** Processes one frame of the clip; returns a canvas to draw (or null if WebGL isn't available). */
@@ -1104,6 +1120,7 @@ class ColorPass {
   }
 
   run(c: MediaClip, image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, t = 0): HTMLCanvasElement | null {
+    if (this.gl?.isContextLost()) this.drop();
     try {
       if (!this.init()) return null;
     } catch (e) {
