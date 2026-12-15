@@ -552,8 +552,11 @@ public class NativeExportPlugin extends Plugin {
             final double op = fades ? 1 : s.optDouble("opacity", 1); // animated: the samples already have it
             JSONObject keyJ = s.optJSONObject("key"), maskJ = s.optJSONObject("mask");
             final boolean maskKey = keyJ != null || maskJ != null;
+            // «Estabilizador»: [u, v, a, k] per output frame (stabAt in src/lib/stabilize.ts)
+            JSONArray stabJ = s.optJSONArray("stab");
+            Samples stab = stabJ != null && stabJ.length() >= 8 ? new Samples(stabJ, 4, s.optDouble("stabFps", 30), s.optDouble("off", 0)) : null;
             // (an overlay video keeps its transparency: the compositor blends it over what is behind)
-            final NativeBackground bgFx = isOv ? null : NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op, maskKey);
+            final NativeBackground bgFx = isOv ? null : NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op, maskKey || stab != null);
             if (bgFx != null && bgFx.capture() != null) video.add(bgFx.capture());
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");
@@ -576,6 +579,10 @@ public class NativeExportPlugin extends Plugin {
                 if (sh >= 0) video.add(new NativeShader(shaders.getJSONObject(sh), s.optDouble("fxT0", 0) + s.optDouble("off", 0), 0));
             }
             if (crop != null) video.add(new Crop((float) (-1 + 2 * crop.optDouble("l")), (float) (1 - 2 * crop.optDouble("r")), (float) (-1 + 2 * crop.optDouble("b")), (float) (1 - 2 * crop.optDouble("t"))));
+            if (stab != null) {
+                Log.i(TAG, "piece " + i + ": stabilizer, " + stab.n + " samples");
+                video.add(new StabilizePass(stab));
+            }
             final boolean fx = s.optBoolean("flipX"), fy = s.optBoolean("flipY");
             if (fx || fy) video.add((MatrixTransformation) t -> { Matrix m = new Matrix(); m.postScale(fx ? -1 : 1, fy ? -1 : 1); return m; });
             int lut = s.optInt("lut", -1);

@@ -24,6 +24,7 @@ import { transitionWindows } from './transitions';
 import { glAssetsReady } from './glTransition';
 import { nativeTransitionGlsl } from './nativeTransitions';
 import { noteEngine } from './engineLog';
+import { stabAt } from './stabilize';
 
 /**
  * Native export on Android (AndroidX Media3, see android/.../NativeExportPlugin.java and docs/agents/native-engine.md).
@@ -78,6 +79,9 @@ interface Seg {
   /** keyframed mask / chroma: [x, y, w, h, rotation, feather, round, sim, soft] every 1/mkFps s of this piece's output */
   mk?: number[];
   mkFps?: number;
+  /** «Estabilizador»: [u, v, a, k] (stabAt) every 1/stabFps s of this piece's output — native StabilizePass */
+  stab?: number[];
+  stabFps?: number;
   /** «Iluminación»: Leo's light shader with the faces of every output frame */
   light?: ReturnType<typeof relightNative>;
   /** overlay video (picture-in-picture) only: when it is on screen, in output seconds */
@@ -210,7 +214,7 @@ const audioKey = (p: string) => p === 'volume';
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    c.aiFx || c.removeBg || c.stab || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)?.echo) || !animOk(c) ||
+    c.aiFx || c.removeBg || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)?.echo) || !animOk(c) ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
     Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && !audioKey(p)) ||
@@ -251,6 +255,18 @@ function sampleTransform(l: Leaf, fps: number): { keys?: number[]; keyFps?: numb
     keys.push(t.x + a.dx, t.y + a.dy, t.scale * a.scale, t.rotation + a.rot, a.sx, a.sy, Math.max(0, Math.min(1, k.opacity * a.alpha)), a.flash);
   }
   return { keys, keyFps: fps, keyN: anim ? 8 : 4 };
+}
+
+/** «Estabilizador» of a piece, sampled once per output frame like sampleTransform (stabAt works in source time). */
+function sampleStab(l: Leaf, fps: number): Pick<Seg, 'stab' | 'stabFps'> {
+  if (!stabAt(l.clip, l.src0)) return {};
+  const stab: number[] = [];
+  const n = Math.ceil((l.t1 - l.t0) * fps) + 1;
+  for (let i = 0; i <= n; i++) {
+    const s = stabAt(l.clip, l.src0 + (i / fps) * l.rate)!;
+    stab.push(s.u, s.v, s.a, s.k);
+  }
+  return { stab, stabFps: fps };
 }
 
 /** The clip without chroma key / mask: what its colour cube holds (those two are done by native's own pass). */
@@ -308,7 +324,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     uri: m.sourceUri!, startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false,
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
-    ...maskKey(at, m, W, H, fps), light: lightOf(at, fps), at: t0,
+    ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), light: lightOf(at, fps), at: t0,
   };
 }
 
