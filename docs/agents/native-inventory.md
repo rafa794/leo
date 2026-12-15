@@ -1,0 +1,327 @@
+# Native Android inventory (15 Dec 2026, phase 1 — inventory only, no app code changed)
+
+Goal (maintainer, 15 Dec 2026): the Android app fully native — **GPU first, native CPU when the GPU can't** — keeping
+every feature, view, setting and gesture with the same look and result. Desktop and web stay as they are.
+This file is the work list for that and for the refactor that goes with it (see `refactor.md`).
+
+**State it was written against**: branch `claude/native-export-complete`, then merged into `main` on 15 Dec with the
+other session's refactor (`143a929`: `GpuPass.java`, `Overlays.java`, `src/lib/nativeOverlays.ts`, shorter effect
+classes; his 77 s project 32 s → 24 s). Line numbers in the native-export files may have moved a little; re-grep before
+using them.
+
+**How it was made**: by reading the code (grep + the functions named here), not from memory. S22 numbers are only
+quoted from `docs/agents/*.md` and `tests/perf/*.json` (source given). Anything else says **not measured**. Nothing was
+run on a phone for this file.
+
+**His answers so far (15 Dec 2026)**: **architecture (a): the whole Android app native except the interface** (the
+WebView keeps what you see: panels, timeline, buttons; everything that computes, decodes, draws the video, mixes sound,
+runs AI or downloads goes native, GPU first, native CPU second); merge `claude/native-export-complete` once the other
+session's refactor is committed (done 15 Dec: `143a929`); **photo, Retrato and Maquillaje are in the native plan from
+the start** (not only when measured bad); measuring on his S22 over adb (wireless or cable) is fine. Still open: where
+phase 2 starts, how fallbacks are reported, the preview's fallback, how to combine with the refactor.
+His own examples, and where they are: timeline thumbnails = B6 (decoding is already hardware; native measured slower,
+GPU gains nothing — the win would be decoding fewer frames / caching); scrubbing at > 30 fps = A4; music slow to
+download / play = G1–G3 (bridge + network, no GPU involved).
+
+Size of what a native UI (b) would have to rewrite (`wc -l`, 15 Dec): UI components + phone editor 26 600 lines of TSX,
+CSS 2 700, canvas drawing that defines the look (text, avatars, designed stickers, Efectos IA, makeup, retouch, render)
+11 000, 2 863 translated strings.
+
+Legend
+- *Runs on*: `JS` (main thread), `worker`, `2D` (canvas 2D), `WebGL` (WebGL2 in the WebView), `WASM`, `WebCodecs`,
+  `<video>` (WebView media element = hardware decoder), `WebAudio`, `nCPU` (native CPU), `nGPU` (native GPU: Media3 GL /
+  ncnn Vulkan / whisper.cpp Vulkan), `bridge` (data crosses WebView ↔ Java, usually base64).
+- *Size*: S ≤ 1 day, M ≤ 1 week, L ≤ 1 month, XL > 1 month. *Prio*: P1 now … P4 later. *Risk*: low / med / high.
+- "No GPU needed" = UI, disk or network: going native wouldn't make it faster.
+
+---
+
+## 0. What is native today (Android)
+
+| Piece | Code | Engine | S22 |
+|---|---|---|---|
+| Video export | `src/lib/nativeExport.ts:502` `exportVideoNative`, eligibility `:314` `nativeSegmentsWhy`; `NativeExportPlugin.java:346` `export`, `:1025` `plan`; `NativeAssembler.java`; `NativeAudio.java` | Media3 Transformer, 2 parts in parallel, own GL passes (`GpuPass.java`, `NativeShader.java`, `NativeTransition.java`, `NativeBackground.java`, `MaskKeyEffect.java`, `BlendOverlay.java`, `AlphaFade.java`), overlays (`Overlays.java` ← `nativeOverlays.ts`) | his 77 s project: web 215 s → native 32 s (`native-engine.md` «All the native branches together»); 34 s project 11.2 s vs CapCut 10.7 s; 4K test 7.2–8.3 s vs CapCut ≈ 5.5 s |
+| ONNX AI tools | `src/lib/nativeAi.ts:191` `installNativeAi` (patches `window.Worker`), `src/ai/ortSession.ts:55` `createSession`, `:201` `createSessionLazy`; `NativeAiPlugin.java` (`open` :435, `run` :500) + `cpp/leogpu.cpp` | ONNX Runtime Android CPU, ncnn Vulkan GPU per model (`GPU_MODELS` `nativeAi.ts:46`) | MODNet 0.5 s, ISNet 1.3 s, MI-GAN 1.2 s, ×4 2.2–2.5 s, LaMa CPU 14.7 s (`native-engine.md` GPU AI table + «Bridge») |
+| Subtitles | `src/lib/nativeWhisper.ts:50` `nativeTranscribe`; `NativeWhisperPlugin.java:198` `run` | whisper.cpp Vulkan (CPU without Vulkan) | 76.8 s project ≈ 25 s; CapCut ≈ 12–13 s (`status.md`) |
+| Cámara lenta fluida | `src/lib/smoothSlow.ts:369` `makeSmooth` → `nativeAi.ts:103` `smoothNative` → `NativeAiPlugin.java:594` → `SmoothSlow.java` + `cpp/smooth.cpp` | MediaCodec + RIFE ncnn GPU + CPU worker | 1.4 s clip: Mayor velocidad 5.0 s / Mejor calidad 6.8 s; CapCut ≈ 2 s (`native-engine.md` «faster») |
+| Gallery | `GalleryPlugin.java:68` `list`, `:137` `thumb`; `src/mobile/GalleryPicker.tsx:176` | MediaStore | not measured |
+
+Everything else on Android runs inside the WebView: the whole **preview**, timeline, gestures, every panel, photo /
+Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pictures**.
+
+---
+
+## A. Preview (phone editor)
+
+| # | Item (where) | Code (path:line) | Runs on today | S22 cost | User problem | Native: GPU · CPU fallback | Must stay the same · how to check | Deps · size · risk · prio |
+|---|---|---|---|---|---|---|---|---|
+| A1 | Playback (▶ under the viewer) | `src/lib/player.ts:162` `play`, `:519` `loop` (rAF), `:323` `sync` (keeps one `<video>` per leaf in time), `src/lib/render.ts:94` `renderFrame` | `<video>` decode → `2D` compose every rAF; colour via `WebGL` (`render.ts:382` `colorPass.run`) | rAF interval 8.4 ms avg, p95 13–15 ms (`tests/perf/s22-2026-12-08-video*.json` `video.play.*`) — **rAF, not distinct video frames** (not measured) | unknown on heavy projects; distinct fps never measured | Media3 `CompositionPlayer` (or ExoPlayer + own GL chain) on a `SurfaceView` under a transparent WebView, same effect chain as export · CPU: same player, effects off / lower size; last resort the web player | Same frame as export at the same time (frame grab native vs `renderFrame`, PSNR); lip-sync; distinct fps ≥ 30 | needs the shared engine (§ Render engine) · XL · high · P1 |
+| A2 | Audio while playing | `player.ts:170` `AudioContext`, `:289` `syncFx` (voice-FX buffers), `:355` `preservesPitch`, `:391` rate nudging | `<video>`/`<audio>` + `WebAudio` | not measured | unknown | Native player plays the mixed timeline (Media3 audio mixer: volume, `SonicAudioProcessor` for speed with pitch kept) · no GPU needed | Same loudness / fades / pitch as export WAV (compare RMS per 20 ms) | A1, F2 · L · med · P2 |
+| A3 | Quality Baja / Media / Alta / Automática (Configuración) | `src/store/prefs.ts:33` `previewQuality`; `src/components/SettingsDialog.tsx:256`; `src/lib/scrub.ts:33`, `src/lib/scrubCache.ts:28`; `src/components/Preview.tsx:188`; auto tier `src/lib/deviceTier.ts:57` `measureFile`, `:90` `ensureMeasured` | JS; tier measured once per size class (`orion.deviceTier`) | not measured | none known | Native: quality = the player's output size (`Presentation`); Automática from MediaCodec capabilities (`VideoCapabilities.areSizeAndRateSupported`) instead of a decode test · no GPU needed | Same 4 choices, same stored pref; 1080p cap on phones (his 12 Dec decision) | A1 · S · low · P2 |
+| A4 | Dragging the playhead (scrub) | `src/lib/scrub.ts:208` `scrubFrame`, `scrub.worker.ts` (one WebCodecs decoder kept open), `src/lib/scrubCache.ts:292` `cachedFrame` (6 pictures/s in OPFS, `scrubCache.worker.ts`), `player.ts:84` `beginScrub` / `:110` `scrubSound` | `worker` + `WebCodecs` → `ImageBitmap` → `2D` | frame 11–16 ms avg, 40–87 redraws/s (`s22-2026-12-08-video*.json` `video.scrub.*`); distinct pictures per fast drag right after import 4–12 (`performance.md` «Right after importing») | few distinct frames on fast drags of new imports | Native decoder seeking to sync frames + frame-accurate decode on rest (`MediaCodec`, or `CompositionPlayer.seekTo` with `SeekParameters`), cached small frames in native memory/disk · CPU: same (decode is HW anyway) | "Moving the playhead always pauses"; exact frame on rest; ≥ 30 distinct pictures/s (`window.__orionScrubStats`) | A1 · L · med · P1 |
+| A5 | Resting frame / pause | `player.ts:141` `showAt`, `:175` `pause`, `:187` `seek` | `<video>` seek | not measured | none known | part of A1/A4 | exact frame at rest | — · — · — · with A1 |
+| A6 | Full screen (phone ⤢) | `src/mobile/MobileApp.tsx:111` `full`, `:669` / `:677` buttons | CSS class `.m-app.full` | not measured | none known | **No GPU needed**; with a native surface the surface just resizes | same layout | A1 · S · low · P3 |
+| A7 | Video tracks open at once | `src/lib/timeline.ts:117` `SLOTS = 3`, `:118` `assignSlots`, `:139` `slotOwners` (max 4 `<video>` on phones) | `<video>` | not measured (fix of 11 Dec "NOT measured on the S22", `performance.md`) | crashes with hundreds of tiny clips (before the fix) | Native player decoders: Media3 reuses decoders per sequence; 2 decoders + preparing the next one | no stalls at cuts with 0.3 s pieces | A1 · M · med · P2 |
+| A8 | Preview proxies (opt-in) | `src/lib/proxies.ts:35` `needsProxy`, `:69` `make` (mediabunny conversion) | `WebCodecs` | rejected as default 9 Dec: ~1 min per short clip (`performance.md` «Proxies») | wait, heat | Native transcode (Transformer to 540p) if ever needed · likely **not needed** once preview is native | opt-in stays opt-in | — · S · low · P4 |
+
+## B. Timeline (phone)
+
+| # | Item | Code | Runs on | S22 cost | User problem | Native | Must stay · check | Deps · size · risk · prio |
+|---|---|---|---|---|---|---|---|---|
+| B1 | Scroll / swipe = scrub, playhead fixed in the middle | `src/mobile/MobileTimeline.tsx:45`, `viewT` `:94` | DOM scroll + React | not measured | none known | **No GPU needed** (UI) | as today | — · — · — · — |
+| B2 | Pinch zoom (moment under the fingers stays) | `MobileTimeline.tsx:195`–`:254` | pointer events | not measured | none known | No GPU needed | as today | — |
+| B3 | Drag clip (long press 300 ms, magnet, buzz) | `MobileTimeline.tsx:37` `LONG_PRESS`, `:408` `startDrag`; snapping store `src/store/editor.ts` `normalizeSnapshot`; `src/components/Preview.tsx:42` `buzz` | JS + DOM | not measured | none known | No GPU needed | magnet rules of AGENTS.md §4 | — |
+| B4 | Trim edges (grips outside, stick to playhead first) | `MobileTimeline.tsx:287`, `:301`, `:452`, `:472` | JS | not measured | none known | No GPU needed | grip inner edge = first/last pixel | — |
+| B5 | Vibration on snap | `Preview.tsx:42` `buzz` → `navigator.vibrate` | WebView API | — | none | No GPU needed (could be `HapticFeedback` natively, same) | very short buzz | — · S · low · P4 |
+| B6 | Filmstrip thumbnails | `src/lib/media.ts:109` `workerThumbnails` (`thumbs.worker.ts`), `:145` `videoThumbnails`; Android gallery thumb first (`GalleryPlugin.java:137`); drawn as `<img>` in `MobileTimeline.tsx:535` `clipBox` | `worker` + `WebCodecs`, waits `whenFree()` (`src/lib/foreground.ts:33`) | 12 thumbs: web 0.9 s vs native 1.2 s (`native-engine.md` Plan 1b, **native dropped**) | none now | **Keep web** (measured slower natively). Don't retry without a new idea | 120 px high, saved with the project | — · — · — · — |
+| B7 | Waveforms | `media.ts:196` `computeWaveform`, `:321` `loadWaveform`; drawn by `src/components/Timeline.tsx:80` `Waveform` (2D canvas up to 4000 px) | `WebCodecs`/mediabunny audio + `2D` | web 1.5 s vs native 19.6 s for a 3-min file (`native-engine.md`, **native dropped**) | none known | **Keep web** | saved with the project | — |
+| B8 | Hundreds of clips | `MobileTimeline.tsx:521` `rowClips` (±2 screens mounted) | React | **not measured** (`status.md` Performance) | was a crash; fix unmeasured | No GPU needed; measure first | memory, distinct frames per drag, stalls at cuts | — · S (measure) · low · P2 |
+| B9 | Keyframe diamonds, ◆± button | `MobileTimeline.tsx` (diamonds per clip), `src/mobile/MobileApp.tsx:563` `keyOn`, `src/components/keyMenu.tsx` | React | not measured | none known | No GPU needed | as today | — |
+| B10 | Transition ⇄ joints, beat dots | `src/components/Joints.tsx:24`, `Timeline.tsx:1230` `BeatDots` | React | — | none | No GPU needed | as today | — |
+| B11 | Transition picker tiles (animated) | `src/components/TransitionGallery.tsx`, `src/lib/glTransition.ts:165` `glMix` | `WebGL` batches + readback | open 28 ms (`performance.md` «Transiciones») | main thread ~full while open (he likes it) | Could be native GL into a texture shown as `<img>`; **not needed** now | animated tiles | — · M · low · P4 |
+
+## C. Gestures on the video
+
+| # | Item | Code | Runs on | S22 | Problem | Native | Must stay · check | Deps · size · risk · prio |
+|---|---|---|---|---|---|---|---|---|
+| C1 | Move / pinch-scale / twist / corner handles / delete handle | `src/components/Preview.tsx:109` (`Preview`), `:52` `corners`, `:68` `inside`, snapping + buzz `:335`, `:345`, `:459`, `:604` | pointer events → store → `renderFrame` redraw | not measured | none known (redraw cost = A1) | Gestures stay in the WebView (they edit the project); the native surface only redraws. Handles drawn by the WebView over the surface | Snaps at 100 % and 0°/90°, finger-sized corners; **handles must not lag the picture by a frame** (check with a slow-motion phone video) | A1 · M · med · P2 |
+| C2 | Snapping guides | same lines | `2D` overlay | — | none | No GPU needed | as today | — |
+| C3 | Record keyframes while playing | `Preview.tsx:90` `recordKey` | JS | — | none | No GPU needed (store) | keys in SOURCE time | — |
+| C4 | Mask handles | `src/components/MaskOverlay.tsx:75`, `:33` `geometry` | DOM/SVG | — | none | No GPU needed | as today | — |
+| C5 | Tracking box (Seguimiento / Seguir cámara «Recuadro») | `src/components/TrackOverlay.tsx:10`, `src/lib/tracker.ts:25` `useTrackBox` | DOM | — | none | No GPU needed | as today | — |
+
+## D. Layers and the picture (preview = `render.ts`; export = native unless noted)
+
+| # | Item | Code (preview) | Preview runs on | Android export today | S22 | Native: GPU · CPU fallback | Must stay · check | Size · risk · prio |
+|---|---|---|---|---|---|---|---|---|
+| D1 | Overlay video (picture-in-picture) | `render.ts:94` (tracks drawn last→first) | `<video>` + `2D` | native layer per track (`nativeExport.ts:420`–`:443`) | part of the 32 s | same in preview | order: `tracks[0]` in front | with A1 · L · high · P1 |
+| D2 | Texts, captions, shapes (shapes are text clips) | `render.ts:195` → `src/lib/textDraw.ts:721` `drawText`, karaoke `:1344`/`:1362` | `2D` | Leo draws PNG/WebP → `Overlays.java` (`nativeOverlays.ts:190` `planOverlays`, `:360` `writeOverlays`; kinds still / rigid / sprite / karaoke / frames) | 70 «pop» captions +0.6 s; word-by-word 11.1 s vs 8.3 s (`native-engine.md`) | **Keep drawing in JS** (1 600 lines of 2D text effects; porting = look changes). GPU animates rigid ones. In preview: same pictures as textures on the native surface | identical glyphs (frame compare) | M · med · P1 (preview) |
+| D3 | Stickers still / animated (WebP/GIF) / designed | `src/lib/animatedImage.ts:88` `animFrame`, `src/lib/stickerDesigns.ts` | `2D` | sprite layers (in flux in the refactor) | his project: native waited ~22 s for avatar + emoji + caption pictures (`native-engine.md` «All the native branches») | Animated stickers: decode frames once, upload as textures, GPU places them (that is the `sprite` kind) | timing per frame | M · med · P1 |
+| D4 | Talking avatars | `src/lib/avatars.ts:705` `drawAvatar`, `:772` `avatarFrame`; mouth `src/lib/lipSync.ts:234` `mouthAt` | `2D` (vector) | per-frame WebP pictures | see D3 | Pre-render the visemes × blinks as a small atlas once, GPU picks the tile per frame | mouth timing | M · med · P2 |
+| D5 | Blend modes | `render.ts:398` `globalCompositeOperation` | `2D` | stickers: `BlendOverlay.java`; main track: baked in the cube (`nativeExport.ts` `blendOnBlack`); **web exporter** inside a compound / on an overlay video (`nativeExport.ts:350`) and blended sticker over an overlay video (`:428`) | not measured on S22 | GPU pass with the W3C formulas (exists: `BlendOverlay.java`) for every case | mean diff ≤ 3/255 (emulator check exists) | M · med · P2 |
+| D6 | Opacity, fades, Animaciones in/out/loop, Movimiento IA, keyframes | `render.ts:235` `animState`, `:328` `motionOffset`; `src/lib/keyframes.ts:154` `animated` | `2D` | sampled per output frame in JS (`nativeExport.ts:235` `sampleTransform`) → matrix; **web exporter** for blur / zoom-blur / shrink / wipes / iris (`nativeOverlays.ts:80` `NO_NATIVE_ANIM`) | — | GPU: add those 8 animations as `GpuPass` shaders (blur = Gaussian pass, wipes/iris = mask in shader) | frame compare vs `renderFrame` | M · low · P1 (they cause silent fallbacks) |
+| D7 | Filters, LUT, Ajustar, HSL, curves | `src/lib/gl.ts:895` `ColorPass`, `:887` `needsColorPass`, `render.ts:380`–`:382` | `WebGL` | per-pixel → 33³ cube `SingleColorLut`; otherwise Leo's whole shader via `NativeShader.java` | cubes 40–90 ms JS | Same (one GLSL source in `gl.ts`, run natively by `NativeShader`) | ±4/255 vs preview (checked 13 Dec) | — (done for export; preview with A1) |
+| D8 | Efectos (shader effects + decorations REC/VHS…) | `src/lib/effects.ts:24` `EFFECTS`, `src/lib/effectsGlsl.ts:14` `FX2`, `src/lib/fxOverlay.ts:11` `drawFxOverlay` | `WebGL` + `2D` decorations | `NativeShader` + decorations drawn as overlays; decorations **web exporter** inside a compound / on overlay video / below an overlay video (`nativeExport.ts:351`, `:426`) | not measured | Decorations as their own overlay layer on the clip they belong to | frame compare | S–M · low · P2 |
+| D9 | Desenfoque de movimiento (frame echo) | `render.ts:389`–`:393` → `src/lib/frameEcho.ts:96` `frameEcho` | `2D` blending neighbouring frames (extra decodes) | **web exporter** (`nativeExport.ts:212` `echo`) | not measured | GPU: keep the last N decoded frames as textures in a `GpuPass` (ring) and blend · CPU: same blend on smaller frames | same echo look | M · med · P1 (silent fallback) |
+| D10 | Transitions (16 basic + ~335 «gl:») | `render.ts:186`–`:199`, `src/lib/transitions.ts:129` `beginSide` / `:209` `endSide`, `src/lib/glTransition.ts:165` `glMix` | `2D` (basic) / `WebGL` (gl:) | `NativeTransition.java` with GLSL from `src/lib/nativeTransitions.ts`; **web exporter** next to a compound (`nativeExport.ts:382`, `:388`) | not measured on a phone (`native-engine.md`) | Same in preview; compound neighbour: flatten the compound's leaf at the cut | ≤ 0.8/255 vs canvas (browser check) | M · med · P1 |
+| D11 | Masks, chroma key | `gl.ts:859` `MASK_TYPES`, chroma in `ColorPass` | `WebGL` | `MaskKeyEffect.java` (sampled keys `nativeExport.ts:259` `maskKey`) | not run on a device (`native-engine.md`) | done for export; preview with A1 | — | test on S22 · P2 |
+| D12 | Canvas background: colour / gradient / Desenfocado / transparent | `render.ts:54` `drawBlurredBackground`, `:124`; `src/components/CanvasBackground.tsx` | `2D` (blur filter) | `NativeBackground.java`; **web exporter** for `transparent` (`nativeExport.ts:326`) and non-opaque colours (`:330`) | not tested on a device | transparent: MP4 has no alpha → treat as black and say so, or keep web for WebM | same blur look | S · low · P2 |
+| D13 | Iluminación (relight) | `render.ts:377` → `src/lib/relight.ts:58` `relightFrame`, `src/lib/relightGL.ts:123` `relightGL`, `:171` `relightNative` | `WebGL` | native (`NativeShader`, faces per frame) | — | done for export; preview with A1. Analysis job `relight.ts:92` uses MediaPipe web (see H) | — | — |
+| D14 | Estabilizador | `render.ts:419` `stabAt`, analysis `src/lib/stabilize.ts:61` `analyzeClip` (OpenCV.js worker) | transform from a path | **web exporter** (`nativeExport.ts:212` `c.stab`) | not measured | The path is already numbers: send `stabAt` samples as transform keys (like `sampleTransform`) → GPU matrix. Analysis: see H8 | same crop / path | S · low · P1 (silent fallback, easy) |
+| D15 | Efectos IA / Quitar fondo on video | `render.ts:344`, `:372`–`:373` → `src/ai/segmenter.ts:137` `cutout`, `src/lib/aiEffects.ts:206` `drawAiFx` | `WASM`/`WebGL` MediaPipe per frame + `2D` | **web exporter** (`nativeExport.ts:212` `aiFx` / `removeBg`) | Efectos IA slider 10 ms on a photo (`performance.md`); video not measured | Masks precomputed once (MediaPipe Tasks Android with GPU delegate, or the ncnn MODNet already on the GPU) into a mask video/atlas; effect drawing as GPU passes; `drawAiFx` has ~550 lines of 2D effects → port per effect | person edge + effect look by eye + frame compare | XL · high · P2 |
+| D16 | Nitidez al ampliar (FSR) | `render.ts:431` / `:457` `enlargeSharp` → `src/lib/upscale.ts:262` `upscalePass` | `WebGL` | **not in native export** (no `sharpZoom` check in `nativeExport.ts`) — native export upscales with Media3's bilinear → **export differs from preview when zoomed > 1.15×** (not measured) | — | Port EASU + RCAS as a `GpuPass` (MIT, shaders exist) | frame compare at zoom ×2 | S · low · P2 |
+| D17 | Texturas (photo grain / paper over the frame) | `render.ts:213` `drawTexture` | `2D` | no `texture` in `nativeExport.ts` / `nativeOverlays.ts`: no fallback either, so it is either drawn into the overlay pictures by `renderFrame` or **lost** — not checked | — | its own overlay layer | export a project with a texture, compare | S · low · P2 |
+| D18 | Photos on the main track | `render.ts:337` `drawMedia` | `2D` | **web exporter** (`nativeExport.ts:334`) | — | Media3 `EditedMediaItem` from an image (`setImageDurationMs` / `setFrameRate`) | Ken-Burns of Montaje automático | S · low · P1 (very common: montages, photo slideshows) |
+| D19 | Compound clips with own transform / animation / colour | `nativeExport.ts:216`–`:217` | — | **web exporter** | — | Flatten matrix + colour of the outer clip into each leaf | — | M · med · P2 |
+
+## E. Filter / effect / look thumbnails (feedback items 2–4)
+
+| # | Item | Code | Runs on | S22 | Problem | Cause found in code (not reproduced) | Fix | Size · risk · prio |
+|---|---|---|---|---|---|---|---|---|
+| E1 | Filtros / Efectos tiles in the video editor | `src/components/MediaInspector.tsx:1332` `useLookBase`, `:1364` `useLazyThumbs`, `src/lib/lookPreview.ts:53` `loadSharpBase`, `:105` `lookThumb`, `:132` `lookFrames` | a new `<video>` element per base + `WebGL` `colorPass.run` per tile + `toDataURL` JPEG | `video.filters.open` 2.0 s (block 1.5 s) in one run, **30 s timeout** (never quiet) in the next (`tests/perf/s22-2026-12-08-video*.json`) | re-render all the time while playing; sometimes never load | (1) the inspector subscribes to `time` (`MediaInspector.tsx:51`) and `useLookBase` picks the frame **under the playhead to the half second** (`:1345`–`:1346`), so while playing the base changes every 0.5 s → new `<video>`, new key, all tiles redone. (2) Each base opens a **5th `<video>`** decoder (phones keep up to 4) with a 2.5 s timeout (`lookPreview.ts:68`); while the base keeps changing, `alive = false` drops the result before it arrives → tiles never appear while playing. (3) `colorPass.run` returning `null` (lost WebGL context) caches `''` (`lookPreview.ts:121`–`:123`) and `peekThumb` never retries → tiles blank until restart. (4) `cache.clear()` at 600 entries drops every tile | Take one frame when the panel opens (or the clip's middle) and **don't follow the playhead**; base from the timeline thumbnail / scrub cache instead of a new `<video>`; don't cache `''`; later: tiles rendered by the native GPU pass (same shader) | S · low · **P1** (WebView fix, no native needed) |
+| E2 | Efectos IA tiles | `aiEffects.ts:682` `aiFxThumb` | `WASM` segmenter + `2D` | open 668 ms, first tile 0.8–2.7 s (`performance.md` «Efectos IA») | same as E1 if the same base hook is used (not checked) | — | same | S · P1 |
+| E3 | Iluminación tiles | `src/lib/relightThumbs.ts:8` | `WebGL` | not measured | unknown | — | check with E1 | S · P3 |
+
+## F. Sound
+
+| # | Item | Code | Runs on | S22 | Problem | Native: GPU · CPU | Must stay · check | Size · risk · prio |
+|---|---|---|---|---|---|---|---|---|
+| F1 | Export audio mix | `src/lib/audioMix.ts:26` `mixTimelineAudio` (OfflineAudioContext, 30 s windows) → WAV in cache → `NativeAudio.java` AAC | `WebAudio` in the WebView, in parallel with native video | 4K test: WAV ready at 2.7–4.4 s, AAC 0.6–1.0 s (`native-engine.md` round 2) — off the critical path there | WebView starved by Media3 on long projects (108 s on the emulator) | No GPU needed · native mixer: Media3 `AudioMixer` / own float mixer in Java/C++ with the same envelopes | sample compare vs `mixTimelineAudio` (RMS per 20 ms, ≤ 0.5 dB) | L · med · P2 |
+| F2 | Volume, volume keys, fades | `src/lib/timeline.ts:47` `envelopeGain`, `:54` `leafGain` (shared by preview and mix) | JS | — | none | part of F1 | same curve | with F1 |
+| F3 | Speed with pitch kept / «Cambiar tono» | preview `player.ts:355` `preservesPitch`; export `src/lib/timeStretch.ts:92` `stretchBuffer` (WSOLA) | `<video>` vs JS WSOLA — **two different algorithms** | ~0.3 s per stereo minute (`video-editor.md`) | preview and export may sound slightly different | native: Sonic (`SonicAudioProcessor`, Apache 2.0) for both preview and export, or port WSOLA to C++ | listen + RMS | M · low · P3 |
+| F4 | Efectos de voz (robot, eco, cueva…) | `src/lib/voiceChanger.ts:51` `applyVoiceChanger`; preview cache `src/ai/voice.ts:131` `getPreviewFx` | `WebAudio` offline | not measured | — | No GPU needed; keep JS (renders once, cached) unless measured slow | same impulse responses | — · — · P4 |
+| F5 | Mejorar voz (Rápido / Potente) and voice isolation | `src/ai/voice.ts:57` `applyVoiceFx`, `voice.worker.ts` (RNNoise WASM + **GTCRN on `onnxruntime-web/wasm`, 1 thread, `voice.worker.ts:47`–`:55`**), chain `src/lib/voiceEnhance.ts:190` `enhanceChain`, disk cache `src/ai/voiceCache.ts:6`/`:25` | `WASM` in a worker | his project: first run ~60 s during export (`native-engine.md`); cached on disk since 15 Dec | long first wait | **GTCRN does not go through `createSession`**, so it never uses the native ORT engine → switch it to `createSession` (native CPU, maybe ncnn GPU); RNNoise to native C (BSD) | same output (sample compare) | S (GTCRN) / M (RNNoise) · low · P1 |
+| F6 | Quitar silencios | `src/lib/videoTools.ts:52` `quickRemoveSilences`, `src/lib/cuts.ts:59` `findSilences`; panel `src/components/VideoTools.tsx:91` `SilenceQuickPanel` | JS (decode + 20 ms windows) | not measured | **own loader** (feedback 7): panel passes `setP` so `beginTask` is skipped (`videoTools.ts:67`) and shows its own `JobProgress` (`VideoTools.tsx:113`) | No GPU needed; just use `busy.ts` | same cuts (unit tests exist) | S · low · P1 |
+| F7 | Ritmo / beats, Sincronizar audio, lip-sync analysis | `src/lib/beatsMath.ts:6`, `src/lib/audioSync.ts:33`, `src/lib/lipSync.ts:133` | JS | not measured | none known | No GPU needed | unit tests exist | — · P4 |
+| F8 | Grabar voz | `src/lib/recordVoice.ts:28`/`:72` (MediaRecorder, `:120` `toWav`) | WebView MediaRecorder | not measured | none known | No GPU needed | — | — · P4 |
+| F9 | Texto a voz (Piper) | `src/lib/tts.ts:103` `synthesize`, `src/ai/tts.worker.ts:109` `createSession` (→ native ORT on Android), phonemizer WASM | `worker` + nCPU (ORT) + `WASM` | not measured | unknown | already native for the model; phonemizer stays WASM unless measured slow | same voice | — · P4 |
+
+## G. Music library
+
+| # | Item | Code | Runs on | S22 | Problem | Native | Must stay · check | Size · risk · prio |
+|---|---|---|---|---|---|---|---|---|
+| G1 | Download a track | `src/lib/library.ts:84` `importAudio` → `src/lib/platform.ts:64` `fetchLibraryFile`: `CapacitorHttp` `responseType: 'blob'` = **whole file as base64 over the bridge**, then `atob` + a char-by-char loop on the main thread; progress jumps 0.3 → 1 | `bridge` + JS | not measured | **very slow** (feedback 5), no real progress | **No GPU needed**: `Filesystem.downloadFile` (native, already used by `lib/yt`) into the cache dir → `convertFileSrc` → `fetch` blob; real progress events | same file bytes (hash) | S · low · **P1** |
+| G2 | «Descargando …» notice | `library.ts:125` (`addFromLibrary`) `setStatus('Descargando …')`; `src/components/Toast.tsx:7`–`:9`: statuses ending in «…» **never auto-hide and can't be closed** | React | — | stays on screen (feedback 6) | No GPU needed: download as a `busy.ts` task (progress + cancel) and drop the toast | — | S · low · **P1** |
+| G3 | Listen before adding | `src/components/MusicLibrary.tsx:93` `new Audio()` with the remote URL | WebView `<audio>` streaming | not measured | slow start (feedback 5) | No GPU needed; check whether the slowness is the host (Internet Archive / CDN). Option: native ExoPlayer with its cache | — | S · low · P1 (measure first) |
+| G4 | Search (keywords, IA phrase search) | `src/lib/music.ts:314` `filterMusic`, `:413` `searchByPhrase` (CLAP in `src/ai/musicSearch.worker.ts`, transformers.js), `:471` `searchArchive` | JS / `WASM` worker / network | not measured | unknown | No GPU needed for keywords; CLAP text model could use native ORT (it uses transformers.js, not `createSession`) | same ranking | S · low · P3 |
+| G5 | Cache of downloaded music | reuse by `fromOrigin(url)` (`library.ts:85`) — only inside the same project; no cross-project cache found | — | — | re-download in each project (not verified by use) | disk cache keyed by URL in the app's files | — | S · low · P2 |
+
+## H. AI
+
+| # | Item | Code | Runs on (Android) | S22 | Problem | Native: GPU · CPU | Size · risk · prio |
+|---|---|---|---|---|---|---|---|
+| H1 | Subtítulos | `src/ai/captions.ts:114` `transcribe` → `nativeTranscribe`, web fallback `:129` `transcribeWeb` (`whisper.worker.ts`, transformers.js) | nGPU whisper.cpp | ~25 s / 76.8 s; CapCut 12–13 s | slower than CapCut | done; GPU has little left (`effects-ai.md`) | — · P4 |
+| H2 | Quitar fondo (photo) | `src/lib/cutout.ts:47` `autoMask`, `cutout.worker.ts` via `createSessionLazy` | nGPU (MODNet / ISNet ncnn) | 0.5 s / 1.3 s | — | done | — |
+| H3 | Borrar (MI-GAN / LaMa), Expandir | `src/lib/objectRemoval.ts:143` `eraseOnCanvas`, `inpaint.worker.ts`; `src/lib/aiExpand.ts:157` | nGPU MI-GAN, nCPU LaMa | MI-GAN 1.2 s, LaMa 14.7 s | LaMa slow | LaMa GPU ran out of memory; try tiles ≤ 256 or fp16 | M · med · P3 |
+| H4 | Borrar en vídeo | `objectRemoval.ts:376` `eraseInVideo`; `src/lib/videoErase.ts:9` `PHONE_MAX_SECONDS` | per frame: decode in WebView + native model over the bridge | not measured | probably slow (bridge per frame) | one native job like `SmoothSlow` (decode → model → encode) | L · med · P3 |
+| H5 | Ampliar | `src/lib/aiUpscale.ts:164` `upscaleCanvas`, `upscale.worker.ts` | nGPU | 2.2–2.5 s | — | done | — |
+| H6 | Cámara lenta fluida | see §0 | nGPU + nCPU | 5.0 / 6.8 s vs CapCut 2 s | slower than CapCut | NEON / GPU detail pass (`native-engine.md` next steps) | M · med · P3 |
+| H7 | MediaPipe: segmenter (Efectos IA, video quitar fondo), face landmarker (Retrato, Maquillaje, Iluminación analysis), object / face detector (Reencuadre, Seguir cámara), MagicTouch | `src/ai/segmenter.ts:42`, `src/lib/faceRetouch.ts:89` `createLandmarker`, `src/ai/detector.ts:32` / `:145`, `src/ai/magicTouch.ts:14` | `WASM` + WebGL delegate in the WebView (**not native**) | Retrato open 610 ms; Efectos IA tile 0.8–2.7 s | per-frame video work stays in the WebView | MediaPipe Tasks **Android** (Apache 2.0, same `.tflite` models, GPU delegate) behind one bridge; per-frame video work inside native jobs | L · med · P2 |
+| H8 | Estabilizador analysis, Seguimiento (tracker), Seguir cámara «Recuadro» | `src/lib/stabilize.ts:61`, `src/lib/tracker.ts:89` `trackObject`, `src/lib/cameraFollow.ts:72` `followSubject`; `stabilize.worker.ts` (OpenCV.js) | `WASM` worker, 1 thread (WebView isn't cross-origin isolated, `performance.md`) | not measured | unknown | OpenCV Android (Apache 2.0) in a native job (decode with MediaCodec, no frames over the bridge) | L · med · P3 |
+| H9 | Seguir cámara loader | `VideoTools.tsx:427` `CameraFollowPanel` shows «Siguiendo… N %» (`:473`) **besides** the busy task (`cameraFollow.ts:82`) | React | — | **own loading** (feedback 8) | drop the panel text, keep `busy.ts` | S · low · **P1** |
+| H10 | Traducir vídeo | `src/lib/videoTranslate.ts:57`, `src/ai/translate.worker.ts:33`/`:36` (transformers.js, WebGPU → WASM) | `WASM` (no WebGPU in the WebView) | not measured | likely slow | ORT Android with the same Marian/NLLB ONNX via `createSession` | M · med · P3 |
+| H11 | Model downloads | `src/lib/modelCache.ts:13` `fetchModel` (Cache Storage), GPU files `nativeAi.ts:86` `fetchGpuModel`, ONNX copied to native in 4 MB base64 chunks (`NativeAiPlugin.put`) | `bridge` | not measured | first-use wait | download straight to native files (`Filesystem.downloadFile`) | S · low · P3 |
+
+## I. Photo editor, Retrato, Maquillaje
+
+| # | Item | Code | Runs on | S22 | Problem | Native | Size · risk · prio |
+|---|---|---|---|---|---|---|---|
+| I1 | Filtros / Ajustar / Efectos on a photo | `gl.ts:895` `ColorPass` (`prepare` = ≤ 1.5× screen copy) | `WebGL` | open 0.5 s, slider 9.8 ms (`performance.md` «Filtros: open») | none | **Not needed** (already GPU, fluid) | — · P4 |
+| I2 | Pincel | `src/components/DrawDialog.tsx:103` `drawStroke` | `2D` | 10.9 ms/frame (90/s) | none | Not needed | — |
+| I3 | Remodelar | `src/lib/liquify.ts:31` `Liquify`, `:423` `warpGL`, CPU `:279` `warpPixels` | `WebGL` + JS fallback | 23 ms avg, p95 46 | none known | Not needed now | — · P4 |
+| I4 | Borrar UI (pincel, Clonar, Mosaico, Desenfoque) | `src/components/EraseDialog.tsx`, `objectRemoval.ts:298` `sourceFrame` | `2D` | open 0.77 s, stroke 13.8 ms, 2 long tasks ≤ 217 ms (`performance.md` «Borrar») | small hitch on finger down (`pushHistory` full-size mask read, suspected) | WebView fix first (smaller undo copy) | S · low · P3 |
+| I5 | Retrato (piel, rostro, ojos…) | `src/components/RetouchDialog.tsx:304`, `faceRetouch.ts:177` `detectFaces`, `:466` `faceWarp` | `WebGL` + JS + MediaPipe `WASM` | open 610 ms; Cara/Ojos sliders 37–40 ms; close 6.8 s (background) | sliders ~20 redraws/s | face landmarks via native MediaPipe (H7); passes are WebGL already | M · med · P3 |
+| I6 | Luz | `src/lib/portraitLightGL.ts:210` `lightGL` (CPU twin `portraitLight.ts:47`) | `WebGL` | 42 ms/frame, 21/s | below 30 fps | measure; GPU already | — · P4 |
+| I7 | Maquillaje products, Cejas, Maquillar a mano | `src/lib/makeupGL.ts:238` `makeupPixelsGL` (CPU twin in `makeup.ts`), `src/lib/faceArt.ts:606` `drawFaceArt`, `src/components/FaceStudio.tsx` | `WebGL` + JS (`2D`) | Cejas slider 10.7 redraws/s; makeup close 9.1 s, **page peak 1.26 GB** (`performance.md`) | memory near the S22 kill line (~1.7–2 GB) | Native only for the save (full-size bake in native memory, tiles) if measured worth it | L · high · P3 |
+| I8 | Undo inside tools | `src/lib/backButton.ts:64` `useBack` | JS | — | none | No GPU needed | — |
+| I9 | Lote, Collage, Portada | `src/lib/batch.ts:32`, `src/lib/collage.ts:108`, `src/lib/cover.ts` + `src/mobile/CoverPicker.tsx` | `2D` export (`exporter.ts:499` `exportImage`) + worker encode | not measured | unknown | No GPU needed until measured | — · P4 |
+
+## J. Import, projects, export, background
+
+| # | Item | Code | Runs on | S22 | Problem | Native | Size · risk · prio |
+|---|---|---|---|---|---|---|---|
+| J1 | Gallery + import | `GalleryPicker.tsx:176`, `MainActivity.java:32` `onShowFileChooser`, `src/lib/importFiles.ts:12`, `media.ts:250` `importFile` | MediaStore + file input + JS metadata | `video.import.picker` 19 s / timeout in the perf runs (script waits for quiet, not a real number) | unknown | **No GPU needed** | — |
+| J2 | Projects (save / open / autosave / big videos by `sourceUri`) | `src/lib/project.ts:69` `db` (IndexedDB `orion`: `projects`, `blobs`, `handles`), `:166` `saveNow`, `:253` `startAutosave`, `:364` `openProject`, `:135` `toRecord` / `:410` `fromRecord`; `STORE_LIMIT` 300 MB `:17` | IndexedDB in the WebView | not measured | none known | **No GPU needed**. See § Opening existing projects | — |
+| J3 | Export entry, queue, page | `src/lib/exportQueue.ts:44` `enqueueExport`, `:75` `runNext`; `src/mobile/MobileExport.tsx:153` `startPhoneExport`, `:229` `useSmoothProgress`, `:269` `PhoneExportScreen` | JS + native | see §0 | — | — | — |
+| J4 | Export staging (videos only in the WebView: flattened compounds, reversed, generated) | `nativeExport.ts:144` `stageForNative`, `:170` `stageMedia` → `NativeExportPlugin.java:1255` `stage` | `bridge` (file copy) | not measured | wait before 1 % | write generated media to native files when created | S · low · P3 |
+| J5 | Web exporter (fallback) | `src/lib/exporter.ts:342` `exportVideo`, `:169` `createPuller` | `WebCodecs` + `2D` | 215 s for his project | **slow, silent** | keep only as the last resort; make every fallback visible (§ Silent fallbacks) | — · P1 |
+| J6 | Photo export, image sequences for tools | `exporter.ts:499` `exportImage`, `:535` `renderFrames` (used by tracker, flatten compound) | `2D` | not measured | — | renderFrames → native frame grabs when the engine is shared | M · P3 |
+| J7 | Saving files (non-native export, photos) | `platform.ts:25` `saveFile` (base64 chunks) | `bridge` | not measured | slow for big files | native direct write | S · low · P3 |
+| J8 | Leaving the app during export / smooth / subtitles | no service in `android/app/src/main/AndroidManifest.xml`, no notification code in `android/.../java` | — | export **freezes** in the background (`native-engine.md` «Open») | lost time, confusion | Foreground service (`dataSync` / `mediaProcessing` type) + «Exportando N %» notification + `POST_NOTIFICATIONS` | M · med · **P1** |
+| J9 | WebView killed (memory) | `MainActivity.java:48` `onRenderProcessGone` (recreates the page) | — | kill near 1.7–2 GB (`performance.md`) | "Leo closed" | less WebView memory as work moves native | — |
+
+## K. Screens, panels, dialogs, progress
+
+| # | Item | Code | Runs on | Cost | Native |
+|---|---|---|---|---|---|
+| K1 | Home, Welcome, language picker | `src/mobile/MobileHome.tsx`, `src/components/Welcome.tsx`, `LanguagePicker.tsx` | React | start 354 / first paint 744 / list 302 ms (`performance.md` baseline) | No GPU needed |
+| K2 | Editor shell: tool bar, sheets (`--sheet-h`, grip resize), docked panels | `src/mobile/MobileApp.tsx:108` | React | not measured | No GPU needed |
+| K3 | Panels: Texto, Stickers, Música, Audio, Subtítulos, Velocidad, Lienzo, Formato, Transiciones, Animación, Movimiento IA… | `src/components/*Panel.tsx`, `TextEditor.tsx`, `src/mobile/SpeedSheet.tsx`, `CanvasPanel.tsx` | React (+ thumbnails, E) | text open 157 ms, templates 1.9 s (686 ms freeze) (`performance.md`) | No GPU needed (thumbnails: E) |
+| K4 | Configuración | `src/components/SettingsDialog.tsx` | React | — | No GPU needed |
+| K5 | Progress: busy card, jobs pill, AI loader, export page | `src/lib/busy.ts:21`, `src/components/JobsPill.tsx`, `ExportJobs.tsx` (`BarLoader` `:15`), `AiLoader.tsx:15` / `:94` `JobProgress`, `MobileExport.tsx:229` | React; export page tuned to not redraw at 120 Hz | export page CSS cost 3–4 s on S22 (`native-engine.md` round 1) | No GPU needed; **one loader** rule (`video-editor.md`) |
+| K6 | Runtime translation | `src/i18n/index.ts:169` `watch` (MutationObserver), `:138` `walk` | JS, only when not Spanish | not measured | No GPU needed; with a native UI it would become Android string resources |
+| K7 | Themes | `src/lib/themes.ts` (CSS variables) | CSS | — | No GPU needed |
+
+---
+
+## Silent fallbacks today (Android)
+
+**Export → web exporter, whole project, only a logcat line** (`nativeExport.ts:136` `console.info('[native export] not eligible: …')`).
+One reason anywhere = the whole project goes slow. Current reasons (`nativeExport.ts`, line numbers in flux):
+- `:315` off by pref `orion.nativeExport = 0`; `:322` other track with something that isn't text / image (`overlayOk`,
+  `nativeOverlays.ts:61`); `:326` transparent background; `:330` background colour that isn't opaque;
+- `:334` **anything but video on the main track** (photos, D18);
+- `:212` (`unsupported`) Efectos IA, quitar fondo, estabilizador, Desenfoque de movimiento, animations blur / zoom-blur /
+  shrink / wipes / iris (`nativeOverlays.ts:80`), blend or chroma together with a non-per-pixel colour, keyframes on
+  anything but transform / mask / chroma / opacity / volume (e.g. colour keyframes); `:216` compound with its own
+  animation / blend / mask / chroma / transform / crop / flip / opacity / colour;
+- `:350`–`:351` blend or effect decoration inside a compound / on an overlay video; `:376` gap between leaves;
+  `:382`/`:388` transition next to a compound; `:391` «gl:» transition whose catalog didn't load;
+- `:426`–`:428` effect decoration / text / sticker **below** an overlay video, blended sticker over an overlay video;
+- native error at run time → web exporter unless `orion.nativeOnly=1`.
+
+**Other silent slow paths**
+- Mejorar voz «Potente» (GTCRN) and RNNoise: WASM in the WebView, never the native engine (F5).
+- MediaPipe (segmenter, face, detector, MagicTouch), OpenCV.js, transformers.js (translate, music AI search, web
+  Whisper fallback): WASM in the WebView (H7, H8, H10, G4).
+- `createSession` falls back to WASM if the native answer takes > 8 s or fails (`native-engine.md` Phase 1a); GPU
+  models fall to native CPU after two strikes (crash guard). Logged only to the console / `nativeAiLog`.
+- Nitidez al ampliar: preview uses FSR, native export doesn't (D16) — not a fallback, a **difference**.
+- Music download through base64 (G1).
+
+## Not known (to find out)
+
+- Real distinct fps of the preview on the S22 while playing a heavy project (only rAF intervals were measured).
+- Whether `settings.texture` (D17) and colour keyframes are lost or sent to the web exporter.
+- Whether E2 / E3 tiles share E1's problem.
+- Where the music preview time goes (host vs WebView) (G3); whether music is re-downloaded per project (G5).
+- Cost of «Borrar en vídeo», Traducir vídeo, estabilizador, tracker on the S22.
+- Mask / chroma, coloured background, GL transitions, overlay video with opacity: never run on a device after the merge.
+- Media3 `CompositionPlayer` maturity in 1.8.0 for multi-sequence + custom effects (not tried in this repo).
+
+## Duplication found on the way (input for the refactor, `refactor.md`)
+
+- Blend formulas: canvas (`render.ts:398`) vs `BlendOverlay.java` vs cube `blendOnBlack` (`nativeExport.ts`).
+- The 16 basic transitions twice: canvas `transitions.ts:129`/`:209` and GLSL `nativeTransitions.ts` (comment says "keep in step").
+- Animation sampling: `render.ts:235` `animState` (draw) vs `nativeExport.ts:235` `sampleTransform` (samples the same).
+- Blurred background: `render.ts:54` vs `NativeBackground.java` (same maths written twice).
+- Same CPU + GPU twins in the photo tools (`makeup.ts` / `makeupGL.ts`, `portraitLight.ts` / `portraitLightGL.ts`,
+  `liquify.ts` `warpPixels` / `warpGL`) — intended (fallback + reference), keep but test them against each other.
+- Speed audio: `<video>.preservesPitch` (preview) vs WSOLA (export) (F3).
+- Loaders outside `busy.ts`: `SilenceQuickPanel` (F6), `CameraFollowPanel` (H9), music download toast (G2),
+  `ExportJobs.tsx:15` `BarLoader`, still used on phones (`:50`, `:59`) although the rule says AiLoader only.
+- base64 helpers: `nativeAi.ts:130`/`:137` `toB64` / `fromB64`, `nativeWhisper.ts:35` `b64`, `platform.ts:64` loop,
+  `nativeOverlays.ts` `toB64`.
+
+---
+
+## Architecture: (a) web UI + full native engine vs (b) native UI (Jetpack Compose)
+
+**(a) Keep the UI in the WebView, move every heavy path native** (what native-engine.md decided on 12–13 Dec).
+- How: a native `SurfaceView` under a transparent WebView for the preview; the project goes to native as the same JSON
+  `nativeExport.ts` already builds (sent on change, small); the WebView keeps panels, timeline, gestures, handles.
+- Pros: every view, setting, gesture, theme, translation and the photo / makeup tools stay **identical** and shared with
+  desktop / web; work is incremental (one feature at a time, each installable); the export engine already exists and is
+  the base of the preview; no project migration.
+- Cost: L–XL for the preview (A1, A4) + closing the fallbacks (D), M for background service, audio native L.
+- Risks: keeping DOM handles and the native picture in step (1 frame lag), z-ordering a surface under the WebView, the
+  WebView's own memory stays (~300 MB measured), two renderers on Android (native for video, `render.ts` for desktop /
+  web) that must look the same → mitigated by shipping the same GLSL from JS (as `NativeShader` already does).
+
+**(b) Rewrite the Android UI in Jetpack Compose**
+- Pros: no bridge, native 120 Hz gestures, less memory, one process; the "fully native" ideal.
+- Cost: XL × several — ~70 000 lines of TS (`src/`), of which most is UI, panels, text drawing (`textDraw.ts`,
+  `avatars.ts`, `stickerDesigns.ts`, `aiEffects.ts` are canvas 2D, thousands of lines) and tool logic. Every future
+  feature then has to be built twice (React for desktop / web, Compose for Android). Runtime i18n (Spanish keys) and
+  themes need porting. Projects in IndexedDB need a migration.
+- Risks: high — look differences (text rendering differs between Skia-in-Chrome and Android Canvas), months without
+  shipping, double maintenance forever for a solo maintainer.
+
+**My recommendation (his decision)**: (a). Revisit (b) only for a specific screen if a measured problem can't be fixed
+inside the WebView (e.g. the timeline at 120 Hz). A middle step is possible: native views for single hot spots
+(the preview surface is already one).
+
+## One render engine for preview and export
+
+- On Android the **native engine becomes the renderer** for both: the same description (`nativeExport.ts` → segments,
+  layers, overlays, shaders) builds a Media3 `Composition`; `Transformer` exports it, `CompositionPlayer` (or our own
+  player on the same effect list) shows it at preview size (`Presentation` = quality Baja / Media / Alta).
+- Every GPU pass exists once (`GpuPass.java` subclasses / `NativeShader` running Leo's own GLSL from `gl.ts`,
+  `effectsGlsl.ts`, `glTransitions.json`), so desktop (WebGL) and Android (GLES) run the **same shader text**.
+- Overlays (texts, stickers, avatars) are drawn by Leo's JS once per change (not per frame) and handed to
+  `Overlays.java` for both preview and export (`nativeOverlays.ts`, one clip = one layer).
+- To check "looks the same": a debug hook that grabs frame *t* from the native preview, the native export and
+  `renderFrame` and reports PSNR / max diff (there is `__orion.exportVideo` already; add `__orion.previewFrame`).
+- Desktop / web: `render.ts` already is the single renderer for preview and export there; nothing changes.
+
+## Opening existing projects without losing anything
+
+- Projects live in the WebView's IndexedDB `orion` (`project.ts:67`): stores `projects` (`ProjectDoc`, `version: 1`,
+  `project.ts:47`), `blobs` (media ≤ 300 MB, key `projectId:mediaId`), `handles`; big videos are referenced by
+  `sourceUri` (gallery id / content uri) and relinked (`GalleryPicker.tsx:65` `relinkFromGallery`). Scrub caches /
+  proxies in OPFS (`orion-scrub3-*`, `orion-px-*`) can be rebuilt.
+- **With (a)** nothing moves: native only receives a description built from the open project; the stored format doesn't
+  change. New fields still go through `MediaRecord` / `toRecord` / `fromRecord`.
+- **With (b)** a one-time migration: the WebView (still shipped) exports each project to app files (`.orion.json` +
+  blobs, the format Leo already writes for "Guardar proyecto"), Compose reads schema `version: 1`; keep the WebView reader
+  until every project opened once; test by round-tripping his real projects (clip count, media, keyframes, settings).
+- Never change `app.orion.editor`, the signing key, the `orion` DB name or `orion.*` keys.
+
+## Plan in small phases (each one installable over «Leo» and measured on the S22)
+
+| Phase | What | Check | Size |
+|---|---|---|---|
+| 0 | Merge `claude/native-export-complete` (+ the refactor in progress) when he says; **baseline on the S22**: 3 reference projects (his 77 s, the 34 s football, the 4K test): export time, preview distinct fps, scrub distinct pictures, memory | numbers in `performance.md` | S |
+| 1 | WebView quick wins from his list: E1 thumbnails, G1 music download, G2 notice, F6 / H9 loaders | his items 2–8 marked ✅ | S |
+| 2 | **No silent fallback**: one place decides native / CPU / web with a reason, shown in Configuración › Rendimiento (and logcat); close the easy gaps: D18 photos on the main track, D14 stabilizer, D6 the 8 animations, D9 motion blur, D16 FSR, D10 compound next to a transition, D8 decorations | export of a project using each feature = native, frames vs web | M |
+| 3 | Background: foreground service + notification for export, smooth slow, subtitles (J8) | leave the app during an export, it finishes | M |
+| 4 | Native preview, step 1: main track playback only, behind a switch, quality Baja / Media / Alta | distinct fps ≥ 30 on the 77 s project; frame vs export | L |
+| 5 | Native preview, step 2: scrub (A4), overlays + texts (D1–D4), transitions, audio (A2) | same frame as export; lip-sync | L |
+| 6 | Native preview, step 3: effects, masks, chroma, relight, blend; filter / effect tiles from the native pass | frame compare | M |
+| 7 | Audio native: mix (F1), GTCRN / RNNoise native (F5), one speed algorithm (F3) | sample compare | M |
+| 8 | AI left in the WebView: MediaPipe Android (H7), OpenCV native jobs (H8), Efectos IA / quitar fondo in video (D15), translate (H10) | per tool before / after | L–XL |
+| 9 | Photo / Retrato / Maquillaje: only what measures badly (I7 save memory, I5/I6 sliders) | perf script | M |
+
+Each phase: before / after on the S22, frames and sound compared, every CPU / web fallback logged with its reason, this
+file and `status.md` updated.
+

@@ -18,6 +18,7 @@ hygiene, traps). The rest is split by area in `docs/agents/` — **read only the
 | adding or fixing end-to-end tests | `docs/agents/e2e.md` |
 | the code refactor (shared styles, buttons, dialogs, helpers; Dec 2026) | `docs/agents/refactor.md` |
 | native Android video engine (Media3: export, preview, background; decided 12 Dec 2026) | `docs/agents/native-engine.md` |
+| making the whole Android app native: inventory, silent fallbacks, architecture, phases (15 Dec 2026) | `docs/agents/native-inventory.md` |
 
 **Open work on the phone video editor (Dec 2026)**: `docs/feedback/2026-12-video/README.md` lists 27 issues /
 requests with screenshots, the maintainer's decisions and an up-to-date **Estado** (done ✅ / pending). Read it before
