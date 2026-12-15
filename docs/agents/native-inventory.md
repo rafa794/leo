@@ -149,6 +149,15 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   - Configuración › Rendimiento › «Lo que fue por el camino lento» (phone only): the last fall-backs (`engineLog`,
     not 'gpu') with date + reason, and a bin to clear them. Checked on the emulator.
   - **Phase 2 done** apart from his S22 (real timings + a look at today's compound exports).
+- 15 Dec, night: **phase 3 (export in the background) done** for the native exporter: `ExportService.java`, a
+  foreground service (type mediaProcessing on Android 15+, dataSync on 10–14) started by `NativeExportPlugin.export`,
+  with a progress notification (whole percents) while it runs; at the end, if Leo isn't on screen
+  (`MainActivity.visible`), «Tu vídeo está listo» (tap opens Leo) or «No se pudo exportar el vídeo»; a cancel shows
+  nothing. Texts come from the page translated (`notify` in the export call; es / en / fr / pt). Asks once for
+  notifications on Android 13+ (without them the export still goes on). Emulator (API 35): export started, Home
+  pressed at once → finished in the background in 12 s, service stopped, "ready" notification posted. Not covered:
+  the web exporter (slow path) still needs Leo open. Phone: check on the S22 (Samsung battery limits).
+  - Next: phase 4 (native preview) or phase 5 (native sound), his choice.
   - Fall-back item 1 (compound with its own place / animation / crop / colour) done in TS. Next: the S22 check of all
     of today's compound work (place, animated, crop, colour, nested, blend inside) + read `orion.engineLog` there;
     then phase 3 or 4 (his choice). (Lighter testing from here, his ask: 1 build, 1 native

@@ -15,6 +15,7 @@ import { drawFxOverlay } from './fxOverlay';
 import { projectDuration } from '../store/editor';
 import { animState } from './textStyles';
 import { karaokeMotion, karaokeSplit } from './textDraw';
+import { t } from '../i18n';
 import { cutLeaf, placeIn, type Place } from './compoundPlace';
 import { animOk, blended, blendLayers, decoClones, decoOff, decoRate, decoration, MASK_BLUR_ANIM, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
 import { relightNative } from './relightGL';
@@ -35,7 +36,7 @@ import { prefs } from '../store/prefs';
  * overlays, music…) keeps using the web exporter until the native one learns it.
  */
 interface NativePlugin {
-  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number, number][]; blendBase?: number; ovBlend?: number; decoLayer?: number; decoSpans?: [number, number][]; bg?: Bg; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
+  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number, number][]; blendBase?: number; ovBlend?: number; decoLayer?: number; decoSpans?: [number, number][]; bg?: Bg; notify?: Record<string, string>; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
   cancel(): Promise<void>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
@@ -868,7 +869,9 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   signal.addEventListener('abort', abort);
   try {
     // (export is called first: Capacitor runs calls in order, so audioReady always arrives after it)
-    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans: ov?.spans, blendBase: ov?.blendBase, ovBlend, decoLayer: ov?.decoLayer, decoSpans: ov?.under.length ? ov.under : undefined });
+    // texts of the notification that shows the export while Leo is in the background (ExportService.java)
+    const notify = { title: t('Exportando tu vídeo'), done: t('Tu vídeo está listo'), doneText: t('Guardado en Documentos/Leo. Toca para abrir Leo.'), failed: t('No se pudo exportar el vídeo'), channel: t('Exportaciones') };
+    const exporting = Native!.export({ notify, segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans: ov?.spans, blendBase: ov?.blendBase, ovBlend, decoLayer: ov?.decoLayer, decoSpans: ov?.under.length ? ov.under : undefined });
     // texts / stickers: drawn now, while native exports (it waits for them only if it gets ahead)
     const drawing = ov
       ? writeOverlays(Native!, ov, job, opts.width, opts.height, opts.fps, Fs!, signal).then(

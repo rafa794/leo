@@ -1,5 +1,11 @@
 package app.orion.editor;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
 import android.graphics.Matrix;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
@@ -361,11 +367,18 @@ public class NativeExportPlugin extends Plugin {
 
     @PluginMethod
     public void export(final PluginCall call) {
+        // goes on in the background (phase 3): foreground service + progress notification; asks once for
+        // notifications on Android 13+ (without them the export still goes on, just silently)
+        ExportService.start(getContext(), call.getObject("notify"));
+        if (Build.VERSION.SDK_INT >= 33 && getActivity() != null
+            && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            ActivityCompat.requestPermissions(getActivity(), new String[] { Manifest.permission.POST_NOTIFICATIONS }, 4242);
         main.post(() -> {
             try {
                 run(call);
             } catch (Throwable e) {
                 Log.e(TAG, "export failed to start", e);
+                ExportService.end(getContext(), false);
                 call.reject(String.valueOf(e.getMessage()));
             }
         });
@@ -761,6 +774,7 @@ public class NativeExportPlugin extends Plugin {
             } catch (Throwable e) {
                 Log.w(TAG, "assembler failed, joining at the end: " + e);
                 if (audioPath != null) {
+                    ExportService.end(getContext(), false);
                     call.reject("native audio: " + e);
                     return;
                 }
@@ -876,12 +890,14 @@ public class NativeExportPlugin extends Plugin {
                             if (partFiles.length > 1 || name != null) for (File f : partFiles) f.delete();
                             res2.put("ms", done);
                             Log.i(TAG, "DONE + saved at " + ms(t0) + " ms → " + res2.optString("path") + " " + res2.optLong("size"));
+                            ExportService.end(getContext(), true);
                             call.resolve(res2);
                         } catch (Throwable e) {
                             Log.e(TAG, "join / save failed", e);
                             for (File f : partFiles) f.delete();
                             if (asm != null) ((File) dest[0]).delete();
                             if (joined != null) joined.delete();
+                            ExportService.end(getContext(), false);
                             call.reject("No se pudo guardar: " + e.getMessage());
                         }
                     }).start();
@@ -900,6 +916,7 @@ public class NativeExportPlugin extends Plugin {
                         asm.abort();
                         ((File) dest[0]).delete();
                     }
+                    ExportService.end(getContext(), false);
                     call.reject(e.getErrorCodeName() + ": " + e.getMessage());
                 }
             });
@@ -934,6 +951,7 @@ public class NativeExportPlugin extends Plugin {
                     JSObject o = new JSObject();
                     o.put("progress", p);
                     notifyListeners("progress", o);
+                    ExportService.progress(getContext(), p);
                     main.postDelayed(this, 250);
                 }
             },
@@ -1359,6 +1377,7 @@ public class NativeExportPlugin extends Plugin {
                 if (j.cleanup != null) new Thread(j.cleanup).start();
                 if (j.call != null) j.call.reject("Cancelado", "CANCELLED");
             }
+            ExportService.end(getContext(), null);
             call.resolve();
         });
     }

@@ -15,6 +15,21 @@ import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
 
+    /** Leo is on screen (an export that ends then needs no notification, the page shows it) */
+    static volatile boolean visible = false;
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        visible = true;
+    }
+
+    @Override
+    public void onPause() {
+        visible = false;
+        super.onPause();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GalleryPlugin.class);
