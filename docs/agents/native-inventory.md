@@ -73,7 +73,17 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     ×2.5 turned, 720p video in 1080p): FSR on vs off 37.6–38.6 dB, sharper (gradient 2.37 vs 2.14), 5.4 s vs 3.6 s on
     the emulator. Trap: the emulator's **web exporter** counts 240 FSR frames but its output is as soft as bilinear
     (unexplained), so it can't be the reference here. Not checked: the S22, an overlay video with FSR.
-  - Next: D10 transition next to a compound.
+  - D10 transition next to a compound native (commit `dde264a`): a compound (one level deep, plain outer clip) can be
+    a side; only its first / last leaf touches the transition. Where the compound shows nothing (its inner clip ends /
+    starts inside the window; the web draws it transparent) an empty piece (`aTail` after the outgoing side, `hold`
+    before the incoming one; Java builds each side as a sequence). Refused with a reason: nested compounds, another
+    inner clip in that stretch, a window over a cut inside the compound. Also closed: **texts / stickers inside a
+    compound were silently lost** natively → now `'<type> inside a compound'` → web exporter (native later, with D19).
+    Emulator, photo → compound [still video] → photo vs `orion.nativeExport=0`, leaving out the web exporter's wrong
+    video frames (14–22 dB, known trap): fade / circle with empty edges 35–38 dB (photo next to it 34.8 / 37.4);
+    continuous edges fade 35.5 / 34.8, slide-left 32.8 / 29.1. Not checked: S22, GL transitions with a compound.
+  - Next: D8 effect decorations in compounds / overlay video. (Lighter testing from here, his ask: 1 build, 1 native
+    export before / after, web reference only on photos; something failing twice is noted, not chased.)
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes
     Media3's sRGB → BT.709 conversion of images (without it photos came out darker: grey 126 → 113). Emulator, 2 photos
@@ -196,7 +206,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 | D7 | Filters, LUT, Ajustar, HSL, curves | `src/lib/gl.ts:895` `ColorPass`, `:887` `needsColorPass`, `render.ts:380`–`:382` | `WebGL` | per-pixel → 33³ cube `SingleColorLut`; otherwise Leo's whole shader via `NativeShader.java` | cubes 40–90 ms JS | Same (one GLSL source in `gl.ts`, run natively by `NativeShader`) | ±4/255 vs preview (checked 13 Dec) | — (done for export; preview with A1) |
 | D8 | Efectos (shader effects + decorations REC/VHS…) | `src/lib/effects.ts:24` `EFFECTS`, `src/lib/effectsGlsl.ts:14` `FX2`, `src/lib/fxOverlay.ts:11` `drawFxOverlay` | `WebGL` + `2D` decorations | `NativeShader` + decorations drawn as overlays; decorations **web exporter** inside a compound / on overlay video / below an overlay video (`nativeExport.ts:351`, `:426`) | not measured | Decorations as their own overlay layer on the clip they belong to | frame compare | S–M · low · P2 |
 | D9 | Desenfoque de movimiento (frame echo) | `render.ts:389`–`:393` → `src/lib/frameEcho.ts:96` `frameEcho` | `2D` blending neighbouring frames (extra decodes) | **native since 15 Dec** (`echoOf` → `EchoPass`) | not measured | done for export | same echo look | M · med · P1 (silent fallback) |
-| D10 | Transitions (16 basic + ~335 «gl:») | `render.ts:186`–`:199`, `src/lib/transitions.ts:129` `beginSide` / `:209` `endSide`, `src/lib/glTransition.ts:165` `glMix` | `2D` (basic) / `WebGL` (gl:) | `NativeTransition.java` with GLSL from `src/lib/nativeTransitions.ts`; **web exporter** next to a compound (`nativeExport.ts:382`, `:388`) | not measured on a phone (`native-engine.md`) | Same in preview; compound neighbour: flatten the compound's leaf at the cut | ≤ 0.8/255 vs canvas (browser check) | M · med · P1 |
+| D10 | Transitions (16 basic + ~335 «gl:») | `render.ts:186`–`:199`, `src/lib/transitions.ts:129` `beginSide` / `:209` `endSide`, `src/lib/glTransition.ts:165` `glMix` | `2D` (basic) / `WebGL` (gl:) | `NativeTransition.java`; next to a compound **native** since 15 Dec (nested / layered compounds → web with a reason) | not measured on a phone (`native-engine.md`) | Same in preview; compound neighbour: flatten the compound's leaf at the cut | ≤ 0.8/255 vs canvas (browser check) | M · med · P1 |
 | D11 | Masks, chroma key | `gl.ts:859` `MASK_TYPES`, chroma in `ColorPass` | `WebGL` | `MaskKeyEffect.java` (sampled keys `nativeExport.ts:259` `maskKey`) | not run on a device (`native-engine.md`) | done for export; preview with A1 | — | test on S22 · P2 |
 | D12 | Canvas background: colour / gradient / Desenfocado / transparent | `render.ts:54` `drawBlurredBackground`, `:124`; `src/components/CanvasBackground.tsx` | `2D` (blur filter) | `NativeBackground.java`; **web exporter** for `transparent` (`nativeExport.ts:326`) and non-opaque colours (`:330`) | not tested on a device | transparent: MP4 has no alpha → treat as black and say so, or keep web for WebM | same blur look | S · low · P2 |
 | D13 | Iluminación (relight) | `render.ts:377` → `src/lib/relight.ts:58` `relightFrame`, `src/lib/relightGL.ts:123` `relightGL`, `:171` `relightNative` | `WebGL` | native (`NativeShader`, faces per frame) | — | done for export; preview with A1. Analysis job `relight.ts:92` uses MediaPipe web (see H) | — | — |
