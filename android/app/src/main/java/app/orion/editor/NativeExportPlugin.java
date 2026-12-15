@@ -1063,7 +1063,9 @@ public class NativeExportPlugin extends Plugin {
                 long sync = syncNear(ex, uri, key + Math.round(Math.max(0, b - acc - START) / PER_MS));
                 if (sync - cur >= 700 && end - sync >= 700) {
                     out.add(sub(s, i, cur, sync, off));
-                    off += (sync - cur) / 1000.0 / speed;
+                    // the second half shows from its first frame at or after `sync` (the key frame itself is a hair
+                    // before it, rounded up): `off` must be that frame's time, or its samples run one frame late
+                    off += (firstFrameFrom(ex, uri, sync) / 1000.0 - cur) / 1000.0 / speed;
                     acc += START + (sync - key) * PER_MS;
                     groups.add(new int[] { from, out.size() });
                     from = out.size();
@@ -1099,6 +1101,26 @@ public class NativeExportPlugin extends Plugin {
     }
 
     /** The key frame of a source video nearest to `ms` (ms; `ms` itself if unknown). */
+    /** Time (µs) of a source's first video frame at or after `ms`: the key frame before it and a few frames after it
+     *  are read (decode order isn't display order), the smallest time not before `ms` wins. */
+    private long firstFrameFrom(Map<String, MediaExtractor> open, String uri, long ms) {
+        long want = ms * 1000, best = Long.MAX_VALUE;
+        try {
+            keyBefore(open, uri, ms);
+            MediaExtractor e = open.get(uri);
+            e.seekTo(want, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            for (int n = 0; n < 24; n++) {
+                long t = e.getSampleTime();
+                if (t < 0) break;
+                if (t >= want && t < best) best = t;
+                if (!e.advance()) break;
+            }
+        } catch (Throwable ignored) {
+            // fall back to the cut itself
+        }
+        return best == Long.MAX_VALUE ? want : best;
+    }
+
     private long syncNear(Map<String, MediaExtractor> open, String uri, long ms) {
         if (uri.isEmpty()) return ms;
         try {
