@@ -183,6 +183,19 @@ public class NativeExportPlugin extends Plugin {
             size, v, s.optDouble("mkFps", 30), s.optDouble("off", 0));
     }
 
+    /** A picture of display size `wh` (cropped by `crop`) fitted inside W × H, as a Presentation (even sizes, no bars). */
+    static Presentation fitted(int[] wh, JSONObject crop, int W, int H) {
+        double pw0 = wh[0], ph0 = wh[1];
+        if (crop != null) {
+            pw0 *= 1 - crop.optDouble("l") - crop.optDouble("r");
+            ph0 *= 1 - crop.optDouble("t") - crop.optDouble("b");
+        }
+        double a = pw0 / ph0;
+        int pw = a > (double) W / H ? W : (int) Math.round(H * a);
+        int ph = a > (double) W / H ? (int) Math.round(W / a) : H;
+        return Presentation.createForWidthAndHeight(Math.max(2, pw & ~1), Math.max(2, ph & ~1), Presentation.LAYOUT_SCALE_TO_FIT);
+    }
+
     static MatrixTransformation animatedTransform(final int w, final int h, final Samples k) {
         return t -> {
             double[] v = k.at(t);
@@ -598,23 +611,24 @@ public class NativeExportPlugin extends Plugin {
             final boolean fx = s.optBoolean("flipX"), fy = s.optBoolean("flipY");
             if (fx || fy) video.add((MatrixTransformation) t -> { Matrix m = new Matrix(); m.postScale(fx ? -1 : 1, fy ? -1 : 1); return m; });
             int lut = s.optInt("lut", -1);
+            JSONObject echo = s.optJSONObject("echo");
+            // the picture scaled down to its size in the export (no bars, so borders stay black): full passes of our own
+            // (LUT, echo) run on that instead of the source frame (before, crop / flip rendered a 4K frame just for them)
+            int[] wh0 = image ? new int[] { s.optInt("srcW", 1), s.optInt("srcH", 1) } : displaySize(extractors, uri);
+            Presentation small = wh0 != null && tune("lutsmall", "1").equals("1") ? fitted(wh0, crop, width, height) : null;
+            boolean isSmall = false;
             if (maskKey || (lut >= 0 && tune("lut", "1").equals("1"))) {
-                // the LUT is a full pass of its own: run it on the picture already scaled down to the export size
-                // (before, crop / flip rendered a 4K frame just for it); no black bars there, so they stay black
-                int[] wh = image ? new int[] { s.optInt("srcW", 1), s.optInt("srcH", 1) } : displaySize(extractors, uri);
-                if (wh != null && tune("lutsmall", "1").equals("1")) {
-                    double pw0 = wh[0], ph0 = wh[1];
-                    if (crop != null) {
-                        pw0 *= 1 - crop.optDouble("l") - crop.optDouble("r");
-                        ph0 *= 1 - crop.optDouble("t") - crop.optDouble("b");
-                    }
-                    double a = pw0 / ph0;
-                    int pw = a > (double) width / height ? width : (int) Math.round(height * a);
-                    int ph = a > (double) width / height ? (int) Math.round(width / a) : height;
-                    video.add(Presentation.createForWidthAndHeight(Math.max(2, pw & ~1), Math.max(2, ph & ~1), Presentation.LAYOUT_SCALE_TO_FIT));
-                }
+                if (small != null) { video.add(small); isSmall = true; }
                 if (maskKey) video.add(maskKeyEffect(s, keyJ, maskJ, lut >= 0 ? cubes.get(lut) : null, crop));
                 else video.add(luts.get(lut));
+            }
+            // «Desenfoque de movimiento»: blended with this piece's earlier frames, coloured, before it is placed (frameEcho.ts)
+            if (echo != null) {
+                if (small != null && !isSmall) video.add(small);
+                JSONArray ej = echo.getJSONArray("echoes");
+                double[] ev = new double[ej.length()];
+                for (int q = 0; q < ev.length; q++) ev[q] = ej.getDouble(q);
+                video.add(new EchoPass(echo.getDouble("base"), ev));
             }
             video.add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT));
             // (consecutive matrix effects are merged into one GPU pass by Media3, so the logging wrapper is free)

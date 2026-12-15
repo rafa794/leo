@@ -25,6 +25,7 @@ import { glAssetsReady } from './glTransition';
 import { nativeTransitionGlsl } from './nativeTransitions';
 import { noteEngine } from './engineLog';
 import { stabAt } from './stabilize';
+import { echoPlan } from './frameEcho';
 
 /**
  * Native export on Android (AndroidX Media3, see android/.../NativeExportPlugin.java and docs/agents/native-engine.md).
@@ -84,6 +85,8 @@ interface Seg {
   stabFps?: number;
   /** blurred / wipe / iris Animaciones: [blur px at 1920, l, t, r, b, iris] every 1/keyFps s — AnimMaskPass + BlurPass */
   am?: number[];
+  /** «Desenfoque de movimiento»: seconds back of the picture, [at, w] per echo (frameEcho.ts echoPlan) — EchoPass */
+  echo?: { base: number; echoes: number[] };
   /** a photo (its MIME type) shown for the piece's length, with its size in pixels */
   image?: string;
   srcW?: number;
@@ -220,7 +223,7 @@ const audioKey = (p: string) => p === 'volume';
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    c.aiFx || c.removeBg || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)?.echo) ||
+    c.aiFx || c.removeBg ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
     Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && !audioKey(p)) ||
@@ -279,6 +282,13 @@ function sampleAnimFx(l: Leaf, fps: number, blur = 0): Pick<Seg, 'am'> {
     am.push(blur + a.blur, r.l, r.t, r.r, r.b, a.iris);
   }
   return { am };
+}
+
+/** «Desenfoque de movimiento» (frameEcho.ts) for native EchoPass: the main picture's delay and [at, w] of each echo. */
+function echoOf(c: MediaClip): Pick<Seg, 'echo'> {
+  if (!(c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)?.echo)) return {};
+  const p = echoPlan(c.effect);
+  return p.echoes.length ? { echo: { base: p.base, echoes: p.echoes.flatMap((e) => [e.at, e.w]) } } : {};
 }
 
 /** «Estabilizador» of a piece, sampled once per output frame like sampleTransform (stabAt works in source time). */
@@ -360,7 +370,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     uri: m.sourceUri!, ...photo,
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
-    ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), light: lightOf(at, fps), at: t0,
+    ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), light: lightOf(at, fps), at: t0,
   };
 }
 
