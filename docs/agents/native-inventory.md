@@ -29,6 +29,7 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 15 Dec, later: **phase 1 checked on the S22** (debuggable build, CDP, a throw-away project «24 s clip»): music download failed (`ENOENT`, fixed `94d5be3`), «Escuchar» failed on audionautix (Referer → 403, fixed `1cbf431`); tiles, loaders OK. Numbers in `docs/feedback/2026-12-android/README.md`. Not reproduced: a lost WebGL context. How to test like this: `capacitor.config.json` → `android.webContentsDebuggingEnabled: true` only for the build, `adb forward tcp:9333 localabstract:webview_devtools_remote_<pid>`, then `Runtime.evaluate` (a 20-line Node script); never tap project cards (first button = «Borrar proyecto»).
 - 15 Dec: **phase 1 written** (items 2–8 of `docs/feedback/2026-12-android/README.md`, see its State column):
   `efe1e51` colour pass survives a lost WebGL context (helps preview + tiles), `dc2e949` tiles one frame per clip +
   retry, `c5663e8` loaders only in `busy.ts`, `0b2a60a` music downloaded natively into `Cache/leo-music/<sha1>.<ext>`.
