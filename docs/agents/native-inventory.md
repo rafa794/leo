@@ -51,7 +51,18 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     ignores `br`) leaves the picture soft and ~4 levels dark after a fade until the next key frame (source frames are
     identical there); the emulator's web exporter puts wrong frames into video clips (18 dB vs its neighbours), so
     measure on photos. Not checked: the S22, an overlay video / transition side with these animations.
-  - Next: D9 motion blur, D16 FSR.
+  - D9 «Desenfoque de movimiento» native (commit `5ae6bf5`): `echoOf` sends `echoPlan` (base + [at, w] per echo);
+    `EchoPass` copies each coloured picture (scaled to its export size by the shared `fitted()` Presentation) into a
+    ring of its own textures and blends base + echoes by time (nearest within 0.045 s, running weighted average) like
+    `frameEcho.ts`. Placed before the picture is placed (after colour / crop / stab / flip; web blends before the stab,
+    small difference with both on). History starts empty at each piece, so a clip split between two export parts loses
+    its echo for ~0.1–0.2 s at the cut (web keeps it). Check (emulator, testsrc2 moving clip, Ambas ×3, 100 %, mix 80):
+    native echo vs frameEcho's algorithm applied in Python to the same clip exported without the effect: 50.3 / 49.8 dB
+    mean / min (the echo itself changes the picture by 22.5 dB). The emulator's web exporter can't be the reference
+    with moving video: it freezes frames (output 185 / 200 = source frames 2 / 3). Trap found: read Media3's output
+    framebuffer *before* `createFboForTexture` (it binds the new one) or the first frames come out black. 18.7 s
+    native for the 10 s project (one earlier run took 117 s: emulator noise).
+  - Next: D16 FSR.
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes
     Media3's sRGB → BT.709 conversion of images (without it photos came out darker: grey 126 → 113). Emulator, 2 photos
@@ -173,7 +184,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 | D6 | Opacity, fades, Animaciones in/out/loop, Movimiento IA, keyframes | `render.ts:235` `animState`, `:328` `motionOffset`; `src/lib/keyframes.ts:154` `animated` | `2D` | sampled per output frame in JS (`nativeExport.ts:235` `sampleTransform`) → matrix; blur / zoom-blur / shrink / wipes / iris **native since 15 Dec** (`sampleAnimFx` → `AnimMaskPass`, `BlurPass`) | — | done for export | frame compare vs `renderFrame` | M · low · P1 (they cause silent fallbacks) |
 | D7 | Filters, LUT, Ajustar, HSL, curves | `src/lib/gl.ts:895` `ColorPass`, `:887` `needsColorPass`, `render.ts:380`–`:382` | `WebGL` | per-pixel → 33³ cube `SingleColorLut`; otherwise Leo's whole shader via `NativeShader.java` | cubes 40–90 ms JS | Same (one GLSL source in `gl.ts`, run natively by `NativeShader`) | ±4/255 vs preview (checked 13 Dec) | — (done for export; preview with A1) |
 | D8 | Efectos (shader effects + decorations REC/VHS…) | `src/lib/effects.ts:24` `EFFECTS`, `src/lib/effectsGlsl.ts:14` `FX2`, `src/lib/fxOverlay.ts:11` `drawFxOverlay` | `WebGL` + `2D` decorations | `NativeShader` + decorations drawn as overlays; decorations **web exporter** inside a compound / on overlay video / below an overlay video (`nativeExport.ts:351`, `:426`) | not measured | Decorations as their own overlay layer on the clip they belong to | frame compare | S–M · low · P2 |
-| D9 | Desenfoque de movimiento (frame echo) | `render.ts:389`–`:393` → `src/lib/frameEcho.ts:96` `frameEcho` | `2D` blending neighbouring frames (extra decodes) | **web exporter** (`nativeExport.ts:212` `echo`) | not measured | GPU: keep the last N decoded frames as textures in a `GpuPass` (ring) and blend · CPU: same blend on smaller frames | same echo look | M · med · P1 (silent fallback) |
+| D9 | Desenfoque de movimiento (frame echo) | `render.ts:389`–`:393` → `src/lib/frameEcho.ts:96` `frameEcho` | `2D` blending neighbouring frames (extra decodes) | **native since 15 Dec** (`echoOf` → `EchoPass`) | not measured | done for export | same echo look | M · med · P1 (silent fallback) |
 | D10 | Transitions (16 basic + ~335 «gl:») | `render.ts:186`–`:199`, `src/lib/transitions.ts:129` `beginSide` / `:209` `endSide`, `src/lib/glTransition.ts:165` `glMix` | `2D` (basic) / `WebGL` (gl:) | `NativeTransition.java` with GLSL from `src/lib/nativeTransitions.ts`; **web exporter** next to a compound (`nativeExport.ts:382`, `:388`) | not measured on a phone (`native-engine.md`) | Same in preview; compound neighbour: flatten the compound's leaf at the cut | ≤ 0.8/255 vs canvas (browser check) | M · med · P1 |
 | D11 | Masks, chroma key | `gl.ts:859` `MASK_TYPES`, chroma in `ColorPass` | `WebGL` | `MaskKeyEffect.java` (sampled keys `nativeExport.ts:259` `maskKey`) | not run on a device (`native-engine.md`) | done for export; preview with A1 | — | test on S22 · P2 |
 | D12 | Canvas background: colour / gradient / Desenfocado / transparent | `render.ts:54` `drawBlurredBackground`, `:124`; `src/components/CanvasBackground.tsx` | `2D` (blur filter) | `NativeBackground.java`; **web exporter** for `transparent` (`nativeExport.ts:326`) and non-opaque colours (`:330`) | not tested on a device | transparent: MP4 has no alpha → treat as black and say so, or keep web for WebM | same blur look | S · low · P2 |
@@ -282,7 +293,7 @@ One reason anywhere = the whole project goes slow. Current reasons (`nativeExpor
 - `:315` off by pref `orion.nativeExport = 0`; `:322` other track with something that isn't text / image (`overlayOk`,
   `nativeOverlays.ts:61`); `:326` transparent background; `:330` background colour that isn't opaque;
 - `:334` **anything but video on the main track** (photos, D18);
-- `:212` (`unsupported`) Efectos IA, quitar fondo, Desenfoque de movimiento, blend or chroma together with a non-per-pixel colour, keyframes on
+- `:212` (`unsupported`) Efectos IA, quitar fondo, blend or chroma together with a non-per-pixel colour, keyframes on
   anything but transform / mask / chroma / opacity / volume (e.g. colour keyframes); `:216` compound with its own
   animation / blend / mask / chroma / transform / crop / flip / opacity / colour;
 - `:350`–`:351` blend or effect decoration inside a compound / on an overlay video; `:376` gap between leaves;
