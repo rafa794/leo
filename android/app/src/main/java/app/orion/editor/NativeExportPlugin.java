@@ -529,20 +529,25 @@ public class NativeExportPlugin extends Plugin {
             final boolean side = s.optBoolean("side");
             String uri = s.getString("uri");
             final boolean empty = uri.isEmpty(); // nothing on the main track (the project goes on with texts / overlay videos)
-            if (!empty && !srcFps.containsKey(uri)) srcFps.put(uri, sourceFps(uri));
+            // a photo: shown for the piece's length, repeated at the output frame rate (no decoder, no source fps)
+            final String imageMime = s.optString("image", "");
+            final boolean image = !imageMime.isEmpty();
+            if (!empty && !image && !srcFps.containsKey(uri)) srcFps.put(uri, sourceFps(uri));
             long startMs = s.getLong("startMs"), endMs = s.getLong("endMs");
             MediaItem mi = new MediaItem.Builder()
                 .setUri(Uri.parse(uri))
                 .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build())
                 .build();
-            boolean muted = s.optBoolean("muted", false) || audioPath != null || isOv;
+            boolean muted = s.optBoolean("muted", false) || audioPath != null || isOv || image;
             anyAudio |= !muted;
-            EditedMediaItem.Builder eb = empty ? clear(Math.max(1000, (endMs - startMs) * 1000), outFps) : new EditedMediaItem.Builder(mi).setRemoveAudio(muted);
+            long pieceUs = Math.max(1000, (endMs - startMs) * 1000);
+            EditedMediaItem.Builder eb = empty ? clear(pieceUs, outFps) : image ? still(Uri.parse(uri), imageMime, pieceUs, outFps) : new EditedMediaItem.Builder(mi).setRemoveAudio(muted);
             double speed = s.optDouble("speed", 1);
             boolean fast = Math.abs(speed - 1) > 1e-6;
             ImmutableList.Builder<Effect> video = ImmutableList.builder();
+            if (image) video.add(new PhotoColour());
             // a sped-up 30 fps clip would hand the encoder 30 × speed frames a second: keep only what the output needs
-            double fps = empty ? outFps : srcFps.get(uri);
+            double fps = empty || image ? outFps : srcFps.get(uri);
             if (fast) video.add(new SpeedChangeEffect((float) speed));
             if (drop && fps > 0 && fps * speed > outFps * 1.02) video.add(FrameDropEffect.createDefaultFrameDropEffect((float) outFps));
             JSONArray keys = s.optJSONArray("keys");
@@ -565,7 +570,7 @@ public class NativeExportPlugin extends Plugin {
             if (sh >= 0 || light != null) {
                 // like the preview: run on the whole source picture (before the crop) at the size it's shown, never above
                 // the source (so 4K footage is processed at about export size)
-                int[] wh = displaySize(extractors, uri);
+                int[] wh = image ? new int[] { s.optInt("srcW", 1), s.optInt("srcH", 1) } : displaySize(extractors, uri);
                 if (wh != null) {
                     double cw = wh[0], ch = wh[1];
                     if (crop != null) {
@@ -589,7 +594,7 @@ public class NativeExportPlugin extends Plugin {
             if (maskKey || (lut >= 0 && tune("lut", "1").equals("1"))) {
                 // the LUT is a full pass of its own: run it on the picture already scaled down to the export size
                 // (before, crop / flip rendered a 4K frame just for it); no black bars there, so they stay black
-                int[] wh = displaySize(extractors, uri);
+                int[] wh = image ? new int[] { s.optInt("srcW", 1), s.optInt("srcH", 1) } : displaySize(extractors, uri);
                 if (wh != null && tune("lutsmall", "1").equals("1")) {
                     double pw0 = wh[0], ph0 = wh[1];
                     if (crop != null) {
@@ -943,7 +948,12 @@ public class NativeExportPlugin extends Plugin {
             Bitmap bm = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
             try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { bm.compress(Bitmap.CompressFormat.PNG, 100, o); }
         }
-        MediaItem mi = new MediaItem.Builder().setUri(Uri.fromFile(f)).setImageDurationMs(Math.max(1, us / 1000)).build();
+        return still(Uri.fromFile(f), "image/png", us, fps);
+    }
+
+    /** A picture shown for `us` (a photo on the main track, or the clear frame of a gap): Media3 repeats it at `fps`. */
+    private static EditedMediaItem.Builder still(Uri uri, String mime, long us, double fps) {
+        MediaItem mi = new MediaItem.Builder().setUri(uri).setMimeType(mime).setImageDurationMs(Math.max(1, us / 1000)).build();
         return new EditedMediaItem.Builder(mi).setDurationUs(us).setFrameRate((int) Math.round(fps));
     }
 

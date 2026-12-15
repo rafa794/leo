@@ -82,6 +82,10 @@ interface Seg {
   /** «Estabilizador»: [u, v, a, k] (stabAt) every 1/stabFps s of this piece's output — native StabilizePass */
   stab?: number[];
   stabFps?: number;
+  /** a photo (its MIME type) shown for the piece's length, with its size in pixels */
+  image?: string;
+  srcW?: number;
+  srcH?: number;
   /** «Iluminación»: Leo's light shader with the faces of every output frame */
   light?: ReturnType<typeof relightNative>;
   /** overlay video (picture-in-picture) only: when it is on screen, in output seconds */
@@ -150,7 +154,7 @@ export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: 
   if (!Native) return job;
   await glAssetsReady(job.clips).catch(() => undefined); // the GL transitions' shaders (nativeTransitions.ts)
   if (nativeSegments(job, fps)) return job;
-  const need = job.media.filter((m) => m.kind === 'video' && !m.sourceUri && !m.missing && m.file);
+  const need = job.media.filter((m) => (m.kind === 'video' || m.kind === 'image') && !m.sourceUri && !m.missing && m.file);
   if (!need.length) return job;
   const probe = { ...job, media: job.media.map((m) => (need.includes(m) ? { ...m, sourceUri: 'file:///pending' } : m)) };
   if (typeof nativeSegmentsWhy(probe, fps) === 'string') return job; // something else needs the web exporter anyway
@@ -314,14 +318,26 @@ function lightOf(l: Leaf, fps: number) {
   return relightNative(Array.from({ length: n }, (_, i) => facesAt(r.data!, l.src0 + (i / fps) * l.rate)), fps, relightRig(r));
 }
 
+/** A photo's MIME type for Media3 (it picks the image loader by it): the file's own, else from its name. */
+function photoMime(m: MediaItem): string {
+  const t = (m.file as Blob | undefined)?.type;
+  if (t?.startsWith('image/')) return t;
+  const ext = /\.(\w+)$/.exec(m.name)?.[1]?.toLowerCase();
+  return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'heic' || ext === 'heif' ? 'image/heif' : 'image/jpeg';
+}
+
 /** The piece of a leaf between timeline times t0 and t1 (its source can start before 0: the caller clamps). */
 function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: number): Seg {
   const { l, m } = k;
   const c = l.clip as MediaClip;
   const src0 = l.src0 + (t0 - l.t0) * l.rate;
   const at = { ...l, t0, t1, src0 };
+  // a photo: shown for the piece's length (native repeats it at the output frame rate); its size for the colour pass
+  const photo = c.type === 'image'
+    ? { startMs: 0, endMs: Math.round((t1 - t0) * 1000), speed: 1, muted: true, image: photoMime(m), srcW: m.width, srcH: m.height }
+    : { startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false };
   return {
-    uri: m.sourceUri!, startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false,
+    uri: m.sourceUri!, ...photo,
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
     ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), light: lightOf(at, fps), at: t0,
@@ -348,7 +364,8 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   const bg: Bg | undefined = st.bgStyle === 'blur' || [...top, ...bottom].some((v) => v > 0)
     ? { top, bottom, ...(st.bgStyle === 'blur' ? { blur: (st.bgBlur ?? 50) / 100 } : {}) } : undefined;
   const main = job.clips.filter((c) => c.trackId === MAIN_TRACK);
-  if (!main.length || !main.every(isVid)) return 'clips that are not video on the main track';
+  const isPhoto = (c: Clip): c is MediaClip => c.type === 'image' && !c.removeBg && !!job.media.find((m) => m.id === c.mediaId && m.kind === 'image' && !m.animated && !m.avatar && !m.design);
+  if (!main.length || !main.every((c) => isVid(c) || isPhoto(c))) return 'clips that are not video or photo on the main track';
   for (const c of [...main, ...vids] as MediaClip[]) {
     const u = unsupported(c, true);
     if (u) return 'outer clip: ' + u;
@@ -359,7 +376,7 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   /** the file and the colour of a piece of footage, or why native can't do it */
   const look = (l: Leaf): Look | string => {
     const c = l.clip;
-    if (c.type !== 'video') return `leaf type ${c.type}`;
+    if (c.type !== 'video' && !(c.type === 'image' && main.includes(c))) return `leaf type ${c.type}`;
     const m = job.media.find((x) => x.id === c.mediaId);
     if (!m || m.missing || m.animated || m.avatar || !m.sourceUri) return `media: missing=${m?.missing} uri=${m?.sourceUri}`;
     const u = unsupported(c);
