@@ -365,6 +365,15 @@ public class NativeExportPlugin extends Plugin {
         }
     }
 
+    /** The preview's surface is SDR: HDR camera footage (S22) tone-mapped on the GPU (else its input shader fails). */
+    private static Composition sdr(Composition c) {
+        return new Composition.Builder(c.sequences)
+            .setEffects(c.effects)
+            .setVideoCompositorSettings(c.videoCompositorSettings)
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build();
+    }
+
     /** for NativePreview: events to the page */
     void emit(String event, JSObject data) {
         notifyListeners(event, data);
@@ -630,6 +639,8 @@ public class NativeExportPlugin extends Plugin {
         final List<JSONObject> all = new ArrayList<>(subs);
         all.addAll(ovSubs);
         final List<EditedMediaItem> ovItems = new ArrayList<>();
+        // (native preview: where each main piece plays in the output, s)
+        final double[] pT0 = new double[subs.size()], pDur = new double[subs.size()];
         final double[] ovCost = new double[parts.size()];
         double outAt = 0; // this piece's start in the output (s)
         for (int i = 0; i < all.size(); i++) {
@@ -793,6 +804,10 @@ public class NativeExportPlugin extends Plugin {
                 if (texts != null) video.add(texts);
                 if (Overlays.any(outAt, outAt + segDur)) for (int l = 0; l < ovBlend; l++) video.add(new BlendOverlay(outAt, blendBase + l));
             }
+            if (i < subs.size()) {
+                pT0[i] = outAt;
+                pDur[i] = segDur;
+            }
             outAt += segDur;
             eb.setEffects(new Effects(fast ? ImmutableList.of(new SpeedChangingAudioProcessor(constantSpeed((float) speed))) : ImmutableList.of(), video.build()));
             items.add(eb.build());
@@ -827,7 +842,7 @@ public class NativeExportPlugin extends Plugin {
                 ImmutableList.Builder<Effect> fx = ImmutableList.builder();
                 final List<List<double[]>> shown = new ArrayList<>();
                 List<EditedMediaItemSequence> seqs = new ArrayList<>(java.util.Arrays.asList(clock, from, to));
-                seqs.addAll(overlaySequences(g, ovSubs, ovItems, trDur[t], outFps, new int[] { width, height }, shown));
+                if (!preview) seqs.addAll(overlaySequences(g, ovSubs, ovItems, trDur[t], outFps, new int[] { width, height }, shown));
                 if (!shown.isEmpty()) Log.i(TAG, "part " + g + ": " + shown.size() + " overlay video layer(s)");
                 fx.add(new NativeTransition.Mix(trGlsl[t], trDur[t], shown.size()));
                 if (ovOn) {
@@ -849,17 +864,45 @@ public class NativeExportPlugin extends Plugin {
             comps[g] = composition;
         }
         if (preview) {
-            // the preview's surface is SDR: HDR camera footage (S22) is tone-mapped on the GPU, or the player can't
-            // even build its input shader
-            for (int g = 0; g < comps.length; g++) {
-                Composition c = comps[g];
-                comps[g] = new Composition.Builder(c.sequences)
-                    .setEffects(c.effects)
-                    .setVideoCompositorSettings(c.videoCompositorSettings)
-                    .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-                    .build();
+            // The native preview plays the main track one unit at a time (a piece, or a transition's part) on two
+            // alternating players, and each overlay video track as its own sequence over the whole timeline: no
+            // multi-input graph (with one, CompositionPlayer stopped putting out frames on the S22), cuts without the
+            // ~200 ms a sequence needs to get its next decoder going.
+            final List<Composition> units = new ArrayList<>();
+            final List<double[]> spans = new ArrayList<>();
+            for (int g = 0; g < parts.size(); g++) {
+                int[] r = parts.get(g);
+                if (r[0] < 0) {
+                    units.add(sdr(comps[g]));
+                    spans.add(new double[] { partAt[g], partAt[g + 1] });
+                } else for (int i = r[0]; i < r[1]; i++) {
+                    if (pDur[i] < 0.005) continue;
+                    units.add(sdr(new Composition.Builder(new EditedMediaItemSequence.Builder(items.get(i)).build()).build()));
+                    spans.add(new double[] { pT0[i], pT0[i] + pDur[i] });
+                }
             }
-            NativePreview.get(this).load(comps, partAt, width, height, outFps, call);
+            final List<Composition> tracks = new ArrayList<>();
+            int nL = 0;
+            for (JSONObject o : ovSubs) nL = Math.max(nL, o.optInt("ovL") + 1);
+            final double total = partAt[partAt.length - 1];
+            for (int L = 0; L < nL; L++) {
+                EditedMediaItemSequence.Builder sb = new EditedMediaItemSequence.Builder(new ArrayList<>());
+                double cur = 0;
+                boolean any = false;
+                for (int k = 0; k < ovSubs.size(); k++) {
+                    JSONObject o = ovSubs.get(k);
+                    if (o.optInt("ovL") != L) continue;
+                    double a0 = partAt[o.optInt("ovG")] + o.getDouble("ovT0"), a1 = partAt[o.optInt("ovG")] + o.getDouble("ovT1");
+                    if (a0 - cur > 0.001) gap(sb, a0 - cur, outFps, new int[] { width, height });
+                    sb.addItem(ovItems.get(k));
+                    cur = a1;
+                    any = true;
+                }
+                if (!any) continue;
+                if (total - cur > 0.001) gap(sb, total - cur, outFps, new int[] { width, height });
+                tracks.add(sdr(new Composition.Builder(sb.experimentalSetForceVideoTrack(true).build()).build()));
+            }
+            NativePreview.get(this).load(units, spans, tracks, total, width, height, call);
             return;
         }
 

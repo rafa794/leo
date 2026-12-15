@@ -1,26 +1,32 @@
 package app.orion.editor;
 
-import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.SurfaceTexture;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.view.SurfaceView;
-import android.view.View;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import androidx.media3.common.Player;
+import androidx.media3.common.util.Size;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.CompositionPlayer;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Native preview (phase 4 of the native plan): the same compositions the native export builds (NativeExportPlugin.run
- * with preview = true: no texts / stickers, no sound) played with Media3's CompositionPlayer on a SurfaceView under
- * the WebView. The page turns its viewer transparent and draws the texts / stickers / selection on top, and plays the
- * sound; it follows this player's clock ("previewTime" events). One player per part (the export splits at
- * transitions); the next part's player is prepared shortly before the current one ends.
+ * Native preview (phase 4 of the native plan). The main track is played one unit at a time (a piece = one clip, or a
+ * transition) on two players that take turns on two TextureViews: while one shows its unit, the other has the next
+ * one ready and paused on its first frame, so a cut is a swap of views (no ~200 ms decoder start, measured on the
+ * S22 with one sequence). Each overlay video track is its own single-sequence player on a transparent TextureView
+ * stacked above (a multi-input CompositionPlayer stopped putting out frames on the S22). All of it sits under the
+ * WebView, which turns transparent over the viewer and draws the texts / stickers / selection, and plays the sound;
+ * it follows this clock ("previewTime" events). Same compositions as the native export (NativeExportPlugin.run,
+ * preview = true).
  */
 final class NativePreview {
     private static final String TAG = "LeoPreview";
@@ -31,49 +37,185 @@ final class NativePreview {
         return instance;
     }
 
+    /** A player on its own view. */
+    private final class Lane {
+        final TextureView view;
+        Surface surface;
+        Size size = new Size(2, 2);
+        CompositionPlayer player;
+        /** main lanes: the unit loaded (-1 none) */
+        int unit = -1;
+        boolean seeking = false;
+        double pendingSeek = -1;
+        /** play() was called (read from the player's thread in the frame listener) */
+        volatile boolean started = false;
+
+        Lane(boolean opaque) {
+            view = new TextureView(plugin.getActivity());
+            view.setOpaque(opaque);
+            view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+                @Override
+                public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+                    surface = new Surface(st);
+                    size = new Size(w, h);
+                    if (player != null) player.setVideoSurface(surface, size);
+                }
+
+                @Override
+                public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {
+                    size = new Size(w, h);
+                    if (player != null && surface != null) player.setVideoSurface(surface, size);
+                }
+
+                @Override
+                public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                    if (player != null) player.clearVideoSurface();
+                    surface = null;
+                    return true;
+                }
+
+                @Override
+                public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+            });
+        }
+
+        void load(Composition c, int unit) {
+            release();
+            this.unit = unit;
+            CompositionPlayer.Builder pb = new CompositionPlayer.Builder(plugin.getContext());
+            // a transition's two sides are mixed by the compositor: the multi-input graph (only there)
+            if (c.sequences.size() > 1) pb.setVideoGraphFactory(new androidx.media3.effect.MultipleInputVideoGraph.Factory());
+            CompositionPlayer p = pb.build();
+            p.setComposition(c);
+            p.addListener(new Player.Listener() {
+                @Override
+                public void onPlaybackStateChanged(int state) {
+                    if (state == Player.STATE_READY && seeking) {
+                        seeking = false;
+                        if (pendingSeek >= 0) {
+                            double s = pendingSeek;
+                            pendingSeek = -1;
+                            seekLocal(s);
+                        }
+                    }
+                }
+
+                @Override
+                public void onPlayerError(androidx.media3.common.PlaybackException e) {
+                    Log.e(TAG, "player failed (unit " + Lane.this.unit + ")", e);
+                    JSObject o = new JSObject();
+                    o.put("error", String.valueOf(e.getMessage()));
+                    plugin.emit("previewError", o);
+                }
+            });
+            if (surface != null) p.setVideoSurface(surface, size);
+            // frames really sent to the screen by the main lanes (logged once a second: fps + longest gap)
+            if (view.isOpaque()) p.setVideoFrameMetadataListener((pts, releaseNs, fmt, mf) -> {
+                synchronized (shown) {
+                    if (Lane.this == cur) shown.add(releaseNs);
+                    if (Lane.this == other && cutAt > 0 && started) {
+                        Log.i(TAG, "next unit " + unit + ": first frame " + Math.round((releaseNs - cutAt) / 1e6) + " ms after its early start, state before " + stateAtCut);
+                        cutAt = 0;
+                    }
+                    if (Lane.this == cur && cutAt > 0) {
+                        Log.i(TAG, "cut to unit " + unit + ": first frame " + Math.round((releaseNs - cutAt) / 1e6) + " ms after play(), state before " + stateAtCut);
+                        cutAt = 0;
+                    }
+                }
+            });
+            p.prepare();
+            player = p;
+        }
+
+        /** Seeks to `s` seconds of its own composition; while a seek runs only the newest waits. */
+        void seekLocal(double s) {
+            if (player == null) return;
+            if (seeking) {
+                pendingSeek = s;
+                return;
+            }
+            seeking = true;
+            player.seekTo(Math.max(0, Math.round(s * 1000)));
+        }
+
+        double local() {
+            return player == null ? 0 : player.getCurrentPosition() / 1000.0;
+        }
+
+        void release() {
+            started = false;
+            if (player != null) player.release();
+            player = null;
+            unit = -1;
+            seeking = false;
+            pendingSeek = -1;
+        }
+
+        void show(boolean on) {
+            view.setAlpha(on ? 1f : 0f);
+        }
+    }
+
     private final NativeExportPlugin plugin;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private SurfaceView surface;
-    private Composition[] comps = new Composition[0];
-    private double[] partAt = new double[] { 0 };
-    private CompositionPlayer player, next;
-    private int part = -1, nextPart = -1;
+    private List<Composition> units = new ArrayList<>();
+    private List<double[]> spans = new ArrayList<>();
+    private List<Composition> tracks = new ArrayList<>();
+    private double total = 0;
+    private Lane laneA, laneB;
+    /** the main lane on screen, and the other one (the next unit waits there) */
+    private Lane cur, other;
+    private final List<Lane> overlays = new ArrayList<>();
     private boolean playing = false;
     private int ticks = 0;
-    /** a seek still on its way: the newest one waits (dragging the playhead sends many) */
-    private boolean seeking = false;
-    private double pendingSeek = -1;
+    private double[] rect = { 0, 0, 2, 2 };
+    private boolean scrubbing = false;
+    /** release times (ns) of the frames shown by the main lane on screen, for the log */
+    private final List<Long> shown = new ArrayList<>();
+    private volatile long cutAt = 0;
+    /** how long before its cut the next unit starts playing, hidden (s) */
+    private static final double LEAD = 0.12;
+    private volatile int stateAtCut = 0;
 
     private NativePreview(NativeExportPlugin plugin) {
         this.plugin = plugin;
     }
 
     /** New compositions for the project (after an edit): kept at the current time, paused. */
-    void load(Composition[] comps, double[] partAt, int width, int height, double fps, PluginCall call) {
+    void load(List<Composition> units, List<double[]> spans, List<Composition> tracks, double total, int width, int height, PluginCall call) {
         double at = call.getDouble("at", 0.0);
-        releasePlayers();
-        this.comps = comps;
-        this.partAt = partAt;
-        ensureSurface();
-        open(partOf(at), at, false);
-        Log.i(TAG, "loaded " + comps.length + " part(s), " + width + "x" + height + ", at " + at);
+        pause();
+        this.units = units;
+        this.spans = spans;
+        this.tracks = tracks;
+        this.total = total;
+        ensureViews(tracks.size());
+        for (Lane l : new Lane[] { laneA, laneB }) l.release();
+        for (int k = 0; k < overlays.size(); k++) {
+            overlays.get(k).release();
+            if (k < tracks.size()) overlays.get(k).load(tracks.get(k), k);
+        }
+        showAt(at, false);
+        Log.i(TAG, "loaded " + units.size() + " unit(s), " + tracks.size() + " overlay track(s), " + width + "x" + height + ", at " + at);
         JSObject r = new JSObject();
-        r.put("duration", partAt[partAt.length - 1]);
+        r.put("duration", total);
         call.resolve(r);
     }
 
     /** Where the preview is on the page (CSS px of the WebView) and the colour around it (the app's background). */
     void place(double x, double y, double w, double h, String bg) {
-        ensureSurface();
+        rect = new double[] { x, y, w, h };
+        if (laneA == null) return;
         WebView wv = plugin.getBridge().getWebView();
         float k = wv.getResources().getDisplayMetrics().density;
-        // CSS px → view px: the WebView's own scale (devicePixelRatio = density on Android)
-        ViewGroup.LayoutParams lp = surface.getLayoutParams();
-        lp.width = Math.max(2, (int) Math.round(w * k));
-        lp.height = Math.max(2, (int) Math.round(h * k));
-        surface.setLayoutParams(lp);
-        surface.setX((float) (wv.getX() + x * k));
-        surface.setY((float) (wv.getY() + y * k));
+        for (Lane l : allLanes()) {
+            ViewGroup.LayoutParams lp = l.view.getLayoutParams();
+            lp.width = Math.max(2, (int) Math.round(w * k));
+            lp.height = Math.max(2, (int) Math.round(h * k));
+            l.view.setLayoutParams(lp);
+            l.view.setX((float) (wv.getX() + x * k));
+            l.view.setY((float) (wv.getY() + y * k));
+        }
         try {
             if (bg != null) plugin.getActivity().getWindow().getDecorView().setBackgroundColor(Color.parseColor(bg));
         } catch (IllegalArgumentException e) {
@@ -82,154 +224,126 @@ final class NativePreview {
     }
 
     void play(double at) {
-        Log.i(TAG, "play at " + at + " (part " + part + ", now " + timeNow() + ")");
+        Log.i(TAG, "play at " + at);
+        scrub(false);
+        if (cur == null || cur.player == null || Math.abs(timeNow() - at) > 0.08) showAt(at, true);
+        else {
+            cur.player.play();
+            for (Lane o : overlays) if (o.player != null) o.player.play();
+        }
         playing = true;
-        if (part < 0 || Math.abs(timeNow() - at) > 0.08) open(partOf(at), at, true);
-        else if (player != null) player.play();
+        main.removeCallbacks(tick);
         tick.run();
     }
 
     void pause() {
         playing = false;
-        if (player != null) player.pause();
         main.removeCallbacks(tick);
+        for (Lane l : allLanes()) if (l.player != null) l.player.pause();
     }
 
-    /** Shows the frame at `at` (seconds); while one seek runs, only the newest one waits. */
+    /** Shows the frame at `at` (seconds), paused (dragging the playhead: scrubbing mode, newest seek wins). */
     void seek(double at) {
         if (playing) {
-            open(partOf(at), at, true);
+            showAt(at, true);
             return;
         }
-        if (seeking) {
-            pendingSeek = at;
-            return;
-        }
-        int g = partOf(at);
-        if (g != part) open(g, at, false);
-        else if (player != null) {
-            seeking = true;
-            player.seekTo(Math.max(0, Math.round((at - partAt[g]) * 1000)));
-        }
+        scrub(true);
+        int u = unitAt(at);
+        if (cur != null && cur.unit == u) cur.seekLocal(at - spans.get(u)[0]);
+        else showAt(at, false);
+        for (Lane o : overlays) o.seekLocal(at);
     }
 
-    /** Leaves the native preview: players released, surface removed, the WebView opaque again. */
+    /** Leaves the native preview: players released, views removed. */
     void stop() {
         pause();
-        releasePlayers();
-        if (surface != null) {
-            ((ViewGroup) surface.getParent()).removeView(surface);
-            surface = null;
+        for (Lane l : allLanes()) {
+            l.release();
+            ViewGroup p = (ViewGroup) l.view.getParent();
+            if (p != null) p.removeView(l.view);
         }
-        // (the WebView stays transparent: the page paints its own background everywhere outside the viewer)
+        laneA = laneB = cur = other = null;
+        overlays.clear();
     }
 
-    private int partOf(double at) {
-        for (int g = 0; g + 1 < partAt.length; g++) if (at < partAt[g + 1]) return g;
-        return Math.max(0, comps.length - 1);
+    private List<Lane> allLanes() {
+        List<Lane> all = new ArrayList<>();
+        if (laneA != null) all.add(laneA);
+        if (laneB != null) all.add(laneB);
+        all.addAll(overlays);
+        return all;
+    }
+
+    private void scrub(boolean on) {
+        if (scrubbing == on) return;
+        scrubbing = on;
+        for (Lane l : allLanes()) if (l.player != null) l.player.setScrubbingModeEnabled(on);
+    }
+
+    private int unitAt(double at) {
+        for (int u = 0; u < spans.size(); u++) if (at < spans.get(u)[1] - 1e-4) return u;
+        return Math.max(0, spans.size() - 1);
     }
 
     private double timeNow() {
-        if (player == null || part < 0) return 0;
-        return partAt[part] + player.getCurrentPosition() / 1000.0;
+        if (cur == null || cur.unit < 0) return 0;
+        return spans.get(cur.unit)[0] + cur.local();
     }
 
-    private void ensureSurface() {
-        if (surface != null) return;
-        Activity a = plugin.getActivity();
-        WebView wv = plugin.getBridge().getWebView();
-        ViewGroup parent = (ViewGroup) wv.getParent();
-        surface = new SurfaceView(a);
-        // under the WebView (index 0), which turns transparent where the viewer is
-        parent.addView(surface, 0, new ViewGroup.LayoutParams(2, 2));
-        wv.setBackgroundColor(Color.TRANSPARENT);
-    }
-
-    private CompositionPlayer build(int g) {
-        CompositionPlayer.Builder pb = new CompositionPlayer.Builder(plugin.getContext());
-        // overlay videos / transitions are several sequences mixed by the compositor: the multi-input graph
-        if (comps[g].sequences.size() > 1) pb.setVideoGraphFactory(new androidx.media3.effect.MultipleInputVideoGraph.Factory());
-        CompositionPlayer p = pb.build();
-        p.setComposition(comps[g]);
-        p.addListener(new Player.Listener() {
-            @Override
-            public void onPlaybackStateChanged(int state) {
-                if (p != player) return;
-                if (state == Player.STATE_READY && seeking) {
-                    seeking = false;
-                    sendTime();
-                    if (pendingSeek >= 0) {
-                        double s = pendingSeek;
-                        pendingSeek = -1;
-                        seek(s);
-                    }
-                }
-                if (state == Player.STATE_ENDED && playing) {
-                    if (part + 1 < comps.length) swapToNext();
-                    else {
-                        playing = false;
-                        sendTime();
-                        JSObject o = new JSObject();
-                        plugin.emit("previewEnded", o);
-                    }
-                }
-            }
-
-            @Override
-            public void onPlayerError(androidx.media3.common.PlaybackException e) {
-                Log.e(TAG, "part " + g + " failed", e);
-                JSObject o = new JSObject();
-                o.put("error", String.valueOf(e.getMessage()));
-                plugin.emit("previewError", o);
-            }
-        });
-        p.prepare();
-        return p;
-    }
-
-    /** Part g from `at` (output seconds), playing or paused on that frame. */
-    private void open(int g, double at, boolean play) {
-        if (comps.length == 0) return;
-        if (g != part) {
-            if (player != null) player.release();
-            if (next != null && nextPart == g) {
-                player = next;
-                next = null;
-                nextPart = -1;
-            } else {
-                try {
-                    player = build(g);
-                } catch (Throwable e) {
-                    Log.e(TAG, "part " + g + " failed to build", e);
-                    player = null;
-                    part = -1;
-                    JSObject o = new JSObject();
-                    o.put("error", String.valueOf(e.getMessage()));
-                    plugin.emit("previewError", o);
-                    return;
-                }
-            }
-            part = g;
-            player.setVideoSurfaceView(surface);
+    /** Puts the unit at `at` on screen from `at`, playing or paused, and the next one ready behind. */
+    private void showAt(double at, boolean play) {
+        if (units.isEmpty() || laneA == null) return;
+        int u = unitAt(at);
+        Lane l = other != null && other.unit == u ? other : (cur != null ? cur : laneA);
+        if (l.unit != u) l.load(units.get(u), u);
+        l.seeking = false;
+        l.seekLocal(Math.max(0, at - spans.get(u)[0]));
+        Lane o = l == laneA ? laneB : laneA;
+        cur = l;
+        other = o;
+        cur.show(true);
+        other.show(false);
+        if (play) cur.player.play();
+        else cur.player.pause();
+        prepareNext();
+        for (Lane ov : overlays) {
+            if (ov.player == null) continue;
+            ov.seeking = false;
+            ov.seekLocal(at);
+            if (play) ov.player.play();
+            else ov.player.pause();
         }
-        seeking = true;
-        player.seekTo(Math.max(0, Math.round((at - partAt[g]) * 1000)));
-        if (play) player.play();
-        else player.pause();
     }
 
-    private void swapToNext() {
-        int g = part + 1;
-        open(g, partAt[g], true);
+    /** The next unit, loaded on the other lane and paused on its first frame (hidden until its cut). */
+    private void prepareNext() {
+        int n = cur.unit + 1;
+        if (n >= units.size() || other.unit == n) return;
+        other.load(units.get(n), n);
+        other.seekLocal(0);
+        other.player.pause();
     }
 
-    private void releasePlayers() {
-        if (player != null) player.release();
-        if (next != null) next.release();
-        player = next = null;
-        part = nextPart = -1;
-        seeking = false;
-        pendingSeek = -1;
+    /** The cut: the other lane (ready on its first frame) starts and comes on screen; this one goes behind. */
+    private void cut() {
+        Lane next = other;
+        if (next.unit != cur.unit + 1) {
+            showAt(spans.get(cur.unit)[1], true);
+            return;
+        }
+        if (!next.player.getPlayWhenReady()) {
+            stateAtCut = next.player.getPlaybackState() * 10 + (next.seeking ? 1 : 0);
+            cutAt = System.nanoTime();
+            next.started = true;
+            next.player.play();
+        }
+        next.show(true);
+        cur.show(false);
+        cur.player.pause();
+        other = cur;
+        cur = next;
+        prepareNext();
     }
 
     private void sendTime() {
@@ -239,43 +353,67 @@ final class NativePreview {
         plugin.emit("previewTime", o);
     }
 
-    /** While playing: the clock for the page (texts, sound) every ~16 ms, and the next part prepared ahead. */
+    private void ensureViews(int nOverlays) {
+        WebView wv = plugin.getBridge().getWebView();
+        ViewGroup parent = (ViewGroup) wv.getParent();
+        if (laneA == null) {
+            laneA = new Lane(true);
+            laneB = new Lane(true);
+            parent.addView(laneA.view, 0, new ViewGroup.LayoutParams(2, 2));
+            parent.addView(laneB.view, 1, new ViewGroup.LayoutParams(2, 2));
+            wv.setBackgroundColor(Color.TRANSPARENT);
+        }
+        while (overlays.size() < nOverlays) {
+            Lane o = new Lane(false);
+            // above the main lanes, under the WebView; tracks[0] is the front-most
+            parent.addView(o.view, 2, new ViewGroup.LayoutParams(2, 2));
+            overlays.add(o); // (each new one goes in under the ones before: overlays.get(0) stays on top)
+        }
+        place(rect[0], rect[1], rect[2], rect[3], null);
+    }
+
+    /** While playing: the clock for the page every ~16 ms, the cuts, overlay tracks kept in step. */
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (!playing) return;
-            // a part ends at its own length, not when its player says so (an overlay layer can run past it)
-            if (player != null && part + 1 < comps.length && timeNow() >= partAt[part + 1] - 0.005) {
-                swapToNext();
-                main.postDelayed(this, 16);
-                return;
-            }
-            if (player != null && part == comps.length - 1 && timeNow() >= partAt[partAt.length - 1] - 0.005) {
-                playing = false;
-                player.pause();
+            if (!playing || cur == null) return;
+            double t = timeNow();
+            if (t >= total - 0.005) {
+                pause();
                 sendTime();
                 plugin.emit("previewEnded", new JSObject());
                 return;
             }
-            sendTime();
-            if (++ticks % 60 == 0 && player != null)
-                Log.i(TAG, "part " + part + " state " + player.getPlaybackState() + " playWhenReady " + player.getPlayWhenReady() + " isPlaying " + player.isPlaying() + " pos " + player.getCurrentPosition() + " ms");
-            if (player != null && part + 1 < comps.length && next == null) {
-                double left = partAt[part + 1] - timeNow();
-                if (left < 1.5) {
-                    nextPart = part + 1;
-                    try {
-                        next = build(nextPart);
-                    } catch (Throwable e) {
-                        // (built again when it is needed; a failure then goes to the page as previewError)
-                        Log.e(TAG, "part " + nextPart + " not prepared", e);
-                        nextPart = -1;
+            if (other != null && other.unit == cur.unit + 1 && other.player != null && !other.player.getPlayWhenReady()
+                && t >= spans.get(cur.unit)[1] - LEAD) {
+                stateAtCut = other.player.getPlaybackState() * 10 + (other.seeking ? 1 : 0);
+                cutAt = System.nanoTime();
+                other.started = true;
+                other.player.play();
+            }
+            if (t >= spans.get(cur.unit)[1] - 0.005 && cur.unit + 1 < units.size()) {
+                cut();
+                t = timeNow();
+            }
+            if (++ticks % 30 == 0) {
+                for (Lane o : overlays) {
+                    // overlay tracks run on their own clocks: pulled back in step when they drift
+                    if (o.player != null && Math.abs(o.local() - t) > 0.08) o.seekLocal(t);
+                }
+                if (ticks % 60 == 0) {
+                    int n;
+                    double maxGap = 0;
+                    synchronized (shown) {
+                        n = shown.size();
+                        for (int q = 1; q < n; q++) maxGap = Math.max(maxGap, (shown.get(q) - shown.get(q - 1)) / 1e6);
+                        shown.clear();
                     }
+                    Log.i(TAG, "t " + Math.round(t * 1000) + " ms, unit " + cur.unit + "/" + units.size() + ": " + n + " frames in the last ~1 s, longest gap " + Math.round(maxGap) + " ms, state " + cur.player.getPlaybackState() + " playing " + cur.player.isPlaying() + " seeking " + cur.seeking + " surface " + (cur.surface != null) + " " + cur.view.getWidth() + "x" + cur.view.getHeight());
                 }
             }
+            sendTime();
             main.postDelayed(this, 16);
         }
     };
 }
-
 
