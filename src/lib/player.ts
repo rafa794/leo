@@ -695,6 +695,8 @@ class PreviewEngine {
 }
 
 export const player = new PreviewEngine();
+// (for device tests over CDP: play / scrub without touching the screen)
+(window as unknown as { __orionPlayer?: PreviewEngine }).__orionPlayer = player;
 
 /**
  * Where the rotation handle goes: just above the box, or just inside its top edge when the box

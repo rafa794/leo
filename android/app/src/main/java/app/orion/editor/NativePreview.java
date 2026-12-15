@@ -101,14 +101,29 @@ final class NativePreview {
                 }
 
                 @Override
+                public void onRenderedFirstFrame() {
+                    // a seek's frame is on screen: the newest position asked meanwhile goes next
+                    if (seeking) {
+                        seeking = false;
+                        if (pendingSeek >= 0) {
+                            double s = pendingSeek;
+                            pendingSeek = -1;
+                            seekLocal(s);
+                        }
+                    }
+                }
+
+                @Override
                 public void onPlayerError(androidx.media3.common.PlaybackException e) {
                     Log.e(TAG, "player failed (unit " + Lane.this.unit + ")", e);
+                    if (player != p) return; // (an old player of this lane: already replaced)
                     JSObject o = new JSObject();
                     o.put("error", String.valueOf(e.getMessage()));
                     plugin.emit("previewError", o);
                 }
             });
             if (surface != null) p.setVideoSurface(surface, size);
+            if (scrubbing) p.setScrubbingModeEnabled(true);
             // frames really sent to the screen by the main lanes (logged once a second: fps + longest gap)
             if (view.isOpaque()) p.setVideoFrameMetadataListener((pts, releaseNs, fmt, mf) -> {
                 synchronized (shown) {
@@ -130,6 +145,12 @@ final class NativePreview {
         /** Seeks to `s` seconds of its own composition; while a seek runs only the newest waits. */
         void seekLocal(double s) {
             if (player == null) return;
+            // dragging the playhead: Media3's scrubbing mode takes every position (it drops the ones it is too late
+            // for) and shows the frames it can; waiting for READY there left every seek waiting
+            if (scrubbing) {
+                player.seekTo(Math.max(0, Math.round(s * 1000)));
+                return;
+            }
             if (seeking) {
                 pendingSeek = s;
                 return;
@@ -144,8 +165,10 @@ final class NativePreview {
 
         void release() {
             started = false;
-            if (player != null) player.release();
+            // (marked replaced first: a release that times out reports it as an error of this player)
+            CompositionPlayer old = player;
             player = null;
+            if (old != null) old.release();
             unit = -1;
             seeking = false;
             pendingSeek = -1;
@@ -173,6 +196,8 @@ final class NativePreview {
     /** release times (ns) of the frames shown by the main lane on screen, for the log */
     private final List<Long> shown = new ArrayList<>();
     private volatile long cutAt = 0;
+    private int seeks = 0;
+    private long scrubLogAt = 0;
     /** how long before its cut the next unit starts playing, hidden (s) */
     private static final double LEAD = 0.12;
     private volatile int stateAtCut = 0;
@@ -249,6 +274,20 @@ final class NativePreview {
             return;
         }
         scrub(true);
+        seeks++;
+        long now = System.nanoTime();
+        if (now - scrubLogAt > 1_000_000_000L) {
+            int n;
+            double maxGap = 0;
+            synchronized (shown) {
+                n = shown.size();
+                for (int q = 1; q < n; q++) maxGap = Math.max(maxGap, (shown.get(q) - shown.get(q - 1)) / 1e6);
+                shown.clear();
+            }
+            if (scrubLogAt > 0) Log.i(TAG, "scrub: " + seeks + " positions asked, " + n + " frames shown in the last ~1 s, longest gap " + Math.round(maxGap) + " ms");
+            scrubLogAt = now;
+            seeks = 0;
+        }
         int u = unitAt(at);
         if (cur != null && cur.unit == u) cur.seekLocal(at - spans.get(u)[0]);
         else showAt(at, false);
