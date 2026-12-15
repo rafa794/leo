@@ -19,6 +19,11 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   "How to add anything to the native engine" rules in `native-engine.md`. No up-front diagnosis of the whole app (it
   would go stale as native replaces code). Cross-cutting pieces (the one fallback register, bridge helpers) are done
   when the first phase needs them.
+- **Don't over-native (15 Dec, his words: "lo que quiero es velocidad usando la GPU").** The goal is speed: the video
+  engine (decode, effects, compositing, encode, later preview) on the GPU; the WebView UI stays, like other editors.
+  Phase 2 does **not** need 100 %: move a web fall-back native only when it is common or shows up in `orion.engineLog`
+  of his real projects. Rare cases (blend on an overlay video, decoration under two overlay videos, stretch / flash on
+  a compound, transition edge cases, transparent background) stay web, noted with their reason.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.
