@@ -494,16 +494,21 @@ public class NativeExportPlugin extends Plugin {
             trAt[t] = o.getDouble("at");
             trDur[t] = o.getDouble("dur");
             trGlsl[t] = o.getString("glsl");
-            JSONObject a = o.getJSONObject("a"), b = o.getJSONObject("b"), hold = o.optJSONObject("hold");
+            JSONObject a = o.getJSONObject("a"), b = o.getJSONObject("b"), hold = o.optJSONObject("hold"), aTail = o.optJSONObject("aTail");
             a.put("side", true);
             b.put("side", true);
-            trItems[t] = new int[] { subs.size(), subs.size() + 1, -1 };
+            trItems[t] = new int[] { subs.size(), subs.size() + 1, -1, -1 };
             subs.add(a);
             subs.add(b);
             if (hold != null) {
                 hold.put("side", true);
                 trItems[t][2] = subs.size();
                 subs.add(hold);
+            }
+            if (aTail != null) {
+                aTail.put("side", true);
+                trItems[t][3] = subs.size();
+                subs.add(aTail);
             }
         }
         // parts in output order: runs of pieces ({from, to}), each transition ({-1, t}) between the pieces around it
@@ -791,9 +796,9 @@ public class NativeExportPlugin extends Plugin {
             if (r[0] < 0) {
                 int t = r[1];
                 int[] it = trItems[t];
-                Log.i(TAG, "part " + g + ": transition " + t + " at " + trAt[t] + " s, " + trDur[t] + " s, pieces " + it[0] + " / " + it[1] + (it[2] >= 0 ? " (first frame held: " + it[2] + ")" : ""));
+                Log.i(TAG, "part " + g + ": transition " + t + " at " + trAt[t] + " s, " + trDur[t] + " s, pieces " + it[0] + " / " + it[1] + (it[2] >= 0 ? " (before: " + it[2] + ")" : "") + (it[3] >= 0 ? " (after: " + it[3] + ")" : ""));
                 EditedMediaItemSequence clock = new EditedMediaItemSequence.Builder(NativeTransition.clock(getContext(), Math.round(trDur[t] * 1000), outFps)).build();
-                EditedMediaItemSequence from = new EditedMediaItemSequence.Builder(items.get(it[0])).build();
+                EditedMediaItemSequence from = it[3] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[0]), items.get(it[3])).build() : new EditedMediaItemSequence.Builder(items.get(it[0])).build();
                 EditedMediaItemSequence to = it[2] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[2]), items.get(it[1])).build() : new EditedMediaItemSequence.Builder(items.get(it[1])).build();
                 ImmutableList.Builder<Effect> fx = ImmutableList.builder();
                 final List<List<double[]>> shown = new ArrayList<>();

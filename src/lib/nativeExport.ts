@@ -122,7 +122,10 @@ interface TrSeg {
   dur: number;
   glsl: string;
   a: Seg;
+  /** after `a`: an empty piece (an outgoing compound shows nothing after its inner clip ends) */
+  aTail?: Seg;
   b: Seg;
+  /** before `b`: its first frame held, or an empty piece (an incoming compound before its inner clip starts) */
   hold?: Seg;
 }
 
@@ -359,6 +362,36 @@ function photoMime(m: MediaItem): string {
   return ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'heic' || ext === 'heif' ? 'image/heif' : 'image/jpeg';
 }
 
+/** An empty (black / background) piece of the timeline between t0 and t1. */
+const empty = (t0: number, t1: number): Seg => ({ uri: '', startMs: 0, endMs: Math.round((t1 - t0) * 1000), speed: 1, muted: true, x: 0, y: 0, scale: 1, rotation: 0, at: t0 });
+
+/** The compound clip (top level, on the main track) a leaf is the picture of, if it is one level deep. */
+function compoundOf(l: Leaf, clips: Clip[]): MediaClip | undefined {
+  const ks = l.key.split('/');
+  const c = ks.length === 2 ? clips.find((x) => x.id === ks[0]) : undefined;
+  return c?.type === 'compound' && c.compound ? (c as MediaClip) : undefined;
+}
+
+/** When the leaf's own clip is active, in outer seconds (a compound shows it only then). */
+function innerSpan(l: Leaf): [number, number] {
+  const c = l.clip as MediaClip;
+  return [l.t0 + (c.trimStart - l.src0) / l.rate, l.t0 + (c.trimStart + c.duration * c.speed - l.src0) / l.rate];
+}
+
+/** Does any other clip of the leaf's compound show something between outer times t0 and t1? */
+function othersShow(l: Leaf, clips: Clip[], t0: number, t1: number): boolean {
+  const cmp = compoundOf(l, clips);
+  if (!cmp) return true;
+  const local = (t: number) => cmp.trimStart + (t - cmp.start) * cmp.speed;
+  const [u0, u1] = [local(t0), local(t1)];
+  return cmp.compound!.clips.some((c) => c.id !== l.clip.id && c.type !== 'audio' && c.start < u1 - 1e-4 && c.start + c.duration > u0 + 1e-4);
+}
+
+/** A compound's leaf can be a transition side when it is one level deep and the compound is only that picture there. */
+function compoundSide(l: Leaf, clips: Clip[]): boolean {
+  return !!compoundOf(l, clips);
+}
+
 /** The piece of a leaf between timeline times t0 and t1 (its source can start before 0: the caller clamps). */
 function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: number): Seg {
   const { l, m } = k;
@@ -403,6 +436,11 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   for (const c of [...main, ...vids] as MediaClip[]) {
     const u = unsupported(c, true);
     if (u) return 'outer clip: ' + u;
+    // texts / stickers inside a compound aren't leaves: native would lose them
+    const drawn = (k: MediaClip): Clip | undefined => k.type !== 'compound' || !k.compound ? undefined
+      : k.compound.clips.find((x) => !k.compound!.tracks.find((t) => t.id === x.trackId)?.hidden && (!isMediaClip(x) ? true : !!drawn(x)));
+    const d = drawn(c);
+    if (d) return `${d.type} inside a compound`;
   }
   const colour: MediaClip[] = [];
   const shaders: Extras['shaders'] = [];
@@ -445,32 +483,48 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     const k = look(l);
     if (typeof k === 'string') return k;
     if (decoration(l.clip)) overlays.push(l.clip);
-    // transitions (main-track clips, top level): each clip gives half of it to the window at its edges
+    // transitions (main-track clips, top level): each clip gives half of it to the window at its edges; in a compound
+    // only its first / last leaf touches them
     const top = tw.get(l.key.split('/')[0]);
-    if ((top?.pre || top?.post) && l.key !== l.clip.id) return 'transition next to a compound';
-    const t0 = l.t0 + (top?.pre?.h ?? 0), t1 = l.t1 - (top?.post?.h ?? 0);
+    const pre = top?.pre && (l.key === l.clip.id || Math.abs(l.t0 - top.pre.cut) < 0.021) ? top.pre : undefined;
+    const post = top?.post && (l.key === l.clip.id || Math.abs(l.t1 - top.post.cut) < 0.002) ? top.post : undefined;
+    if ((pre || post) && l.key !== l.clip.id && !compoundSide(l, job.clips)) return 'transition next to a compound (nested, or its picture is several layers)';
+    const t0 = l.t0 + (pre?.h ?? 0), t1 = l.t1 - (post?.h ?? 0);
+    if (t1 - t0 < -0.002) return 'transition over a cut inside a compound';
     if (t1 - t0 > 0.002) segs.push(piece(k, t0, t1));
-    if (top?.post) {
-      // the incoming clip is the next leaf; it must be a plain video clip of the main track too
-      const nl = leaves.find((x) => Math.abs(x.t0 - l.t1) < 0.002 && x.key === x.clip.id && tw.get(x.clip.id)?.pre === top.post);
+    if (post) {
+      // the incoming clip is the next leaf (a plain clip, or the first leaf of a compound)
+      const nl = leaves.find((x) => Math.abs(x.t0 - l.t1) < 0.002 && tw.get(x.key.split('/')[0])?.pre === post);
       if (!nl) return 'transition next to a compound';
+      if (nl.key !== nl.clip.id && !compoundSide(nl, job.clips)) return 'transition next to a compound (nested, or its picture is several layers)';
       const nk = look(nl);
       if (typeof nk === 'string') return nk;
-      const sh = nativeTransitionGlsl(top.post.id);
+      const sh = nativeTransitionGlsl(post.id);
       if (typeof sh === 'string') return sh;
-      const { cut, h } = top.post;
-      const a = piece(k, cut - h, cut + h);
+      const { cut, h } = post;
+      // a compound shows nothing outside its inner clip (transparent: the background), so its side ends / starts empty
+      const aSpan = l.key !== l.clip.id ? innerSpan(l) : null;
+      const aEnd = aSpan ? Math.min(cut + h, aSpan[1]) : cut + h;
+      if (aSpan && aEnd < cut + h && othersShow(l, job.clips, aEnd, cut + h)) return 'transition next to a compound (more of it after its end)';
+      const a = piece(k, cut - h, aEnd);
       if (k.m.duration > 0) a.endMs = Math.min(a.endMs, Math.floor(k.m.duration * 1000)); // then it holds its last frame
-      let b = piece(nk, cut - h, cut + h);
+      const aTail = aEnd < cut + h - 0.5 / fps ? empty(aEnd, cut + h) : undefined;
+      const bSpan = nl.key !== nl.clip.id ? innerSpan(nl) : null;
+      const bStart = bSpan ? Math.max(cut - h, bSpan[0]) : cut - h;
+      if (bSpan && bStart > cut - h && othersShow(nl, job.clips, cut - h, bStart)) return 'transition next to a compound (more of it before its start)';
+      let b = piece(nk, bStart, cut + h);
       let hold: Seg | undefined;
-      if (b.startMs < 0) {
+      if (bStart > cut - h + 0.5 / fps) {
+        hold = empty(cut - h, bStart);
+        if (b.startMs < 0) return 'transition next to a compound (its clip starts before its file)';
+      } else if (b.startMs < 0) {
         // before its first frame: the preview shows that frame, so does native
         const wait = -b.startMs / 1000 / nl.rate;
         b = piece(nk, cut - h + wait, cut + h);
         b.startMs = Math.max(0, b.startMs);
         hold = { ...piece(nk, cut - h, cut - h + 1 / fps), startMs: b.startMs, endMs: b.startMs + 20, speed: 0.02 / wait };
       }
-      trs.push({ at: cut - h, dur: 2 * h, glsl: sh.glsl, a: { ...a, muted: true }, b: { ...b, muted: true }, hold: hold && { ...hold, muted: true } });
+      trs.push({ at: cut - h, dur: 2 * h, glsl: sh.glsl, a: { ...a, muted: true }, aTail, b: { ...b, muted: true }, hold: hold && { ...hold, muted: true } });
     }
     at = l.t1;
   }
