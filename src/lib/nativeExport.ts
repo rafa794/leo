@@ -392,6 +392,20 @@ function compoundSide(l: Leaf, clips: Clip[]): boolean {
   return !!compoundOf(l, clips);
 }
 
+/**
+ * An effect decoration (REC, VHS…) of a leaf as a main-track-like clip in outer time, so the overlay pictures draw it
+ * where the leaf is placed (a compound is plain, an overlay video is placed in the whole frame like the main track).
+ */
+function decoClip(l: Leaf): MediaClip | string {
+  const c = l.clip as MediaClip;
+  if (l.key === l.clip.id && c.trackId === MAIN_TRACK) return c;
+  if (l.key.split('/').length > 2) return 'effect decoration in a nested compound';
+  if (Math.abs(l.rate - c.speed) > 1e-6) return 'effect decoration in a sped-up compound';
+  const [s0, s1] = innerSpan(l);
+  if (s0 < l.t0 - 0.02 || s1 > l.t1 + 0.02) return 'effect decoration on a clip trimmed by its compound';
+  return { ...c, trackId: MAIN_TRACK, start: s0, duration: s1 - s0 };
+}
+
 /** The piece of a leaf between timeline times t0 and t1 (its source can start before 0: the caller clamps). */
 function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: number): Seg {
   const { l, m } = k;
@@ -454,7 +468,6 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     const u = unsupported(c);
     if (u) return 'leaf: ' + u;
     if (blended(c) && !main.includes(c)) return 'blend inside a compound / on an overlay video';
-    if (decoration(c) && !main.includes(c)) return 'effect decoration inside a compound / on an overlay video';
     if (l.envelopes.some((e) => e.volume !== 1 || e.fadeIn || e.fadeOut || e.vol) || (l.fx && l.fx !== 'none') || c.changePitch) mix = true;
     let lut: number | undefined, shader: number | undefined;
     const { blur, ...rest } = c.adjust ?? ({} as MediaClip['adjust']);
@@ -482,7 +495,11 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     if (Math.abs(l.t0 - at) > 0.002) return `leaf gap ${l.t0} ${at}`;
     const k = look(l);
     if (typeof k === 'string') return k;
-    if (decoration(l.clip)) overlays.push(l.clip);
+    if (decoration(l.clip)) {
+      const d = decoClip(l);
+      if (typeof d === 'string') return d;
+      overlays.push(d);
+    }
     // transitions (main-track clips, top level): each clip gives half of it to the window at its edges; in a compound
     // only its first / last leaf touches them
     const top = tw.get(l.key.split('/')[0]);
@@ -556,6 +573,13 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
       for (const l of flattenLeaves(mine, job.tracks).sort((a, b) => a.t0 - b.t0)) {
         const k = look(l);
         if (typeof k === 'string') return 'overlay ' + k;
+        if (decoration(l.clip)) {
+          // drawn with the texts, on this layer: nothing may be in front of it
+          const d = decoClip(l);
+          if (typeof d === 'string') return 'overlay ' + d;
+          if (vids.some((v) => tIdx(v) < tIdx(mine[0]) && v.start < d.start + d.duration && d.start < v.start + v.duration)) return 'effect decoration below an overlay video';
+          overlays.push(d);
+        }
         const t1 = Math.min(l.t1, at);
         layer.push({ ...piece(k, l.t0, t1), muted: true, t0: l.t0, t1 });
       }
