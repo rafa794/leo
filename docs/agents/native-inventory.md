@@ -24,6 +24,10 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Phase 2 does **not** need 100 %: move a web fall-back native only when it is common or shows up in `orion.engineLog`
   of his real projects. Rare cases (blend on an overlay video, decoration under two overlay videos, stretch / flash on
   a compound, transition edge cases, transparent background) stay web, noted with their reason.
+- **Testing, his words (15 Dec): don't over-test.** One native export on the emulator per change: check it is fast and
+  that it looks like the preview (a few frames looked at / a quick box check). No PSNR studies vs the web exporter, no
+  web reference exports unless something looks wrong; a pixel off vs the WebView doesn't matter. Unit tests only for
+  tricky maths.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.
