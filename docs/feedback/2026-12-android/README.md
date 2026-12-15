@@ -4,7 +4,7 @@ Work through them **one at a time, in this order** (his call, 15 Dec). Mark each
 
 | # | Problem | What he wants | State |
 |---|---|---|---|
-| 1 | Exporting with many layers is extremely slow | His project (transition, picture-in-picture, captions, stickers) on the native GPU engine | 🔧 in progress, branch `claude/native-export-complete` |
+| 1 | Exporting with many layers is extremely slow | His project (transition, picture-in-picture, captions, stickers) on the native GPU engine | ✅ 215 s → 32 s on his project, branch `claude/native-export-complete` (to merge) |
 | 2 | Filter previews re-render all the time, badly, while the preview plays | Previews must not follow the playhead: take one frame and stay still | pending |
 | 3 | Filter previews sometimes never load, even when paused | They always load | pending |
 | 4 | Effect previews: same as 2 and 3 | Same | pending |

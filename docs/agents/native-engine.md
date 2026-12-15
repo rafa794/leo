@@ -488,7 +488,7 @@ before **22 s** = model 15 s (0.46 s a frame at 384×640) + GPU open 0.5–4.5 s
 Why his project (77 s, 56 clips, 720×1292 → 1080×1938) exported slowly: transitions, overlay videos and mask / chroma were
 never merged, and the 14 Dec merge kept an old `unsupported()` condition that also switched off native effects and
 main-track blends. **One unsupported thing = the whole project on the web exporter, silently**: check logcat for
-`[native export] not eligible` first. Time: 66 s → **32 s** (video alone ready in ~29 s).
+`[native export] not eligible` first. Time: web exporter 215 s; native 66 s, then **32 s** with the voice result on disk (video alone ready in ~29 s).
 - **Parts first**: `parts` (runs of pieces + transitions, output order) is built before the pieces, so overlay videos are
   cut at every part's edge, transitions included. In a transition part the compositor frame is (2 + layers)·W wide: both
   sides, then one column per overlay video; `NativeTransition.Mix` draws the transition, then the overlay videos over it.
