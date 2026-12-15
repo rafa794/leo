@@ -62,7 +62,18 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     with moving video: it freezes frames (output 185 / 200 = source frames 2 / 3). Trap found: read Media3's output
     framebuffer *before* `createFboForTexture` (it binds the new one) or the first frames come out black. 18.7 s
     native for the 10 s project (one earlier run took 117 s: emulator noise).
-  - Next: D16 FSR.
+  - D16 «Nitidez al ampliar» native (commit `92634ba`): the piece sends `sharp` (pref `sharpZoom`); Java finds the
+    largest enlargement over the piece (fit × scale, keyframes and squeezes included) and, when ≥ `UPSCALE_FROM` 1.15,
+    `FsrPass` replaces Presentation + Leo's matrix: it places the picture itself (inverse of fit + `place` matrix per
+    frame), EASU straight from the picture (only what is on screen), then RCAS; per frame below 1.15 it samples
+    bilinearly like Media3 (sharpening off). The `small` picture for LUT / echo is skipped when it would enlarge (FSR
+    must see the picture's own pixels). Debug knob `debug.leo.tune fsr=0`. Checks: the pass's GLSL run losslessly in
+    the emulator WebView (WebGL, same inputs) vs an independent numpy port of upscale.ts EASU + RCAS: **50.7 dB** (its
+    bilinear branch vs numpy bilinear: 58.9 dB; FSR vs bilinear differ by 41.5 dB). Export (photo ×3 portrait, photo
+    ×2.5 turned, 720p video in 1080p): FSR on vs off 37.6–38.6 dB, sharper (gradient 2.37 vs 2.14), 5.4 s vs 3.6 s on
+    the emulator. Trap: the emulator's **web exporter** counts 240 FSR frames but its output is as soft as bilinear
+    (unexplained), so it can't be the reference here. Not checked: the S22, an overlay video with FSR.
+  - Next: D10 transition next to a compound.
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes
     Media3's sRGB → BT.709 conversion of images (without it photos came out darker: grey 126 → 113). Emulator, 2 photos
@@ -191,7 +202,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 | D13 | Iluminación (relight) | `render.ts:377` → `src/lib/relight.ts:58` `relightFrame`, `src/lib/relightGL.ts:123` `relightGL`, `:171` `relightNative` | `WebGL` | native (`NativeShader`, faces per frame) | — | done for export; preview with A1. Analysis job `relight.ts:92` uses MediaPipe web (see H) | — | — |
 | D14 | Estabilizador (**native since 15 Dec: `StabilizePass`**) | `render.ts:419` `stabAt`, analysis `src/lib/stabilize.ts:61` `analyzeClip` (OpenCV.js worker) | transform from a path | **web exporter** (`nativeExport.ts:212` `c.stab`) | not measured | The path is already numbers: send `stabAt` samples as transform keys (like `sampleTransform`) → GPU matrix. Analysis: see H8 | same crop / path | S · low · P1 (silent fallback, easy) |
 | D15 | Efectos IA / Quitar fondo on video | `render.ts:344`, `:372`–`:373` → `src/ai/segmenter.ts:137` `cutout`, `src/lib/aiEffects.ts:206` `drawAiFx` | `WASM`/`WebGL` MediaPipe per frame + `2D` | **web exporter** (`nativeExport.ts:212` `aiFx` / `removeBg`) | Efectos IA slider 10 ms on a photo (`performance.md`); video not measured | Masks precomputed once (MediaPipe Tasks Android with GPU delegate, or the ncnn MODNet already on the GPU) into a mask video/atlas; effect drawing as GPU passes; `drawAiFx` has ~550 lines of 2D effects → port per effect | person edge + effect look by eye + frame compare | XL · high · P2 |
-| D16 | Nitidez al ampliar (FSR) | `render.ts:431` / `:457` `enlargeSharp` → `src/lib/upscale.ts:262` `upscalePass` | `WebGL` | **not in native export** (no `sharpZoom` check in `nativeExport.ts`) — native export upscales with Media3's bilinear → **export differs from preview when zoomed > 1.15×** (not measured) | — | Port EASU + RCAS as a `GpuPass` (MIT, shaders exist) | frame compare at zoom ×2 | S · low · P2 |
+| D16 | Nitidez al ampliar (FSR) | `render.ts` `enlargeSharp` → `src/lib/upscale.ts` `upscalePass` | `WebGL` | **native** (15 Dec): `FsrPass.java` places + enlarges with EASU + RCAS when a piece is shown > 1.15× its pixels (see Hand-over) | — | done | GLSL 50.7 dB vs a numpy port of upscale.ts | S · low · P2 |
 | D17 | Texturas (photo grain / paper over the frame) | `render.ts:213` `drawTexture` | `2D` | no `texture` in `nativeExport.ts` / `nativeOverlays.ts`: no fallback either, so it is either drawn into the overlay pictures by `renderFrame` or **lost** — not checked | — | its own overlay layer | export a project with a texture, compare | S · low · P2 |
 | D18 | Photos on the main track (**native since 15 Dec**) | `render.ts:337` `drawMedia` | `2D` | **web exporter** (`nativeExport.ts:334`) | — | Media3 `EditedMediaItem` from an image (`setImageDurationMs` / `setFrameRate`) | Ken-Burns of Montaje automático | S · low · P1 (very common: montages, photo slideshows) |
 | D19 | Compound clips with own transform / animation / colour | `nativeExport.ts:216`–`:217` | — | **web exporter** | — | Flatten matrix + colour of the outer clip into each leaf | — | M · med · P2 |
@@ -307,7 +318,7 @@ One reason anywhere = the whole project goes slow. Current reasons (`nativeExpor
   Whisper fallback): WASM in the WebView (H7, H8, H10, G4).
 - `createSession` falls back to WASM if the native answer takes > 8 s or fails (`native-engine.md` Phase 1a); GPU
   models fall to native CPU after two strikes (crash guard). Logged only to the console / `nativeAiLog`.
-- Nitidez al ampliar: preview uses FSR, native export doesn't (D16) — not a fallback, a **difference**.
+- Nitidez al ampliar: native since 15 Dec (`FsrPass`, D16).
 - Music download through base64 (G1).
 
 ## Not known (to find out)
