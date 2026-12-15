@@ -81,6 +81,8 @@ export async function fetchLibraryFile(url: string, onProgress?: (p: number) => 
     if (!have) {
       // into a .part file first: a download cut halfway must not look like a finished one next time
       const part = `${path}.part`;
+      // downloadFile doesn't create the folder, `recursive` or not ("Error downloading file")
+      await Filesystem.mkdir({ path: 'leo-music', directory: Directory.Cache, recursive: true }).catch(() => {});
       const h = await Filesystem.addListener('progress', (e) => {
         if (e.url === url && e.contentLength > 0) onProgress?.(Math.min(1, e.bytes / e.contentLength));
       });
