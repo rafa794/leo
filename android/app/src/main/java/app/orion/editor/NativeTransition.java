@@ -3,15 +3,11 @@ package app.orion.editor;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.net.Uri;
-import android.opengl.GLES20;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.OverlaySettings;
 import androidx.media3.common.VideoCompositorSettings;
 import androidx.media3.common.VideoFrameProcessingException;
-import androidx.media3.common.util.GlProgram;
-import androidx.media3.common.util.GlUtil;
 import androidx.media3.common.util.Size;
-import androidx.media3.effect.BaseGlShaderProgram;
 import androidx.media3.effect.GlEffect;
 import androidx.media3.effect.GlShaderProgram;
 import androidx.media3.effect.StaticOverlaySettings;
@@ -70,15 +66,12 @@ final class NativeTransition {
         return new EditedMediaItem.Builder(mi).setFrameRate((int) Math.max(1, Math.round(fps))).build();
     }
 
-    private static final String VERT =
-        "attribute vec4 aFramePosition;\nvarying vec2 vUv;\nvoid main() { gl_Position = aFramePosition; vUv = aFramePosition.xy * 0.5 + 0.5; }\n";
-
     private static String frag(String glsl, int layers) {
         StringBuilder over = new StringBuilder();
         for (int l = layers - 1; l >= 0; l--) over.append("  o = leoSide(vUv, ").append((2 + l) * 0.5).append("); c = c * (1.0 - o.a) + o.rgb;\n");
         return "precision highp float;\n"
             + "varying vec2 vUv;\n"
-            + "uniform sampler2D leoTex;\n"
+            + "uniform sampler2D uTex;\n"
             + "uniform float progress;\n"
             + "uniform float leoP;\n"
             + "uniform float ratio;\n"
@@ -86,7 +79,7 @@ final class NativeTransition {
             + "uniform float leoHalf;\n"
             + "uniform float leoN;\n"
             // one side (o = 0: outgoing, 0.5: incoming), clamped to its own half (like CLAMP_TO_EDGE in WebGL)
-            + "vec4 leoSide(vec2 uv, float o) { uv = clamp(uv, 0.0, 1.0); return texture2D(leoTex, vec2((o * 2.0 + clamp(uv.x, leoHalf, 1.0 - leoHalf)) / leoN, uv.y)); }\n"
+            + "vec4 leoSide(vec2 uv, float o) { uv = clamp(uv, 0.0, 1.0); return texture2D(uTex, vec2((o * 2.0 + clamp(uv.x, leoHalf, 1.0 - leoHalf)) / leoN, uv.y)); }\n"
             + "vec4 getFromColor(vec2 uv) { return vec4(leoSide(uv, 0.0).rgb, 1.0); }\n"
             + "vec4 getToColor(vec2 uv) { return vec4(leoSide(uv, 0.5).rgb, 1.0); }\n"
             + glsl
@@ -113,60 +106,32 @@ final class NativeTransition {
 
         @Override
         public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
-            return new Program(this, useHdr);
+            return new Program(this);
         }
     }
 
-    private static final class Program extends BaseGlShaderProgram {
+    private static final class Program extends GpuPass {
         private final Mix mix;
-        private final GlProgram gl;
-        private int w = 1, h = 1;
 
-        Program(Mix mix, boolean hdr) throws VideoFrameProcessingException {
-            super(hdr, 1);
+        Program(Mix mix) throws VideoFrameProcessingException {
+            super(frag(mix.glsl, mix.layers));
             this.mix = mix;
-            try {
-                gl = new GlProgram(VERT, frag(mix.glsl, mix.layers));
-            } catch (GlUtil.GlException e) {
-                throw VideoFrameProcessingException.from(e);
-            }
-            gl.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE);
         }
 
         @Override
-        public Size configure(int inputWidth, int inputHeight) {
-            w = Math.max(1, inputWidth / (2 + mix.layers));
-            h = inputHeight;
-            return new Size(w, h);
+        Size size(int inW, int inH) {
+            return new Size(Math.max(1, inW / (2 + mix.layers)), inH);
         }
 
         @Override
-        public void drawFrame(int inputTexId, long presentationTimeUs) throws VideoFrameProcessingException {
-            double p = Math.max(0, Math.min(1, presentationTimeUs / 1e6 / mix.durS));
-            try {
-                gl.use();
-                gl.setSamplerTexIdUniform("leoTex", inputTexId, 0);
-                gl.setFloatsUniformIfPresent("progress", new float[] { (float) ease(p) });
-                gl.setFloatsUniformIfPresent("leoP", new float[] { (float) p });
-                gl.setFloatsUniformIfPresent("ratio", new float[] { (float) w / h });
-                gl.setFloatsUniformIfPresent("leoRes", new float[] { w, h });
-                gl.setFloatsUniformIfPresent("leoHalf", new float[] { 0.5f / w });
-                gl.setFloatsUniformIfPresent("leoN", new float[] { 2 + mix.layers });
-                gl.bindAttributesAndUniforms();
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-            } catch (GlUtil.GlException e) {
-                throw new VideoFrameProcessingException(e, presentationTimeUs);
-            }
-        }
-
-        @Override
-        public void release() throws VideoFrameProcessingException {
-            super.release();
-            try {
-                gl.delete();
-            } catch (GlUtil.GlException e) {
-                throw new VideoFrameProcessingException(e);
-            }
+        void uniforms(double s, long t) {
+            double q = Math.max(0, Math.min(1, t / 1e6 / mix.durS)); // (a transition part's own times do start at 0)
+            f("progress", (float) ease(q));
+            f("leoP", (float) q);
+            f("ratio", (float) w / h);
+            f("leoRes", w, h);
+            f("leoHalf", 0.5f / w);
+            f("leoN", 2 + mix.layers);
         }
     }
 }

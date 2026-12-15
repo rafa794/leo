@@ -499,8 +499,38 @@ main-track blends. **One unsupported thing = the whole project on the web export
 - **Animated stickers / avatars**: drawn per frame in `writeOverlays`, as WebP.
 - **«Mejorar voz»** is kept on disk (`src/ai/voiceCache.ts`): it only lived in memory, and a reopened project processed the
   whole file (~60 s) during the export. The first run still costs that.
-- Next gain: native waits for the overlay pictures (avatar + emoji + captions as one big picture per frame, ~22 s): give
-  animated stickers their own layer at their own size, scaled by the GPU.
 - Not run on a device: mask / chroma, overlay video with opacity / animation, coloured background after this merge, GL
   transitions. Still web: Efectos IA, remove background, stabilizer, «Desenfoque de movimiento», photos on the main track, text
   below an overlay video, blended stickers over an overlay video, transitions next to a compound.
+
+## How to add anything to the native engine (his rule, 15 Dec 2026: one way of doing things)
+
+Same order every time: **look for the shared piece → extend it → delete the old way in the same change → compare frames
+and time on the S22**. Never a second path next to the first.
+
+| You need… | Use | Don't |
+|---|---|---|
+| a GPU effect of our own | `GpuPass` (Java): give it a fragment shader and `uniforms()`; it compiles, draws, keeps the piece's time and cleans up | a new `BaseGlShaderProgram` / quad / texture clean-up |
+| a shader Leo already has in WebGL | `NativeShader` + a `…Native()` spec next to the WebGL one (`colorPass.nativeSpec`, `relightNative`) | copying the GLSL into Java |
+| something drawn over the video | a layer in `nativeOverlays.ts` (`planLayer`: still / rigid / sprite / karaoke; `frames` is the slow way out) + `Overlays.java` | drawing several clips into one picture, or a picture per frame |
+| a moving picture, fade, turn, zoom | samples per output frame, the GPU interpolates (`Samples`, `AlphaFade`, `k` of a picture) | rendering each frame in JS |
+| to say "native can't do this" | `unsupported()` / `look()` in `nativeExport.ts`, with a reason (logcat `[native export] not eligible`) | a silent fallback somewhere else |
+
+Alpha is straight between passes. Everything in a sequence of a multi-sequence `Composition` must keep the **same size**.
+
+**Traps found comparing frame by frame (PSNR against an earlier export; always do it after touching this):**
+- A gap (16×16 picture) after an overlay video = one black frame: on a size change Media3 drops its textures with the last
+  frame still waiting for the compositor. Gaps now have the export size.
+- Media3's compositor asks `getOverlaySettings` with each input frame's **own** time, not the output time: a held frame
+  can't be hidden by time.
+- `overlaysMore.until` must be the earliest start among the pictures not sent yet (layers of a stretch come one after
+  another): texts were missing in the first 15 frames.
+- Fonts must be ready before the first picture (`textAssetsReady`), a picture is kept for the whole clip.
+- Reading a GPU canvas back (`createImageBitmap`, `getImageData`) on the main thread cost ~5 s: hand pictures to the
+  workers with `OffscreenCanvas.transferToImageBitmap`.
+
+**His 77 s project, S22**: web 215 s → 32 s → **24.3 s** (24.3–28 s over runs; the phone was warm). Without any overlay: 22.9 s, so that is
+the engine's own speed now (~100 frames/s at 1080×1938, two parts). The GPU still waits ~9 s in all for pictures, mostly
+at the start (avatar: one picture per frame). To go below ~20 s the passes themselves must shrink: today each frame
+does colour shader → placement → texts (→ compositor) as separate full-frame passes; one merged pass is the next idea.
+The sound mix in JS takes ~16–20 s in parallel: not the limit yet, next to go native.

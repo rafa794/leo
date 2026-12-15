@@ -1,14 +1,11 @@
 package app.orion.editor;
 
 import android.content.Context;
-import android.opengl.GLES20;
 import androidx.media3.common.GlObjectsProvider;
 import androidx.media3.common.GlTextureInfo;
 import androidx.media3.common.VideoFrameProcessingException;
 import androidx.media3.common.util.GlProgram;
 import androidx.media3.common.util.GlUtil;
-import androidx.media3.common.util.Size;
-import androidx.media3.effect.BaseGlShaderProgram;
 import androidx.media3.effect.GlEffect;
 import androidx.media3.effect.GlShaderProgram;
 import java.util.ArrayDeque;
@@ -75,8 +72,6 @@ final class NativeBackground {
         return (context, hdr) -> new Composite();
     }
 
-    private static final String VS = "attribute vec4 aFramePosition;\nvarying vec2 vUv;\n"
-        + "void main() { gl_Position = aFramePosition; vUv = aFramePosition.xy * 0.5 + 0.5; }\n";
     // the frame "cover"-scaled ×1.08 into the small texture, 4×4 taps per pixel (no shimmer from skipped pixels)
     private static final String FS_COVER = "precision highp float;\nuniform sampler2D uTex;\nuniform vec2 uScale;\nuniform vec2 uStep;\nvarying vec2 vUv;\n"
         + "void main() { vec2 c = 0.5 + (vUv - 0.5) * uScale; vec3 s = vec3(0.0);\n"
@@ -93,18 +88,6 @@ final class NativeBackground {
         + "void main() { vec4 c = texture2D(uTex, vUv);\n"
         + "  vec3 bg = uBlur > 0.5 ? texture2D(uBg, vUv).rgb : mix(uBot, uTop, vUv.y);\n"
         + "  gl_FragColor = vec4(mix(bg, c.rgb, c.a * uOp), 1.0); }\n";
-
-    private static GlProgram program(String fs) throws GlUtil.GlException {
-        GlProgram p = new GlProgram(VS, fs);
-        p.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE);
-        return p;
-    }
-
-    private static void draw(GlProgram p) throws GlUtil.GlException {
-        p.bindAttributesAndUniforms();
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-        GlUtil.checkGlError();
-    }
 
     /** Pass-through: hands the same texture on (no copy), drawing the small blurred copy on the side. */
     private final class Capture implements GlShaderProgram {
@@ -125,8 +108,8 @@ final class NativeBackground {
         @Override public void queueInputFrame(GlObjectsProvider gp, GlTextureInfo tex, long pts) {
             try {
                 if (t1 < 0) {
-                    cover = program(FS_COVER);
-                    blurP = program(FS_BLUR);
+                    cover = GpuPass.program(FS_COVER);
+                    blurP = GpuPass.program(FS_BLUR);
                     t1 = GlUtil.createTexture(sw, sh, false);
                     f1 = GlUtil.createFboForTexture(t1);
                     t2 = GlUtil.createTexture(sw, sh, false);
@@ -141,7 +124,7 @@ final class NativeBackground {
                 cover.setSamplerTexIdUniform("uTex", tex.texId, 0);
                 cover.setFloatsUniform("uScale", new float[] { ux, uy });
                 cover.setFloatsUniform("uStep", new float[] { ux / sw / 4, uy / sh / 4 });
-                draw(cover);
+                GpuPass.draw(cover);
                 // CSS blur(σ) on the ⅛ copy, σ = max(W, H) × (0.01 + 0.05 × amount) / 8, then brightness(0.85)
                 float sigma = Math.max(1, Math.round(Math.max(W, H) * (0.01f + 0.05f * amount) / 8f));
                 GlUtil.focusFramebufferUsingCurrentContext(f2, sw, sh);
@@ -150,12 +133,12 @@ final class NativeBackground {
                 blurP.setFloatsUniform("uDir", new float[] { 1f / sw, 0 });
                 blurP.setFloatUniform("uSigma", sigma);
                 blurP.setFloatUniform("uMul", 1);
-                draw(blurP);
+                GpuPass.draw(blurP);
                 GlUtil.focusFramebufferUsingCurrentContext(fbos.get(dst), sw, sh);
                 blurP.setSamplerTexIdUniform("uTex", t2, 0);
                 blurP.setFloatsUniform("uDir", new float[] { 0, 1f / sh });
                 blurP.setFloatUniform("uMul", 0.85f);
-                draw(blurP);
+                GpuPass.draw(blurP);
             } catch (Exception e) {
                 errEx.execute(() -> err.onError(VideoFrameProcessingException.from(e)));
             }
@@ -203,63 +186,41 @@ final class NativeBackground {
         return t;
     }
 
-    private final class Composite extends BaseGlShaderProgram {
-        private GlProgram p;
-
-        Composite() {
-            super(false, 1);
+    private final class Composite extends GpuPass {
+        Composite() throws VideoFrameProcessingException {
+            super(FS_MIX);
         }
 
-        @Override public Size configure(int w, int h) throws VideoFrameProcessingException {
-            try {
-                if (p == null) p = program(FS_MIX);
-            } catch (GlUtil.GlException e) {
-                throw VideoFrameProcessingException.from(e);
-            }
-            return new Size(w, h);
-        }
-
-        @Override public void drawFrame(int texId, long pts) throws VideoFrameProcessingException {
-            try {
-                int bgTex = -1;
-                if (blur) {
-                    Integer t = ready.remove(pts);
-                    order.remove(pts);
-                    if (t != null) {
-                        if (last >= 0 && last != t) free.add(last);
-                        last = t;
-                    }
-                    bgTex = last;
+        @Override
+        void uniforms(double s, long pts) {
+            int bgTex = -1;
+            if (blur) {
+                Integer t = ready.remove(pts);
+                order.remove(pts);
+                if (t != null) {
+                    if (last >= 0 && last != t) free.add(last);
+                    last = t;
                 }
-                p.use();
-                p.setSamplerTexIdUniform("uTex", texId, 0);
-                p.setSamplerTexIdUniform("uBg", bgTex >= 0 ? bgTex : texId, 1);
-                p.setFloatUniform("uBlur", bgTex >= 0 ? 1 : 0);
-                p.setFloatsUniform("uTop", top);
-                p.setFloatsUniform("uBot", bottom);
-                p.setFloatUniform("uOp", opacity);
-                draw(p);
-            } catch (GlUtil.GlException e) {
-                throw VideoFrameProcessingException.from(e);
+                bgTex = last;
             }
+            texture("uBg", bgTex >= 0 ? bgTex : input, 1);
+            f("uBlur", bgTex >= 0 ? 1 : 0);
+            f("uTop", top);
+            f("uBot", bottom);
+            f("uOp", opacity);
         }
 
-        @Override public void release() throws VideoFrameProcessingException {
-            super.release();
-            try {
-                if (p != null) p.delete();
-                for (Map.Entry<Integer, Integer> e : fbos.entrySet()) {
-                    GlUtil.deleteFbo(e.getValue());
-                    GlUtil.deleteTexture(e.getKey());
-                }
-                fbos.clear();
-                free.clear();
-                ready.clear();
-                order.clear();
-                last = -1;
-            } catch (GlUtil.GlException e) {
-                throw VideoFrameProcessingException.from(e);
+        @Override
+        void free() throws GlUtil.GlException {
+            for (Map.Entry<Integer, Integer> e : fbos.entrySet()) {
+                GlUtil.deleteFbo(e.getValue());
+                GlUtil.deleteTexture(e.getKey());
             }
+            fbos.clear();
+            free.clear();
+            ready.clear();
+            order.clear();
+            last = -1;
         }
     }
 }

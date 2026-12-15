@@ -4,10 +4,6 @@ import android.content.Context;
 import android.opengl.GLES20;
 
 import androidx.media3.common.VideoFrameProcessingException;
-import androidx.media3.common.util.GlProgram;
-import androidx.media3.common.util.GlUtil;
-import androidx.media3.common.util.Size;
-import androidx.media3.effect.BaseGlShaderProgram;
 import androidx.media3.effect.GlEffect;
 import androidx.media3.effect.GlShaderProgram;
 
@@ -39,17 +35,13 @@ final class MaskKeyEffect implements GlEffect {
         this.maskType = maskType; this.inv = inv; this.size = size; this.v = v; this.fps = fps; this.off = off;
     }
 
-    private static final String VS = "#version 100\n"
-        + "attribute vec4 aFramePosition; varying vec2 uv;\n"
-        + "void main() { gl_Position = aFramePosition; uv = vec2(aFramePosition.x * 0.5 + 0.5, 0.5 - aFramePosition.y * 0.5); }\n";
-
     // uv: Leo's convention (y down), in the cropped / flipped picture. Everything below is gl.ts's shader.
-    private static final String FS = "#version 100\nprecision highp float;\n"
+    private static final String FS = "precision highp float;\n"
         + "uniform sampler2D uTex; uniform sampler2D uLut; uniform float lutN;\n"
         + "uniform vec4 crop; uniform vec2 flip;\n"
         + "uniform float keyOn; uniform vec3 keyCol; uniform float keySim, keySoft, expo;\n"
         + "uniform float maskType; uniform vec2 mC, mS, size; uniform float mRot, mFeather, mRound, mInv;\n"
-        + "varying vec2 uv;\n"
+        + "varying vec2 vUv;\n"
         + "const vec3 W = vec3(0.2126, 0.7152, 0.0722);\n"
         + "vec2 cbcr(vec3 c) { return vec2(-0.1146 * c.r - 0.3854 * c.g + 0.5 * c.b, 0.5 * c.r - 0.4542 * c.g - 0.0458 * c.b); }\n"
         + "float sdBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }\n"
@@ -77,7 +69,7 @@ final class MaskKeyEffect implements GlEffect {
         + "  vec3 s = clamp(c, 0.0, 1.0) * (lutN - 1.0); float b0 = floor(s.b); float b1 = min(b0 + 1.0, lutN - 1.0);\n"
         + "  float x = (s.r + 0.5) / lutN; float nn = lutN * lutN;\n"
         + "  return mix(texture2D(uLut, vec2(x, (b0 * lutN + s.g + 0.5) / nn)).rgb, texture2D(uLut, vec2(x, (b1 * lutN + s.g + 0.5) / nn)).rgb, s.b - b0);\n}\n"
-        + "void main() {\n"
+        + "void main() {\n  vec2 uv = vec2(vUv.x, 1.0 - vUv.y);\n"
         + "  vec3 c = texture2D(uTex, vec2(uv.x, 1.0 - uv.y)).rgb; float a = 1.0;\n"
         + "  if (keyOn > 0.5) {\n"
         + "    float d = distance(cbcr(c * exp2(expo * 2.0)), cbcr(keyCol));\n"
@@ -90,104 +82,68 @@ final class MaskKeyEffect implements GlEffect {
 
     @Override
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
-        return new Program(useHdr);
+        return new Program();
     }
 
-    private final class Program extends BaseGlShaderProgram {
-        private final GlProgram p;
-        private int lutTex = 0;
-        private long base = Long.MIN_VALUE;
+    private final class Program extends GpuPass {
+        private final int lutTex;
 
-        Program(boolean hdr) throws VideoFrameProcessingException {
-            super(hdr, 1);
-            try {
-                p = new GlProgram(VS, FS);
-                p.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE);
-                {
-                    // no cube: a 1×1 texture all the same (the sampler must be bound; lutN = 0 skips it)
-                    int n = cube != null ? cube.length : 1;
-                    ByteBuffer b = ByteBuffer.allocateDirect(n * n * n * 4).order(ByteOrder.nativeOrder());
-                    for (int bl = 0; bl < n; bl++) for (int g = 0; g < n; g++) for (int r = 0; r < n; r++) {
-                        int c = cube != null ? cube[r][g][bl] : 0;
-                        b.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) 0xff);
-                    }
-                    b.flip();
-                    int[] t = new int[1];
-                    GLES20.glGenTextures(1, t, 0);
-                    lutTex = t[0];
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lutTex);
-                    GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1);
-                    GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, n, n * n, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b);
-                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
-                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
-                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
-                    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-                    GlUtil.checkGlError();
-                }
-            } catch (Exception e) {
-                throw VideoFrameProcessingException.from(e);
+        Program() throws VideoFrameProcessingException {
+            super(FS);
+            // no cube: a 1×1 texture all the same (the sampler must be bound; lutN = 0 skips it)
+            int n = cube != null ? cube.length : 1;
+            ByteBuffer b = ByteBuffer.allocateDirect(n * n * n * 4).order(ByteOrder.nativeOrder());
+            for (int bl = 0; bl < n; bl++) for (int g = 0; g < n; g++) for (int r = 0; r < n; r++) {
+                int c = cube != null ? cube[r][g][bl] : 0;
+                b.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) 0xff);
             }
+            b.flip();
+            int[] t = new int[1];
+            GLES20.glGenTextures(1, t, 0);
+            lutTex = t[0];
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lutTex);
+            GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, n, n * n, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
         }
 
         @Override
-        public Size configure(int w, int h) {
-            return new Size(w, h);
-        }
-
-        private void f(String name, float... x) {
-            p.setFloatsUniformIfPresent(name, x);
+        void uniforms(double sec, long time) {
+            // keyframed values: sampled every 1/fps s of the piece's output (like animatedTransform)
+            double[] s = new double[N];
+            int samples = v.length / N;
+            if (samples <= 1) System.arraycopy(v, 0, s, 0, N);
+            else {
+                double fr = Math.max(0, (sec + off) * fps);
+                int i = Math.min(samples - 2, (int) Math.floor(fr));
+                double a = Math.min(1, fr - i);
+                for (int j = 0; j < N; j++) s[j] = v[i * N + j] + (v[(i + 1) * N + j] - v[i * N + j]) * a;
+            }
+            texture("uLut", lutTex, 1);
+            f("lutN", cube != null ? cube.length : 0);
+            f("crop", crop);
+            f("flip", flipX ? 1 : 0, flipY ? 1 : 0);
+            f("keyOn", keyCol != null ? 1 : 0);
+            f("keyCol", keyCol != null ? keyCol : new float[3]);
+            f("keySim", (float) s[7]);
+            f("keySoft", (float) s[8]);
+            f("expo", expo);
+            f("maskType", maskType);
+            f("mC", (float) s[0], (float) s[1]);
+            f("mS", (float) s[2], (float) s[3]);
+            f("mRot", (float) s[4]);
+            f("mFeather", (float) s[5]);
+            f("mRound", (float) s[6]);
+            f("mInv", inv ? 1 : 0);
+            f("size", size);
         }
 
         @Override
-        public void drawFrame(int tex, long t) throws VideoFrameProcessingException {
-            try {
-                // keyframed values: sampled every 1/fps s of the piece's output (like animatedTransform)
-                double[] s = new double[N];
-                int samples = v.length / N;
-                if (samples <= 1) System.arraycopy(v, 0, s, 0, N);
-                else {
-                    if (base == Long.MIN_VALUE || t < base) base = t;
-                    double fr = Math.max(0, ((t - base) / 1e6 + off) * fps);
-                    int i = Math.min(samples - 2, (int) Math.floor(fr));
-                    double a = Math.min(1, fr - i);
-                    for (int j = 0; j < N; j++) s[j] = v[i * N + j] + (v[(i + 1) * N + j] - v[i * N + j]) * a;
-                }
-                p.use();
-                p.setSamplerTexIdUniform("uTex", tex, 0);
-                p.setSamplerTexIdUniform("uLut", lutTex, 1);
-                f("lutN", cube != null ? cube.length : 0);
-                f("crop", crop);
-                f("flip", flipX ? 1 : 0, flipY ? 1 : 0);
-                f("keyOn", keyCol != null ? 1 : 0);
-                f("keyCol", keyCol != null ? keyCol : new float[3]);
-                f("keySim", (float) s[7]);
-                f("keySoft", (float) s[8]);
-                f("expo", expo);
-                f("maskType", maskType);
-                f("mC", (float) s[0], (float) s[1]);
-                f("mS", (float) s[2], (float) s[3]);
-                f("mRot", (float) s[4]);
-                f("mFeather", (float) s[5]);
-                f("mRound", (float) s[6]);
-                f("mInv", inv ? 1 : 0);
-                f("size", size);
-                p.bindAttributesAndUniforms();
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-                GlUtil.checkGlError();
-            } catch (Exception e) {
-                throw VideoFrameProcessingException.from(e, t);
-            }
-        }
-
-        @Override
-        public void release() throws VideoFrameProcessingException {
-            super.release();
-            try {
-                p.delete();
-                if (lutTex != 0) GLES20.glDeleteTextures(1, new int[] { lutTex }, 0);
-            } catch (Exception e) {
-                throw VideoFrameProcessingException.from(e);
-            }
+        void free() {
+            GLES20.glDeleteTextures(1, new int[] { lutTex }, 0);
         }
     }
 }

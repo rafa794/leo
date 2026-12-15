@@ -15,6 +15,7 @@ import { drawFxOverlay } from './fxOverlay';
 import { projectDuration } from '../store/editor';
 import { animState } from './textStyles';
 import { karaokeMotion, karaokeSplit } from './textDraw';
+import { animOk, blended, blendLayers, decoration, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
 import { relightNative } from './relightGL';
 import { relightRig } from './relight';
 import { facesAt } from './faceTrack';
@@ -29,7 +30,7 @@ import { nativeTransitionGlsl } from './nativeTransitions';
  * overlays, music…) keeps using the web exporter until the native one learns it.
  */
 interface NativePlugin {
-  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number][]; ovLayers?: number; ovBlend?: number; bg?: Bg; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
+  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number, number][]; blendBase?: number; ovBlend?: number; bg?: Bg; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
   cancel(): Promise<void>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
@@ -37,10 +38,6 @@ interface NativePlugin {
   stage(o: { key: string; data?: string; first?: boolean; last?: boolean; check?: boolean }): Promise<{ uri?: string | null }>;
   addListener(ev: 'progress', cb: (e: { progress: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
-/** One picture: where in the file, when, where its top-left goes. `k`: a whole-text animation done by the GPU —
- *  per output frame from t0 [alpha, scale x, scale y, degrees clockwise, dx, dy] around the pivot (px, py). */
-type OvPic = { file: string; off: number; len: number; t0: number; t1: number; x: number; y: number; px?: number; py?: number; k?: number[]; kf?: number; layer?: number; blend?: number };
-
 interface Seg {
   uri: string;
   startMs: number;
@@ -186,35 +183,6 @@ export async function stageMedia(m: MediaItem): Promise<string | undefined> {
   return uri;
 }
 
-/** Leo's blend modes, numbered as native's BlendOverlay.MODES */
-const BLENDS: BlendMode[] = ['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'luminosity'];
-const blended = (c: Clip) => c.type !== 'text' && !!(c as MediaClip).blend && (c as MediaClip).blend !== 'source-over';
-/**
- * The overlays shown together, back → front, in groups native draws one after another: each blended sticker alone
- * (blended onto everything below it), the plain ones between them together.
- */
-function blendGroups(on: Clip[], tracks: Track[]): Clip[][] {
-  const z = (c: Clip) => tracks.findIndex((t) => t.id === c.trackId);
-  const groups: Clip[][] = [];
-  for (const c of [...on].sort((a, b) => z(b) - z(a))) {
-    const g = groups[groups.length - 1];
-    if (!g || blended(c) || blended(g[0])) groups.push([c]);
-    else g.push(c);
-  }
-  return groups;
-}
-/** How many blend layers native needs: the most groups shown at once where a blended sticker is. */
-function blendLayers(clips: Clip[], tracks: Track[]): number {
-  let n = 0;
-  for (const c of clips) {
-    if (!blended(c)) continue;
-    for (const t of [c.start, ...clips.map((x) => x.start)].filter((t) => t >= c.start && t < c.start + c.duration)) {
-      const on = clips.filter((x) => x.start <= t + 1e-4 && x.start + x.duration > t + 1e-4);
-      n = Math.max(n, blendGroups(on, tracks).length);
-    }
-  }
-  return n;
-}
 /** A main-track clip blended onto Leo's black background: B(black, colour) (W3C formulas, as the canvas does them). */
 function blendOnBlack(mode: BlendMode | undefined, r: number, g: number, b: number): [number, number, number] {
   switch (mode) {
@@ -231,30 +199,11 @@ function blendOnBlack(mode: BlendMode | undefined, r: number, g: number, b: numb
   }
 }
 
-/** Texts and still pictures on the other tracks: Leo draws them; animated ones frame by frame. */
-const overlayOk = (c: Clip, media: MediaItem[]) => {
-  if (c.type === 'text') return true;
-  if (c.type !== 'image') return false;
-  const m = media.find((x) => x.id === c.mediaId);
-  return !!m && !m.missing;
-};
-const isAnimated = (c: Clip, media: MediaItem[]) => {
-  if (Object.values(c.keyframes ?? {}).some((k) => k?.length) || c.track) return true;
-  if (c.type === 'text') {
-    const t = c as TextClip;
-    return !!(t.anim?.in || t.anim?.out || t.anim?.loop || (t.animation && t.animation !== 'none') || t.style.karaoke);
-  }
-  const m = media.find((x) => x.id === c.mediaId);
-  return !!(c.animIn || c.animOut || c.animLoop || c.motion || c.effect || c.aiFx || m?.animated || m?.avatar);
-};
-
 /** Colour that is the same for every pixel of a given colour (so it can become a cube): no vignette, blur, grain… */
 const perPixelColour = (c: MediaClip) => {
   const a = c.adjust ?? ({} as MediaClip['adjust']);
   return !(a.vignette || a.sharpen || a.blur || a.clarity || a.dehaze || a.grain || c.effect || c.aiFx);
 };
-/** The effect's camera / film decoration (REC, VHS clock, film strip…), drawn by Leo with the texts. */
-const decoration = (c: MediaClip) => (c.effect && c.effect.intensity > 0 ? effectDef(c.effect.id)?.overlay : undefined);
 const audioKey = (p: string) => p === 'volume';
 
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
@@ -275,9 +224,6 @@ function unsupported(c: MediaClip, outer = false): string {
     .join(' ') + (!isDefaultAdjust(c.adjust) ? ' adjust=' + JSON.stringify(c.adjust) : '') + (Object.values(c.keyframes ?? {}).some((k) => k?.length) ? ' keyframes=' + Object.keys(c.keyframes!).join(',') : '');
 }
 
-/** Clip animations the native engine draws: moves, zooms, turns, squeezes, fades and flashes (not blur, wipes, iris). */
-const NO_NATIVE_ANIM = new Set(['blur', 'zoom-blur', 'shrink', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'iris']);
-const animOk = (c: MediaClip) => ![c.animIn, c.animOut].some((a) => a && NO_NATIVE_ANIM.has(a.name));
 const moves = (c: MediaClip) =>
   !!(c.animIn || c.animOut || c.animLoop || c.motion || c.keyframes?.opacity?.length) ||
   Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && p.startsWith('transform.'));
@@ -499,13 +445,6 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
 }
 
 const CUBE = 33;
-const toB64 = (b: Uint8Array | ArrayBuffer) => {
-  const u = b instanceof Uint8Array ? b : new Uint8Array(b);
-  let s = '';
-  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-
 /** Leo's colour pass (then the clip's blend mode over black) applied to every colour of a 33³ grid (red fastest, then green, then blue). */
 function colourCube(c: MediaClip): { n: number; data: string } {
   const n = CUBE;
@@ -560,356 +499,6 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
   return path;
 }
 
-/**
- * The camera / film decorations of main-track effects at `time`, behind what is already drawn (texts stay on top):
- * placed like drawMedia (render.ts) places the clip — fitted, cropped, moved, scaled, turned, flipped.
- */
-function drawDecorations(ctx: CanvasRenderingContext2D, W: number, H: number, time: number, on: Clip[], media: MediaItem[]) {
-  for (const c0 of on) {
-    if (c0.trackId !== MAIN_TRACK || !isMediaClip(c0)) continue;
-    const ov = decoration(c0);
-    const m = media.find((x) => x.id === c0.mediaId);
-    if (!ov || !m?.width || !m.height) continue;
-    const c = animated(c0, time);
-    const cr = c.crop;
-    const sw = cr ? Math.max(2, m.width * (1 - cr.l - cr.r)) : m.width;
-    const sh = cr ? Math.max(2, m.height * (1 - cr.t - cr.b)) : m.height;
-    const fit = Math.min(W / sw, H / sh) * c.transform.scale;
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-over';
-    ctx.translate(W / 2 + c.transform.x * W, H / 2 + c.transform.y * H);
-    if (c.transform.rotation) ctx.rotate((c.transform.rotation * Math.PI) / 180);
-    if (c.flipX || c.flipY) ctx.scale(c.flipX ? -1 : 1, c.flipY ? -1 : 1);
-    drawFxOverlay(ctx, ov, sw * fit, sh * fit, (time - c.start) * (c.effect!.speed || 1), c.effect!.intensity / 100);
-    ctx.restore();
-  }
-}
-
-/** Share of the progress bar given to drawing animated texts before the native export starts. */
-
-/**
- * Texts / stickers as transparent PNGs cropped to what they cover, each with where it goes (x, y) and when (t0…t1):
- * one per still stretch between clip edges; while something moves (animations, word-by-word captions, keyframes…)
- * one per output frame that differs from the one before. Each frame is compared on a ¼-size copy (cheap) and only the
- * changed ones are cropped and saved, so a 51 s video with 38 word-by-word captions makes a few hundred small files.
- */
-async function writeOverlays(job: ExportJob, clips: Clip[], W: number, H: number, fps: number, Fs: typeof import('@capacitor/filesystem'), signal?: AbortSignal, blendBase = 1) {
-  const { Filesystem, Directory } = Fs;
-  await Filesystem.rmdir({ path: 'leo-ov', directory: Directory.Cache, recursive: true }).catch(() => {});
-  await Filesystem.mkdir({ path: 'leo-ov', directory: Directory.Cache, recursive: true }).catch(() => {});
-  const images = new Map<string, FrameSource>();
-  for (const c of clips) {
-    if (c.type !== 'image' || images.has(c.mediaId)) continue;
-    const m = job.media.find((x) => x.id === c.mediaId)!;
-    const img = new Image();
-    img.src = m.url;
-    await img.decode();
-    images.set(c.mediaId, { image: img, width: img.naturalWidth, height: img.naturalHeight });
-    if (m.animated) await animsReady([m.url]);
-  }
-  const avatarSlots = new Set<string>();
-  /** a sticker's picture at a moment (animated ones and talking avatars change with the clip's own time) */
-  const source = (time: number) => (c: MediaClip): FrameSource | null => {
-    const still = images.get(c.mediaId) ?? null;
-    const m = still && job.media.find((x) => x.id === c.mediaId);
-    if (!still || !(m?.animated || m?.avatar)) return still;
-    const t = c.trimStart + (time - c.start) * c.speed;
-    if (m.avatar) {
-      const slot = `n:${c.id}`;
-      avatarSlots.add(slot);
-      return { ...still, image: avatarFrame(m.avatar, t, slot) };
-    }
-    const f = animFrame(m.url, t);
-    return f ? { ...still, image: f } : still;
-  };
-  const tracks = job.tracks.filter((t) => t.id !== MAIN_TRACK && !t.hidden);
-  const settings = { ...job.settings, bgStyle: 'transparent' as const, frame: undefined };
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const cpu = localStorage.getItem('orion.ovCpu') !== '0'; // processor canvases: reading a GPU one back is slow
-  const ctx = canvas.getContext('2d', { willReadFrequently: cpu })!;
-  // ¼-size copy: to tell whether a frame changed and where its pixels are
-  const S = 4;
-  const pw = Math.ceil(W / S), ph = Math.ceil(H / S);
-  const probe = document.createElement('canvas');
-  probe.width = pw;
-  probe.height = ph;
-  const pctx = probe.getContext('2d', { willReadFrequently: true })!;
-  const pool = new Map<string, HTMLCanvasElement>();
-  const end = projectDuration(job.clips);
-  const cuts = [...new Set([0, end, ...clips.flatMap((c) => [c.start, c.start + c.duration])])].filter((t) => t >= 0 && t <= end).sort((a, b) => a - b);
-  const out: OvPic[] = [];
-  const ms = { probe: 0, draw: 0, encode: 0, save: 0 };
-  let at = performance.now();
-  const lapse = (k: keyof typeof ms) => {
-    const n = performance.now();
-    ms[k] += n - at;
-    at = n;
-  };
-  /** the frame drawn at ¼ size: its pixels, and the box around the visible ones (output pixels), or null when empty */
-  const look = (time: number, on: Clip[]) => {
-    pctx.clearRect(0, 0, pw, ph);
-    renderFrame(pctx, pw, ph, { time, tracks, clips: on, settings, getSource: source(time), pool });
-    drawDecorations(pctx, pw, ph, time, on, job.media);
-    const px = new Uint32Array(pctx.getImageData(0, 0, pw, ph).data.buffer);
-    let x0 = pw, y0 = ph, x1 = -1, y1 = -1;
-    for (let y = 0, k = 0; y < ph; y++)
-      for (let x = 0; x < pw; x++, k++)
-        if (px[k]) {
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
-        }
-    if (x1 < 0) return { px, box: null };
-    // a probe pixel stands for S×S output pixels; one more around for faint edges (glow, shadow) the average lost
-    const bx = Math.max(0, (x0 - 1) * S), by = Math.max(0, (y0 - 1) * S);
-    return { px, box: { x: bx, y: by, w: Math.min(W, (x1 + 2) * S) - bx, h: Math.min(H, (y1 + 2) * S) - by } };
-  };
-  // all the pictures go one after another into one file (each a call over the bridge cost ~0.16 s): written in ~4 MB pieces
-  const file = 'leo-ov/all.bin';
-  await Filesystem.writeFile({ path: file, data: '', directory: Directory.Cache });
-  let parts: Blob[] = [], pending = 0, off = 0, area = 0;
-  // what is written is handed to native at once (it exports meanwhile and waits only if it catches up with us)
-  let now = 0, sent = 0, landed = 0, last: OvPic | null = null, sentAt = performance.now();
-  const growing = new Set<OvPic>(); // pictures of blend groups still on screen (like `last`)
-  const flush = async () => {
-    if (parts.length) {
-      const data = toB64(await new Blob(parts).arrayBuffer());
-      parts = [];
-      pending = 0;
-      await Filesystem.appendFile({ path: file, data, directory: Directory.Cache });
-    }
-    let k = sent;
-    while (k < landed && out[k] !== last && !growing.has(out[k])) k++; // the picture still on screen may still grow longer
-    const until = k < out.length ? Math.min(out[k].t0, now) : now;
-    await Native!.overlaysMore({ items: out.slice(sent, k), until });
-    sent = k;
-    sentAt = performance.now();
-  };
-  // PNGs are made by workers (one per spare core) from a copy of the picture; the canvas is free again at once
-  const nw = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
-  const src = `onmessage=async(e)=>{const{id,bmp,type,quality}=e.data;const c=new OffscreenCanvas(bmp.width,bmp.height);c.getContext('2d').drawImage(bmp,0,0);bmp.close();postMessage({id,blob:await c.convertToBlob({type,quality})})}`;
-  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-  const workers = typeof OffscreenCanvas !== 'undefined' ? Array.from({ length: nw }, () => new Worker(url)) : [];
-  const waiting = new Map<number, (b: Blob) => void>();
-  for (const w of workers) w.onmessage = (e: MessageEvent<{ id: number; blob: Blob }>) => (waiting.get(e.data.id)?.(e.data.blob), waiting.delete(e.data.id));
-  let jobs = 0;
-  // (animated stickers make a picture per frame: WebP is ~10× lighter than PNG, and all of it crosses the bridge)
-  const encode = async (c: HTMLCanvasElement, webp = false): Promise<Blob> => {
-    if (!workers.length) return new Promise<Blob>((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error('png'))), webp ? 'image/webp' : 'image/png', 0.95));
-    const id = jobs++;
-    const bmp = await createImageBitmap(c);
-    return new Promise<Blob>((ok) => {
-      waiting.set(id, ok);
-      workers[id % workers.length].postMessage({ id, bmp, type: webp ? 'image/webp' : 'image/png', quality: 0.95 }, [bmp]);
-    });
-  };
-  // several pictures at once, each on its own small canvas
-  const flying: { e: (typeof out)[number]; blob: Promise<Blob>; c: HTMLCanvasElement }[] = [];
-  const spare: HTMLCanvasElement[] = [];
-  const land = async () => {
-    const f = flying.shift()!;
-    const blob = await f.blob;
-    spare.push(f.c);
-    f.e.off = off;
-    f.e.len = blob.size;
-    off += blob.size;
-    parts.push(blob);
-    pending += blob.size;
-    landed++;
-    if (pending > 1 << 20 || performance.now() - sentAt > 300) await flush();
-  };
-  const save = async (box: { x: number; y: number; w: number; h: number }, t0: number, t1: number, more?: Partial<OvPic>, webp = false) => {
-    if (more?.k && more.px !== undefined && more.py !== undefined) {
-      // the GPU turns / scales around the pivot, which must lie inside the picture (the still part of a caption with
-      // its word taken out may not cover the caption's centre)
-      const x0 = Math.max(0, Math.min(box.x, Math.floor(more.px) - 1)), y0 = Math.max(0, Math.min(box.y, Math.floor(more.py) - 1));
-      const x1 = Math.min(W, Math.max(box.x + box.w, Math.ceil(more.px) + 1)), y1 = Math.min(H, Math.max(box.y + box.h, Math.ceil(more.py) + 1));
-      box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    }
-    const c = spare.pop() ?? document.createElement('canvas');
-    c.width = box.w;
-    c.height = box.h;
-    c.getContext('2d', { willReadFrequently: cpu })!.drawImage(canvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-    const e: OvPic = { file, off: 0, len: 0, t0, t1, x: box.x, y: box.y, ...more };
-    area += box.w * box.h;
-    out.push(e);
-    flying.push({ e, c, blob: encode(c, webp) });
-    lapse('encode');
-    if (flying.length > 3 * nw + 2) await land();
-    lapse('save');
-  };
-  const rigid = (c: Clip, a: number, b: number, kara = false) => {
-    if (c.type !== 'text') return null;
-    const t = c as TextClip;
-    const st = t.style;
-    if ((st.karaoke && !kara) || st.shape || t.track || Object.values(t.keyframes ?? {}).some((k) => k?.length)) return null;
-    const px = Math.max(4, st.fontSize * H);
-    const k: number[] = [];
-    let still = true;
-    for (let f = 0; a + f / fps < b - 1e-4; f++) {
-      const s = animState(t, a + f / fps);
-      if (s.blur > 0.002 || s.wipe < 1 || s.reveal < 1 || s.hue || s.glow || s.chars.length) return null;
-      if (s.sx !== s.sy && (st.rotation || s.rot)) return null; // (the GPU scales before turning)
-      k.push(s.alpha, s.scale * s.sx, s.scale * s.sy, s.rot, s.dx * px, s.dy * px);
-      if (s.alpha !== 1 || s.scale * s.sx !== 1 || s.scale * s.sy !== 1 || s.rot || s.dx || s.dy) still = false;
-    }
-    return { clip: t, px: st.x * W, py: st.y * H, k: still ? undefined : k };
-  };
-  for (let i = 0; i + 1 < cuts.length; i++) {
-    const [a, b] = [cuts[i], cuts[i + 1]];
-    if (b - a < 1e-4) continue;
-    const on = clips.filter((c) => c.start < b - 1e-4 && c.start + c.duration > a + 1e-4);
-    if (!on.length) continue;
-    const moving = on.some((c) => isAnimated(c, job.media));
-    if (on.some(blended)) {
-      // a blended sticker: one picture per group (see blendGroups), each on its own layer, native blends it
-      const groups = blendGroups(on, job.tracks).map((g) => g.map((c) => (blended(c) ? ({ ...c, blend: undefined } as Clip) : c)));
-      const modes = blendGroups(on, job.tracks).map((g) => (blended(g[0]) ? Math.max(0, BLENDS.indexOf((g[0] as MediaClip).blend!)) : 0));
-      const step = moving ? 1 / fps : b - a;
-      const prevs: (Uint32Array | null)[] = groups.map(() => null);
-      const lasts: (OvPic | null)[] = groups.map(() => null);
-      for (let t = a; t < b - 1e-4; t += step) {
-        const t1 = Math.min(b, t + step);
-        if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
-        now = t;
-        const time = moving ? t : (a + b) / 2;
-        for (let g = 0; g < groups.length; g++) {
-          const { px, box } = look(time, groups[g]);
-          const prev = prevs[g];
-          if (prev && prev.length === px.length && px.every((v, k) => v === prev[k])) {
-            if (lasts[g]) lasts[g]!.t1 = t1;
-            continue;
-          }
-          prevs[g] = px;
-          if (lasts[g]) growing.delete(lasts[g]!);
-          lasts[g] = null;
-          if (!box) continue;
-          ctx.clearRect(0, 0, W, H);
-          renderFrame(ctx, W, H, { time, tracks, clips: groups[g], settings, getSource: source(time), pool });
-          await save(box, t, t1, { layer: blendBase + g, blend: modes[g] });
-          lasts[g] = out[out.length - 1];
-          growing.add(lasts[g]!);
-        }
-      }
-      growing.clear();
-      last = null;
-      continue;
-    }
-    // a text whose animation only moves / scales / turns / fades it as a whole («pop», «fade»… of captions): drawn
-    // once at rest, the GPU animates it (one picture instead of one per frame)
-    // word-by-word captions whose word jumps («pop», «bounce»…): per word, the still part and the word at rest; the GPU
-    // makes the word jump (and does the caption's own whole-text animation)
-    const kc = moving && on.length === 1 && on[0].type === 'text' && (on[0] as TextClip).style.karaoke && !(on[0] as TextClip).style.rotation ? (on[0] as TextClip) : null;
-    const kr = kc && karaokeMotion(kc, a).jumps ? rigid(kc, a, b, true) : null;
-    if (kc && kr) {
-      const rest = { ...kc, animation: 'none', anim: undefined } as TextClip;
-      const fpx = Math.max(4, kc.style.fontSize * H) * (kc.style.scale ?? 1);
-      const nf = Math.max(1, Math.ceil((b - a) * fps - 1e-6));
-      for (let f0 = 0; f0 < nf; ) {
-        if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
-        const act = karaokeMotion(kc, a + f0 / fps).act;
-        let f1 = f0 + 1;
-        while (f1 < nf && karaokeMotion(kc, a + f1 / fps).act === act) f1++;
-        const [s0, s1] = [a + f0 / fps, Math.min(b, a + f1 / fps)];
-        const mid = (s0 + s1) / 2;
-        now = s0;
-        const cap = (f: number) => (kr.k ? kr.k.slice(f * 6, f * 6 + 6) : [1, 1, 1, 0, 0, 0]);
-        for (const part of ['base', 'word'] as const) {
-          karaokeSplit.part = part;
-          try {
-            const { box } = look(mid, [rest]);
-            if (!box) continue;
-            ctx.clearRect(0, 0, W, H);
-            renderFrame(ctx, W, H, { time: mid, tracks, clips: [rest], settings, getSource: () => null, pool });
-            if (part === 'base') {
-              await save(box, s0, s1, { px: kr.px, py: kr.py, k: kr.k?.slice(f0 * 6, f1 * 6), kf: fps, layer: 0 });
-              continue;
-            }
-            // the word: its centre P moves with the caption (around the caption's centre C) and jumps on its own
-            const P = [box.x + box.w / 2, box.y + box.h / 2], C = [kr.px, kr.py];
-            const k: number[] = [];
-            for (let f = f0; f < f1; f++) {
-              const [al, sx, sy, deg, dx, dy] = cap(f);
-              const m = karaokeMotion(kc, a + f / fps);
-              const vx = (P[0] - C[0]) * sx, vy = (P[1] - C[1] + m.lift * fpx) * sy;
-              const r = (deg * Math.PI) / 180;
-              const X = C[0] + dx + vx * Math.cos(r) - vy * Math.sin(r), Y = C[1] + dy + vx * Math.sin(r) + vy * Math.cos(r);
-              const js = m.scale / m.rest;
-              k.push(al, sx * js, sy * js, deg, X - P[0], Y - P[1]);
-            }
-            await save(box, s0, s1, { px: P[0], py: P[1], k, kf: fps, layer: 1 });
-          } finally {
-            karaokeSplit.part = '';
-          }
-        }
-        f0 = f1;
-      }
-      last = null;
-      continue;
-    }
-    const rig = moving && on.length === 1 ? rigid(on[0], a, b) : null;
-    if (rig) {
-      if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
-      now = a;
-      const rest = { ...rig.clip, animation: 'none', anim: undefined } as TextClip;
-      const { box } = look((a + b) / 2, [rest]);
-      if (box) {
-        ctx.clearRect(0, 0, W, H);
-        renderFrame(ctx, W, H, { time: (a + b) / 2, tracks, clips: [rest], settings, getSource: () => null, pool });
-        await save(box, a, b, { px: rig.px, py: rig.py, k: rig.k, kf: fps });
-      }
-      last = null;
-      continue;
-    }
-    const step = moving ? 1 / fps : b - a;
-    let prev: Uint32Array | null = null;
-    last = null; // the picture shown up to now in this stretch (null: nothing)
-    for (let t = a; t < b - 1e-4; t += step) {
-      const t1 = Math.min(b, t + step);
-      if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
-      now = t;
-      const time = moving ? t : (a + b) / 2;
-      at = performance.now();
-      const { px, box } = look(time, on);
-      lapse('probe');
-      // animated captions (word by word…) only change now and then: a frame like the last one just stretches it
-      if (prev && px.length === prev.length) {
-        let same = true;
-        for (let k = 0; k < px.length; k++) if (px[k] !== prev[k]) { same = false; break; }
-        if (same) {
-          if (last) last.t1 = t1;
-          continue;
-        }
-      }
-      prev = px;
-      last = null;
-      if (!box) continue;
-      ctx.clearRect(0, 0, W, H);
-      renderFrame(ctx, W, H, { time, tracks, clips: on, settings, getSource: source(time), pool });
-      drawDecorations(ctx, W, H, time, on, job.media);
-      lapse('draw');
-      await save(box, t, t1, undefined, moving);
-      lapse('save');
-      last = out[out.length - 1];
-    }
-  }
-  at = performance.now();
-  while (flying.length) await land();
-  workers.forEach((w) => w.terminate());
-  avatarSlots.forEach(releaseAvatarSlot);
-  URL.revokeObjectURL(url);
-  last = null;
-  now = end;
-  await flush();
-  await Native!.overlaysMore({ done: true });
-  lapse('save');
-  console.info(`[LeoNative] overlays: probe ${Math.round(ms.probe)} ms, draw ${Math.round(ms.draw)} ms, encode ${Math.round(ms.encode)} ms, save ${Math.round(ms.save)} ms, ${Math.round(off / 1024)} KB, ${Math.round(area / Math.max(1, out.length) / 1000)} kpx each`);
-  return out;
-}
-
 export async function exportVideoNative(plan: Plan, job: ExportJob, opts: ExportOptions, onProgress: (p: number, label: string) => void, signal: AbortSignal): Promise<Blob | SavedVideo> {
   const t0 = performance.now();
   const { segs, extras } = plan;
@@ -920,8 +509,8 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   // the sound is mixed while the video exports: native reserves its track and encodes it once audioReady() comes
   const audio = extras.mix ? 'leo-mix.wav' : undefined;
   let mixing: Promise<void> | undefined;
-  const ovSpans = extras.overlays.map((c) => [c.start, c.start + c.duration] as [number, number]);
-  const ovLayers = extras.overlays.some((c) => c.type === 'text' && (c as TextClip).style.karaoke) ? 2 : 1;
+  // texts / stickers: which layers and how each is drawn (nativeOverlays.ts)
+  const ov = extras.overlays.length ? lap('overlays planned')(await planOverlays(job, extras.overlays, opts.width, opts.height, opts.fps)) : null;
   if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
   let first = true;
   const sub = await Native!.addListener('progress', (e) => {
@@ -935,10 +524,10 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   signal.addEventListener('abort', abort);
   try {
     // (export is called first: Capacitor runs calls in order, so audioReady always arrives after it)
-    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans, ovLayers, ovBlend: blendLayers(extras.overlays, job.tracks) });
+    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans: ov?.spans, blendBase: ov?.blendBase, ovBlend: blendLayers(extras.overlays, job.tracks) });
     // texts / stickers: drawn now, while native exports (it waits for them only if it gets ahead)
-    const drawing = extras.overlays.length
-      ? writeOverlays(job, extras.overlays, opts.width, opts.height, opts.fps, Fs!, signal, ovLayers).then(
+    const drawing = ov
+      ? writeOverlays(Native!, ov, job, opts.width, opts.height, opts.fps, Fs!, signal).then(
           (o) => lap(`${o.length} overlay pictures drawn`)(0),
           (e) => (console.warn('[LeoNative] overlays failed', e), Native!.overlaysMore({ done: true }), Native!.cancel()),
         )

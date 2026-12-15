@@ -2,14 +2,8 @@ package app.orion.editor;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.opengl.GLES20;
-import android.util.Log;
 import androidx.media3.common.VideoFrameProcessingException;
-import androidx.media3.common.util.GlProgram;
 import androidx.media3.common.util.GlUtil;
-import androidx.media3.common.util.Size;
-import androidx.media3.effect.BaseGlShaderProgram;
 import androidx.media3.effect.GlEffect;
 import androidx.media3.effect.GlShaderProgram;
 
@@ -23,14 +17,9 @@ final class BlendOverlay implements GlEffect {
     /** Leo's BlendMode names in the order of the `blend` numbers JS sends (nativeExport.ts BLENDS). */
     static final String[] MODES = { "source-over", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "luminosity" };
 
-    private static final String VERT =
-        "attribute vec4 aFramePosition;\n"
-        + "varying vec2 vUv;\n"
-        + "void main() { gl_Position = aFramePosition; vUv = aFramePosition.xy * 0.5 + 0.5; }\n";
-
     private static final String FRAG =
         "precision highp float;\n"
-        + "uniform sampler2D uTexSampler;\n"
+        + "uniform sampler2D uTex;\n"
         + "uniform sampler2D uOv;\n"
         + "uniform vec4 uBox;\n" // picture's x, y, w, h in output pixels (top-left origin)
         + "uniform vec2 uSize;\n"
@@ -67,7 +56,7 @@ final class BlendOverlay implements GlEffect {
         + "  return s;\n"
         + "}\n"
         + "void main() {\n"
-        + "  vec4 f = texture2D(uTexSampler, vUv);\n"
+        + "  vec4 f = texture2D(uTex, vUv);\n"
         + "  vec2 p = (vec2(vUv.x, 1.0 - vUv.y) * uSize - uBox.xy) / uBox.zw;\n" // the picture's top row is its t = 0
         + "  if (uBox.z <= 0.0 || p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) { gl_FragColor = f; return; }\n"
         + "  vec4 o = texture2D(uOv, p);\n" // premultiplied
@@ -87,100 +76,46 @@ final class BlendOverlay implements GlEffect {
 
     @Override
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
-        return new Program(from, layer, useHdr);
+        return new Program(from, layer);
     }
 
-    private static final class Program extends BaseGlShaderProgram {
-        private final GlProgram gl;
+    private static final class Program extends GpuPass {
         private final double from;
         private final int layer;
         private final int[] idx = { 0 };
-        private long base = Long.MIN_VALUE;
-        private int w, h, bw, bh, tex = -1;
-        private String cur;
-        private Object[] shown;
+        private int bw, bh, tex = -1;
+        private Overlays.Pic cur;
 
-        Program(double from, int layer, boolean hdr) throws VideoFrameProcessingException {
-            super(hdr, 1);
+        Program(double from, int layer) throws VideoFrameProcessingException {
+            super(FRAG);
             this.from = from;
             this.layer = layer;
-            try {
-                gl = new GlProgram(VERT, FRAG);
-            } catch (GlUtil.GlException e) {
-                throw VideoFrameProcessingException.from(e);
-            }
-            gl.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE);
         }
 
         @Override
-        public Size configure(int inputWidth, int inputHeight) {
-            w = inputWidth;
-            h = inputHeight;
-            return new Size(w, h);
-        }
-
-        /** the picture of this layer shown at `at` as a texture (decoded once), or null */
-        private Object[] picture(double at) throws GlUtil.GlException {
-            Object[] e = NativeExportPlugin.Ov.at(at, idx, layer);
-            if (e == null) return null;
-            String f = e[0] + "#" + e[5];
-            if (f.equals(cur)) return e;
-            Bitmap b = null;
-            if ((long) e[5] < 0) b = BitmapFactory.decodeFile((String) e[0]);
-            else try (java.io.RandomAccessFile r = new java.io.RandomAccessFile((String) e[0], "r")) {
-                byte[] buf = new byte[(int) e[6]];
-                r.seek((long) e[5]);
-                r.readFully(buf);
-                b = BitmapFactory.decodeByteArray(buf, 0, buf.length);
-            } catch (java.io.IOException x) {
-                Log.w("LeoNative", "blend overlay read " + x);
-            }
-            if (b == null) return shown;
-            if (tex < 0) tex = GlUtil.createTexture(b);
-            else GlUtil.setTexture(tex, b);
-            bw = b.getWidth();
-            bh = b.getHeight();
-            b.recycle();
-            cur = f;
-            return e;
-        }
-
-        @Override
-        public void drawFrame(int inputTexId, long t) throws VideoFrameProcessingException {
-            try {
-                if (base == Long.MIN_VALUE || t < base) base = t;
-                double at = from + (t - base) / 1e6 + 1e-4;
-                Object[] e = picture(at);
-                shown = e;
-                gl.use();
-                gl.setSamplerTexIdUniform("uTexSampler", inputTexId, 0);
-                gl.setSamplerTexIdUniform("uOv", tex < 0 ? inputTexId : tex, 1);
-                gl.setFloatsUniform("uSize", new float[] { w, h });
-                if (e != null && cur != null) {
-                    gl.setFloatsUniform("uBox", new float[] { (float) (double) e[3], (float) (double) e[4], bw, bh });
-                    gl.setIntUniform("uMode", e.length > 9 ? (int) e[9] : 0);
-                } else {
-                    gl.setFloatsUniform("uBox", new float[] { 0, 0, 0, 0 });
-                    gl.setIntUniform("uMode", 0);
+        void uniforms(double s, long t) throws Exception {
+            Overlays.Pic e = Overlays.at(from + s + 1e-4, idx, layer);
+            if (e != null && !e.samePicture(cur)) {
+                Bitmap b = e.bitmap(true);
+                if (b != null) {
+                    if (tex < 0) tex = GlUtil.createTexture(b);
+                    else GlUtil.setTexture(tex, b);
+                    bw = b.getWidth();
+                    bh = b.getHeight();
+                    b.recycle();
+                    cur = e;
                 }
-                gl.bindAttributesAndUniforms();
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-                GlUtil.checkGlError();
-            } catch (GlUtil.GlException x) {
-                throw VideoFrameProcessingException.from(x, t);
             }
+            boolean on = e != null && cur != null;
+            texture("uOv", tex < 0 ? input : tex, 1);
+            f("uSize", w, h);
+            f("uBox", on ? (float) e.x : 0, on ? (float) e.y : 0, on ? bw : 0, on ? bh : 0);
+            p.setIntUniform("uMode", on ? e.blend : 0);
         }
 
         @Override
-        public void release() throws VideoFrameProcessingException {
-            super.release();
-            try {
-                gl.delete();
-                if (tex >= 0) GlUtil.deleteTexture(tex);
-            } catch (GlUtil.GlException x) {
-                throw VideoFrameProcessingException.from(x);
-            }
+        void free() throws GlUtil.GlException {
+            if (tex >= 0) GlUtil.deleteTexture(tex);
         }
     }
-
 }
