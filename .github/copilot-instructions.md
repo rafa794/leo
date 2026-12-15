@@ -12,3 +12,6 @@ Short version:
   `npm test`, `npm run test:app`, then rebuild the app (`npm run mac:build`). Publish only when the maintainer asks.
 - Ask multiple-choice questions before big features, then build all of it.
 - Never commit secrets or signing keys, and never reference the maintainer's employer or work accounts.
+- **Ongoing (Dec 2026): the Android app goes fully native except the interface.** Before touching Android, video
+  engine, sound or AI, read the «Hand-over» at the top of `docs/agents/native-inventory.md` and keep it updated after
+  every step (sessions can expire).

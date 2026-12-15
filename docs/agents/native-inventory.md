@@ -1,5 +1,39 @@
 # Native Android inventory (15 Dec 2026, phase 1 — inventory only, no app code changed)
 
+## Hand-over — read this first (keep it current: update it after every step, not only at the end)
+
+A session can expire at any moment; the next one (Claude, Copilot, Codex) must be able to go on from here alone.
+
+**His decisions (15 Dec 2026)**
+- Architecture (a): **everything native on Android except the interface** (WebView = what you see). Desktop / web unchanged.
+- **GPU for anything that must be fast, whenever the phone has a usable GPU.** Native CPU only when there is no usable
+  GPU (no Vulkan / GLES 3, the crash guard turned it off) or the work is CPU by nature (sound, parsing, network, disk).
+  Every time something doesn't run on the GPU (or falls to the web engine) it is **recorded with its reason in one
+  place** (logcat + a list in Configuración › Rendimiento); no warnings to the user.
+- Preview fallback: **whatever is fastest** = native at a lower quality, never the old web engine.
+- When a native path matches the web one (measured), **the web path is removed from Android** (stays for desktop / web).
+- "Same result" = **equal to the eye, checked with numbers** (frame diff ≤ 3/255 mean, PSNR > 40 dB; sound RMS ≤ 0.5 dB).
+- Photo, Retrato and Maquillaje are in the plan from the start.
+- Refactor (he asked for the best approach; this is the one in use unless he says otherwise): **refactor each piece
+  right before moving it native, in its own commit** (refactor commit, then feature commit), following the
+  "How to add anything to the native engine" rules in `native-engine.md`. No up-front diagnosis of the whole app (it
+  would go stale as native replaces code). Cross-cutting pieces (the one fallback register, bridge helpers) are done
+  when the first phase needs them.
+- Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
+  `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
+- No push / tags / releases unless he asks. No AI co-author lines.
+
+**Order of work** (his choice, one phase at a time, each installable over «Leo»): 1 his bug list
+(`docs/feedback/2026-12-android/README.md` items 2–8) → 2 export 100 % native (no silent fallback) → 3 export in the
+background (foreground service + notification) → 4 native preview → 5 native sound (mix, Mejorar voz) → then AI left in
+the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
+
+**Where it stands** (newest first)
+- 15 Dec: `claude/native-export-complete` merged into `main` (fast-forward, not pushed). Inventory written. Starting
+  phase 1.
+
+---
+
 Goal (maintainer, 15 Dec 2026): the Android app fully native — **GPU first, native CPU when the GPU can't** — keeping
 every feature, view, setting and gesture with the same look and result. Desktop and web stay as they are.
 This file is the work list for that and for the refactor that goes with it (see `refactor.md`).

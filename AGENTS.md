@@ -20,6 +20,10 @@ hygiene, traps). The rest is split by area in `docs/agents/` — **read only the
 | native Android video engine (Media3: export, preview, background; decided 12 Dec 2026) | `docs/agents/native-engine.md` |
 | making the whole Android app native: inventory, silent fallbacks, architecture, phases (15 Dec 2026) | `docs/agents/native-inventory.md` |
 
+**Open work: the whole Android app goes native except the interface (his decision, 15 Dec 2026)**: read the
+«Hand-over» at the top of `docs/agents/native-inventory.md` first (decisions, order, where it stands) and update it
+after every step, so the next session can continue if this one expires.
+
 **Open work on the phone video editor (Dec 2026)**: `docs/feedback/2026-12-video/README.md` lists 27 issues /
 requests with screenshots, the maintainer's decisions and an up-to-date **Estado** (done ✅ / pending). Read it before
 touching the phone editor, mark items done there **as you go** (not only at the end), and write what you learn in the
