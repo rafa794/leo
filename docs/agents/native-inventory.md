@@ -189,9 +189,18 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     black video instead of a still picture didn't help and cost fps: reverted). With `setprop debug.leo.tune pvov=0`
     (preview without overlay videos) it plays to the end at 27.7 fps avg, 30 fps between cuts, **~200 ms hitch at
     every cut** between clips (the sequence doesn't get the next decoder ready).
-  - Plan: (1) overlay video tracks as their own single-sequence players on translucent SurfaceViews stacked over the
-    main one (no multi-input graph); (2) seamless cuts: the main track split over two players / surfaces playing
-    alternate clips, the next one prepared and paused on its first frame before the cut (like the web's LEAD).
+  - Done (commits `329d0e3` + next): **units + lanes**. `run(preview)` hands NativePreview the main track as units
+    (one composition per piece, a transition's part as one unit without overlay layers and without the clock: a
+    still picture leading CompositionPlayer's sequences cut its output to a few frames a second; the outgoing side
+    leads, `NativeTransition.sideBySideNoClock`) and each overlay track as one single-sequence composition over the
+    whole timeline. NativePreview: two main lanes (TextureViews, opaque) take turns: the next unit is loaded, paused on
+    its first frame, started hidden `LEAD` 0.12 s before its cut, then the views swap; overlay lanes (translucent
+    TextureViews above, tracks[0] on top) play along and are pulled back when they drift > 80 ms; a unit whose player
+    ends before its span (transition) is cut then. Frame counter: `setVideoFrameMetadataListener` on the main lane on
+    screen, logged every ~1 s (`LeoPreview: t … frames … longest gap`).
+  - S22, 56-clip project with its overlay video and a transition: **31–37 frames a second all along** (transition
+    included), start ~0.5 s, **75–92 ms at each cut** (≈ 2 frames) — still to bring down. Not checked yet: scrubbing,
+    sound sync, texts over the picture, other projects (photos, effects, 4K).
   - Fall-back item 1 (compound with its own place / animation / crop / colour) done in TS. Next: the S22 check of all
     of today's compound work (place, animated, crop, colour, nested, blend inside) + read `orion.engineLog` there;
     then phase 3 or 4 (his choice). (Lighter testing from here, his ask: 1 build, 1 native

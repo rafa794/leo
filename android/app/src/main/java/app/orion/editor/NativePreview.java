@@ -385,13 +385,22 @@ final class NativePreview {
                 return;
             }
             if (other != null && other.unit == cur.unit + 1 && other.player != null && !other.player.getPlayWhenReady()
-                && t >= spans.get(cur.unit)[1] - LEAD) {
+                && (t >= spans.get(cur.unit)[1] - LEAD || (cur.player != null && cur.player.getDuration() > 0 && cur.local() >= cur.player.getDuration() / 1000.0 - LEAD))) {
                 stateAtCut = other.player.getPlaybackState() * 10 + (other.seeking ? 1 : 0);
                 cutAt = System.nanoTime();
                 other.started = true;
                 other.player.play();
             }
-            if (t >= spans.get(cur.unit)[1] - 0.005 && cur.unit + 1 < units.size()) {
+            // (a unit's player can end a little before its span: its leading sequence is shorter, e.g. a transition's
+            // outgoing side; then it is the cut)
+            boolean ended = cur.player != null && cur.player.getPlaybackState() == Player.STATE_ENDED;
+            if (ended && cur.unit + 1 >= units.size()) {
+                pause();
+                sendTime();
+                plugin.emit("previewEnded", new JSObject());
+                return;
+            }
+            if ((ended || t >= spans.get(cur.unit)[1] - 0.005) && cur.unit + 1 < units.size()) {
                 cut();
                 t = timeNow();
             }

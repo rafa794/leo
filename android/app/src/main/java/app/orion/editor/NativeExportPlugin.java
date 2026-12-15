@@ -841,7 +841,9 @@ public class NativeExportPlugin extends Plugin {
                 EditedMediaItemSequence to = it[2] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[2]), items.get(it[1])).build() : new EditedMediaItemSequence.Builder(items.get(it[1])).build();
                 ImmutableList.Builder<Effect> fx = ImmutableList.builder();
                 final List<List<double[]>> shown = new ArrayList<>();
-                List<EditedMediaItemSequence> seqs = new ArrayList<>(java.util.Arrays.asList(clock, from, to));
+                // (preview: no clock — a still picture leading CompositionPlayer's sequences slowed its output to a few
+                // frames a second on the S22; the outgoing side leads instead)
+                List<EditedMediaItemSequence> seqs = new ArrayList<>(preview ? java.util.Arrays.asList(from, to) : java.util.Arrays.asList(clock, from, to));
                 if (!preview) seqs.addAll(overlaySequences(g, ovSubs, ovItems, trDur[t], outFps, new int[] { width, height }, shown));
                 if (!shown.isEmpty()) Log.i(TAG, "part " + g + ": " + shown.size() + " overlay video layer(s)");
                 fx.add(new NativeTransition.Mix(trGlsl[t], trDur[t], shown.size()));
@@ -852,7 +854,7 @@ public class NativeExportPlugin extends Plugin {
                     if (Overlays.any(trAt[t], trAt[t] + trDur[t])) for (int l = 0; l < ovBlend; l++) fx.add(new BlendOverlay(trAt[t], blendBase + l));
                 }
                 composition = new Composition.Builder(seqs)
-                    .setVideoCompositorSettings(NativeTransition.sideBySide(width, height, shown))
+                    .setVideoCompositorSettings(preview ? NativeTransition.sideBySideNoClock(width, height) : NativeTransition.sideBySide(width, height, shown))
                     .setEffects(new Effects(ImmutableList.of(), fx.build()))
                     .build();
             } else {

@@ -52,6 +52,23 @@ final class NativeTransition {
         };
     }
 
+    /** The native preview's side by side: the outgoing clip then the incoming one, no clock, no overlay layers. */
+    static VideoCompositorSettings sideBySideNoClock(final int w, final int h) {
+        final OverlaySettings[] at = new OverlaySettings[2];
+        for (int i = 0; i < 2; i++) at[i] = new StaticOverlaySettings.Builder().setBackgroundFrameAnchor((2f * i + 1) / 2 - 1, 0f).build();
+        return new VideoCompositorSettings() {
+            @Override
+            public Size getOutputSize(List<Size> sizes) {
+                return new Size(2 * w, h);
+            }
+
+            @Override
+            public OverlaySettings getOverlaySettings(int input, long tUs) {
+                return at[Math.min(1, input)];
+            }
+        };
+    }
+
     /** The clock: a small black picture shown for `ms` at `fps`. */
     static EditedMediaItem clock(Context ctx, long ms, double fps) throws Exception {
         File f = new File(ctx.getCacheDir(), "leo-clock.png");
