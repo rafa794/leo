@@ -412,6 +412,8 @@ public class NativeExportPlugin extends Plugin {
         /** what a cancel must clean up */
         PluginCall call;
         Runnable cleanup;
+        /** the export's longer side: photos are decoded at most about twice that (PhotoLoader) */
+        int maxSide = 1920;
 
         void releaseThreads() {
             for (LooperExecutor e : gl) new Handler(Looper.getMainLooper()).postDelayed(e::shutdown, 3000);
@@ -665,6 +667,7 @@ public class NativeExportPlugin extends Plugin {
         // (~0.5–1 s with big camera files). So the pieces are split into `par` runs of neighbours exported at the same
         // time, then joined without re-encoding (they share the same encoder settings).
         final Job j = new Job();
+        j.maxSide = Math.max(width, height);
         job = j;
         final int nParts = parts.size();
         final File[] partFiles = new File[nParts];
@@ -893,7 +896,7 @@ public class NativeExportPlugin extends Plugin {
             b.setVideoFrameProcessorFactory(new DefaultVideoFrameProcessor.Factory.Builder().setExecutorService(ex).build());
         }
         return b
-            .setAssetLoaderFactory(new DefaultAssetLoaderFactory(getContext(), decoders, Clock.DEFAULT, null))
+            .setAssetLoaderFactory(new DefaultAssetLoaderFactory(getContext(), decoders, Clock.DEFAULT, null, new PhotoLoader(getContext(), j.maxSide * 2)))
             .setPortraitEncodingEnabled(tune("portrait", "0").equals("1"))
             .setVideoMimeType(tune("hevc", "0").equals("1") ? MimeTypes.VIDEO_H265 : MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
