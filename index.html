@@ -9,6 +9,9 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#0e0e10" />
+    <!-- no Referer to other sites: some free music hosts (audionautix) answer 403 to a Referer they don't know, so
+         «Escuchar» failed there (measured on the S22, 15 Dec 2026). Nothing of Leo needs it. -->
+    <meta name="referrer" content="same-origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
