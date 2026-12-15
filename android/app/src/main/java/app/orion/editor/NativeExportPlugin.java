@@ -235,6 +235,11 @@ public class NativeExportPlugin extends Plugin {
         return def;
     }
 
+    private static boolean overlaps(double[][] spans, double from, double to) {
+        for (double[] s : spans) if (s[1] > from && s[0] < to) return true;
+        return false;
+    }
+
     private static long ms(long t0) {
         return (System.nanoTime() - t0) / 1_000_000;
     }
@@ -479,6 +484,12 @@ public class NativeExportPlugin extends Plugin {
         final int blendBase = call.getInt("blendBase", 0);
         // layers blendBase… : stretches with a blended sticker (multiply, screen…), one layer per group, see BlendOverlay
         final int ovBlend = Math.max(0, call.getInt("ovBlend", 0));
+        // main-track effect decorations (REC, VHS…): their own layer, drawn onto the main pieces before the texts, so
+        // overlay videos stay in front of them (decoSpans: where there are some)
+        final int decoLayer = call.getInt("decoLayer", -1);
+        final JSArray decoArr = call.getArray("decoSpans", new JSArray());
+        final double[][] decoSpans = new double[decoArr.length()][];
+        for (int q = 0; q < decoSpans.length; q++) decoSpans[q] = new double[] { decoArr.getJSONArray(q).getDouble(0), decoArr.getJSONArray(q).getDouble(1) };
         // pieces cut into `par` parts of about the same work (see plan())
         final List<JSONObject> subs = new ArrayList<>();
         final List<int[]> groups = plan(segs, Math.max(1, par), extractors, subs);
@@ -690,6 +701,7 @@ public class NativeExportPlugin extends Plugin {
             }
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)
             if (!side && tune("ov", "1").equals("1")) {
+                if (decoLayer >= 0 && overlaps(decoSpans, outAt, outAt + segDur)) video.add(new BlendOverlay(outAt, decoLayer));
                 // (while a picture-in-picture layer shows, that layer draws them: they must be in front of it)
                 OverlayEffect texts = Overlays.effect(outAt, outAt + segDur, width, height, ovSpans(ovSubs, partAt, Integer.MAX_VALUE));
                 if (texts != null) video.add(texts);
@@ -807,6 +819,7 @@ public class NativeExportPlugin extends Plugin {
                 if (!shown.isEmpty()) Log.i(TAG, "part " + g + ": " + shown.size() + " overlay video layer(s)");
                 fx.add(new NativeTransition.Mix(trGlsl[t], trDur[t], shown.size()));
                 if (tune("ov", "1").equals("1")) {
+                    if (decoLayer >= 0 && overlaps(decoSpans, trAt[t], trAt[t] + trDur[t])) fx.add(new BlendOverlay(trAt[t], decoLayer));
                     OverlayEffect texts = Overlays.effect(trAt[t], trAt[t] + trDur[t], width, height, new ArrayList<>());
                     if (texts != null) fx.add(texts);
                     if (Overlays.any(trAt[t], trAt[t] + trDur[t])) for (int l = 0; l < ovBlend; l++) fx.add(new BlendOverlay(trAt[t], blendBase + l));

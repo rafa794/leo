@@ -90,12 +90,22 @@ export const toB64 = (b: Uint8Array | ArrayBuffer) => {
 };
 
 /**
+ * Effect decorations of clips that aren't plain main-track clips (inside a compound, on an overlay video), made by
+ * nativeExport's decoClip: drawn like main-track ones. `decoOff` = seconds the effect's own clock is ahead of
+ * (time − start) (a clip trimmed by its compound), `decoRate` = its clock's speed (a sped-up compound).
+ */
+export const decoClones = new WeakSet<Clip>();
+export const decoOff = new WeakMap<Clip, number>();
+export const decoRate = new WeakMap<Clip, number>();
+const isDeco = (c: Clip) => c.trackId === MAIN_TRACK || decoClones.has(c);
+
+/**
  * The camera / film decorations of main-track effects at `time`, behind what is already drawn (texts stay on top):
  * placed like drawMedia (render.ts) places the clip — fitted, cropped, moved, scaled, turned, flipped.
  */
 function drawDecorations(ctx: CanvasRenderingContext2D, W: number, H: number, time: number, on: Clip[], media: MediaItem[]) {
   for (const c0 of on) {
-    if (c0.trackId !== MAIN_TRACK || !isMediaClip(c0)) continue;
+    if (!isDeco(c0) || !isMediaClip(c0)) continue;
     const ov = decoration(c0);
     const m = media.find((x) => x.id === c0.mediaId);
     if (!ov || !m?.width || !m.height) continue;
@@ -109,7 +119,7 @@ function drawDecorations(ctx: CanvasRenderingContext2D, W: number, H: number, ti
     ctx.translate(W / 2 + c.transform.x * W, H / 2 + c.transform.y * H);
     if (c.transform.rotation) ctx.rotate((c.transform.rotation * Math.PI) / 180);
     if (c.flipX || c.flipY) ctx.scale(c.flipX ? -1 : 1, c.flipY ? -1 : 1);
-    drawFxOverlay(ctx, ov, sw * fit, sh * fit, (time - c.start) * (c.effect!.speed || 1), c.effect!.intensity / 100);
+    drawFxOverlay(ctx, ov, sw * fit, sh * fit, ((time - c.start) * (decoRate.get(c0) ?? 1) + (decoOff.get(c0) ?? 0)) * (c.effect!.speed || 1), c.effect!.intensity / 100);
     ctx.restore();
   }
 }
@@ -122,8 +132,10 @@ type How =
   | { how: 'karaoke'; px: number; py: number; k?: number[] }
   | { how: 'sprite'; px: number; py: number; w: number; h: number; k: number[] };
 type Layer = How & { clips: Clip[]; slot: number };
-interface Stretch { a: number; b: number; layers: Layer[]; blend?: Clip[][] }
-export interface OverlayPlan { stretches: Stretch[]; spans: [number, number, number][]; blendBase: number; images: Map<string, FrameSource> }
+interface Stretch { a: number; b: number; layers: Layer[]; blend?: Clip[][]; under?: Clip[] }
+/** `under`: decorations of the main track's clips, on their own layer drawn onto the main pieces before the texts
+ * (BlendOverlay, mode normal), so overlay videos stay in front of them; `decoLayer` is set by the caller. */
+export interface OverlayPlan { stretches: Stretch[]; spans: [number, number, number][]; blendBase: number; images: Map<string, FrameSource>; under: [number, number][]; decoLayer?: number }
 
 /** Media3's overlay pass takes at most 15 textures; a stretch with more than this is drawn as one layer. */
 const MAX_LAYERS = 10;
@@ -176,7 +188,7 @@ function sprite(c: Clip, a: number, b: number, W: number, H: number, fps: number
 }
 
 function planLayer(c: Clip, a: number, b: number, W: number, H: number, fps: number, media: MediaItem[], images: Map<string, FrameSource>): How {
-  if (c.trackId === MAIN_TRACK) return { how: 'frames' }; // an effect's decoration
+  if (isDeco(c)) return { how: 'frames' }; // an effect's decoration
   const moving = isAnimated(c, media);
   if (!moving) return { how: 'still' };
   const karaoke = c.type === 'text' && (c as TextClip).style.karaoke;
@@ -207,15 +219,24 @@ export async function planOverlays(job: ExportJob, clips: Clip[], W: number, H: 
   const cuts = [...new Set([0, end, ...clips.flatMap((c) => [c.start, c.start + c.duration])])].filter((t) => t >= 0 && t <= end).sort((a, b) => a - b);
   const stretches: Stretch[] = [];
   const spans: [number, number, number][] = [];
+  const under: [number, number][] = [];
   const step = Math.max(1, Math.round(2 * fps)) / fps;
   for (let i = 0; i + 1 < cuts.length; i++) {
-    const on = clips.filter((c) => c.start < cuts[i + 1] - 1e-4 && c.start + c.duration > cuts[i] + 1e-4).sort((p, q) => z(q) - z(p)); // back → front
-    if (cuts[i + 1] - cuts[i] < 1e-4 || !on.length) continue;
-    const size = on.some((c) => isAnimated(c, job.media)) ? step : Infinity;
+    const all = clips.filter((c) => c.start < cuts[i + 1] - 1e-4 && c.start + c.duration > cuts[i] + 1e-4).sort((p, q) => z(q) - z(p)); // back → front
+    const below = all.filter((c) => c.trackId === MAIN_TRACK);
+    const on = all.filter((c) => c.trackId !== MAIN_TRACK);
+    if (cuts[i + 1] - cuts[i] < 1e-4 || !all.length) continue;
+    const size = all.some((c) => isAnimated(c, job.media)) ? step : Infinity;
+    if (below.length) under.push([cuts[i], cuts[i + 1]]);
     for (let a = cuts[i]; a < cuts[i + 1] - 1e-4; a += size) {
       const b = Math.min(cuts[i + 1], a + size);
+      const u = below.length ? { under: below } : {};
+      if (!on.length) {
+        stretches.push({ a, b, layers: [], ...u });
+        continue;
+      }
       if (on.some(blended)) {
-        stretches.push({ a, b, layers: [], blend: blendGroups(on, job.tracks) });
+        stretches.push({ a, b, layers: [], blend: blendGroups(on, job.tracks), ...u });
         spans.push([a, b, 1]);
         continue;
       }
@@ -229,11 +250,11 @@ export async function planOverlays(job: ExportJob, clips: Clip[], W: number, H: 
         layers = [{ how: on.some((c) => isAnimated(c, job.media)) ? 'frames' : 'still', clips: on, slot: 0 }];
         slot = 1;
       }
-      stretches.push({ a, b, layers });
+      stretches.push({ a, b, layers, ...u });
       spans.push([a, b, slot]);
     }
   }
-  return { stretches, spans, blendBase: Math.max(1, ...spans.map((s) => s[2])), images };
+  return { stretches, spans, blendBase: Math.max(1, ...spans.map((s) => s[2])), images, under };
 }
 
 /** Where the pictures go: one file in the cache, and the list native reads them from (Overlays.java). */
@@ -554,9 +575,11 @@ export async function writeOverlays(native: OverlayPlugin, plan: OverlayPlan, jo
   };
 
   try {
-    for (const { a, b, layers, blend } of plan.stretches) {
+    for (const { a, b, layers, blend, under } of plan.stretches) {
       if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
       out.now = a;
+      // main-track decorations: their own layer, blended (normal) onto the main pieces under everything else
+      if (under?.length && plan.decoLayer !== undefined) await frames(under, a, b, { layer: plan.decoLayer, blend: 0 });
       // a stretch with a blended sticker: one layer per group (see blendGroups), native blends them (BlendOverlay.java)
       for (const [g, on] of (blend ?? []).entries())
         await frames(on.map((c) => (blended(c) ? ({ ...c, blend: undefined } as Clip) : c)), a, on.some((c) => isAnimated(c, job.media)) ? b : a + 0.5 / fps, {

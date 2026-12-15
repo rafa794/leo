@@ -15,7 +15,7 @@ import { drawFxOverlay } from './fxOverlay';
 import { projectDuration } from '../store/editor';
 import { animState } from './textStyles';
 import { karaokeMotion, karaokeSplit } from './textDraw';
-import { blended, blendLayers, decoration, MASK_BLUR_ANIM, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
+import { blended, blendLayers, decoClones, decoOff, decoRate, decoration, MASK_BLUR_ANIM, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
 import { relightNative } from './relightGL';
 import { relightRig } from './relight';
 import { facesAt } from './faceTrack';
@@ -34,7 +34,7 @@ import { prefs } from '../store/prefs';
  * overlays, music…) keeps using the web exporter until the native one learns it.
  */
 interface NativePlugin {
-  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number, number][]; blendBase?: number; ovBlend?: number; bg?: Bg; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
+  export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number, number][]; blendBase?: number; ovBlend?: number; decoLayer?: number; decoSpans?: [number, number][]; bg?: Bg; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
   cancel(): Promise<void>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
@@ -399,11 +399,15 @@ function compoundSide(l: Leaf, clips: Clip[]): boolean {
 function decoClip(l: Leaf): MediaClip | string {
   const c = l.clip as MediaClip;
   if (l.key === l.clip.id && c.trackId === MAIN_TRACK) return c;
-  if (l.key.split('/').length > 2) return 'effect decoration in a nested compound';
-  if (Math.abs(l.rate - c.speed) > 1e-6) return 'effect decoration in a sped-up compound';
+  // when its own clip is active, shown only while the leaf is (a compound can trim it); the effect keeps its clock
   const [s0, s1] = innerSpan(l);
-  if (s0 < l.t0 - 0.02 || s1 > l.t1 + 0.02) return 'effect decoration on a clip trimmed by its compound';
-  return { ...c, trackId: MAIN_TRACK, start: s0, duration: s1 - s0 };
+  const a = Math.max(s0, l.t0), b = Math.min(s1, l.t1);
+  const k = l.rate / c.speed; // compound speed(s) around it
+  const d: MediaClip = { ...c, trackId: l.key.includes('/') ? MAIN_TRACK : c.trackId, start: a, duration: b - a, speed: l.rate, trimStart: c.trimStart + (a - s0) * l.rate };
+  decoClones.add(d);
+  decoRate.set(d, k);
+  decoOff.set(d, (a - s0) * k);
+  return d;
 }
 
 /** The piece of a leaf between timeline times t0 and t1 (its source can start before 0: the caller clamps). */
@@ -562,7 +566,7 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     for (const o of overlays) {
       const over = vids.filter((v) => v.start < o.start + o.duration && o.start < v.start + v.duration);
       if (!over.length) continue;
-      if (o.trackId === MAIN_TRACK) return 'effect decoration below an overlay video';
+      if (o.trackId === MAIN_TRACK) continue; // effect decoration: on its own layer under the overlay videos
       if (over.some((v) => tIdx(o) > tIdx(v))) return `${o.type} below an overlay video`;
       if (blended(o)) return 'blended sticker over an overlay video';
     }
@@ -657,6 +661,8 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   let mixing: Promise<void> | undefined;
   // texts / stickers: which layers and how each is drawn (nativeOverlays.ts)
   const ov = extras.overlays.length ? lap('overlays planned')(await planOverlays(job, extras.overlays, opts.width, opts.height, opts.fps)) : null;
+  const ovBlend = blendLayers(extras.overlays, job.tracks);
+  if (ov?.under.length) ov.decoLayer = ov.blendBase + ovBlend;
   if (signal.aborted) throw new DOMException('Cancelado', 'AbortError');
   let first = true;
   const sub = await Native!.addListener('progress', (e) => {
@@ -670,7 +676,7 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   signal.addEventListener('abort', abort);
   try {
     // (export is called first: Capacitor runs calls in order, so audioReady always arrives after it)
-    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans: ov?.spans, blendBase: ov?.blendBase, ovBlend: blendLayers(extras.overlays, job.tracks) });
+    const exporting = Native!.export({ segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans: ov?.spans, blendBase: ov?.blendBase, ovBlend, decoLayer: ov?.decoLayer, decoSpans: ov?.under.length ? ov.under : undefined });
     // texts / stickers: drawn now, while native exports (it waits for them only if it gets ahead)
     const drawing = ov
       ? writeOverlays(Native!, ov, job, opts.width, opts.height, opts.fps, Fs!, signal).then(
