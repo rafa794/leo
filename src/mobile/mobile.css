@@ -562,3 +562,6 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .mx-actions { margin-top: 32px; display: flex; align-items: center; gap: 12px; }
 .mx-share { height: 46px; padding: 0 26px; border-radius: 999px; font-size: 15px; font-weight: 600; }
 .mx-done { width: 46px; height: 46px; border-radius: 50%; background: var(--panel-2); }
+
+/* phone: no explanations or copy-credits box under the sound libraries */
+.m-app .credits-box { display: none; }

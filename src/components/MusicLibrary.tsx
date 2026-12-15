@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Download, Film, Loader2, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Star, Upload, X } from 'lucide-react';
+import { ChevronRight, Download, Film, Loader2, Music, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Star, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { formatTime } from '../lib/util';
 import { LIBRARY_DRAG_TYPE, addFromLibrary, importAudio, type AudioResult } from '../lib/library';
@@ -333,14 +333,26 @@ export default function MusicLibrary() {
           {all && (section !== 'device' || q) && <span className="hint">{list.length.toLocaleString()}</span>}
         </div>
         {section === 'device' && !q && (
-          <div className="mus-device">
-            <button className="btn small block" data-testid="music-device-audio" onClick={() => pick('audio')}>
-              <Upload size={13} /> Música o audio del móvil
-            </button>
-            <button className="btn small block" data-testid="music-device-video" onClick={() => pick('video')}>
-              <Film size={13} /> Sacar el audio de un vídeo
-            </button>
-            <p className="hint">Se añade en el cursor de la línea de tiempo, en una pista de audio.</p>
+          <div className="lib-list mus-device">
+            {(
+              [
+                ['audio', <Music key="i" size={18} />, 'Música o audio del móvil', 'Canciones, notas de voz…'],
+                ['video', <Film key="i" size={18} />, 'Audio de un vídeo', 'Solo el sonido'],
+              ] as const
+            ).map(([kind, icon, label, sub]) => (
+              <div key={kind} className="lib-row mus-row" data-testid={`music-device-${kind}`} onClick={() => pick(kind)}>
+                <div className="mus-top">
+                  <span className="mus-play">
+                    <span className="mus-cover mus-device-icon">{icon}</span>
+                  </span>
+                  <div className="lib-info">
+                    <div className="mus-title ellipsis">{label}</div>
+                    <div className="lib-sub">{sub}</div>
+                  </div>
+                  <ChevronRight size={16} className="mus-device-go" />
+                </div>
+              </div>
+            ))}
             <input ref={file} type="file" multiple hidden onChange={(e) => void picked(e.target)} />
           </div>
         )}
@@ -390,11 +402,6 @@ export default function MusicLibrary() {
               </>
             )}
           </div>
-        )}
-        {all && (
-          <p className="hint" style={{ fontSize: 10.5 }}>
-            {`${all.length.toLocaleString()} temas gratis para vídeos monetizados: Kevin MacLeod (incompetech.com), Jason Shaw (audionautix.com), Josh Woodward, Jamendo, OpenGameArt, Wikimedia Commons, Musopen y artistas libres de Internet Archive. Solo licencias CC0 y CC BY: menciona al autor en la descripción (copia los créditos abajo).`}
-          </p>
         )}
       </div>
     </div>
