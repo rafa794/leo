@@ -32,6 +32,8 @@ export interface AddMediaOptions {
   overlay?: boolean;
   /** overrides for the new clips (e.g. duration and scale for stickers) */
   patch?: Partial<MediaClip>;
+  /** only the sound of a video, on an audio track (Música › Tu audio) — the same clip «Extraer audio» makes */
+  audioOnly?: boolean;
 }
 
 /** A parent level saved while editing inside a clip combinado. */
@@ -326,7 +328,7 @@ function clipDefaults(): Omit<MediaClip, 'type' | 'mediaId' | 'trackId' | 'start
 
 /** Places a media item on the timeline (pure). Returns the normalized result and the new clip. */
 function placeMedia(tracks: Track[], clips: Clip[], m: MediaItem, opts: AddMediaOptions, time: number) {
-  const kind: TrackKind = m.kind === 'audio' ? 'audio' : 'video';
+  const kind: TrackKind = m.kind === 'audio' || opts.audioOnly ? 'audio' : 'video';
   let trackId = tracks.some((t) => t.id === opts.trackId && t.kind === kind) ? opts.trackId : undefined;
   if (opts.overlay && trackId === MAIN_TRACK) trackId = undefined;
   let start = opts.start;
@@ -348,7 +350,7 @@ function placeMedia(tracks: Track[], clips: Clip[], m: MediaItem, opts: AddMedia
     tracks = r.tracks;
     trackId = r.trackId;
   }
-  const clip: MediaClip = { ...newMediaClip(m, trackId, trackId === MAIN_TRACK ? start : Math.max(0, start)), ...opts.patch };
+  const clip: MediaClip = { ...newMediaClip(m, trackId, trackId === MAIN_TRACK ? start : Math.max(0, start)), ...(opts.audioOnly && m.kind === 'video' ? { type: 'audio' as const } : {}), ...opts.patch };
   return { ...normalizeSnapshot(tracks, [...clips, clip]), clipId: clip.id };
 }
 
@@ -496,7 +498,7 @@ export const useEditor = create<EditorState>((set, get) => {
       // clips of the same kind are chained one after another, in order
       const chain: Record<string, { start: number; trackId: string } | undefined> = {};
       for (const m of items) {
-        const kind = m.kind === 'audio' ? 'audio' : 'video';
+        const kind = m.kind === 'audio' || opts.audioOnly ? 'audio' : 'video';
         const prev = chain[kind];
         const o = prev ? { ...opts, start: prev.start, trackId: prev.trackId } : opts;
         const r = placeMedia(tracks, clips, m, o, time);

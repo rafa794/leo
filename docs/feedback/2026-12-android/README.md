@@ -35,3 +35,10 @@ Tendencias (its server needs ~5 s to start a song).
 | «+» an Openverse track | 2.0 s, clip on the timeline |
 Openverse with these licences is small (41 results for «chill», some duplicates): it adds to the catalog, it
 doesn't replace it.
+### Music › «Tu audio» (15 Dec, S22)
+New section like CapCut's «Tu audio»: «Música o audio del móvil» (Android's file picker, `audio/*`) and «Sacar el
+audio de un vídeo» (photo picker, `video/*`), both straight to the playhead on an audio track. The video's sound goes
+in as the same `type: 'audio'` clip «Extraer audio» makes (`AddMediaOptions.audioOnly`, `store/editor.ts`
+`placeMedia`); no image clip is added. The old «Importar tu música o audio» button in «Tuyos» moved here.
+Checked on the S22 with files made in the WebView (3 s tone, webm): both pickers open, each file lands as an audio
+clip in ~0.2 s. Not checked with a real file picked by hand.

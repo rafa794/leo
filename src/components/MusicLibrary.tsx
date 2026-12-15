@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Download, Loader2, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Star, Upload, X } from 'lucide-react';
+import { ChevronRight, Download, Film, Loader2, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Star, Upload, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { formatTime } from '../lib/util';
 import { LIBRARY_DRAG_TYPE, addFromLibrary, importAudio, type AudioResult } from '../lib/library';
@@ -99,7 +99,8 @@ export default function MusicLibrary() {
   const list = useMemo((): Track[] => {
     if (!all) return [];
     if (aiKey) return ai?.key === aiKey && ai.tracks ? ai.tracks : [];
-    const f = { ...filter, cat: q || section === 'mine' || section === 'trending' ? undefined : section };
+    const f = { ...filter, cat: q || section === 'mine' || section === 'trending' || section === 'device' ? undefined : section };
+    if (section === 'device' && !q) return [];
     if (section === 'mine' && !q) return filterMusic(favs, f, t);
     if (section === 'trending' && !q && !activeFilters) return trending(all);
     return filterMusic(all, f, t);
@@ -145,6 +146,22 @@ export default function MusicLibrary() {
     } catch (e) {
       setIa((s) => ({ q, page, tracks: s?.tracks ?? [], more: false, loading: false, error: e instanceof Error ? e.message : String(e) }));
     }
+  };
+
+  // «Tu audio»: a song from the phone, or only the sound of a video, straight to the playhead
+  const pickKind = useRef<'audio' | 'video'>('audio');
+  const pick = (kind: 'audio' | 'video') => {
+    pickKind.current = kind;
+    if (file.current) file.current.accept = kind === 'audio' ? 'audio/*' : 'video/*';
+    file.current?.click();
+  };
+  const picked = async (input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length) return;
+    const start = useEditor.getState().time;
+    if (pickKind.current === 'audio') await importFiles(files, { start });
+    else useEditor.getState().addMediaClips(await importFiles(files), { start, audioOnly: true });
   };
 
   const row = (tr: Track) => {
@@ -221,7 +238,7 @@ export default function MusicLibrary() {
     );
   };
 
-  const sections: [Section, string][] = [['mine', 'Tuyos'], ['trending', 'Tendencias'], ...cats];
+  const sections: [Section, string][] = [['mine', 'Tuyos'], ['trending', 'Tendencias'], ['device', 'Tu audio'], ...cats];
   const title = q ? `${t('Resultados para')} «${q}»` : (sections.find((s) => s[0] === section)?.[1] ?? '');
   const toggle = (key: 'moods' | 'instruments', v: string) => setFilter({ ...filter, [key]: filter[key].includes(v) ? filter[key].filter((x) => x !== v) : [...filter[key], v] });
   const chipGroup = (name: string, items: [string, string, ...unknown[]][], on: (k: string) => boolean, click: (k: string) => void, id: string) => (
@@ -313,26 +330,22 @@ export default function MusicLibrary() {
         {aiKey && ai?.error && <p className="text-danger">{ai.error}</p>}
         <div className="mus-head">
           <b>{aiKey ? `${t('Suena como')} «${q}»` : title}</b>
-          {all && <span className="hint">{list.length.toLocaleString()}</span>}
+          {all && (section !== 'device' || q) && <span className="hint">{list.length.toLocaleString()}</span>}
         </div>
+        {section === 'device' && !q && (
+          <div className="mus-device">
+            <button className="btn small block" data-testid="music-device-audio" onClick={() => pick('audio')}>
+              <Upload size={13} /> Música o audio del móvil
+            </button>
+            <button className="btn small block" data-testid="music-device-video" onClick={() => pick('video')}>
+              <Film size={13} /> Sacar el audio de un vídeo
+            </button>
+            <p className="hint">Se añade en el cursor de la línea de tiempo, en una pista de audio.</p>
+            <input ref={file} type="file" multiple hidden onChange={(e) => void picked(e.target)} />
+          </div>
+        )}
         {section === 'mine' && !q && (
           <>
-            <button className="btn small block" onClick={() => file.current?.click()}>
-              <Upload size={13} /> Importar tu música o audio
-            </button>
-            <input
-              ref={file}
-              type="file"
-              accept="audio/*,video/*"
-              multiple
-              hidden
-              onChange={async (e) => {
-                const files = Array.from(e.target.files ?? []);
-                e.target.value = '';
-                await importFiles(files);
-                useEditor.getState().setStatus('Añadido a Multimedia');
-              }}
-            />
             {!favs.length && <p className="hint">Toca la estrella de una canción para guardarla aquí.</p>}
           </>
         )}
