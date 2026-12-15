@@ -1,5 +1,5 @@
 import { RecordPanel } from './VideoTools';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   Copy,
@@ -22,6 +22,7 @@ import {
   searchAudio,
   type AudioResult,
 } from "../lib/library";
+import { previewStop, previewToggle, usePreview } from "../lib/libraryPreview";
 
 const SFX_TAGS: [string, string][] = [
   ["Silbato", "referee whistle"],
@@ -58,10 +59,10 @@ export default function AudioPanel() {
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [playingId, setPlayingId] = useState<string | null>(null);
+  // one player for music and sound effects (lib/libraryPreview.ts)
+  const preview = usePreview();
   const [busy, setBusy] = useState<Record<string, number>>({});
   const [copied, setCopied] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   useEditor((s) => s.media); // re-render credits when media changes
   useEditor((s) => s.clips);
   const credits = projectCredits();
@@ -101,7 +102,7 @@ export default function AudioPanel() {
     };
   }, [term, kind, query]);
 
-  useEffect(() => () => audioRef.current?.pause(), []);
+  useEffect(() => () => previewStop(), []);
 
   const loadMore = async () => {
     if (kind !== "sfx") return;
@@ -118,20 +119,6 @@ export default function AudioPanel() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const togglePlay = (item: AudioResult) => {
-    audioRef.current ??= new Audio();
-    const a = audioRef.current;
-    if (playingId === item.id) {
-      a.pause();
-      setPlayingId(null);
-      return;
-    }
-    a.src = item.url;
-    a.onended = () => setPlayingId(null);
-    a.play().catch(() => setPlayingId(null));
-    setPlayingId(item.id);
   };
 
   const run = async (item: AudioResult, addToTimeline: boolean) => {
@@ -197,7 +184,7 @@ export default function AudioPanel() {
             <VoiceOverPanel />
           </>
         )}
-        {kind === "music" && <MusicLibrary audioRef={audioRef} playingId={playingId} setPlayingId={setPlayingId} />}
+        {kind === "music" && <MusicLibrary />}
         <div hidden={kind === "voice"}>
           <div hidden={kind !== "sfx"}>
           <div className="search-box">
@@ -247,11 +234,13 @@ export default function AudioPanel() {
                   }}
                 >
                   <button
-                    className={`lib-play ${playingId === item.id ? "on" : ""}`}
+                    className={`lib-play ${preview.id === item.id && preview.state !== "paused" ? "on" : ""}`}
                     title="Escuchar"
-                    onClick={() => togglePlay(item)}
+                    onClick={() => previewToggle(item)}
                   >
-                    {playingId === item.id ? (
+                    {preview.id === item.id && preview.state === "loading" ? (
+                      <Loader2 size={14} className="spin" />
+                    ) : preview.id === item.id && preview.state === "playing" ? (
                       <Pause size={14} fill="currentColor" />
                     ) : (
                       <Play size={14} fill="currentColor" />

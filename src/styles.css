@@ -982,10 +982,25 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .mus-frow { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .mus-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 8px; }
 .mus-head b { font-size: 13.5px; }
-.mus-play { position: relative; padding: 0; border: none; background: none; cursor: pointer; width: 40px; height: 40px; flex: none; }
-.mus-cover { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; color: rgba(255, 255, 255, .85); }
-.mus-play-icon { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgba(0, 0, 0, .35); border-radius: 8px; opacity: 0; transition: opacity .12s; }
-.mus-play:hover .mus-play-icon, .mus-play.on .mus-play-icon { opacity: 1; }
+/* music rows, like CapCut: cover with play, title, «duration · author», star, + ; the selected one opens its waveform */
+.mus-row { flex-direction: column; align-items: stretch; gap: 0; padding: 6px 8px; }
+.mus-row.sel { background: var(--panel-3); border-color: var(--border); }
+.mus-top { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.mus-play { position: relative; padding: 0; border: none; background: none; cursor: pointer; width: 46px; height: 46px; flex: none; }
+.mus-cover { width: 46px; height: 46px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; object-fit: cover; background: var(--panel-3); }
+.mus-cover svg { width: 100%; height: 100%; }
+.mus-play-icon { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgba(0, 0, 0, .28); border-radius: 8px; }
+.mus-play.on .mus-play-icon { background: rgba(0, 0, 0, .45); }
+.mus-title { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.mus-row .lib-sub { font-size: 11.5px; margin-top: 2px; }
+.mus-row .lib-btn { width: 32px; height: 32px; }
+.mus-open { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 2px; }
+.mus-wave { position: relative; }
+.mus-wave canvas { display: block; width: 100%; border-radius: 6px; background: var(--panel-2); cursor: grab; touch-action: pan-y; }
+.mus-wave-time { position: absolute; left: 6px; top: 4px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 10.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.mus-wave-note { position: absolute; right: 6px; top: 4px; color: var(--muted); font-size: 10.5px; pointer-events: none; }
+.mus-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 11px; }
+.mus-meta .mus-dl { margin-left: auto; }
 .mus-fav.on { color: #fbbf24; }
 .mus-fav.on svg { fill: currentColor; }
 .mus-ia { margin-top: 12px; }

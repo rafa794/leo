@@ -40,6 +40,21 @@ Texts, shapes, tracking, stickers, music library, text-to-speech / voice-over. R
   - **"Buscar con IA"** (✨ next to the search box): the phrase (Spanish words → English via `TO_EN`, the text model is
     English-only) → CLAP text embedding in `ai/musicSearch.worker.ts` (text half ~125 MB, downloaded once, transformers
     cache) → cosine against `musicEmbeds.bin`.
+  - **Rows and listening (15 Dec 2026, his CapCut reference, checked on the S22)**: row = cover with play / pause on
+    it (spinner while the host answers — incompetech takes ~5–6 s), title, «duración · autor», ★, +. Tapping a row
+    selects it and plays it; the selected row opens `components/MusicWave.tsx`: needle fixed near the start, the
+    waves move left while it plays, time over the start, drag = move through the song and play from there, tap =
+    play / pause; licence / lead instrument / BPM / «Con voz» and «Descargar a Multimedia» moved under it.
+    One player for music AND sound effects: `lib/libraryPreview.ts` (`usePreview` id + loading / playing / paused,
+    `previewPlay(item, at)`, `previewToggle`, `previewStop`). Waveform = `previewPeaks`: the whole file is fetched
+    with `fetchLibraryFile` (Android keeps it in `Cache/leo-music`, the browser the last 3 in memory, so «+» after
+    listening doesn't download again) and measured by `media.ts computeWaveform` (~10 peaks/s); progress goes to every
+    watcher of that url (rows re-mount: `asResult` makes a new object per render, depend on `item.url`). Covers: the
+    real one for Internet Archive tracks (`archive.org/services/img/<identifier>`, ~180 px, catalog «x» + live
+    search), a drawn one for the rest (category colours + bars seeded by the track id). Jamendo has covers but needs
+    the album id / an API key: not done. S22: plays in 0.4–1.3 s (fast hosts) / ~5 s (incompetech); waveform ready
+    in ~2 s on a fast host, ~30 s for a 5 MB incompetech file (the % shows meanwhile). `index.html` sends no Referer to
+    other sites (audionautix answers 403 to one).
 - **Texts** (0.1.7): fonts ship with the app (`public/fonts`, Latin subsets, regular + boldest weight, OFL / Apache,
   each with its LICENSE.txt; `scripts/fonts.mjs`). Nothing is loaded from Google Fonts (privacy + offline); the export
   waits for the fonts (`fontsReady`), the preview redraws when one arrives (`onFontLoaded`). Every text look is drawn by

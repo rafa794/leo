@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Download, Loader2, Music2, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Star, Upload, X } from 'lucide-react';
+import { ChevronRight, Download, Loader2, Pause, Play, Plus, Search, SlidersHorizontal, Sparkles, Star, Upload, X } from 'lucide-react';
 import { useEditor } from '../store/editor';
 import { formatTime } from '../lib/util';
 import { LIBRARY_DRAG_TYPE, addFromLibrary, importAudio, type AudioResult } from '../lib/library';
+import { previewPlay, previewToggle, usePreview } from '../lib/libraryPreview';
+import MusicWave from './MusicWave';
 import { importFiles } from '../lib/importFiles';
 import {
   asResult, filterMusic, INSTRUMENTS, LENGTHS, loadMusic, MOODS, MUSIC_CATS, searchArchive, searchByPhrase, TEMPOS, toggleMusicFav, trending, useMusicFavs,
@@ -19,19 +21,33 @@ type Section = 'mine' | 'trending' | string;
 let last: { section: Section; filter: MusicFilter; ai: boolean } = { section: 'trending', filter: { q: '', moods: [], instruments: [] }, ai: false };
 const insName = (k: string) => INSTRUMENTS.find((x) => x[0] === k)?.[1] ?? k;
 const PAGE = 60;
-// a colour per category for the little covers
+// a colour per category for the drawn covers
 const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
+/**
+ * The track's cover: the real one where the source has it (Internet Archive items), else one drawn from the track
+ * (two colours of its category and a small waveform of its own), so every row has a picture of its own.
+ */
 function Cover({ track }: { track: Track }) {
+  const [bad, setBad] = useState(false);
+  const item = track.s === 'x' ? track.f.split('/')[0] : '';
+  if (item && !bad) return <img className="mus-cover" src={`https://archive.org/services/img/${encodeURIComponent(item)}`} alt="" loading="lazy" draggable={false} onError={() => setBad(true)} />;
   const h = hue(track.c[0] ?? track.s + track.a);
+  const seed = hue(track.id);
+  const bars = Array.from({ length: 7 }, (_, i) => 6 + ((seed * (i + 3) * 7) % 17));
   return (
-    <span className="mus-cover" style={{ background: `linear-gradient(135deg, hsl(${h} 70% 55%), hsl(${(h + 50) % 360} 70% 35%))` }}>
-      <Music2 size={16} />
+    <span className="mus-cover" style={{ background: `linear-gradient(135deg, hsl(${h} 70% 56%), hsl(${(h + 60) % 360} 65% 32%))` }}>
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx={30} cy={9} r={13} fill="rgba(255,255,255,.12)" />
+        {bars.map((b, i) => (
+          <rect key={i} x={6 + i * 4.3} y={34 - b} width={2.6} height={b} rx={1.3} fill="rgba(255,255,255,.75)" />
+        ))}
+      </svg>
     </span>
   );
 }
 
-export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { audioRef: React.MutableRefObject<HTMLAudioElement | null>; playingId: string | null; setPlayingId: (id: string | null) => void }) {
+export default function MusicLibrary() {
   const [all, setAll] = useState<Track[] | null>(null);
   useEffect(() => void loadMusic().then(setAll), []);
   const wrap = useRef<HTMLDivElement>(null);
@@ -90,17 +106,12 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
   useEffect(() => setIa(null), [q]);
 
   const play = (item: AudioResult) => {
-    audioRef.current ??= new Audio();
-    const a = audioRef.current;
-    if (playingId === item.id) {
-      a.pause();
-      return setPlayingId(null);
-    }
-    a.src = item.url;
-    a.onended = () => setPlayingId(null);
-    a.play().catch(() => setPlayingId(null));
-    setPlayingId(item.id);
+    setSel(item.id);
+    previewToggle(item);
   };
+  // the selected row opens its waveform; picking one plays it (like CapCut)
+  const [sel, setSel] = useState<string | null>(null);
+  const preview = usePreview();
   const run = async (item: AudioResult, add: boolean) => {
     if (item.id in busy) return;
     setBusy((b) => ({ ...b, [item.id]: 0 }));
@@ -131,11 +142,13 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
     const p = busy[item.id];
     const fav = favs.some((x) => x.id === tr.id);
     const lead = tr.ld?.[0] ? (tr.so ? `${t('Solo de')} ${t(insName(tr.ld[0])).toLowerCase()}` : tr.ld.map((k) => t(insName(k))).join(' + ')) : '';
-    const bits = [tr.a, tr.d ? formatTime(tr.d) : '', tr.b ? `${tr.b} BPM` : '', tr.v ? t('Con voz') : ''].filter(Boolean);
+    const extra = [tr.b ? `${tr.b} BPM` : '', tr.v ? t('Con voz') : ''].filter(Boolean);
+    const mine = preview.id === item.id;
+    const open = sel === tr.id;
     return (
       <div
         key={tr.id}
-        className="lib-row mus-row"
+        className={`lib-row mus-row ${open ? 'sel' : ''}`}
         data-track={tr.id}
         draggable
         title="Arrástralo a la línea de tiempo"
@@ -144,35 +157,56 @@ export default function MusicLibrary({ audioRef, playingId, setPlayingId }: { au
           e.dataTransfer.effectAllowed = 'copy';
         }}
       >
-        <button className={`mus-play ${playingId === item.id ? 'on' : ''}`} title="Escuchar" onClick={() => play(item)}>
-          <Cover track={tr} />
-          <span className="mus-play-icon">{playingId === item.id ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}</span>
-        </button>
-        <div className="lib-info">
-          <div className="lib-title ellipsis" translate="no">
-            {tr.t}
+        <div
+          className="mus-top"
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            if (!open) {
+              setSel(tr.id);
+              previewPlay(item);
+            }
+          }}
+        >
+          <button className={`mus-play ${mine && preview.state !== 'paused' ? 'on' : ''}`} title="Escuchar" onClick={() => play(item)}>
+            <Cover track={tr} />
+            <span className="mus-play-icon">
+              {mine && preview.state === 'loading' ? <Loader2 size={16} className="spin" /> : mine && preview.state === 'playing' ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+            </span>
+          </button>
+          <div className="lib-info">
+            <div className="mus-title ellipsis" translate="no">
+              {tr.t}
+            </div>
+            <div className="lib-sub" translate="no">
+              {[tr.d ? formatTime(tr.d) : '', tr.a].filter(Boolean).join(' · ')}
+            </div>
           </div>
-          <div className="lib-sub">
-            <span className={`lic ${item.license}`} title={item.license === 'cc0' ? 'Dominio público: úsalo sin más' : 'Gratis, pero menciona al autor en la descripción (Leo lo apunta en los créditos)'}>
-              {item.license === 'cc0' ? 'Libre' : 'Atribución'}
-            </span>{' '}
-            {lead && (
-              <span className="mus-lead" title="Lo que más se oye (Leo ha escuchado el tema)">
-                {lead}
-              </span>
-            )}{' '}
-            <span translate="no">{bits.join(' · ')}</span>
-          </div>
+          <button className={`lib-btn mus-fav ${fav ? 'on' : ''}`} title={fav ? 'Quitar de Tuyos' : 'Guardar en Tuyos'} onClick={() => toggleMusicFav(tr)}>
+            <Star size={16} />
+          </button>
+          <button className="lib-btn add" title="Añadir en el cursor de la línea de tiempo" disabled={p !== undefined} onClick={() => void run(item, true)}>
+            {p !== undefined ? <Loader2 size={15} className="spin" /> : <Plus size={16} />}
+          </button>
         </div>
-        <button className={`lib-btn mus-fav ${fav ? 'on' : ''}`} title={fav ? 'Quitar de Tuyos' : 'Guardar en Tuyos'} onClick={() => toggleMusicFav(tr)}>
-          <Star size={14} />
-        </button>
-        <button className="lib-btn" title="Descargar a Multimedia" disabled={p !== undefined} onClick={() => void run(item, false)}>
-          <Download size={14} />
-        </button>
-        <button className="lib-btn add" title="Añadir en el cursor de la línea de tiempo" disabled={p !== undefined} onClick={() => void run(item, true)}>
-          {p !== undefined ? <Loader2 size={14} className="spin" /> : <Plus size={15} />}
-        </button>
+        {open && (
+          <div className="mus-open">
+            <MusicWave item={item} />
+            <div className="mus-meta">
+              <span className={`lic ${item.license}`} title={item.license === 'cc0' ? 'Dominio público: úsalo sin más' : 'Gratis, pero menciona al autor en la descripción (Leo lo apunta en los créditos)'}>
+                {item.license === 'cc0' ? 'Libre' : 'Atribución'}
+              </span>
+              {lead && (
+                <span className="mus-lead" title="Lo que más se oye (Leo ha escuchado el tema)">
+                  {lead}
+                </span>
+              )}
+              {extra.length > 0 && <span translate="no">{extra.join(' · ')}</span>}
+              <button className="lib-btn mus-dl" title="Descargar a Multimedia" disabled={p !== undefined} onClick={() => void run(item, false)}>
+                <Download size={15} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
