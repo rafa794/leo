@@ -192,9 +192,9 @@ async function videoThumbnails(file: File, duration: number, count = THUMB_COUNT
   }
 }
 
-/** Computes waveform peaks by streaming-decoding the audio. */
-async function computeWaveform(file: File, duration: number): Promise<number[] | undefined> {
-  const peaks = new Array<number>(WAVE_POINTS).fill(0);
+/** Computes waveform peaks by streaming-decoding the audio (`points` peaks over `duration` s, 0…1). */
+export async function computeWaveform(file: File, duration: number, points = WAVE_POINTS): Promise<number[] | undefined> {
+  const peaks = new Array<number>(points).fill(0);
   try {
     const input = openInput(file);
     const track = await input.getPrimaryAudioTrack();
@@ -210,7 +210,7 @@ async function computeWaveform(file: File, duration: number): Promise<number[] |
       const sr = buffer.sampleRate;
       for (let i = 0; i < data.length; i += 64) {
         const t = timestamp + i / sr;
-        const idx = Math.min(WAVE_POINTS - 1, Math.floor((t / duration) * WAVE_POINTS));
+        const idx = Math.min(points - 1, Math.floor((t / duration) * points));
         const v = Math.abs(data[i]);
         if (v > peaks[idx]) peaks[idx] = v;
       }
@@ -220,8 +220,8 @@ async function computeWaveform(file: File, duration: number): Promise<number[] |
       const ctx = new OfflineAudioContext(1, 1, 44100);
       const buf = await ctx.decodeAudioData(await file.arrayBuffer());
       const data = buf.getChannelData(0);
-      const step = data.length / WAVE_POINTS;
-      for (let p = 0; p < WAVE_POINTS; p++) {
+      const step = data.length / points;
+      for (let p = 0; p < points; p++) {
         let m = 0;
         for (let i = Math.floor(p * step); i < Math.floor((p + 1) * step); i += 16) m = Math.max(m, Math.abs(data[i]));
         peaks[p] = m;

@@ -108,6 +108,11 @@ export async function fetchLibraryFile(url: string, onProgress?: (p: number) => 
     onProgress?.(1);
     return new Blob([blob], { type: AUDIO_TYPES[ext] ?? 'audio/mpeg' });
   }
+  const hit = recent.get(url);
+  if (hit) {
+    onProgress?.(1);
+    return hit;
+  }
   const res = await fetch(`${import.meta.env.BASE_URL}__download?url=${encodeURIComponent(url)}`);
   if (!res.ok || !res.body) throw new Error('No se pudo descargar');
   const total = Number(res.headers.get('content-length')) || 0;
@@ -121,5 +126,10 @@ export async function fetchLibraryFile(url: string, onProgress?: (p: number) => 
     got += value.length;
     if (total) onProgress?.(got / total);
   }
-  return new Blob(chunks as BlobPart[], { type: res.headers.get('content-type') ?? 'audio/mpeg' });
+  const blob = new Blob(chunks as BlobPart[], { type: res.headers.get('content-type') ?? 'audio/mpeg' });
+  recent.set(url, blob);
+  if (recent.size > 3) recent.delete(recent.keys().next().value!);
+  return blob;
 }
+/** Browser / computer: the last few library files, so listening (its waveform) and then adding downloads once. */
+const recent = new Map<string, Blob>();
