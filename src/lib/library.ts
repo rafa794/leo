@@ -7,6 +7,7 @@
  */
 import { useEditor, type AddMediaOptions } from '../store/editor';
 import { fetchLibraryFile } from './platform';
+import { beginTask, endTask, updateTask } from './busy';
 import { importFile, loadWaveform } from './media';
 import { stickerUrl, type Sticker } from './stickers';
 import { isMediaClip, type Clip } from '../types';
@@ -111,7 +112,6 @@ export const STICKER_PATCH = { duration: 3, transform: { x: 0, y: 0, scale: 0.3,
 
 /** Adds a library item to the timeline (at the playhead unless a position is given). */
 export async function addFromLibrary(payload: LibraryDragPayload, opts: AddMediaOptions = {}) {
-  const st = useEditor.getState();
   try {
     if (payload.kind === 'store' || payload.kind === 'mine' || payload.kind === 'design') {
       const store = await import('./stickerStore');
@@ -122,10 +122,16 @@ export async function addFromLibrary(payload: LibraryDragPayload, opts: AddMedia
       const id = await importSticker(payload.sticker);
       useEditor.getState().addMediaClips([id], { ...opts, overlay: true, patch: STICKER_PATCH });
     } else {
-      st.setStatus(`Descargando «${payload.item.title}»…`);
-      const id = await importAudio(payload.item);
-      useEditor.getState().addMediaClips([id], { start: opts.start ?? useEditor.getState().time, trackId: opts.trackId });
-      useEditor.getState().setStatus(null);
+      // the editor-wide loader (busy.ts) with the real %, instead of a «Descargando…» notice that never went away;
+      // an export started meanwhile waits for it, so the song is in the video
+      const task = `music-dl:${payload.item.id}`;
+      beginTask(task, 'Descargando música');
+      try {
+        const id = await importAudio(payload.item, (p) => updateTask(task, { progress: p }));
+        useEditor.getState().addMediaClips([id], { start: opts.start ?? useEditor.getState().time, trackId: opts.trackId });
+      } finally {
+        endTask(task);
+      }
     }
   } catch (e) {
     useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo añadir');

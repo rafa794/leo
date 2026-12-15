@@ -1,4 +1,4 @@
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 
 /** Running as the Android app (Capacitor). */
 export const isNative = Capacitor.isNativePlatform();
@@ -57,21 +57,54 @@ export async function shareFile(uri: string, title: string) {
   await Share.share({ title, files: [uri], dialogTitle: 'Compartir vídeo' });
 }
 
+/** Audio types by extension: a native download has no response headers to read it from. */
+const AUDIO_TYPES: Record<string, string> = { mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac' };
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+
+async function urlKey(url: string) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(url)));
+  return Array.from(d.slice(0, 10), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /**
  * Downloads a file from a music / sound library. In the browser it goes through the local server
- * (some sites don't allow direct downloads from a web page); the Android app downloads it natively.
+ * (some sites don't allow direct downloads from a web page). The Android app downloads it natively straight into
+ * its cache folder (real progress; before, the whole file crossed the bridge as base64 and was decoded byte by byte
+ * on the main thread) and keeps it there, so the same track in another project is back at once.
  */
 export async function fetchLibraryFile(url: string, onProgress?: (p: number) => void): Promise<Blob> {
   if (isNative) {
-    onProgress?.(0.3);
-    const r = await CapacitorHttp.request({ url, method: 'GET', responseType: 'blob', headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' } });
-    if (r.status >= 400) throw new Error('No se pudo descargar');
-    const bin = atob(String(r.data));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const { Filesystem, Directory } = await import('@capacitor/filesystem');
+    const ext = (new URL(url).pathname.match(/\.(\w{2,4})$/)?.[1] ?? 'mp3').toLowerCase();
+    const path = `leo-music/${await urlKey(url)}.${ext}`;
+    const have = await Filesystem.stat({ path, directory: Directory.Cache }).then((s) => s.size > 0).catch(() => false);
+    if (!have) {
+      // into a .part file first: a download cut halfway must not look like a finished one next time
+      const part = `${path}.part`;
+      const h = await Filesystem.addListener('progress', (e) => {
+        if (e.url === url && e.contentLength > 0) onProgress?.(Math.min(1, e.bytes / e.contentLength));
+      });
+      try {
+        await Filesystem.downloadFile({ url, path: part, directory: Directory.Cache, recursive: true, progress: true, headers: { 'user-agent': UA } });
+        await Filesystem.rename({ from: part, to: path, directory: Directory.Cache });
+      } catch (e) {
+        await Filesystem.deleteFile({ path: part, directory: Directory.Cache }).catch(() => {});
+        throw e instanceof Error ? e : new Error('No se pudo descargar');
+      } finally {
+        h.remove();
+      }
+    }
+    const { uri } = await Filesystem.getUri({ path, directory: Directory.Cache });
+    const r = await fetch(Capacitor.convertFileSrc(uri));
+    const blob = r.ok ? await r.blob() : null;
+    // an error page saved as the song (the native download keeps whatever the server sent)
+    const head = blob ? new Uint8Array(await blob.slice(0, 1).arrayBuffer())[0] : 0;
+    if (!blob || blob.size < 1024 || head === 0x3c /* '<' */) {
+      await Filesystem.deleteFile({ path, directory: Directory.Cache }).catch(() => {});
+      throw new Error('No se pudo descargar');
+    }
     onProgress?.(1);
-    const type = (r.headers['content-type'] ?? r.headers['Content-Type'] ?? 'audio/mpeg').split(';')[0];
-    return new Blob([bytes], { type });
+    return new Blob([blob], { type: AUDIO_TYPES[ext] ?? 'audio/mpeg' });
   }
   const res = await fetch(`${import.meta.env.BASE_URL}__download?url=${encodeURIComponent(url)}`);
   if (!res.ok || !res.body) throw new Error('No se pudo descargar');
