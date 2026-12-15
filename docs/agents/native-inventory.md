@@ -133,6 +133,15 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     lone leaf's pixels after the leaf's own colour, so both are baked into the leaf's one cube (`Coloured.after`,
     innermost compound first, in `colourCube`). Still web: compound vignette / grain / sharpen / effect / Desenfocar,
     or compound colour over a leaf with such a non per-pixel colour. **Not exported on the emulator / S22 yet.**
+  - **Emulator check of the compound work** (scripts `/tmp/cmp_setup.js`, `/tmp/cmp_compound.py`, `/tmp/cmp_box.py`):
+    K1 compound moved + scaled + turned + flipped, K2 spin-in + crop, K3 colour around a nested moved compound, still
+    textured video inside. All 3 native (engineLog empty), **4.3 s native vs 116 s web**. Picture box / covered area
+    identical to the pixel on every sampled frame (spin animation included), content aligned (best shift 0, best turn
+    0°), flip right (mirrored: −12 dB), brightness 1–3 levels apart (emulator encoder), K2 cropped part 42.7 dB
+    blurred. K1 native is **bit-identical in pixels** to a plain clip with the folded place, so the folding is exact.
+    Remaining gap vs web (sharp 21–28 dB on scaled / turned pieces, all geometry equal) = native's resampling of a
+    fine texture when it is shrunk vs the canvas' smoothing: **pre-existing for any scaled clip, not compound-specific**
+    (a possible later item: mipmaps / a pre-shrink for clips shown < 0.7×).
   - Fall-back item 1 (compound with its own place / animation / crop / colour) done in TS. Next: the S22 check of all
     of today's compound work (place, animated, crop, colour, nested, blend inside) + read `orion.engineLog` there;
     then phase 3 or 4 (his choice). (Lighter testing from here, his ask: 1 build, 1 native
