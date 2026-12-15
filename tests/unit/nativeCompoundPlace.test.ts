@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeIn, type Place } from '../../src/lib/compoundPlace';
+import { cutLeaf, placeIn, type Place } from '../../src/lib/compoundPlace';
 
 // drawMedia's placement as a 2D affine matrix (canvas: translate, rotate, flip, scale about the centre)
 type M = [number, number, number, number, number, number]; // a b c d e f: x' = a x + c y + e, y' = b x + d y + f
@@ -26,6 +26,28 @@ describe('compound place folded into its leaf', () => {
       const got = mat(placeIn(c, l, W, H));
       want.forEach((v, i) => expect(got[i]).toBeCloseTo(v, 6));
     }
+  });
+});
+
+describe('leaf cut to its compound crop', () => {
+  const m = { width: 1920, height: 1080 } as never;
+  const clip = (o: object) => ({ transform: { x: 0, y: 0, scale: 1, rotation: 0 }, ...o }) as never;
+  it('keeps the middle half of a full-frame picture, same size on screen', () => {
+    const r = cutLeaf(clip({}), m, [480, 0, 1440, 1080], 1920, 1080)!;
+    expect(r.crop.l).toBeCloseTo(0.25);
+    expect(r.crop.r).toBeCloseTo(0.25);
+    expect(r.x).toBeCloseTo(0);
+    // 960 x 1080 kept, fitted by height: shown at its own size
+    expect(r.scale).toBeCloseTo(1);
+  });
+  it('cuts the source on the other side when the picture is flipped', () => {
+    const r = cutLeaf(clip({ flipX: true }), m, [0, 0, 480, 1080], 1920, 1080)!;
+    expect(r.crop.l).toBeCloseTo(0.75);
+    expect(r.crop.r).toBeCloseTo(0);
+    expect(r.x).toBeCloseTo((240 - 960) / 1920);
+  });
+  it('drops a picture entirely outside the kept part', () => {
+    expect(cutLeaf(clip({ transform: { x: 0.8, y: 0, scale: 0.2, rotation: 0 } }), m, [0, 0, 480, 1080], 1920, 1080)).toBeNull();
   });
 });
 

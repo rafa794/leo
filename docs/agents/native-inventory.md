@@ -124,8 +124,13 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     speed), `pieceOf` folds them into the leaf per output frame (keys 4, or 8 when alpha / stretch / flash change).
     Still web: a compound animation that stretches (sx ≠ sy), has a Destello (white rectangle over the whole compound
     canvas), or blurs / wipes / iris; keyframes on other compound values. **Not exported on the emulator / S22 yet.**
-  - Next: compound crop, then compound colour (filter / adjustments on the compound = on its lone leaf, after the
-    leaf's own colour: two passes). (Lighter testing from here, his ask: 1 build, 1 native
+  - Compound crop native (TS only): the compound's place gets the crop's fit and is centred on the kept part
+    (`ancestorsAt` shift); a still, unturned leaf (no mask / key / stabilizer / wipe) is cut to the kept part through
+    its own crop (`cutLeaf`, same pixels per source pixel, flips swap the source sides); otherwise the leaf must stay
+    inside the kept part. Only the innermost compound may crop (an outer crop: web). Tests in
+    `nativeCompoundPlace.test.ts`. **Not exported on the emulator / S22 yet.**
+  - Next: compound colour (filter / adjustments on the compound = on its lone leaf, after the leaf's own colour: two
+    passes), then the S22 check of all of today's compound work. (Lighter testing from here, his ask: 1 build, 1 native
     export before / after, web reference only on photos; something failing twice is noted, not chased.)
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes

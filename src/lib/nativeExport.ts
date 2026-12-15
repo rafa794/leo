@@ -15,7 +15,7 @@ import { drawFxOverlay } from './fxOverlay';
 import { projectDuration } from '../store/editor';
 import { animState } from './textStyles';
 import { karaokeMotion, karaokeSplit } from './textDraw';
-import { placeIn, type Place } from './compoundPlace';
+import { cutLeaf, placeIn, type Place } from './compoundPlace';
 import { animOk, blended, blendLayers, decoClones, decoOff, decoRate, decoration, MASK_BLUR_ANIM, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
 import { relightNative } from './relightGL';
 import { relightRig } from './relight';
@@ -407,14 +407,14 @@ function ancestorsOf(l: Leaf, clips: Clip[]): MediaClip[] {
 }
 
 /** Does a compound move, scale, turn, flip or fade its picture (folded by native into its leaf's place)? */
-const placed = (c: MediaClip) => moves(c) || !!(c.transform.x || c.transform.y || c.transform.scale !== 1 || c.transform.rotation || c.flipX || c.flipY || c.opacity !== 1);
+const placed = (c: MediaClip) => moves(c) || !!(c.crop || c.transform.x || c.transform.y || c.transform.scale !== 1 || c.transform.rotation || c.flipX || c.flipY || c.opacity !== 1);
 
 /** What a compound around a leaf has that native can't fold into the leaf yet, or ''. */
 function compoundWhy(c: MediaClip): string {
   const keyed = Object.entries(c.keyframes ?? {}).filter(([p, k]) => k?.length && !audioKey(p) && !p.startsWith('transform.') && p !== 'opacity').map(([p]) => p);
   const bad = [
     !animOk(c) && 'animation with blur / wipe / iris', blended(c) && 'blend', c.mask && 'mask',
-    c.chroma?.on && 'chroma', c.crop && 'crop', needsColorPass(c) && 'colour', c.aiFx && 'aiFx', c.removeBg && 'removeBg', keyed.length && 'keyframes=' + keyed.join(','),
+    c.chroma?.on && 'chroma', needsColorPass(c) && 'colour', c.aiFx && 'aiFx', c.removeBg && 'removeBg', keyed.length && 'keyframes=' + keyed.join(','),
   ].filter(Boolean);
   return bad.length ? 'compound: ' + bad.join(' ') : '';
 }
@@ -424,8 +424,9 @@ function compoundWhy(c: MediaClip): string {
  * drawMedia does them), outermost first, or why native can't fold it: a stretch (sx ≠ sy) or a Destello (a white
  * rectangle over the whole compound canvas) has no place in the leaf's.
  */
-function ancestorsAt(anc: MediaClip[], T: number): { p: Place; alpha: number }[] | string {
-  const out: { p: Place; alpha: number }[] = [];
+type AncAt = { p: Place; alpha: number; shift: [number, number] };
+function ancestorsAt(anc: MediaClip[], T: number, W: number, H: number): AncAt[] | string {
+  const out: AncAt[] = [];
   let t = T;
   for (const a of anc) {
     const k = moves(a) ? animated(a, t) : a;
@@ -433,13 +434,38 @@ function ancestorsAt(anc: MediaClip[], T: number): { p: Place; alpha: number }[]
     if (an && Math.abs(an.sx - an.sy) > 1e-4) return 'compound animation that stretches its picture';
     if (an?.flash) return 'compound animation with a flash';
     const tr = k.transform;
+    // "Recortar" on the compound: drawMedia fits the kept part of its canvas, centred on that part
+    const cr = a.crop;
+    const fit = cr ? Math.min(1 / Math.max(1e-3, 1 - cr.l - cr.r), 1 / Math.max(1e-3, 1 - cr.t - cr.b)) : 1;
     out.push({
-      p: { x: tr.x + (an?.dx ?? 0), y: tr.y + (an?.dy ?? 0), scale: tr.scale * (an ? an.scale * an.sx : 1), rotation: tr.rotation + (an?.rot ?? 0), flipX: !!a.flipX, flipY: !!a.flipY },
+      p: { x: tr.x + (an?.dx ?? 0), y: tr.y + (an?.dy ?? 0), scale: tr.scale * fit * (an ? an.scale * an.sx : 1), rotation: tr.rotation + (an?.rot ?? 0), flipX: !!a.flipX, flipY: !!a.flipY },
       alpha: Math.max(0, Math.min(1, k.opacity * (an?.alpha ?? 1))),
+      shift: cr ? [(cr.l - cr.r) / 2, (cr.t - cr.b) / 2] : [0, 0],
     });
     t = a.trimStart + (t - a.start) * a.speed; // this compound's own time, for the one inside it
   }
   return out;
+}
+
+/** A leaf's place in a compound's canvas folded into the canvas the compound is drawn on (its crop included). */
+const into = (a: AncAt, q: Place, W: number, H: number) => placeIn(a.p, { ...q, x: q.x - a.shift[0], y: q.y - a.shift[1] }, W, H);
+
+/** The kept part of a compound's canvas (its crop) in pixels: [left, top, right, bottom]. */
+const keptRect = (a: MediaClip, W: number, H: number): [number, number, number, number] => {
+  const cr = a.crop;
+  return cr ? [cr.l * W, cr.t * H, (1 - cr.r) * W, (1 - cr.b) * H] : [0, 0, W, H];
+};
+
+/**
+ * A still, unturned leaf whose picture the innermost compound's crop cuts: the cut becomes the leaf's own crop (and
+ * its place the kept part's), so native needs no clipping. Masks, keys, stabilizer and wipes are placed from the
+ * leaf's own picture: not with a changed crop.
+ */
+function cutByCrop(l: Leaf, m: MediaItem, anc: MediaClip[], W: number, H: number, fps: number): boolean {
+  const a = anc[anc.length - 1];
+  const c = l.clip;
+  return !!a?.crop && !anc.slice(0, -1).some((x) => x.crop) && leafSamples(l, fps).length === 1 && c.transform.rotation % 360 === 0 &&
+    !c.mask && !c.chroma?.on && !sampleStab(l, fps).stab && !sampleAnimFx(l, fps).am;
 }
 
 /** The leaf's own place per output frame from `l.t0` (1 sample when it doesn't move): [place, sx, sy, alpha, flash]. */
@@ -468,9 +494,10 @@ function foldWhy(l: Leaf, m: MediaItem, anc: MediaClip[], W: number, H: number, 
   if (!(sw > 0 && sh > 0)) return 'unknown picture size';
   const fit = Math.min(W / sw, H / sh);
   const leaf = leafSamples(l, fps);
+  const cut = cutByCrop(l, m, anc, W, H, fps);
   const n = Math.max(leaf.length, anc.some(moves) ? Math.ceil((l.t1 - l.t0) * fps) + 2 : 1);
   for (let i = 0; i < n; i++) {
-    const A = ancestorsAt(anc, l.t0 + i / fps);
+    const A = ancestorsAt(anc, l.t0 + i / fps, W, H);
     if (typeof A === 'string') return A;
     const s = leaf[Math.min(i, leaf.length - 1)];
     let p = s.p;
@@ -480,8 +507,10 @@ function foldWhy(l: Leaf, m: MediaItem, anc: MediaClip[], W: number, H: number, 
       const ex = (Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * h) * p.scale / 2;
       const ey = (Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * h) * p.scale / 2;
       const cx = W / 2 + p.x * W, cy = H / 2 + p.y * H;
-      if (cx - ex < -1.5 || cy - ey < -1.5 || cx + ex > W + 1.5 || cy + ey > H + 1.5) return 'clip goes past the edge of a moved compound (the compound clips it)';
-      p = placeIn(A[j].p, p, W, H);
+      const r = keptRect(anc[j], W, H);
+      if (!(cut && j === A.length - 1) && (cx - ex < r[0] - 1.5 || cy - ey < r[1] - 1.5 || cx + ex > r[2] + 1.5 || cy + ey > r[3] + 1.5))
+        return anc[j].crop ? 'clip goes past the crop of its compound' : 'clip goes past the edge of a moved compound (the compound clips it)';
+      p = into(A[j], p, W, H);
     }
   }
   return '';
@@ -528,12 +557,20 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
   const anc = k.anc ?? [];
   if (!anc.some(placed)) return seg;
   const leaf = leafSamples(at, fps);
+  if (cutByCrop(at, m, anc, W, H, fps)) {
+    const cut = cutLeaf(c, m, keptRect(anc[anc.length - 1], W, H), W, H);
+    if (!cut) leaf[0].alpha = 0;
+    else {
+      seg.crop = cut.crop;
+      leaf[0].p = { ...leaf[0].p, x: cut.x, y: cut.y, scale: cut.scale };
+    }
+  }
   const n = Math.max(leaf.length, anc.some(moves) ? Math.ceil((t1 - t0) * fps) + 2 : 1);
   const rows: number[][] = [];
   for (let i = 0; i < n; i++) {
-    const A = ancestorsAt(anc, t0 + i / fps) as { p: Place; alpha: number }[]; // (checked by foldWhy)
+    const A = ancestorsAt(anc, t0 + i / fps, W, H) as AncAt[]; // (checked by foldWhy)
     const s = leaf[Math.min(i, leaf.length - 1)];
-    const p = A.reduceRight((q, a) => placeIn(a.p, q, W, H), s.p);
+    const p = A.reduceRight((q, a) => into(a, q, W, H), s.p);
     rows.push([p.x, p.y, p.scale, p.rotation, s.sx, s.sy, s.alpha * A.reduce((o, a) => o * a.alpha, 1), s.flash]);
   }
   const f = A0flip(anc, c);
