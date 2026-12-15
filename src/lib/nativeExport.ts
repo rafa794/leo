@@ -139,7 +139,7 @@ interface Extras {
   /** project background (absent = black) */
   bg?: Bg;
   /** clips whose colour is baked into a cube (seg.lut = index) */
-  colour: MediaClip[];
+  colour: Coloured[];
   /** clips whose colour pass runs natively as Leo's own shader (seg.shader = index), with their source size */
   shaders: { clip: MediaClip; w: number; h: number }[];
   /** overlay video tracks (picture-in-picture), front-most first: each a list of pieces with their t0 / t1 */
@@ -414,7 +414,7 @@ function compoundWhy(c: MediaClip): string {
   const keyed = Object.entries(c.keyframes ?? {}).filter(([p, k]) => k?.length && !audioKey(p) && !p.startsWith('transform.') && p !== 'opacity').map(([p]) => p);
   const bad = [
     !animOk(c) && 'animation with blur / wipe / iris', blended(c) && 'blend', c.mask && 'mask',
-    c.chroma?.on && 'chroma', needsColorPass(c) && 'colour', c.aiFx && 'aiFx', c.removeBg && 'removeBg', keyed.length && 'keyframes=' + keyed.join(','),
+    c.chroma?.on && 'chroma', needsColorPass(c) && !perPixelColour(colourOnly(c)) && 'colour that is not the same for every pixel (vignette, grain, effect…)', c.adjust?.blur && 'Desenfocar', c.aiFx && 'aiFx', c.removeBg && 'removeBg', keyed.length && 'keyframes=' + keyed.join(','),
   ].filter(Boolean);
   return bad.length ? 'compound: ' + bad.join(' ') : '';
 }
@@ -622,7 +622,7 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     const d = drawn(c);
     if (d) return `${d.type} inside a compound`;
   }
-  const colour: MediaClip[] = [];
+  const colour: Coloured[] = [];
   const shaders: Extras['shaders'] = [];
   let mix = others.some((c) => c.type === 'audio');
   /** the file and the colour of a piece of footage, or why native can't do it */
@@ -654,9 +654,13 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     if (l.envelopes.some((e) => e.volume !== 1 || e.fadeIn || e.fadeOut || e.vol) || (l.fx && l.fx !== 'none') || c.changePitch) mix = true;
     let lut: number | undefined, shader: number | undefined;
     const { blur, ...rest } = c.adjust ?? ({} as MediaClip['adjust']);
-    const cc = { ...colourOnly(c), adjust: { ...rest, blur: 0 } } as MediaClip;
-    if (blended(cc) || (needsColorPass(cc) && perPixelColour(cc))) {
-      const key = (x: MediaClip) => JSON.stringify([x.adjust, x.lut, x.blend]);
+    // the colour of the compounds around it (innermost first) runs on its lone leaf's pixels after the leaf's own
+    // colour: both go into one cube (compoundWhy keeps it the same for every pixel)
+    const after = anc.filter((a) => needsColorPass(a)).reverse().map((a) => ({ ...colourOnly(a), adjust: { ...a.adjust, blur: 0 } }) as MediaClip);
+    const cc = { ...colourOnly(c), adjust: { ...rest, blur: 0 }, ...(after.length ? { after } : {}) } as Coloured;
+    if (after.length && needsColorPass(cc) && !perPixelColour(cc)) return 'compound colour over a clip with an effect / vignette / grain';
+    if (blended(cc) || after.length || (needsColorPass(cc) && perPixelColour(cc))) {
+      const key = (x: Coloured) => JSON.stringify([x.adjust, x.lut, x.blend, x.after?.map((a) => [a.adjust, a.lut])]);
       const k = colour.findIndex((x) => key(x) === key(cc));
       lut = k >= 0 ? k : colour.push(cc) - 1;
     } else if (needsColorPass(cc)) {
@@ -775,7 +779,10 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
 
 const CUBE = 33;
 /** Leo's colour pass (then the clip's blend mode over black) applied to every colour of a 33³ grid (red fastest, then green, then blue). */
-function colourCube(c: MediaClip): { n: number; data: string } {
+/** A clip's colour for a cube, then the colour of the compounds around it (innermost first). */
+type Coloured = MediaClip & { after?: MediaClip[] };
+
+function colourCube(c: Coloured): { n: number; data: string } {
   const n = CUBE;
   const id = document.createElement('canvas');
   id.width = n;
@@ -789,6 +796,12 @@ function colourCube(c: MediaClip): { n: number; data: string } {
   x.putImageData(img, 0, 0);
   if (needsColorPass(c)) {
     const out = colorPass.run(c, id, n, n * n, n, n * n);
+    if (!out) throw new Error('colour pass unavailable');
+    x.clearRect(0, 0, n, n * n);
+    x.drawImage(out, 0, 0, n, n * n);
+  }
+  for (const a of c.after ?? []) {
+    const out = colorPass.run(a, id, n, n * n, n, n * n);
     if (!out) throw new Error('colour pass unavailable');
     x.clearRect(0, 0, n, n * n);
     x.drawImage(out, 0, 0, n, n * n);

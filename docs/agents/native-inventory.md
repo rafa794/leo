@@ -129,8 +129,13 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     its own crop (`cutLeaf`, same pixels per source pixel, flips swap the source sides); otherwise the leaf must stay
     inside the kept part. Only the innermost compound may crop (an outer crop: web). Tests in
     `nativeCompoundPlace.test.ts`. **Not exported on the emulator / S22 yet.**
-  - Next: compound colour (filter / adjustments on the compound = on its lone leaf, after the leaf's own colour: two
-    passes), then the S22 check of all of today's compound work. (Lighter testing from here, his ask: 1 build, 1 native
+  - Compound colour native (TS only): a filter / adjustments / LUT on a compound (same for every pixel) runs on its
+    lone leaf's pixels after the leaf's own colour, so both are baked into the leaf's one cube (`Coloured.after`,
+    innermost compound first, in `colourCube`). Still web: compound vignette / grain / sharpen / effect / Desenfocar,
+    or compound colour over a leaf with such a non per-pixel colour. **Not exported on the emulator / S22 yet.**
+  - Fall-back item 1 (compound with its own place / animation / crop / colour) done in TS. Next: the S22 check of all
+    of today's compound work (place, animated, crop, colour, nested, blend inside) + read `orion.engineLog` there;
+    then phase 3 or 4 (his choice). (Lighter testing from here, his ask: 1 build, 1 native
     export before / after, web reference only on photos; something failing twice is noted, not chased.)
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes
