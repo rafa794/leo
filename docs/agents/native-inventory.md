@@ -39,7 +39,19 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   - Test kit: a still textured video in the emulator gallery (`/sdcard/Movies/still6.mp4`), project «Proyecto 13 dic
     10:27» edited in IndexedDB (synthetic `stab.data`); native vs `orion.nativeExport=0` export, PSNR per frame.
     Traps: a media marked `stored` keeps its old blob (delete `blobs/<project>:<media>`); keep CDP calls short.
-  - Next: D6 the 8 animations, D9 motion blur, D16 FSR.
+  - D6 the 8 animations native (commit `3a3c7a2`): `sampleAnimFx` sends `am` = [blur px at 1920 (+ Desenfocar), wipe
+    l, t, r, b, iris] per output frame; `AnimMaskPass` clips the cropped, stabilised picture before the flip (the canvas
+    clips in the flipped space); `BlurPass` ×2 (horizontal, vertical; premultiplied like the canvas, straight alpha out,
+    σ per frame) also replaces Media3's fixed `GaussianBlur` for «Desenfocar»; a piece with either forces the background
+    pass. `NO_NATIVE_ANIM` → `MASK_BLUR_ANIM` (still keeps such stickers off the GPU «rigid» path). Emulator, 2 photos
+    (one zoomed + turned), frames during each animation vs `orion.nativeExport=0`, mean / min dB: iris 45.4 / 40.6,
+    wipe-right 44.9 / 40.4, wipe-up 42.1 / 40.6, wipe-left 38.6 / 37.0, wipe-down 38.8 / 37.0, shrink 41.2 / 40.0, blur
+    (out) 41.2 / 40.2, zoom-blur (out) 37.7 / 34.8 (same clip without animation: 36.9). Native 8 s vs web 120 s.
+    Traps: as *in* animations the blurs read 28–36 dB because the emulator's software H.264 encoder (`c2.android.avc`,
+    ignores `br`) leaves the picture soft and ~4 levels dark after a fade until the next key frame (source frames are
+    identical there); the emulator's web exporter puts wrong frames into video clips (18 dB vs its neighbours), so
+    measure on photos. Not checked: the S22, an overlay video / transition side with these animations.
+  - Next: D9 motion blur, D16 FSR.
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes
     Media3's sRGB → BT.709 conversion of images (without it photos came out darker: grey 126 → 113). Emulator, 2 photos
@@ -158,7 +170,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 | D3 | Stickers still / animated (WebP/GIF) / designed | `src/lib/animatedImage.ts:88` `animFrame`, `src/lib/stickerDesigns.ts` | `2D` | sprite layers (in flux in the refactor) | his project: native waited ~22 s for avatar + emoji + caption pictures (`native-engine.md` «All the native branches») | Animated stickers: decode frames once, upload as textures, GPU places them (that is the `sprite` kind) | timing per frame | M · med · P1 |
 | D4 | Talking avatars | `src/lib/avatars.ts:705` `drawAvatar`, `:772` `avatarFrame`; mouth `src/lib/lipSync.ts:234` `mouthAt` | `2D` (vector) | per-frame WebP pictures | see D3 | Pre-render the visemes × blinks as a small atlas once, GPU picks the tile per frame | mouth timing | M · med · P2 |
 | D5 | Blend modes | `render.ts:398` `globalCompositeOperation` | `2D` | stickers: `BlendOverlay.java`; main track: baked in the cube (`nativeExport.ts` `blendOnBlack`); **web exporter** inside a compound / on an overlay video (`nativeExport.ts:350`) and blended sticker over an overlay video (`:428`) | not measured on S22 | GPU pass with the W3C formulas (exists: `BlendOverlay.java`) for every case | mean diff ≤ 3/255 (emulator check exists) | M · med · P2 |
-| D6 | Opacity, fades, Animaciones in/out/loop, Movimiento IA, keyframes | `render.ts:235` `animState`, `:328` `motionOffset`; `src/lib/keyframes.ts:154` `animated` | `2D` | sampled per output frame in JS (`nativeExport.ts:235` `sampleTransform`) → matrix; **web exporter** for blur / zoom-blur / shrink / wipes / iris (`nativeOverlays.ts:80` `NO_NATIVE_ANIM`) | — | GPU: add those 8 animations as `GpuPass` shaders (blur = Gaussian pass, wipes/iris = mask in shader) | frame compare vs `renderFrame` | M · low · P1 (they cause silent fallbacks) |
+| D6 | Opacity, fades, Animaciones in/out/loop, Movimiento IA, keyframes | `render.ts:235` `animState`, `:328` `motionOffset`; `src/lib/keyframes.ts:154` `animated` | `2D` | sampled per output frame in JS (`nativeExport.ts:235` `sampleTransform`) → matrix; blur / zoom-blur / shrink / wipes / iris **native since 15 Dec** (`sampleAnimFx` → `AnimMaskPass`, `BlurPass`) | — | done for export | frame compare vs `renderFrame` | M · low · P1 (they cause silent fallbacks) |
 | D7 | Filters, LUT, Ajustar, HSL, curves | `src/lib/gl.ts:895` `ColorPass`, `:887` `needsColorPass`, `render.ts:380`–`:382` | `WebGL` | per-pixel → 33³ cube `SingleColorLut`; otherwise Leo's whole shader via `NativeShader.java` | cubes 40–90 ms JS | Same (one GLSL source in `gl.ts`, run natively by `NativeShader`) | ±4/255 vs preview (checked 13 Dec) | — (done for export; preview with A1) |
 | D8 | Efectos (shader effects + decorations REC/VHS…) | `src/lib/effects.ts:24` `EFFECTS`, `src/lib/effectsGlsl.ts:14` `FX2`, `src/lib/fxOverlay.ts:11` `drawFxOverlay` | `WebGL` + `2D` decorations | `NativeShader` + decorations drawn as overlays; decorations **web exporter** inside a compound / on overlay video / below an overlay video (`nativeExport.ts:351`, `:426`) | not measured | Decorations as their own overlay layer on the clip they belong to | frame compare | S–M · low · P2 |
 | D9 | Desenfoque de movimiento (frame echo) | `render.ts:389`–`:393` → `src/lib/frameEcho.ts:96` `frameEcho` | `2D` blending neighbouring frames (extra decodes) | **web exporter** (`nativeExport.ts:212` `echo`) | not measured | GPU: keep the last N decoded frames as textures in a `GpuPass` (ring) and blend · CPU: same blend on smaller frames | same echo look | M · med · P1 (silent fallback) |
@@ -270,8 +282,7 @@ One reason anywhere = the whole project goes slow. Current reasons (`nativeExpor
 - `:315` off by pref `orion.nativeExport = 0`; `:322` other track with something that isn't text / image (`overlayOk`,
   `nativeOverlays.ts:61`); `:326` transparent background; `:330` background colour that isn't opaque;
 - `:334` **anything but video on the main track** (photos, D18);
-- `:212` (`unsupported`) Efectos IA, quitar fondo, estabilizador, Desenfoque de movimiento, animations blur / zoom-blur /
-  shrink / wipes / iris (`nativeOverlays.ts:80`), blend or chroma together with a non-per-pixel colour, keyframes on
+- `:212` (`unsupported`) Efectos IA, quitar fondo, Desenfoque de movimiento, blend or chroma together with a non-per-pixel colour, keyframes on
   anything but transform / mask / chroma / opacity / volume (e.g. colour keyframes); `:216` compound with its own
   animation / blend / mask / chroma / transform / crop / flip / opacity / colour;
 - `:350`–`:351` blend or effect decoration inside a compound / on an overlay video; `:376` gap between leaves;
