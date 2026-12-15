@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { placeIn, type Place } from '../../src/lib/compoundPlace';
-import type { MediaClip } from '../../src/types';
 
 // drawMedia's placement as a 2D affine matrix (canvas: translate, rotate, flip, scale about the centre)
 type M = [number, number, number, number, number, number]; // a b c d e f: x' = a x + c y + e, y' = b x + d y + f
@@ -14,7 +13,6 @@ const mat = (p: Place): M => {
   const back: M = [1, 0, 0, 1, -W / 2, -H / 2];
   return mul(mul(mul(t, r), f), back);
 };
-const compound = (p: Place) => ({ transform: { x: p.x, y: p.y, scale: p.scale, rotation: p.rotation }, flipX: p.flipX, flipY: p.flipY }) as unknown as MediaClip;
 
 describe('compound place folded into its leaf', () => {
   const cases: [Place, Place][] = [
@@ -25,7 +23,7 @@ describe('compound place folded into its leaf', () => {
   it('matches the canvas drawing the leaf into the compound, then the compound into the frame', () => {
     for (const [c, l] of cases) {
       const want = mul(mat(c), mat(l));
-      const got = mat(placeIn(compound(c), l, W, H));
+      const got = mat(placeIn(c, l, W, H));
       want.forEach((v, i) => expect(got[i]).toBeCloseTo(v, 6));
     }
   });

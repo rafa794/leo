@@ -114,7 +114,13 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     fondo / Efectos IA (AI phase), 4 keyframes on colour / effect values, 5 chroma or blend + vignette / grain / effect,
     6 GIF / avatar / design on the main track, 7 transition edge cases next to a compound, 8 blend on an overlay video,
     9 decoration under two overlay videos, 10 transparent background. Real counts: read `orion.engineLog` on his phone.
-  - Next: compound animated / keyframed (sample its place per output frame like the leaf's), then crop / colour. (Lighter testing from here, his ask: 1 build, 1 native
+  - Compound animated / keyframed native (TS only): `ancestorsAt` gives each compound's place + alpha at an outer
+    time (keyframes transform.* / opacity, Animaciones, Movimiento; times mapped down through each compound's trim /
+    speed), `pieceOf` folds them into the leaf per output frame (keys 4, or 8 when alpha / stretch / flash change).
+    Still web: a compound animation that stretches (sx ≠ sy), has a Destello (white rectangle over the whole compound
+    canvas), or blurs / wipes / iris; keyframes on other compound values. **Not exported on the emulator / S22 yet.**
+  - Next: compound crop, then compound colour (filter / adjustments on the compound = on its lone leaf, after the
+    leaf's own colour: two passes). (Lighter testing from here, his ask: 1 build, 1 native
     export before / after, web reference only on photos; something failing twice is noted, not chased.)
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes
