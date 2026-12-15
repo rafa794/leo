@@ -17,6 +17,7 @@ import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './t
 import { getPreviewFx, onFxReady } from '../ai/voice';
 import { stretchBuffer } from './timeStretch';
 import { prefs, usePrefs } from '../store/prefs';
+import { nativePreview } from './nativePreview';
 
 /** `offset` / `rate` are in the played buffer's seconds; `k` = its seconds per source second (1, or 1 / speed when
  * the sound was stretched to keep its pitch); `buffer` = the processed sound it was made from. */
@@ -80,9 +81,15 @@ class PreviewEngine {
   /** when playback (re)started: the clock waits for the video to be really there, see loop() */
   private playStartedAt = 0;
   private scrubRelease: ReturnType<typeof setTimeout> | null = null;
+  /** the last time sent to the native preview while scrubbing */
+  private natShown = -1;
 
   beginScrub() {
     this.scrubbing = true;
+    // Android: the native engine shows the frames while dragging (lib/nativePreview.ts)
+    void nativePreview.ensure().then((ok) => {
+      if (ok && this.scrubbing && !useEditor.getState().playing) nativePreview.activate(false, useEditor.getState().time);
+    });
     setScrubbing(true);
     setForeground('scrub', true);
     if (this.scrubRelease) clearTimeout(this.scrubRelease);
@@ -90,6 +97,7 @@ class PreviewEngine {
 
   endScrub() {
     this.scrubbing = false;
+    nativePreview.deactivate();
     setScrubbing(false);
     setForeground('scrub', false);
     this.scrubAudioEls.forEach((el) => el.pause());
@@ -170,9 +178,22 @@ class PreviewEngine {
     this.audioCtx ??= new AudioContext();
     this.audioCtx.resume().catch(() => {});
     s.setPlaying(true);
+    // Android: the native engine plays the picture when it can (lib/nativePreview.ts); the web keeps the sound
+    nativePreview.onEnded = () => {
+      const st = useEditor.getState();
+      st.setTime(projectDuration(st.clips));
+      this.pause();
+    };
+    void nativePreview.ensure().then((ok) => {
+      const st = useEditor.getState();
+      if (!ok || !st.playing || nativePreview.active) return;
+      nativePreview.activate(true, st.time);
+      this.dirty = true;
+    });
   }
 
   pause() {
+    nativePreview.deactivate();
     useEditor.getState().setPlaying(false);
     this.elements.forEach((el) => el.pause());
     this.stopFxVoices();
@@ -187,6 +208,7 @@ class PreviewEngine {
   seek(t: number) {
     const s = useEditor.getState();
     s.setTime(t);
+    nativePreview.seek(t);
     this.lastMove = performance.now();
     if (s.playing) {
       this.timeAtStart = Math.max(0, t);
@@ -211,17 +233,19 @@ class PreviewEngine {
   private getElement(leaf: Leaf): HTMLMediaElement | null {
     const media = useEditor.getState().media.find((m) => m.id === leaf.clip.mediaId);
     if (!media || media.missing || !media.url) return null;
-    const src = leaf.clip.type === 'audio' ? media.url : previewUrl(media);
+    // (while the native preview shows the picture, video clips only need their sound: <audio>, no video decoding)
+    const kind = leaf.clip.type === 'audio' || nativePreview.active ? 'audio' : 'video';
+    const src = kind === 'audio' ? media.url : previewUrl(media);
     const slot = this.slots.get(leaf.key)!;
     let el = this.elements.get(slot);
-    if (!el || el.dataset.mediaId !== media.id || el.dataset.src !== src) {
+    if (!el || el.dataset.mediaId !== media.id || el.dataset.src !== src || el.tagName.toLowerCase() !== kind) {
       const was = el;
       if (was) {
         was.pause();
         was.removeAttribute('src');
         was.load();
       }
-      el = document.createElement(leaf.clip.type === 'audio' ? 'audio' : 'video');
+      el = document.createElement(kind);
       el.dataset.mediaId = media.id;
       el.dataset.src = src;
       el.preload = 'auto';
@@ -522,7 +546,20 @@ class PreviewEngine {
     let time = s.time;
     if (!s.playing && this.showTime !== null) time = this.showTime;
     this.currentTime = time;
-    if (s.playing) {
+    const nat = nativePreview.active;
+    if (s.playing && nat) {
+      // the native player is the clock (the web plays the sound along with it)
+      time = nativePreview.clock();
+      const frame = Math.floor(time * Math.max(1, s.settings.fps));
+      if (frame === this.lastFrame && !this.dirty) return;
+      this.lastFrame = frame;
+      const end = projectDuration(s.clips);
+      if (time >= end) {
+        time = end;
+        s.setTime(end);
+        this.pause();
+      } else s.setTime(time);
+    } else if (s.playing) {
       const now = performance.now();
       time = this.timeAtStart + (now - this.clockStart) / 1000;
       // The video only changes once per frame of the project: on 90–120 Hz phones, drawing and updating the whole
@@ -552,6 +589,11 @@ class PreviewEngine {
         this.pause();
       } else s.setTime(time);
     }
+    if (nat && !s.playing && time !== this.natShown) {
+      this.natShown = time;
+      nativePreview.seek(time);
+      this.dirty = true;
+    }
     this.sync(time, s.playing);
     if (!this.canvas) {
       this.undrawn.clear();
@@ -560,7 +602,7 @@ class PreviewEngine {
     if (!s.playing && !this.dirty) return;
     // Keep showing the previous frame while a video seeks (instead of flashing black),
     // unless it takes too long (e.g. a file that can't be decoded).
-    if (this.waitingForFrames(time)) {
+    if (!nat && this.waitingForFrames(time)) {
       const now = performance.now();
       this.notReadySince ??= now;
       if (now - this.notReadySince < 600) {
@@ -589,8 +631,11 @@ class PreviewEngine {
       settings: s.settings,
       getSource: this.source,
       pool: this.pool,
+      overNative: nat,
     });
     setVisibleArea(null, null);
+    if (nat) nativePreview.place(this.canvas);
+    else nativePreview.webDrew();
     this.undrawn.clear();
     // selection box with corner handles (preview only)
     if (!s.playing) {

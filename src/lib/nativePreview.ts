@@ -1,0 +1,163 @@
+/**
+ * Android's native preview (phase 4 of the native plan, docs/agents/native-inventory.md): while playing and while the
+ * playhead is dragged, the videos / photos / background are played by the native engine (NativePreview.java, the
+ * same compositions as the native export) on a surface under the WebView; the page turns the viewer transparent and
+ * draws only what lies over them (texts, stickers, selection), and plays the sound with its own audio elements. When
+ * the project has something native can't do yet, the web preview plays it as before (the reason goes to engineLog).
+ * Paused, the web preview draws the frame (selection handles need it).
+ */
+import { Capacitor } from '@capacitor/core';
+import { useEditor } from '../store/editor';
+import { prefs } from '../store/prefs';
+import { noteEngine } from './engineLog';
+import type { ExportJob } from './exporter';
+
+type Plugin = NonNullable<typeof import('./nativeExport').nativePlugin>;
+const ON_ANDROID = Capacitor.getPlatform() === 'android';
+
+class NativePreviewState {
+  /** the native picture is what the viewer shows (playing / scrubbing through it) */
+  active = false;
+  private plugin: Plugin | null = null;
+  private loadedFor: unknown[] | null = null;
+  private loading: Promise<boolean> | null = null;
+  private refused: unknown[] | null = null;
+  /** native clock: last reported time, and when it came (extrapolated while playing) */
+  private t = 0;
+  private tAt = 0;
+  private natPlaying = false;
+  private placed = '';
+  /** set when the web preview took over again: the viewer stays transparent until the web drew a full frame */
+  pendingHide = false;
+  onEnded: (() => void) | null = null;
+
+  enabled() {
+    return ON_ANDROID && prefs().nativePreview;
+  }
+
+  private key() {
+    const s = useEditor.getState();
+    return [s.clips, s.tracks, s.settings, s.media];
+  }
+
+  private same(a: unknown[] | null) {
+    const k = this.key();
+    return !!a && a.length === k.length && a.every((v, i) => v === k[i]);
+  }
+
+  /** The native preview has the project as it is now (loads it when not); false = the web preview plays it. */
+  ensure(): Promise<boolean> {
+    if (!this.enabled()) return Promise.resolve(false);
+    if (this.same(this.loadedFor)) return Promise.resolve(true);
+    if (this.same(this.refused)) return Promise.resolve(false);
+    if (this.loading) return this.loading;
+    const key = this.key();
+    this.loading = (async () => {
+      try {
+        const nx = await import('./nativeExport');
+        if (!nx.nativePlugin) return false;
+        if (!this.plugin) {
+          this.plugin = nx.nativePlugin;
+          void this.plugin.addListener('previewTime', (e) => {
+            this.t = e.t;
+            this.tAt = performance.now();
+            this.natPlaying = e.playing;
+          });
+          void this.plugin.addListener('previewEnded', () => this.onEnded?.());
+          void this.plugin.addListener('previewError', (e) => {
+            noteEngine('preview', 'web', `native preview failed: ${e.error}`);
+            this.refused = this.key();
+            this.loadedFor = null;
+            this.deactivate();
+          });
+        }
+        const s = useEditor.getState();
+        // videos that live only in the page are copied once to a file native can read (as the export does)
+        const job: ExportJob = await nx.stageForNative({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings }, s.settings.fps || 30);
+        const { width: W, height: H, fps } = s.settings;
+        // the preview's size: the project's, at most 1280 on its longer side (less with a lower preview quality)
+        const q = prefs().previewQuality;
+        const long = q === 'low' ? 640 : q === 'medium' ? 960 : 1280;
+        const k = Math.min(1, long / Math.max(W, H));
+        const args = nx.nativePreviewArgs(job, Math.max(2, Math.round((W * k) / 2) * 2), Math.max(2, Math.round((H * k) / 2) * 2), fps || 30);
+        if (typeof args === 'string') {
+          noteEngine('preview', 'web', args);
+          this.refused = key;
+          return false;
+        }
+        await this.plugin.previewLoad({ ...args, at: s.time });
+        this.loadedFor = key;
+        return true;
+      } catch (e) {
+        console.warn('[LeoPreview] load failed', e);
+        noteEngine('preview', 'web', `native preview load failed: ${String(e)}`);
+        this.refused = key;
+        return false;
+      } finally {
+        this.loading = null;
+      }
+    })();
+    return this.loading;
+  }
+
+  /** Puts the native surface where the viewer's canvas is (called every frame while active; sends only changes). */
+  place(canvas: HTMLCanvasElement) {
+    if (!this.plugin) return;
+    const r = canvas.getBoundingClientRect();
+    const k = `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}`;
+    if (k === this.placed) return;
+    this.placed = k;
+    void this.plugin.previewPlace({ x: r.left, y: r.top, w: r.width, h: r.height, bg: pageColour() });
+  }
+
+  /** The viewer shows the native picture from now on (playing from `at`, or resting there while scrubbing). */
+  activate(play: boolean, at: number) {
+    if (!this.plugin) return;
+    this.active = true;
+    this.pendingHide = false;
+    this.t = at;
+    this.tAt = performance.now();
+    this.natPlaying = play;
+    document.documentElement.classList.add('native-preview');
+    if (play) void this.plugin.previewPlay({ at });
+    else void this.plugin.previewSeek({ at });
+  }
+
+  /** Back to the web preview (it draws the next frame; the viewer turns opaque once it has). */
+  deactivate() {
+    if (!this.active) return;
+    this.active = false;
+    this.pendingHide = true;
+    this.natPlaying = false;
+    void this.plugin?.previewPause();
+  }
+
+  /** Called after the web preview drew a whole frame: the native surface may go behind it again. */
+  webDrew() {
+    if (!this.pendingHide) return;
+    this.pendingHide = false;
+    document.documentElement.classList.remove('native-preview');
+  }
+
+  seek(at: number) {
+    if (!this.active || !this.plugin) return;
+    this.t = at;
+    this.tAt = performance.now();
+    void this.plugin.previewSeek({ at });
+  }
+
+  /** The native clock (seconds), extrapolated between its reports. */
+  clock() {
+    return this.natPlaying ? this.t + (performance.now() - this.tAt) / 1000 : this.t;
+  }
+}
+
+/** The page's background colour as #rrggbb (Android paints it around the native surface). */
+function pageColour(): string | undefined {
+  const c = getComputedStyle(document.body).backgroundColor;
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+  return m ? '#' + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, '0')).join('') : undefined;
+}
+
+export const nativePreview = new NativePreviewState();
+

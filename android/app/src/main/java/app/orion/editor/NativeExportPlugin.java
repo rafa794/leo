@@ -365,6 +365,65 @@ public class NativeExportPlugin extends Plugin {
         }
     }
 
+    /** for NativePreview: events to the page */
+    void emit(String event, JSObject data) {
+        notifyListeners(event, data);
+    }
+
+    /* ---- native preview (NativePreview): the same description as export(), played under the WebView ---- */
+
+    @PluginMethod
+    public void previewLoad(final PluginCall call) {
+        main.post(() -> {
+            try {
+                run(call, true);
+            } catch (Throwable e) {
+                Log.e(TAG, "preview failed to build", e);
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void previewPlace(final PluginCall call) {
+        main.post(() -> {
+            NativePreview.get(this).place(call.getDouble("x", 0.0), call.getDouble("y", 0.0), call.getDouble("w", 2.0), call.getDouble("h", 2.0), call.getString("bg"));
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void previewPlay(final PluginCall call) {
+        main.post(() -> {
+            NativePreview.get(this).play(call.getDouble("at", 0.0));
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void previewPause(final PluginCall call) {
+        main.post(() -> {
+            NativePreview.get(this).pause();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void previewSeek(final PluginCall call) {
+        main.post(() -> {
+            NativePreview.get(this).seek(call.getDouble("at", 0.0));
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void previewStop(final PluginCall call) {
+        main.post(() -> {
+            NativePreview.get(this).stop();
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void export(final PluginCall call) {
         // goes on in the background (phase 3): foreground service + progress notification; asks once for
@@ -375,7 +434,7 @@ public class NativeExportPlugin extends Plugin {
             ActivityCompat.requestPermissions(getActivity(), new String[] { Manifest.permission.POST_NOTIFICATIONS }, 4242);
         main.post(() -> {
             try {
-                run(call);
+                run(call, false);
             } catch (Throwable e) {
                 Log.e(TAG, "export failed to start", e);
                 ExportService.end(getContext(), false);
@@ -455,10 +514,17 @@ public class NativeExportPlugin extends Plugin {
 
     private Job job = null;
 
-    private void run(final PluginCall call) throws Exception {
+    /**
+     * Builds the export's Media3 compositions from Leo's description (segments, layers, transitions…), then exports them
+     * (preview = false) or hands them to the native preview (preview = true: no texts / stickers, which the page draws
+     * over the preview, no sound, which the page plays; nothing written).
+     */
+    void run(final PluginCall call, final boolean preview) throws Exception {
         final long t0 = System.nanoTime();
+        final boolean ovOn = !preview && tune("ov", "1").equals("1");
         long jsT = call.getLong("jsT", 0L);
-        final int par = Integer.parseInt(tune("par", "2"));
+        // (the preview plays one part after another: no point splitting the timeline for parallel encoders)
+        final int par = preview ? 1 : Integer.parseInt(tune("par", "2"));
         final boolean drop = tune("drop", "0").equals("1");
         Log.i(TAG, "start (" + (jsT > 0 ? (System.currentTimeMillis() - jsT) + " ms after the JS call" : "?") + ") tune rate=" + tune("rate", "1") + " portrait=" + tune("portrait", "0") + " prio=" + tune("prio", "0") + " par=" + par + " drop=" + drop + " hevc=" + tune("hevc", "0") + " loop=" + tune("loop", "1"));
         final String name = call.getString("name");
@@ -474,7 +540,7 @@ public class NativeExportPlugin extends Plugin {
         Map<String, Double> srcFps = new HashMap<>();
         Map<String, MediaExtractor> extractors = new HashMap<>();
         // the whole timeline's sound, mixed by Leo (volume, fades, music, voice effects…): replaces the clips' own audio
-        final String audioPath = call.getString("audio");
+        final String audioPath = preview ? null : call.getString("audio");
         if (audioPath != null) {
             NativeAudio.wavOk = true;
             NativeAudio.wavReady = new java.util.concurrent.CountDownLatch(call.getBoolean("audioPending", false) ? 1 : 0);
@@ -492,7 +558,7 @@ public class NativeExportPlugin extends Plugin {
         // texts / stickers drawn by Leo: pictures cropped to what they cover, each with its place and time. They come
         // while the video exports (overlaysMore, in time order): ovSpans says only where something will be shown
         JSArray spanArr = call.getArray("ovSpans", new JSArray());
-        Overlays.start(getContext().getCacheDir(), spanArr);
+        if (!preview) Overlays.start(getContext().getCacheDir(), spanArr);
         final JSONObject bgJson = call.getObject("bg"); // project background, see NativeBackground
         final int blendBase = call.getInt("blendBase", 0);
         // layers blendBase… : stretches with a blended sticker (multiply, screen…), one layer per group, see BlendOverlay
@@ -581,10 +647,16 @@ public class NativeExportPlugin extends Plugin {
                 .setUri(Uri.parse(uri))
                 .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build())
                 .build();
-            boolean muted = s.optBoolean("muted", false) || audioPath != null || isOv || image;
+            boolean muted = preview || s.optBoolean("muted", false) || audioPath != null || isOv || image;
             anyAudio |= !muted;
             long pieceUs = Math.max(1000, (endMs - startMs) * 1000);
             EditedMediaItem.Builder eb = empty ? clear(pieceUs, outFps) : image ? still(Uri.parse(uri), imageMime, pieceUs, outFps) : new EditedMediaItem.Builder(mi).setRemoveAudio(muted);
+            // (the native preview's CompositionPlayer needs every video's whole length; the export finds it itself)
+            if (preview && !empty && !image) {
+                // (some files don't say their length: the end of what is used is all the player needs then)
+                long whole = Math.max(sourceDurUs(extractors, uri), endMs * 1000);
+                eb.setDurationUs(whole);
+            }
             double speed = s.optDouble("speed", 1);
             boolean fast = Math.abs(speed - 1) > 1e-6;
             ImmutableList.Builder<Effect> video = ImmutableList.builder();
@@ -703,7 +775,7 @@ public class NativeExportPlugin extends Plugin {
                 final int g = s.optInt("ovG");
                 if (op < 0.999) video.add(new AlphaScale((float) op));
                 double at0 = partAt[g] + s.optDouble("ovT0");
-                if (parts.get(g)[0] >= 0 && tune("ov", "1").equals("1")) {
+                if (parts.get(g)[0] >= 0 && ovOn) {
                     OverlayEffect texts = Overlays.effect(at0, at0 + segDur, width, height, ovSpans(ovSubs, partAt, s.optInt("ovL")));
                     if (texts != null) video.add(texts);
                 }
@@ -713,7 +785,7 @@ public class NativeExportPlugin extends Plugin {
                 continue;
             }
             // (a full extra GPU pass per frame, ~1–1.5 s of this 22 s project on the S22: only on pieces that show one)
-            if (!side && tune("ov", "1").equals("1")) {
+            if (!side && ovOn) {
                 if (decoLayer >= 0 && overlaps(decoSpans, outAt, outAt + segDur)) video.add(new BlendOverlay(outAt, decoLayer));
                 // (while a picture-in-picture layer shows, that layer draws them: they must be in front of it)
                 OverlayEffect texts = Overlays.effect(outAt, outAt + segDur, width, height, ovSpans(ovSubs, partAt, Integer.MAX_VALUE));
@@ -738,6 +810,58 @@ public class NativeExportPlugin extends Plugin {
         // Media3 runs a sequence one piece after another, and each piece pays a decoder start + a seek to its key frame
         // (~0.5–1 s with big camera files). So the pieces are split into `par` runs of neighbours exported at the same
         // time, then joined without re-encoding (they share the same encoder settings).
+        // the compositions, one per part (shared by the export and the native preview)
+        final boolean anyAudioF = anyAudio;
+        final Composition[] comps = new Composition[parts.size()];
+        for (int g = 0; g < parts.size(); g++) {
+            int[] r = parts.get(g);
+            Composition composition;
+            if (r[0] < 0) {
+                int t = r[1];
+                int[] it = trItems[t];
+                Log.i(TAG, "part " + g + ": transition " + t + " at " + trAt[t] + " s, " + trDur[t] + " s, pieces " + it[0] + " / " + it[1] + (it[2] >= 0 ? " (before: " + it[2] + ")" : "") + (it[3] >= 0 ? " (after: " + it[3] + ")" : ""));
+                EditedMediaItemSequence clock = new EditedMediaItemSequence.Builder(NativeTransition.clock(getContext(), Math.round(trDur[t] * 1000), outFps)).build();
+                EditedMediaItemSequence from = it[3] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[0]), items.get(it[3])).build() : new EditedMediaItemSequence.Builder(items.get(it[0])).build();
+                EditedMediaItemSequence to = it[2] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[2]), items.get(it[1])).build() : new EditedMediaItemSequence.Builder(items.get(it[1])).build();
+                ImmutableList.Builder<Effect> fx = ImmutableList.builder();
+                final List<List<double[]>> shown = new ArrayList<>();
+                List<EditedMediaItemSequence> seqs = new ArrayList<>(java.util.Arrays.asList(clock, from, to));
+                seqs.addAll(overlaySequences(g, ovSubs, ovItems, trDur[t], outFps, new int[] { width, height }, shown));
+                if (!shown.isEmpty()) Log.i(TAG, "part " + g + ": " + shown.size() + " overlay video layer(s)");
+                fx.add(new NativeTransition.Mix(trGlsl[t], trDur[t], shown.size()));
+                if (ovOn) {
+                    if (decoLayer >= 0 && overlaps(decoSpans, trAt[t], trAt[t] + trDur[t])) fx.add(new BlendOverlay(trAt[t], decoLayer));
+                    OverlayEffect texts = Overlays.effect(trAt[t], trAt[t] + trDur[t], width, height, new ArrayList<>());
+                    if (texts != null) fx.add(texts);
+                    if (Overlays.any(trAt[t], trAt[t] + trDur[t])) for (int l = 0; l < ovBlend; l++) fx.add(new BlendOverlay(trAt[t], blendBase + l));
+                }
+                composition = new Composition.Builder(seqs)
+                    .setVideoCompositorSettings(NativeTransition.sideBySide(width, height, shown))
+                    .setEffects(new Effects(ImmutableList.of(), fx.build()))
+                    .build();
+            } else {
+                Log.i(TAG, "part " + g + ": pieces " + r[0] + "-" + (r[1] - 1));
+                EditedMediaItemSequence seq = new EditedMediaItemSequence.Builder(items.subList(r[0], r[1]).toArray(new EditedMediaItem[0])).build();
+                composition = layered(g, seq, ovSubs, ovItems, partAt, outFps, new int[] { width, height }, preview);
+                if (composition == null) composition = new Composition.Builder(seq).experimentalSetForceAudioTrack(anyAudioF && audioPath == null).build();
+            }
+            comps[g] = composition;
+        }
+        if (preview) {
+            // the preview's surface is SDR: HDR camera footage (S22) is tone-mapped on the GPU, or the player can't
+            // even build its input shader
+            for (int g = 0; g < comps.length; g++) {
+                Composition c = comps[g];
+                comps[g] = new Composition.Builder(c.sequences)
+                    .setEffects(c.effects)
+                    .setVideoCompositorSettings(c.videoCompositorSettings)
+                    .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                    .build();
+            }
+            NativePreview.get(this).load(comps, partAt, width, height, outFps, call);
+            return;
+        }
+
         final Job j = new Job();
         j.maxSide = Math.max(width, height);
         job = j;
@@ -814,40 +938,10 @@ public class NativeExportPlugin extends Plugin {
             }
         };
         j.partDone = new boolean[nParts];
-        final boolean anyAudioF = anyAudio;
         for (int g = 0; g < nParts; g++) {
             final int gi = g;
             int[] r = parts.get(g);
-            Composition composition;
-            if (r[0] < 0) {
-                int t = r[1];
-                int[] it = trItems[t];
-                Log.i(TAG, "part " + g + ": transition " + t + " at " + trAt[t] + " s, " + trDur[t] + " s, pieces " + it[0] + " / " + it[1] + (it[2] >= 0 ? " (before: " + it[2] + ")" : "") + (it[3] >= 0 ? " (after: " + it[3] + ")" : ""));
-                EditedMediaItemSequence clock = new EditedMediaItemSequence.Builder(NativeTransition.clock(getContext(), Math.round(trDur[t] * 1000), outFps)).build();
-                EditedMediaItemSequence from = it[3] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[0]), items.get(it[3])).build() : new EditedMediaItemSequence.Builder(items.get(it[0])).build();
-                EditedMediaItemSequence to = it[2] >= 0 ? new EditedMediaItemSequence.Builder(items.get(it[2]), items.get(it[1])).build() : new EditedMediaItemSequence.Builder(items.get(it[1])).build();
-                ImmutableList.Builder<Effect> fx = ImmutableList.builder();
-                final List<List<double[]>> shown = new ArrayList<>();
-                List<EditedMediaItemSequence> seqs = new ArrayList<>(java.util.Arrays.asList(clock, from, to));
-                seqs.addAll(overlaySequences(g, ovSubs, ovItems, trDur[t], outFps, new int[] { width, height }, shown));
-                if (!shown.isEmpty()) Log.i(TAG, "part " + g + ": " + shown.size() + " overlay video layer(s)");
-                fx.add(new NativeTransition.Mix(trGlsl[t], trDur[t], shown.size()));
-                if (tune("ov", "1").equals("1")) {
-                    if (decoLayer >= 0 && overlaps(decoSpans, trAt[t], trAt[t] + trDur[t])) fx.add(new BlendOverlay(trAt[t], decoLayer));
-                    OverlayEffect texts = Overlays.effect(trAt[t], trAt[t] + trDur[t], width, height, new ArrayList<>());
-                    if (texts != null) fx.add(texts);
-                    if (Overlays.any(trAt[t], trAt[t] + trDur[t])) for (int l = 0; l < ovBlend; l++) fx.add(new BlendOverlay(trAt[t], blendBase + l));
-                }
-                composition = new Composition.Builder(seqs)
-                    .setVideoCompositorSettings(NativeTransition.sideBySide(width, height, shown))
-                    .setEffects(new Effects(ImmutableList.of(), fx.build()))
-                    .build();
-            } else {
-                Log.i(TAG, "part " + g + ": pieces " + r[0] + "-" + (r[1] - 1));
-                EditedMediaItemSequence seq = new EditedMediaItemSequence.Builder(items.subList(r[0], r[1]).toArray(new EditedMediaItem[0])).build();
-                composition = layered(g, seq, ovSubs, ovItems, partAt, outFps, new int[] { width, height });
-                if (composition == null) composition = new Composition.Builder(seq).experimentalSetForceAudioTrack(anyAudioF && audioPath == null).build();
-            }
+            final Composition composition = comps[g];
             final File out = new File(getContext().getCacheDir(), "native-export-" + stamp + "-" + g + ".mp4");
             partFiles[g] = out;
             final Transformer t = buildTransformer(bitrate, j, asm == null ? null : asm.factory(g), new Transformer.Listener() {
@@ -1062,7 +1156,7 @@ public class NativeExportPlugin extends Plugin {
      * the pieces' OverlayEffect): on a leading picture or as the Composition's own effect, Media3 1.8 drew the main video
      * inside the overlay video's place.
      */
-    private Composition layered(int g, EditedMediaItemSequence main, List<JSONObject> ovSubs, List<EditedMediaItem> ovItems, double[] partAt, double fps, int[] size) throws Exception {
+    private Composition layered(int g, EditedMediaItemSequence main, List<JSONObject> ovSubs, List<EditedMediaItem> ovItems, double[] partAt, double fps, int[] size, boolean preview) throws Exception {
         final double len = partAt[g + 1] - partAt[g];
         final List<List<double[]>> shown = new ArrayList<>(); // when each overlay sequence shows something
         List<EditedMediaItemSequence> over = overlaySequences(g, ovSubs, ovItems, len, fps, size, shown);
@@ -1070,9 +1164,14 @@ public class NativeExportPlugin extends Plugin {
         List<EditedMediaItemSequence> seqs = new ArrayList<>();
         // the first sequence leads the compositor (its frames set the output's), and one that switches between gaps and
         // videos made the export ~2× slower on the emulator: lead with an always-hidden transparent picture instead
-        EditedMediaItemSequence.Builder d = new EditedMediaItemSequence.Builder(new ArrayList<>());
-        gap(d, len, fps, null);
-        seqs.add(d.experimentalSetForceVideoTrack(true).build());
+        // (not in the preview: CompositionPlayer's first sequence drives the others, and an image there froze the main
+        // track's video on its first frame on the S22)
+        final int lead = preview ? 0 : 1;
+        if (!preview) {
+            EditedMediaItemSequence.Builder d = new EditedMediaItemSequence.Builder(new ArrayList<>());
+            gap(d, len, fps, null);
+            seqs.add(d.experimentalSetForceVideoTrack(true).build());
+        }
         seqs.addAll(over);
         seqs.add(main);
         final OverlaySettings plain = new StaticOverlaySettings.Builder().build();
@@ -1085,10 +1184,11 @@ public class NativeExportPlugin extends Plugin {
 
             @Override
             public OverlaySettings getOverlaySettings(int input, long tUs) {
-                if (input == 0) return hidden;
-                if (input > shown.size()) return plain;
+                if (input < lead) return hidden;
+                int k = input - lead;
+                if (k >= shown.size()) return plain;
                 double t = tUs / 1e6;
-                for (double[] sp : shown.get(input - 1)) if (t >= sp[0] - 1e-4 && t < sp[1]) return plain;
+                for (double[] sp : shown.get(k)) if (t >= sp[0] - 1e-4 && t < sp[1]) return plain;
                 return hidden; // a gap
             }
         };
@@ -1230,6 +1330,22 @@ public class NativeExportPlugin extends Plugin {
             return t >= 0 ? (t + 999) / 1000 : ms;
         } catch (Throwable e) {
             return ms;
+        }
+    }
+
+    /** A source video's whole length (µs), or 0 when unknown. */
+    private long sourceDurUs(Map<String, MediaExtractor> open, String uri) {
+        try {
+            keyBefore(open, uri, 0);
+            MediaExtractor e = open.get(uri);
+            long d = 0;
+            for (int i = 0; i < e.getTrackCount(); i++) {
+                MediaFormat f = e.getTrackFormat(i);
+                if (f.containsKey(MediaFormat.KEY_DURATION)) d = Math.max(d, f.getLong(MediaFormat.KEY_DURATION));
+            }
+            return d;
+        } catch (Throwable ignored) {
+            return 0;
         }
     }
 

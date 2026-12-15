@@ -33,6 +33,8 @@ export interface Prefs {
   previewQuality: 'auto' | 'high' | 'medium' | 'low';
   /** colours of the app (lib/themes.ts) */
   theme: string;
+  /** Android: play / scrub the viewer with the native engine (lib/nativePreview.ts); falls back to the web one */
+  nativePreview: boolean;
   /** "Nitidez al ampliar": pictures shown bigger than their own pixels are enlarged with FSR 1 (lib/upscale.ts) */
   sharpZoom: boolean;
   /** order of the media bin (lib/mediaSort.ts) */
@@ -60,6 +62,7 @@ export const DEFAULT_PREFS: Prefs = {
   previewQuality: 'auto',
   theme: 'dark',
   sharpZoom: true,
+  nativePreview: true,
   mediaSort: 'import',
   mediaSortDesc: false,
   silenceSensitivity: 0.5,

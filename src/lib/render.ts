@@ -43,7 +43,13 @@ interface RenderInput {
   getSource: (clip: MediaClip, key: string) => FrameSource | null;
   /** canvases reused for compound clips */
   pool: Map<string, HTMLCanvasElement>;
+  /** Android's native preview shows the videos / photos / background under the viewer: draw only what lies over them
+   * (texts, stickers…) on a transparent canvas (lib/nativePreview.ts) */
+  overNative?: boolean;
 }
+
+/** What the native preview draws itself: the main track, overlay videos and compounds. */
+export const nativeDraws = (c: Clip) => c.trackId === 'main' || c.type === 'video' || c.type === 'compound';
 
 const isActive = (c: Clip, t: number) => t >= c.start && t < c.start + c.duration;
 
@@ -111,7 +117,7 @@ export function renderFrame(
     ctx.clip();
     enterInner(ctx, W, H, inner);
   }
-  if (path || settings.bgStyle === 'transparent') {
+  if (path || settings.bgStyle === 'transparent' || input.overNative) {
     if (!frame) ctx.clearRect(0, 0, W, H);
   } else {
     if (settings.bgStyle === 'gradient' && settings.bgGradient) {
@@ -137,6 +143,7 @@ export function renderFrame(
     if (track.hidden || track.kind === 'audio') continue;
     const onTrack = clips.filter((c) => {
       if (c.trackId !== track.id) return false;
+      if (input.overNative && !path && nativeDraws(c)) return false;
       const w = tw?.get(c.id);
       if (!w) return isActive(c, time);
       const [a, b] = visibleWindow(c, w);

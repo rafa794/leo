@@ -38,6 +38,14 @@ import { prefs } from '../store/prefs';
 interface NativePlugin {
   export(o: { segments: Seg[]; width: number; height: number; bitrate: number; fps: number; name?: string; jsT: number; audio?: string; audioPending?: boolean; luts?: { n: number; data: string }[]; shaders?: ReturnType<typeof colorPass.nativeSpec>[]; ovSpans?: [number, number, number][]; blendBase?: number; ovBlend?: number; decoLayer?: number; decoSpans?: [number, number][]; bg?: Bg; notify?: Record<string, string>; transitions?: TrSeg[]; layers?: Seg[][] }): Promise<{ path: string; ms: number; uri?: string; where?: string; size?: number }>;
   cancel(): Promise<void>;
+  previewLoad(o: PreviewArgs & { at: number }): Promise<{ duration: number }>;
+  previewPlace(o: { x: number; y: number; w: number; h: number; bg?: string }): Promise<void>;
+  previewPlay(o: { at: number }): Promise<void>;
+  previewPause(): Promise<void>;
+  previewSeek(o: { at: number }): Promise<void>;
+  previewStop(): Promise<void>;
+  addListener(e: 'previewTime', f: (e: { t: number; playing: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(e: 'previewEnded' | 'previewError', f: (e: { error?: string }) => void): Promise<{ remove: () => Promise<void> }>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
   remove(o: { path: string }): Promise<void>;
@@ -149,6 +157,30 @@ interface Extras {
 type Plan = { segs: Seg[]; trs: TrSeg[]; extras: Extras };
 
 const Native = Capacitor.isNativePlatform() ? registerPlugin<NativePlugin>('NativeExport') : null;
+export const nativePlugin = Native;
+
+/** What the native preview plays (the export's description without texts / stickers or sound: the page does those). */
+export interface PreviewArgs { segments: Seg[]; width: number; height: number; fps: number; bitrate: number; jsT: number; luts: { n: number; data: string }[]; shaders: ReturnType<typeof colorPass.nativeSpec>[]; bg?: Bg; transitions?: TrSeg[]; layers?: Seg[][] }
+
+/**
+ * The native preview's description of the project at width x height, or why it can't play it (then the web preview
+ * plays it, as today). Besides what the native export can't do: whatever the page can't draw over the native picture
+ * (an effect decoration belongs to its clip's picture, a blended sticker needs the picture under it, a photo frame).
+ */
+export function nativePreviewArgs(job: ExportJob, width: number, height: number, fps = 30): PreviewArgs | string {
+  if (!Native) return 'not on Android';
+  if (job.settings.frame || job.settings.frameShape) return 'photo frame';
+  const r = nativeSegmentsWhy(job, fps);
+  if (typeof r === 'string') return r;
+  const { segs, extras } = r;
+  if (blendLayers(extras.overlays, job.tracks)) return 'blended sticker';
+  if (extras.overlays.some((o) => decoClones.has(o as MediaClip) || (o.type !== 'text' && decoration(o as MediaClip)))) return 'effect decoration';
+  return {
+    segments: segs, width, height, fps, bitrate: 1, jsT: Date.now(),
+    luts: extras.colour.map(colourCube), shaders: extras.shaders.map((x) => colorPass.nativeSpec(x.clip, x.w, x.h)),
+    bg: extras.bg, transitions: r.trs.length ? r.trs : undefined, layers: extras.layers.length ? extras.layers : undefined,
+  };
+}
 
 const isDefaultAdjust = (a: MediaClip['adjust']) => Object.values(a ?? {}).every((v) => !v);
 

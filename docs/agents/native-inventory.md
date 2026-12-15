@@ -28,6 +28,10 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   that it looks like the preview (a few frames looked at / a quick box check). No PSNR studies vs the web exporter, no
   web reference exports unless something looks wrong; a pixel off vs the WebView doesn't matter. Unit tests only for
   tricky maths.
+- **GPU work is checked on his phone before moving on (15 Dec, his rule).** Anything that renders on the GPU at this
+  level (native preview, effects, compositing) is tried on the S22 (adb wireless, `192.168.1.129:<port>` he gives;
+  signed build with WebView debugging only for that build, never uninstall: his projects live in the app) and only then
+  the next topic starts. The emulator's GPU is translated and its decoders are software: its frame rates mean nothing.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.
@@ -158,6 +162,27 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   pressed at once → finished in the background in 12 s, service stopped, "ready" notification posted. Not covered:
   the web exporter (slow path) still needs Leo open. Phone: check on the S22 (Samsung battery limits).
   - Next: phase 4 (native preview) or phase 5 (native sound), his choice.
+- 15 Dec, night: **phase 4 (native preview) in progress — NOT finished, keep testing on the S22.** His choices: on by
+  default (pref `nativePreview`, silent fall-back to the web preview with the reason in engineLog), play **and** scrub,
+  a project with something native can't do plays on the web as before.
+  - How: `NativeExportPlugin.run(call, preview=true)` builds the export's compositions without texts / stickers
+    (`ovOn` false) or sound (all muted), one part only (`par` 1; parts still split at transitions), HDR tone-mapped
+    to SDR on the GPU (else the S22's camera footage failed to build the input shader), every video item with its
+    whole length (`sourceDurUs`, at least the clip's end: CompositionPlayer needs it), no "leading transparent
+    picture" sequence in `layered()` (it froze the main track in CompositionPlayer). `NativePreview.java`: a
+    SurfaceView under the WebView (WebView transparent; `html.native-preview` makes body / .m-app / .preview /
+    canvas transparent), one CompositionPlayer per part (MultipleInputVideoGraph when several sequences), parts
+    switched **by time** (an overlay layer can run past its part), next part prepared 1.5 s ahead, "previewTime"
+    events ~60/s. Page: `src/lib/nativePreview.ts` (load = `nativePreviewArgs` + `stageForNative`, place the surface
+    on the viewer canvas, activate on play / scrub, deactivate on pause: paused frames are the web's, with handles),
+    `player.ts` (native clock while playing, `<audio>` elements for the sound instead of `<video>` while native shows
+    the picture, `renderFrame(..., overNative)` draws only texts / stickers: `render.ts nativeDraws`).
+  - S22 results: 1-clip project **30.0 fps, every frame 33 ms** (HDR fix). 56-clip «Proyecto 14 dic 21:30»: after the
+    fixes it plays through its 3 parts (transition) but **~3 s to start** (state BUFFERING) and the page's time
+    counter stayed at 0 in the last run — the wireless adb dropped before measuring frames. To check next: start
+    delay, the counter / sync, frames per second with overlay videos, scrub (seek speed), the switch at transitions,
+    and sound sync. Scripts: `/tmp/s22build.sh` (signed build with WebView debugging only for that build → S22),
+    `/tmp/s22play.sh`, `/tmp/s22measure.sh` (SurfaceFlinger frames of Leo's SurfaceView layers).
   - Fall-back item 1 (compound with its own place / animation / crop / colour) done in TS. Next: the S22 check of all
     of today's compound work (place, animated, crop, colour, nested, blend inside) + read `orion.engineLog` there;
     then phase 3 or 4 (his choice). (Lighter testing from here, his ask: 1 build, 1 native
