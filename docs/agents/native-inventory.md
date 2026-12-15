@@ -102,7 +102,19 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     over a transparent backdrop is the clip itself (W3C), so `look()` drops the leaf's blend. Same pixels by
     construction; not exported on the emulator. Still web: a blend on a top-level overlay video (Media3's compositor
     only does "over": needs our own compositing pass), a blended sticker over an overlay video.
-  - Next: D5 rest (blend on an overlay video: own compositing pass) or the next phase-2 gap. (Lighter testing from here, his ask: 1 build, 1 native
+  - Compound with its own place native (TS only, `compoundPlace.ts`): a compound moved / scaled / turned / flipped /
+    faded (still, no keyframes) is folded into its leaf's place (and keyframe samples, alpha too), any depth. Fixed on
+    the way (old bug): the place / colour of a *nested* compound was never checked, native drew its leaf as if plain;
+    every compound around a leaf now goes through `compoundWhy`. Still web, each with its reason: a compound animated
+    or keyframed, cropped, masked, keyed, blended, coloured; a mask or effect decoration on the leaf of a moved
+    compound; a leaf that goes past its compound's edge (the canvas clips it, native wouldn't). Unit test
+    `nativeCompoundPlace.test.ts` (placement = the canvas matrices). **Not exported on the emulator / S22 yet.**
+  - Fall-back list (15 Dec, by guessed frequency, his choice to go in this order): 1 compound with its own place /
+    animation / colour (place done; animation, crop, colour next), 2 compound with several layers at once, 3 Quitar
+    fondo / Efectos IA (AI phase), 4 keyframes on colour / effect values, 5 chroma or blend + vignette / grain / effect,
+    6 GIF / avatar / design on the main track, 7 transition edge cases next to a compound, 8 blend on an overlay video,
+    9 decoration under two overlay videos, 10 transparent background. Real counts: read `orion.engineLog` on his phone.
+  - Next: compound animated / keyframed (sample its place per output frame like the leaf's), then crop / colour. (Lighter testing from here, his ask: 1 build, 1 native
     export before / after, web reference only on photos; something failing twice is noted, not chased.)
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
     for gaps), MIME from the file / name (`photoMime`), photo size sent as `srcW`/`srcH`; `PhotoColour` pass undoes

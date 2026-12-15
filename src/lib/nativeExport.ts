@@ -15,6 +15,7 @@ import { drawFxOverlay } from './fxOverlay';
 import { projectDuration } from '../store/editor';
 import { animState } from './textStyles';
 import { karaokeMotion, karaokeSplit } from './textDraw';
+import { placeIn, type Place } from './compoundPlace';
 import { blended, blendLayers, decoClones, decoOff, decoRate, decoration, MASK_BLUR_ANIM, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
 import { relightNative } from './relightGL';
 import { relightRig } from './relight';
@@ -233,8 +234,8 @@ function unsupported(c: MediaClip, outer = false): string {
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
     Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && !audioKey(p)) ||
-    (outer && c.type === 'compound' && (c.animIn || c.animOut || c.animLoop || c.motion || blended(c) || c.mask || c.chroma?.on || c.keyframes?.opacity?.length ||
-      c.transform.x || c.transform.y || c.transform.scale !== 1 || c.transform.rotation || c.crop || c.flipX || c.flipY || c.opacity !== 1 || needsColorPass(c)));
+    // (a compound's still place and opacity are folded into its leaf: pieceOf)
+    (outer && c.type === 'compound' && !!compoundWhy(c));
   if (!bad) return '';
   const def: Record<string, unknown> = { volume: 1, opacity: 1, speed: 1, removeBg: false, adjust: undefined, transform: undefined, keyframes: undefined, muted: undefined, fadeIn: 0, fadeOut: 0 };
   const skip = ['id', 'trackId', 'start', 'duration', 'mediaId', 'type', 'trimStart', 'compound', 'link'];
@@ -344,7 +345,7 @@ function maskKey(l: Leaf, m: MediaItem, W: number, H: number, fps: number): Pick
 }
 
 /** What a piece of footage needs besides its place: its file and its colour (cube or shader). */
-interface Look { l: Leaf; m: MediaItem; lut?: number; shader?: number; blur?: number; bgBlur?: boolean }
+interface Look { l: Leaf; m: MediaItem; lut?: number; shader?: number; blur?: number; bgBlur?: boolean; anc?: MediaClip[] }
 
 /** «Iluminación» of a piece (render.ts relightFrame), or undefined without one. */
 function lightOf(l: Leaf, fps: number) {
@@ -392,6 +393,62 @@ function compoundSide(l: Leaf, clips: Clip[]): boolean {
   return !!compoundOf(l, clips);
 }
 
+/** The compounds around a leaf, outermost first (its key is "outer/inner/leaf"). */
+function ancestorsOf(l: Leaf, clips: Clip[]): MediaClip[] {
+  const out: MediaClip[] = [];
+  let list = clips;
+  for (const id of l.key.split('/').slice(0, -1)) {
+    const c = list.find((x) => x.id === id);
+    if (!c || c.type !== 'compound' || !c.compound) break;
+    out.push(c as MediaClip);
+    list = c.compound.clips;
+  }
+  return out;
+}
+
+/** Does a compound move, scale, turn, flip or fade its picture (a still place, which native folds into its leaf)? */
+const placed = (c: MediaClip) => !!(c.transform.x || c.transform.y || c.transform.scale !== 1 || c.transform.rotation || c.flipX || c.flipY || c.opacity !== 1);
+
+/** What a compound around a leaf has that native can't fold into the leaf yet, or ''. */
+function compoundWhy(c: MediaClip): string {
+  const keyed = Object.entries(c.keyframes ?? {}).filter(([p, k]) => k?.length && !audioKey(p)).map(([p]) => p);
+  const bad = [
+    c.animIn && 'animIn', c.animOut && 'animOut', c.animLoop && 'animLoop', c.motion && 'motion', blended(c) && 'blend', c.mask && 'mask',
+    c.chroma?.on && 'chroma', c.crop && 'crop', needsColorPass(c) && 'colour', c.aiFx && 'aiFx', c.removeBg && 'removeBg', keyed.length && 'keyframes=' + keyed.join(','),
+  ].filter(Boolean);
+  return bad.length ? 'compound: ' + bad.join(' ') : '';
+}
+
+/**
+ * The leaf stays inside every compound canvas it is drawn on (each one clips it, native doesn't): checked on every
+ * output frame of its piece.
+ */
+function staysInside(l: Leaf, m: MediaItem, anc: MediaClip[], W: number, H: number, fps: number): boolean {
+  const c = l.clip;
+  const cr = c.crop;
+  const sw = m.width * (cr ? 1 - cr.l - cr.r : 1), sh = m.height * (cr ? 1 - cr.t - cr.b : 1);
+  if (!(sw > 0 && sh > 0)) return false;
+  const fit = Math.min(W / sw, H / sh);
+  const s = sampleTransform(l, fps);
+  const n = s.keyN ?? 4;
+  const samples: number[][] = [];
+  if (s.keys) for (let i = 0; i + n <= s.keys.length; i += n) samples.push(s.keys.slice(i, i + n));
+  else samples.push([c.transform.x, c.transform.y, c.transform.scale, c.transform.rotation]);
+  for (const k of samples) {
+    let p: Place = { x: k[0], y: k[1], scale: k[2], rotation: k[3], flipX: !!c.flipX, flipY: !!c.flipY };
+    const w = sw * fit * Math.abs(n === 8 ? k[4] : 1), h = sh * fit * Math.abs(n === 8 ? k[5] : 1);
+    for (let i = anc.length - 1; i >= 0; i--) {
+      const a = (p.rotation * Math.PI) / 180;
+      const ex = (Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * h) * p.scale / 2;
+      const ey = (Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * h) * p.scale / 2;
+      const cx = W / 2 + p.x * W, cy = H / 2 + p.y * H;
+      if (cx - ex < -1.5 || cy - ey < -1.5 || cx + ex > W + 1.5 || cy + ey > H + 1.5) return false;
+      p = placeIn(anc[i], p, W, H);
+    }
+  }
+  return true;
+}
+
 /**
  * An effect decoration (REC, VHS…) of a leaf as a main-track-like clip in outer time, so the overlay pictures draw it
  * where the leaf is placed (a compound is plain, an overlay video is placed in the whole frame like the main track).
@@ -420,13 +477,32 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
   const photo = c.type === 'image'
     ? { startMs: 0, endMs: Math.round((t1 - t0) * 1000), speed: 1, muted: true, image: photoMime(m), srcW: m.width, srcH: m.height }
     : { startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false };
-  return {
+  const seg: Seg = {
     uri: m.sourceUri!, ...photo,
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
     ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), light: lightOf(at, fps), at: t0,
     sharp: prefs().sharpZoom || undefined,
   };
+  // compounds that move / scale / turn / flip / fade their picture: folded into the leaf's place, innermost first
+  const anc = (k.anc ?? []).filter(placed);
+  if (!anc.length) return seg;
+  const fold = (p: Place): Place => anc.reduceRight((q, a) => placeIn(a, q, W, H), p);
+  const op = anc.reduce((o, a) => o * a.opacity, 1);
+  const f0 = fold({ x: seg.x, y: seg.y, scale: seg.scale, rotation: seg.rotation, flipX: !!seg.flipX, flipY: !!seg.flipY });
+  Object.assign(seg, { x: f0.x, y: f0.y, scale: f0.scale, rotation: f0.rotation, flipX: f0.flipX, flipY: f0.flipY });
+  if (seg.keys) {
+    const n = seg.keyN ?? 4;
+    const keys = seg.keys.slice();
+    for (let i = 0; i + n <= keys.length; i += n) {
+      const p = fold({ x: keys[i], y: keys[i + 1], scale: keys[i + 2], rotation: keys[i + 3], flipX: !!c.flipX, flipY: !!c.flipY });
+      keys[i] = p.x; keys[i + 1] = p.y; keys[i + 2] = p.scale; keys[i + 3] = p.rotation;
+      if (n === 8) keys[i + 6] *= op; // (animated: native takes the alpha from the samples, not `opacity`)
+    }
+    seg.keys = keys;
+  }
+  seg.opacity = (seg.opacity ?? 1) * op;
+  return seg;
 }
 
 function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
@@ -473,6 +549,19 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     if (!m || m.missing || m.animated || m.avatar || !m.sourceUri) return `media: missing=${m?.missing} uri=${m?.sourceUri}`;
     const u = unsupported(c);
     if (u) return 'leaf: ' + u;
+    // the compounds around it: a still place / opacity is folded into the leaf (also nested ones, which nothing
+    // checked before: native drew the leaf as if they were plain)
+    const anc = ancestorsOf(l, job.clips);
+    for (const a of anc) {
+      const why = compoundWhy(a);
+      if (why) return why;
+    }
+    if (anc.some(placed)) {
+      // a mask is placed in the frame from the leaf's own transform, a decoration from the leaf clip: not folded yet
+      if (c.mask) return 'mask on a clip inside a moved compound';
+      if (decoration(c)) return 'effect decoration inside a moved compound';
+      if (!staysInside(l, m, anc, st.width, st.height, fps)) return 'clip goes past the edge of a moved compound (the compound clips it)';
+    }
     // (the compositor only lays overlay videos over what is behind: no blend formulas there yet)
     if (blended(c) && !main.includes(c)) return 'blend on an overlay video';
     if (l.envelopes.some((e) => e.volume !== 1 || e.fadeIn || e.fadeOut || e.vol) || (l.fx && l.fx !== 'none') || c.changePitch) mix = true;
@@ -489,7 +578,7 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
       const k = shaders.findIndex((x) => key(x.clip) === key(cc) && x.w === m.width && x.h === m.height);
       shader = k >= 0 ? k : shaders.push({ clip: cc, w: m.width, h: m.height }) - 1;
     }
-    return { l, m, lut, shader, blur: blur || undefined, bgBlur: !!bg?.blur && main.some((x) => x.id === c.id) };
+    return { l, m, lut, shader, blur: blur || undefined, bgBlur: !!bg?.blur && main.some((x) => x.id === c.id), anc };
   };
   const piece = (k: Look, t0: number, t1: number) => pieceOf(k, t0, t1, fps, st.width, st.height);
 
