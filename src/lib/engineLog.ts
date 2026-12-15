@@ -1,6 +1,6 @@
 /**
  * The one place that records when something doesn't run on the native GPU engine, and why (phase 2 of the native
- * plan, docs/agents/native-inventory.md). Nothing is shown to the user and nothing leaves the device: the last
+ * plan, docs/agents/native-inventory.md), listed in Configuración › Rendimiento; nothing leaves the device: the last
  * entries stay in localStorage so a session over adb (or a bug report) can read them.
  */
 export type Engine = 'gpu' | 'cpu' | 'web';
@@ -33,5 +33,9 @@ export function engineNotes(): EngineNote[] {
   } catch {
     return [];
   }
+}
+
+export function clearEngineNotes() {
+  localStorage.removeItem(KEY);
 }
 

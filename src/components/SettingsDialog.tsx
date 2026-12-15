@@ -5,6 +5,7 @@ import { EXPORT_FPS } from '../lib/fps';
 import { LANGS, useLang } from '../i18n';
 import { openLanguagePicker } from './LanguagePicker';
 import { isNative } from '../lib/platform';
+import { clearEngineNotes, engineNotes } from '../lib/engineLog';
 import { clearScrubCache, scrubCacheBytes } from '../lib/scrubCache';
 import { useDeviceTier } from '../lib/deviceTier';
 import { THEMES } from '../lib/themes';
@@ -75,6 +76,33 @@ function Switch({ on, onChange, id }: { on: boolean; onChange: (v: boolean) => v
     <button type="button" role="switch" aria-checked={on} className={`set-switch ${on ? 'on' : ''}`} data-pref={id} onClick={() => onChange(!on)}>
       <span />
     </button>
+  );
+}
+
+/** Rendimiento: the last times something didn't use the phone's fast engine, and why (lib/engineLog.ts). */
+function SlowPathList() {
+  const [notes, setNotes] = useState(() => engineNotes().filter((n) => n.engine !== 'gpu').reverse());
+  return (
+    <Row label="Lo que fue por el camino lento" hint="Exportaciones que no pudieron usar el motor rápido del móvil, y por qué. Sirve para saber qué mejorar: no tienes que hacer nada.">
+      {notes.length ? (
+        <span className="set-inline">
+          <button className="icon-btn" title="Borrar la lista" onClick={() => (clearEngineNotes(), setNotes([]))}>
+            <Trash2 size={16} />
+          </button>
+        </span>
+      ) : (
+        <span className="hint">Todo fue por el motor rápido.</span>
+      )}
+      {notes.length > 0 && (
+        <ul className="set-slow" data-testid="slow-path">
+          {notes.slice(0, 20).map((n) => (
+            <li key={n.at}>
+              <b>{new Date(n.at).toLocaleString()}</b> · {n.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Row>
   );
 }
 
@@ -275,6 +303,7 @@ export default function SettingsDialog() {
             <Row label="Acelerar la exportación por hardware" hint="Usa el codificador de vídeo del equipo: mucho más rápido. Desactívalo solo si una exportación sale con fallos.">
               <Switch id="hwEncode" on={p.hwEncode} onChange={(v) => set({ hwEncode: v })} />
             </Row>
+            {isNative && <SlowPathList />}
           </>
         )}
 

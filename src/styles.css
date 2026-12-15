@@ -2178,3 +2178,4 @@ button:has(> .gift-bow) { position: relative; }
 /* phone export / busy card: plain bar, no blur or animation */
 .bar-loader { width: min(86vw, 360px); display: flex; flex-direction: column; gap: 10px; align-items: stretch; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.4); }
 .bar-loader .icon-btn { align-self: flex-end; }
+.set-slow { margin: 8px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.4; color: var(--muted, #999); max-height: 220px; overflow: auto; }
