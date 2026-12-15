@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { AudioResult } from './library';
 import { fetchLibraryFile } from './platform';
 import { computeWaveform } from './media';
+import { OPENVERSE_API, openverseId } from './music';
 import { useEditor } from '../store/editor';
 
 /**
@@ -94,6 +95,20 @@ export function previewPeaks(item: AudioResult, onProgress?: (p: number) => void
   let p = pending.get(item.url);
   if (!p) {
     p = (async () => {
+      // Openverse has the waveform ready: no need to download the whole song just to draw it
+      const ov = openverseId(item.id);
+      if (ov) {
+        try {
+          const r = await fetch(`${OPENVERSE_API}${ov}/waveform/`);
+          const pts: number[] | undefined = r.ok ? (await r.json()).points : undefined;
+          if (pts?.length) {
+            peaks.set(item.url, pts);
+            return pts;
+          }
+        } catch {
+          /* fall back to measuring the file */
+        }
+      }
       const blob = await fetchLibraryFile(item.url, (x) => ws.forEach((f) => f(x)));
       const file = new File([blob], 'preview', { type: blob.type });
       const dur = item.duration || (await durationOf(blob));

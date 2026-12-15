@@ -43,6 +43,8 @@ export interface Track {
   so?: 0 | 1;
   /** listened to by the analyser */
   ai?: 1;
+  /** the source's own credit line (Openverse gives it ready) */
+  cr?: string;
 }
 
 export const MUSIC_CATS: [string, string][] = [
@@ -162,7 +164,17 @@ const SOURCE: Record<string, { name: string; base: string; page?: (t: Track) => 
     page: (t) => `https://archive.org/details/${t.p}`,
     credit: (t) => `"${t.t}" de ${t.a} (archive.org/details/${t.p}) — ${t.L === 'cc0' ? 'dominio público' : `CC BY ${t.lv ?? ''}`.trim()}`,
   },
+  v: {
+    name: 'Openverse',
+    base: '',
+    page: (t) => t.p ?? '',
+    credit: (t) => t.cr || `"${t.t}" de ${t.a} — CC BY`,
+  },
 };
+
+/** Openverse tracks (id `v:<uuid>`) have a real cover and a ready-made waveform on its API. */
+export const OPENVERSE_API = 'https://api.openverse.org/v1/audio/';
+export const openverseId = (id: string) => (id.startsWith('v:') ? id.slice(2) : '');
 
 /** A catalog track as the library's downloadable result (credit included). */
 export function asResult(t: Track): AudioResult {
@@ -171,7 +183,7 @@ export function asResult(t: Track): AudioResult {
     id: t.id,
     title: t.t,
     creator: t.a,
-    url: t.s === 'e' ? src.base + t.f : src.base + t.f.split('/').map(encodeURIComponent).join('/'),
+    url: t.s === 'e' || t.s === 'v' ? src.base + t.f : src.base + t.f.split('/').map(encodeURIComponent).join('/'),
     duration: t.d,
     license: t.L === 'cc0' ? 'cc0' : 'by',
     attribution: t.L === 'cc0' ? '' : src.credit(t),
@@ -327,16 +339,19 @@ export function filterMusic(all: Track[], f: MusicFilter, tr: (s: string) => str
   const q = f.q.trim();
   if (!q) {
     // with an instrument filter, the ones where it leads come first
-    if (!f.instruments.length) return base;
+    if (!f.instruments.length) return [...base.filter((t) => !late(t)), ...base.filter(late)];
     const rank = (t: Track) => f.instruments.reduce((s, n) => s + (t.ld?.[0] === n ? 3 : t.ld?.includes(n) ? 2 : indexOf(t, tr).order[0] === n ? 1 : 0) + (t.so ? 1 : 0), 0);
-    return base.map((t, i) => [t, rank(t), i] as const).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map((x) => x[0]);
+    return base.map((t, i) => [t, rank(t), i] as const).sort((a, b) => b[1] - a[1] || late(a[0]) - late(b[0]) || a[2] - b[2]).map((x) => x[0]);
   }
   return base
     .map((t, i) => [t, scoreTrack(t, q, tr, f.lead), i] as const)
     .filter((x) => x[1] >= 0)
-    .sort((a, b) => b[1] - a[1] || a[2] - b[2])
+    .sort((a, b) => b[1] - a[1] || late(a[0]) - late(b[0]) || a[2] - b[2])
     .map((x) => x[0]);
 }
+
+/** incompetech's server takes ~5 s to start a song: on equal match its tracks go after the others */
+const late = (t: Track) => (t.s === 'i' ? 1 : 0);
 
 /* ---------- search by phrase (AI): the typed words and every track in the same CLAP space ---------- */
 
@@ -437,10 +452,40 @@ export async function searchByPhrase(all: Track[], f: MusicFilter, progress?: (p
 /** "Tendencias": a mix of the most played and the best-described tracks of every source. */
 export function trending(all: Track[]): Track[] {
   const by = (s: string) => all.filter((t) => t.s === s);
-  const lists = [by('j').slice(0, 30), by('i').filter((t) => t.c.some((c) => ['vlog', 'epico', 'relajante', 'hiphop', 'electronica'].includes(c))).slice(0, 45), by('a').slice(0, 30)];
+  const lists = [by('j').slice(0, 30), by('a').slice(0, 30)];
   const out: Track[] = [];
   for (let i = 0; out.length < 100 && lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) out.push(l[i]);
-  return out;
+  // incompetech last: its server is the slow one
+  const slow = by('i').filter((t) => t.c.some((c) => ['vlog', 'epico', 'relajante', 'hiphop', 'electronica'].includes(c)));
+  return [...out, ...slow].slice(0, 100);
+}
+
+/* ---------- Openverse (live): Jamendo, Wikimedia… with real covers ---------- */
+
+/** Searches CC0 / CC BY music in Openverse (the same search the Audio panel uses) as library tracks. */
+export async function searchOpenverse(q: string, page = 1): Promise<{ tracks: Track[]; more: boolean }> {
+  const { searchAudio } = await import('./library');
+  const r = await searchAudio(q, 'music', page);
+  const tracks = r.results.map(
+    (x): Track => ({
+      id: `v:${x.id}`,
+      s: 'v',
+      t: x.title,
+      a: x.creator,
+      d: Math.round(x.duration),
+      b: 0,
+      c: [],
+      m: [],
+      n: [],
+      v: 0,
+      f: x.url,
+      p: x.page,
+      L: x.license,
+      k: '',
+      cr: x.attribution,
+    }),
+  );
+  return { tracks, more: page < r.pages };
 }
 
 /* ---------- Internet Archive (live) ---------- */

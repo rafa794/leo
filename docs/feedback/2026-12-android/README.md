@@ -22,3 +22,16 @@ for that talk, from the 15 Dec export work:
 - One unsupported thing anywhere in a project sends the **whole** project to the web exporter, silently.
 - Two kinds of cost stay in the WebView even when the video is native: the sound mix (voice AI in WASM) and drawing
   texts / stickers (canvas + base64 over the bridge).
+### Music: Openverse in the live search (15 Dec, S22)
+The live search («Buscar … también en Internet Archive y Openverse») now asks both at once (CC0 / CC BY only, same
+filter as `searchAudio`). Openverse tracks (`v:<uuid>`) bring a real cover and a ready-made waveform, so the wave
+no longer needs the whole song downloaded. incompetech goes after the others on equal match and at the end of
+Tendencias (its server needs ~5 s to start a song).
+| S22 | Result |
+|---|---|
+| «chill», both sources | 3.0 s, 36 tracks (19 Openverse, 17 Internet Archive) |
+| Openverse covers | 0–0.7 s each |
+| Openverse track: plays + wave ready | 1.1 s (was ~2 s fast hosts, ~30 s incompetech) |
+| «+» an Openverse track | 2.0 s, clip on the timeline |
+Openverse with these licences is small (41 results for «chill», some duplicates): it adds to the catalog, it
+doesn't replace it.

@@ -7,7 +7,7 @@ import { previewPlay, previewToggle, usePreview } from '../lib/libraryPreview';
 import MusicWave from './MusicWave';
 import { importFiles } from '../lib/importFiles';
 import {
-  asResult, filterMusic, INSTRUMENTS, LENGTHS, loadMusic, MOODS, MUSIC_CATS, searchArchive, searchByPhrase, TEMPOS, toggleMusicFav, trending, useMusicFavs,
+  asResult, filterMusic, INSTRUMENTS, LENGTHS, loadMusic, MOODS, MUSIC_CATS, OPENVERSE_API, openverseId, searchArchive, searchByPhrase, searchOpenverse, TEMPOS, toggleMusicFav, trending, useMusicFavs,
   type MusicFilter, type Track,
 } from '../lib/music';
 import { t } from '../i18n';
@@ -31,7 +31,9 @@ const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 
 function Cover({ track }: { track: Track }) {
   const [bad, setBad] = useState(false);
   const item = track.s === 'x' ? track.f.split('/')[0] : '';
-  if (item && !bad) return <img className="mus-cover" src={`https://archive.org/services/img/${encodeURIComponent(item)}`} alt="" loading="lazy" draggable={false} onError={() => setBad(true)} />;
+  const ov = openverseId(track.id);
+  const src = item ? `https://archive.org/services/img/${encodeURIComponent(item)}` : ov ? `${OPENVERSE_API}${ov}/thumb/` : '';
+  if (src && !bad) return <img className="mus-cover" src={src} alt="" loading="lazy" draggable={false} onError={() => setBad(true)} />;
   const h = hue(track.c[0] ?? track.s + track.a);
   const seed = hue(track.id);
   const bars = Array.from({ length: 7 }, (_, i) => 6 + ((seed * (i + 3) * 7) % 17));
@@ -130,8 +132,16 @@ export default function MusicLibrary() {
   const searchIa = async (page: number) => {
     setIa((s) => ({ q, page, tracks: page === 1 ? [] : (s?.tracks ?? []), more: false, loading: true }));
     try {
-      const r = await searchArchive(q, page);
-      setIa((s) => ({ q, page, tracks: [...(page === 1 ? [] : (s?.tracks ?? [])), ...r.tracks], more: r.more, loading: false }));
+      // both live sources at once; Openverse answers first and brings covers, one failing doesn't hide the other
+      const [a, o] = await Promise.allSettled([searchArchive(q, page), searchOpenverse(q, page)]);
+      if (a.status === 'rejected' && o.status === 'rejected') throw a.reason;
+      const ok = (x: PromiseSettledResult<{ tracks: Track[]; more: boolean }>) => (x.status === 'fulfilled' ? x.value : { tracks: [], more: false });
+      const seen = new Set<string>();
+      const fresh = [...ok(o).tracks, ...ok(a).tracks].filter((x) => {
+        const k = `${x.t}|${x.a}`.toLowerCase();
+        return !seen.has(k) && !!seen.add(k);
+      });
+      setIa((s) => ({ q, page, tracks: [...(page === 1 ? [] : (s?.tracks ?? [])), ...fresh], more: ok(a).more || ok(o).more, loading: false }));
     } catch (e) {
       setIa((s) => ({ q, page, tracks: s?.tracks ?? [], more: false, loading: false, error: e instanceof Error ? e.message : String(e) }));
     }
@@ -342,26 +352,26 @@ export default function MusicLibrary() {
           <div className="mus-ia">
             {!ia && (
               <button className="btn small block" data-testid="music-ia" onClick={() => void searchIa(1)}>
-                <Search size={13} /> {`Buscar «${q}» también en Internet Archive`}
+                <Search size={13} /> {`Buscar «${q}» también en Internet Archive y Openverse`}
               </button>
             )}
             {ia && (
               <>
                 <div className="mus-head">
-                  <b>Internet Archive</b>
+                  <b translate="no">Internet Archive · Openverse</b>
                   <span className="hint">{ia.tracks.length}</span>
                 </div>
                 <div className="lib-list">{ia.tracks.map(row)}</div>
                 {ia.loading && (
                   <p className="hint">
-                    <Loader2 size={13} className="spin" /> Buscando en Internet Archive…
+                    <Loader2 size={13} className="spin" /> Buscando en Internet Archive y Openverse…
                   </p>
                 )}
                 {ia.error && <p className="text-danger">{ia.error}</p>}
                 {!ia.loading && !ia.tracks.length && !ia.error && <p className="hint">Tampoco hay nada ahí. Prueba en inglés.</p>}
                 {!ia.loading && ia.more && (
                   <button className="btn small block" onClick={() => void searchIa(ia.page + 1)}>
-                    Más de Internet Archive
+                    Más resultados
                   </button>
                 )}
               </>
