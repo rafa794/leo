@@ -26,6 +26,7 @@ import { nativeTransitionGlsl } from './nativeTransitions';
 import { noteEngine } from './engineLog';
 import { stabAt } from './stabilize';
 import { echoPlan } from './frameEcho';
+import { prefs } from '../store/prefs';
 
 /**
  * Native export on Android (AndroidX Media3, see android/.../NativeExportPlugin.java and docs/agents/native-engine.md).
@@ -60,6 +61,8 @@ interface Seg {
   crop?: { l: number; t: number; r: number; b: number };
   flipX?: boolean;
   flipY?: boolean;
+  /** «Nitidez al ampliar» on: native places the picture with FSR when it is enlarged (FsrPass.java) */
+  sharp?: boolean;
   opacity?: number;
   /** index in the job's colour cubes (adjustments / filter / LUT baked by Leo's own colour pass) */
   lut?: number;
@@ -371,6 +374,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
     ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), light: lightOf(at, fps), at: t0,
+    sharp: prefs().sharpZoom || undefined,
   };
 }
 

@@ -615,7 +615,21 @@ public class NativeExportPlugin extends Plugin {
             // the picture scaled down to its size in the export (no bars, so borders stay black): full passes of our own
             // (LUT, echo) run on that instead of the source frame (before, crop / flip rendered a 4K frame just for them)
             int[] wh0 = image ? new int[] { s.optInt("srcW", 1), s.optInt("srcH", 1) } : displaySize(extractors, uri);
-            Presentation small = wh0 != null && tune("lutsmall", "1").equals("1") ? fitted(wh0, crop, width, height) : null;
+            // «Nitidez al ampliar»: FSR places the picture when it is ever shown > UPSCALE_FROM times its own pixels
+            double fit = wh0 == null ? 1 : Math.min(width / (wh0[0] * (crop == null ? 1 : 1 - crop.optDouble("l") - crop.optDouble("r"))),
+                height / (wh0[1] * (crop == null ? 1 : 1 - crop.optDouble("t") - crop.optDouble("b"))));
+            double zoom = Math.abs(s.optDouble("scale", 1));
+            if (smp != null) {
+                zoom = 0;
+                for (int q = 0; q < smp.n; q++) {
+                    double z = Math.abs(smp.k[q * smp.stride + 2]);
+                    if (smp.stride >= 8) z *= Math.max(Math.abs(smp.k[q * smp.stride + 4]), Math.abs(smp.k[q * smp.stride + 5]));
+                    zoom = Math.max(zoom, z);
+                }
+            }
+            final boolean fsr = s.optBoolean("sharp") && wh0 != null && fit * zoom >= FsrPass.UPSCALE_FROM && tune("fsr", "1").equals("1");
+            // (with FSR the picture must keep its own pixels: never enlarged before it)
+            Presentation small = wh0 != null && tune("lutsmall", "1").equals("1") && !(fsr && fit > 1) ? fitted(wh0, crop, width, height) : null;
             boolean isSmall = false;
             if (maskKey || (lut >= 0 && tune("lut", "1").equals("1"))) {
                 if (small != null) { video.add(small); isSmall = true; }
@@ -630,12 +644,19 @@ public class NativeExportPlugin extends Plugin {
                 for (int q = 0; q < ev.length; q++) ev[q] = ej.getDouble(q);
                 video.add(new EchoPass(echo.getDouble("base"), ev));
             }
-            video.add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT));
-            // (consecutive matrix effects are merged into one GPU pass by Media3, so the logging wrapper is free)
-            if (smp != null) video.add(logged(animatedTransform(width, height, smp), i, t0));
+            final MatrixTransformation place;
+            if (smp != null) place = animatedTransform(width, height, smp);
             else {
                 final Matrix m = leoTransform(width, height, s.optDouble("x", 0), s.optDouble("y", 0), s.optDouble("scale", 1), s.optDouble("rotation", 0));
-                video.add(logged(t -> m, i, t0));
+                place = t -> m;
+            }
+            if (fsr) {
+                Log.i(TAG, "piece " + i + ": FSR, zoom up to " + Math.round(fit * zoom * 100) / 100.0);
+                video.add(new FsrPass(width, height, place));
+            } else {
+                video.add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT));
+                // (consecutive matrix effects are merged into one GPU pass by Media3, so the logging wrapper is free)
+                video.add(logged(place, i, t0));
             }
             // over plain black a fade is just a darker picture (free: merged with the matrix pass); over anything else, real alpha
             if (fades) video.add(isOv || bgFx != null ? new AlphaFade(smp) : animatedColour(smp));
