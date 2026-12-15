@@ -15,7 +15,7 @@ import { drawFxOverlay } from './fxOverlay';
 import { projectDuration } from '../store/editor';
 import { animState } from './textStyles';
 import { karaokeMotion, karaokeSplit } from './textDraw';
-import { animOk, blended, blendLayers, decoration, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
+import { blended, blendLayers, decoration, MASK_BLUR_ANIM, overlayOk, planOverlays, toB64, writeOverlays, type OvPic } from './nativeOverlays';
 import { relightNative } from './relightGL';
 import { relightRig } from './relight';
 import { facesAt } from './faceTrack';
@@ -82,6 +82,8 @@ interface Seg {
   /** «Estabilizador»: [u, v, a, k] (stabAt) every 1/stabFps s of this piece's output — native StabilizePass */
   stab?: number[];
   stabFps?: number;
+  /** blurred / wipe / iris Animaciones: [blur px at 1920, l, t, r, b, iris] every 1/keyFps s — AnimMaskPass + BlurPass */
+  am?: number[];
   /** a photo (its MIME type) shown for the piece's length, with its size in pixels */
   image?: string;
   srcW?: number;
@@ -218,7 +220,7 @@ const audioKey = (p: string) => p === 'volume';
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    c.aiFx || c.removeBg || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)?.echo) || !animOk(c) ||
+    c.aiFx || c.removeBg || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)?.echo) ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
     Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && !audioKey(p)) ||
@@ -259,6 +261,24 @@ function sampleTransform(l: Leaf, fps: number): { keys?: number[]; keyFps?: numb
     keys.push(t.x + a.dx, t.y + a.dy, t.scale * a.scale, t.rotation + a.rot, a.sx, a.sy, Math.max(0, Math.min(1, k.opacity * a.alpha)), a.flash);
   }
   return { keys, keyFps: fps, keyN: anim ? 8 : 4 };
+}
+
+/**
+ * Blurred, wipe and iris Animaciones of a piece (native AnimMaskPass + BlurPass), sampled once per output frame like
+ * sampleTransform: [blur px at 1920 wide (with «Desenfocar»), reveal l, t, r, b, iris].
+ */
+function sampleAnimFx(l: Leaf, fps: number, blur = 0): Pick<Seg, 'am'> {
+  const c = l.clip;
+  if (![c.animIn, c.animOut].some((a) => a && MASK_BLUR_ANIM.has(a.name))) return {};
+  const am: number[] = [];
+  const n = Math.ceil((l.t1 - l.t0) * fps) + 1;
+  for (let i = 0; i <= n; i++) {
+    const local = c.start + (l.src0 + (i / fps) * l.rate - c.trimStart) / c.speed;
+    const a = clipAnim(c, local);
+    const r = a.reveal ?? { l: 0, t: 0, r: 0, b: 0 };
+    am.push(blur + a.blur, r.l, r.t, r.r, r.b, a.iris);
+  }
+  return { am };
 }
 
 /** «Estabilizador» of a piece, sampled once per output frame like sampleTransform (stabAt works in source time). */
@@ -340,7 +360,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     uri: m.sourceUri!, ...photo,
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
-    ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), light: lightOf(at, fps), at: t0,
+    ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), light: lightOf(at, fps), at: t0,
   };
 }
 

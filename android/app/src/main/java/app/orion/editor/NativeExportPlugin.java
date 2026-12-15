@@ -24,7 +24,6 @@ import androidx.media3.effect.RgbMatrix;
 import androidx.media3.common.VideoCompositorSettings;
 import androidx.media3.effect.AlphaScale;
 import androidx.media3.effect.Crop;
-import androidx.media3.effect.GaussianBlur;
 import androidx.media3.effect.OverlayEffect;
 import androidx.media3.effect.StaticOverlaySettings;
 import androidx.media3.common.OverlaySettings;
@@ -562,8 +561,13 @@ public class NativeExportPlugin extends Plugin {
             // «Estabilizador»: [u, v, a, k] per output frame (stabAt in src/lib/stabilize.ts)
             JSONArray stabJ = s.optJSONArray("stab");
             Samples stab = stabJ != null && stabJ.length() >= 8 ? new Samples(stabJ, 4, s.optDouble("stabFps", 30), s.optDouble("off", 0)) : null;
-            // (an overlay video keeps its transparency: the compositor blends it over what is behind)
-            final NativeBackground bgFx = isOv ? null : NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op, maskKey || stab != null);
+            // blurred / wipe / iris Animaciones: [blur, l, t, r, b, iris] per output frame (`am` in nativeExport.ts)
+            JSONArray amJ = s.optJSONArray("am");
+            Samples am = amJ != null && amJ.length() >= 12 ? new Samples(amJ, 6, s.optDouble("keyFps", 30), s.optDouble("off", 0)) : null;
+            double blur = s.optDouble("blur", 0);
+            // (an overlay video keeps its transparency: the compositor blends it over what is behind; holes and blurred
+            // edges need the background pass, which also turns the alpha into the picture over black)
+            final NativeBackground bgFx = isOv ? null : NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op, maskKey || stab != null || am != null || blur > 0);
             if (bgFx != null && bgFx.capture() != null) video.add(bgFx.capture());
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");
@@ -590,6 +594,7 @@ public class NativeExportPlugin extends Plugin {
                 Log.i(TAG, "piece " + i + ": stabilizer, " + stab.n + " samples");
                 video.add(new StabilizePass(stab));
             }
+            if (am != null) video.add(new AnimMaskPass(am));
             final boolean fx = s.optBoolean("flipX"), fy = s.optBoolean("flipY");
             if (fx || fy) video.add((MatrixTransformation) t -> { Matrix m = new Matrix(); m.postScale(fx ? -1 : 1, fy ? -1 : 1); return m; });
             int lut = s.optInt("lut", -1);
@@ -620,9 +625,11 @@ public class NativeExportPlugin extends Plugin {
             }
             // over plain black a fade is just a darker picture (free: merged with the matrix pass); over anything else, real alpha
             if (fades) video.add(isOv || bgFx != null ? new AlphaFade(smp) : animatedColour(smp));
-            double blur = s.optDouble("blur", 0);
-            // «Desenfocar»: the canvas blur(px) of the preview, in output pixels (px given for 1920 wide)
-            if (blur > 0) video.add(new GaussianBlur((float) (blur * width / 1920)));
+            // «Desenfocar» + blurred Animaciones: the canvas blur(px) of the preview, in output pixels (px given for 1920 wide)
+            if (blur > 0 || am != null) {
+                video.add(new BlurPass(false, blur, am));
+                video.add(new BlurPass(true, blur, am));
+            }
             // background (colour / gradient / blurred) where the picture leaves alpha 0, and opacity as real transparency
             if (bgFx != null) video.add(bgFx.composite());
             double segDur = (endMs - startMs) / 1000.0 / speed;

@@ -76,9 +76,12 @@ const isAnimated = (c: Clip, media: MediaItem[]) => {
 
 /** The effect's camera / film decoration (REC, VHS clock, film strip…), drawn by Leo with the texts. */
 export const decoration = (c: MediaClip) => (c.effect && c.effect.intensity > 0 ? effectDef(c.effect.id)?.overlay : undefined);
-/** Clip animations the native engine draws: moves, zooms, turns, squeezes, fades and flashes (not blur, wipes, iris). */
-export const NO_NATIVE_ANIM = new Set(['blur', 'zoom-blur', 'shrink', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'iris']);
-export const animOk = (c: MediaClip) => ![c.animIn, c.animOut].some((a) => a && NO_NATIVE_ANIM.has(a.name));
+/**
+ * Clip animations that are more than a matrix + alpha (blur, wipes, iris): native export does them with its own passes
+ * on video / photo pieces (nativeExport.ts `am`); a sticker picture with one is drawn per frame (not «rigid»).
+ */
+export const MASK_BLUR_ANIM = new Set(['blur', 'zoom-blur', 'shrink', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'iris']);
+export const animOk = (c: MediaClip) => ![c.animIn, c.animOut].some((a) => a && MASK_BLUR_ANIM.has(a.name));
 export const toB64 = (b: Uint8Array | ArrayBuffer) => {
   const u = b instanceof Uint8Array ? b : new Uint8Array(b);
   let s = '';
