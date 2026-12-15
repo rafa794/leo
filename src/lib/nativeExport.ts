@@ -465,13 +465,16 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   let mix = others.some((c) => c.type === 'audio');
   /** the file and the colour of a piece of footage, or why native can't do it */
   const look = (l: Leaf): Look | string => {
-    const c = l.clip;
+    // inside a compound the preview draws the leaf on the compound's own transparent canvas, alone there (overlapping
+    // leaves are refused below): a blend mode over a transparent backdrop gives the clip itself (W3C), so it is dropped
+    const c = l.key !== l.clip.id && blended(l.clip) ? ({ ...l.clip, blend: undefined } as MediaClip) : l.clip;
     if (c.type !== 'video' && !(c.type === 'image' && main.includes(c))) return `leaf type ${c.type}`;
     const m = job.media.find((x) => x.id === c.mediaId);
     if (!m || m.missing || m.animated || m.avatar || !m.sourceUri) return `media: missing=${m?.missing} uri=${m?.sourceUri}`;
     const u = unsupported(c);
     if (u) return 'leaf: ' + u;
-    if (blended(c) && !main.includes(c)) return 'blend inside a compound / on an overlay video';
+    // (the compositor only lays overlay videos over what is behind: no blend formulas there yet)
+    if (blended(c) && !main.includes(c)) return 'blend on an overlay video';
     if (l.envelopes.some((e) => e.volume !== 1 || e.fadeIn || e.fadeOut || e.vol) || (l.fx && l.fx !== 'none') || c.changePitch) mix = true;
     let lut: number | undefined, shader: number | undefined;
     const { blur, ...rest } = c.adjust ?? ({} as MediaClip['adjust']);
