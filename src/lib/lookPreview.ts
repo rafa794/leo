@@ -101,16 +101,18 @@ const keyOf = (baseKey: string, look: { lut?: Lut; effect?: ClipEffect }) => `${
 /** The tile if it's already made (undefined otherwise): lets a gallery show what's ready without rendering in React's render. */
 export const peekThumb = (baseKey: string, look: { lut?: Lut; effect?: ClipEffect }) => cache.get(keyOf(baseKey, look));
 
-/** Data URL of the base picture with a filter and / or effect applied ('' if WebGL isn't available). */
+/** Data URL of the base picture with a filter and / or effect applied ('' if WebGL isn't available right now: not
+ *  cached, so the gallery can try again once the colour pass is back). */
 export function lookThumb(base: HTMLCanvasElement, baseKey: string, look: { lut?: Lut; effect?: ClipEffect }): string {
   const key = keyOf(baseKey, look);
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   const fake = { adjust: defaultAdjust(), lut: look.lut, effect: look.effect } as MediaClip;
   const out = colorPass.run(fake, base, base.width, base.height, base.width, base.height, 0.6);
-  let url = '';
+  if (!out) return '';
+  let url: string;
   const ov = look.effect && effectDef(look.effect.id)?.overlay;
-  if (out && ov) {
+  if (ov) {
     // the tile also shows the decoration drawn on top (REC, film strip…)
     const c = newCanvas(base.width, base.height);
     const g = c.getContext('2d')!;
@@ -118,7 +120,7 @@ export function lookThumb(base: HTMLCanvasElement, baseKey: string, look: { lut?
     g.translate(c.width / 2, c.height / 2);
     drawFxOverlay(g, ov, c.width, c.height, 0.6, look.effect!.intensity / 100);
     url = c.toDataURL('image/jpeg', 0.8);
-  } else if (out) url = out.toDataURL('image/jpeg', 0.8);
+  } else url = out.toDataURL('image/jpeg', 0.8);
   if (cache.size > 600) cache.clear();
   cache.set(key, url);
   return url;

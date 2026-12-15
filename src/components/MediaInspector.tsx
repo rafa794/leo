@@ -1,5 +1,5 @@
 import AiLoader from './AiLoader';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DesignEditor from './DesignEditor';
 import AvatarPanel from './AvatarPanel';
 import MotionPanel from './MotionPanel';
@@ -1331,19 +1331,20 @@ function ColorMatchGroup({ clip }: { clip: MediaClip }) {
 
 function useLookBase(clip: MediaClip) {
   const media = useEditor((s) => s.media.find((m) => m.id === clip.mediaId));
-  const time = useEditor.getState().time;
-  const thumbs = media?.thumbnails ?? [];
-  let src: string | undefined;
-  if (thumbs.length) {
+  // one moment per clip (feedback 2026-12-android 2–4): the playhead's frame if it's on this clip when the gallery
+  // opens, else its middle, to the half second. Never followed while playing: that redid every tile twice a second
+  // and dropped the new base before it arrived, so tiles never showed during playback.
+  const at = useMemo(() => {
+    const time = useEditor.getState().time;
     const inside = time >= clip.start && time < clip.start + clip.duration;
-    const t = inside ? srcTime(clip, time) : clip.trimStart + (clip.duration * clip.speed) / 2;
-    const i = clip.type === 'image' ? 0 : Math.min(thumbs.length - 1, Math.max(0, Math.floor((t / Math.max(0.01, media!.duration)) * thumbs.length)));
-    src = thumbs[i];
-  }
+    return Math.round((inside ? srcTime(clip, time) : clip.trimStart + (clip.duration * clip.speed) / 2) * 2) / 2;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip.id, clip.mediaId, clip.trimStart, clip.duration, clip.speed]);
+  const thumbs = media?.thumbnails ?? [];
+  const src = thumbs.length
+    ? thumbs[clip.type === 'image' ? 0 : Math.min(thumbs.length - 1, Math.max(0, Math.floor((at / Math.max(0.01, media!.duration)) * thumbs.length)))]
+    : undefined;
   const [base, setBase] = useState<{ key: string; canvas: HTMLCanvasElement } | null>(null);
-  // the moment shown: the playhead's frame if it's on this clip (else its middle), to the half second
-  const inside = time >= clip.start && time < clip.start + clip.duration;
-  const at = Math.round((inside ? srcTime(clip, time) : clip.trimStart + (clip.duration * clip.speed) / 2) * 2) / 2;
   const url = media && !media.missing ? media.url : undefined;
   useEffect(() => {
     let alive = true;
@@ -1371,16 +1372,26 @@ function useLazyThumbs(base: { key: string; canvas: HTMLCanvasElement } | null, 
     let alive = true;
     let i = 0;
     let timer = 0;
+    let missed = 0;
+    let tries = 0;
     const step = () => {
       if (!alive) return;
       const t0 = performance.now();
       let made = 0;
       while (i < ids.length && performance.now() - t0 < 8) {
         const l = lookRef.current(ids[i++]);
-        if (peekThumb(base.key, l) === undefined) (lookThumb(base.canvas, base.key, l), made++);
+        if (peekThumb(base.key, l) === undefined) {
+          if (lookThumb(base.canvas, base.key, l)) made++;
+          else missed++;
+        }
       }
       if (made) bump((n) => n + 1);
       if (i < ids.length) timer = window.setTimeout(step, 0);
+      else if (missed && tries++ < 5) {
+        // the colour pass wasn't available (WebGL context lost / not ready): try the missing tiles again
+        i = missed = 0;
+        timer = window.setTimeout(step, 1000);
+      }
     };
     timer = window.setTimeout(step, 0);
     return () => {
