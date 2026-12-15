@@ -29,8 +29,13 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 15 Dec: `claude/native-export-complete` merged into `main` (fast-forward, not pushed). Inventory written. Starting
-  phase 1.
+- 15 Dec: **phase 1 written** (items 2–8 of `docs/feedback/2026-12-android/README.md`, see its State column):
+  `efe1e51` colour pass survives a lost WebGL context (helps preview + tiles), `dc2e949` tiles one frame per clip +
+  retry, `c5663e8` loaders only in `busy.ts`, `0b2a60a` music downloaded natively into `Cache/leo-music/<sha1>.<ext>`.
+  Typecheck + 225 unit tests pass. A release APK was being built and installed on the S22 for him to try; nothing
+  measured on the phone yet. Next: his check on the phone, then phase 2 (export 100 % native: start with D18 photos on
+  the main track, D14 stabilizer, D6 the 8 animations, D9 motion blur, D16 FSR; first the one fallback register).
+- 15 Dec: `claude/native-export-complete` merged into `main` (fast-forward, not pushed). Inventory written.
 
 ---
 
