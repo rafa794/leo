@@ -88,6 +88,15 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     reason: nested compound, sped-up compound, inner clip trimmed by its compound. Emulator, «REC» on the clip inside a
     compound: compound frames 35.7 dB (good frames), REC corner 34.9 dB vs the web exporter. Not checked: overlay
     video with a decoration (code path only), S22.
+  - D8 finished (commit `d46cc76`): `decoClip` handles any depth, sped-up compounds (`decoRate`) and clips trimmed by
+    their compound (shown only while the leaf is, own clock kept: `decoOff`), clones marked in `decoClones`. Main-track
+    decorations are no longer drawn with the texts: `planOverlays` puts them in `under`, written to their own layer
+    (`decoLayer` = blendBase + ovBlend, mode normal) that Java blends onto the main pieces / transition parts **before**
+    the texts (`decoSpans`), so overlay videos stay in front → «effect decoration below an overlay video» is native.
+    Still web: a decoration on an overlay video with another overlay video in front of it. Emulator, REC in a compound
+    that trims its clip + overlay video in front: native 51 s vs web 143 s; picture 29.8 dB on the web's good frames
+    (the emulator's web exporter jumps between frames there, 17–20 dB against its own neighbours). **Phone: check the
+    REC look / blink under a PIP, and why this project took 51 s natively (≈ 4 s without the overlay video).**
   - Next: D5 blend inside a compound / on an overlay video. (Lighter testing from here, his ask: 1 build, 1 native
     export before / after, web reference only on photos; something failing twice is noted, not chased.)
   - D18 photos on the main track native (commit `7a7b4f9`): Media3 still items (`still()` in the plugin, also used
