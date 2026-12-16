@@ -199,7 +199,15 @@ export async function saveNow(): Promise<void> {
     const prev = await idbGet<ProjectDoc>('projects', proj.id);
     // always the whole project, even while editing inside a clip combinado
     const root = getRootTimeline();
-    const firstVisual = s.media.find((m) => m.kind !== 'audio' && m.thumbnails.length);
+    // the cover: the first picture ON the main track (not just any imported file: one removed from the timeline, or
+    // from a whole other import, gave the project a cover that isn't in it)
+    const firstMain = root.clips
+      .filter((c) => c.trackId === 'main' && 'mediaId' in c)
+      .sort((a, b) => a.start - b.start)
+      .map((c) => s.media.find((m) => m.id === (c as { mediaId: string }).mediaId))
+      .find((m) => m && m.kind !== 'audio' && m.thumbnails.length);
+    const usedIds = new Set(root.clips.map((c) => ('mediaId' in c ? (c as { mediaId: string }).mediaId : '')));
+    const firstVisual = firstMain ?? s.media.find((m) => usedIds.has(m.id) && m.kind !== 'audio' && m.thumbnails.length);
     const doc: ProjectDoc = {
       id: proj.id,
       name: proj.name,

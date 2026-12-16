@@ -150,6 +150,17 @@ class NativePreviewState {
     document.documentElement.classList.remove('native-preview');
   }
 
+  /** The viewer left the screen: native views released and the page opaque again (it loads again when needed). */
+  leave() {
+    this.active = false;
+    this.pendingHide = false;
+    this.natPlaying = false;
+    this.placed = '';
+    this.loadedFor = null;
+    document.documentElement.classList.remove('native-preview');
+    if (this.plugin) void this.plugin.previewStop().catch(() => {});
+  }
+
   seek(at: number) {
     if (!this.active || !this.plugin) return;
     this.t = at;

@@ -25,9 +25,9 @@ async function open(file: File, tw: number, th: number) {
   const config = (await track.getDecoderConfig()) as VideoDecoderConfig;
   sink = new EncodedPacketSink(track);
   rotation = track.rotation;
-  const side = rotation % 180 !== 0;
-  const w = side ? track.displayHeight : track.displayWidth;
-  const h = side ? track.displayWidth : track.displayHeight;
+  // (display sizes already have the rotation in them: swapping them again squashed phone videos into a wide picture)
+  const w = track.displayWidth;
+  const h = track.displayHeight;
   // big enough to COVER a timeline tile in device pixels (portrait videos are cropped, so they need more height)
   const k = Math.min(1, Math.max(tw / w, th / h));
   canvas = new OffscreenCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));

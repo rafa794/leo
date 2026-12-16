@@ -61,6 +61,8 @@ class PreviewEngine {
   private natSeekAt = new WeakMap<HTMLMediaElement, number>();
   /** how far ahead of its spot each element is sent on those jumps (learnt from the drift left after the last) */
   private natLead = new WeakMap<HTMLMediaElement, number>();
+  /** since when each element's drift has been over the limit (a short wobble isn't chased) */
+  private natOverSince = new WeakMap<HTMLMediaElement, number>();
   /** each sounding piece's last drift (s, + = ahead of the clock): for checking the sync from a debugger */
   readonly lastDrift = new Map<string, number>();
   private elementOf = (leafKey: string) => this.elements.get(this.slots.get(leafKey) ?? '');
@@ -189,6 +191,9 @@ class PreviewEngine {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.canvas = null;
+    // the viewer is gone (back to the projects…): the native views go away too, or their last frame shows behind
+    // the project list (a see-through page)
+    nativePreview.leave();
   }
 
   invalidate() {
@@ -465,7 +470,16 @@ class PreviewEngine {
           if (nativePreview.active) {
             if (el.playbackRate !== rate) el.playbackRate = rate;
             const lead = this.natLead.get(el) ?? 0;
-            if (Math.abs(drift) > 0.06 && !el.seeking && performance.now() - (this.natSeekAt.get(el) ?? 0) > 800) {
+            // only a drift that lasts (or a big one) is fixed: on the first open the picture's clock still stutters
+            // while decoders warm up and the file buffers, and chasing every wobble was heard as the music pausing
+            const now = performance.now();
+            const over = Math.abs(drift) > 0.08;
+            if (!over) this.natOverSince.delete(el);
+            else if (!this.natOverSince.has(el)) this.natOverSince.set(el, now);
+            const lasting = over && now - (this.natOverSince.get(el) ?? now) > 600;
+            const big = Math.abs(drift) > 0.35;
+            if ((lasting || big) && !el.seeking && el.readyState >= 3 && now - (this.natSeekAt.get(el) ?? 0) > 2000) {
+              this.natOverSince.delete(el);
               // (the drift left after the last jump says how much lead it needs; half of it, so it doesn't overshoot)
               const next = Math.max(0, Math.min(0.3, this.natSeekAt.has(el) ? lead - drift * 0.5 : 0));
               this.natLead.set(el, next);
