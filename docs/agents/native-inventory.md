@@ -198,6 +198,18 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     TextureViews above, tracks[0] on top) play along and are pulled back when they drift > 80 ms; a unit whose player
     ends before its span (transition) is cut then. Frame counter: `setVideoFrameMetadataListener` on the main lane on
     screen, logged every ~1 s (`LeoPreview: t … frames … longest gap`).
+  - 16 Dec, **sound sync with the native picture** (he heard the music speed up / slow down): three causes, all
+    fixed and measured on the S22. (1) The clock followed the player positions, which jump 30–170 ms at every cut
+    (the next unit starts LEAD early) → Java clock now runs on real time from play / seek (`setClock`), starts only
+    when the picture really moves (`holdClock`, 1.5 s safety; reports `playing` false until then, the page's
+    `nativePreview.waiting` holds the sound), and jumps to the picture only past 0.25 s (stall). Measured: clock
+    1.000× real time every second, cuts included. (2) The page reset its clock on every report → smoothed (8 %
+    pull, snap past 0.25 s). (3) The `<audio>` speed corrections (±8 %) were audible, and on Android small speed
+    changes hardly take anyway; an `<audio>` also lands 40–150 ms early on every seek → in native mode the speed
+    stays the clip's, a drift > 60 ms is fixed by one jump with a lead learnt per element (`natLead`, half the
+    leftover drift, 0.8 s between jumps). Result: speed always 1.00, drift settles around −20…−50 ms; a new piece
+    can be ~0.2 s off for under a second. Debug: `__orionPlayer.lastDrift`, scripts `/tmp/s22drift.sh`,
+    `/tmp/s22sync.sh`.
   - 16 Dec: **scrubbing stays on the web** (native plays, the web scrubs): on the S22 the native players' seeks gave
     2–8 pictures a second, CompositionPlayer's scrubbing mode none, an ExoPlayer scrubber 1–3 (and failed on HDR).
     `beginScrub` deactivates native; the views are placed again on every `load` / activate (`placed = ''`,

@@ -49,6 +49,9 @@ final class NativePreview {
         double pendingSeek = -1;
         /** play() was called (read from the player's thread in the frame listener) */
         volatile boolean started = false;
+        /** how far this unit's player had run ahead when it came on screen (it starts LEAD early): taken off the
+         *  clock, so the timeline doesn't jump forward at every cut (the sound following it sped up) */
+        double skew = 0;
 
         Lane(boolean opaque) {
             view = new TextureView(plugin.getActivity());
@@ -82,6 +85,7 @@ final class NativePreview {
         void load(Composition c, int unit) {
             release();
             this.unit = unit;
+            skew = 0;
             CompositionPlayer.Builder pb = new CompositionPlayer.Builder(plugin.getContext());
             // a transition's two sides are mixed by the compositor: the multi-input graph (only there)
             if (c.sequences.size() > 1) pb.setVideoGraphFactory(new androidx.media3.effect.MultipleInputVideoGraph.Factory());
@@ -145,6 +149,7 @@ final class NativePreview {
         /** Seeks to `s` seconds of its own composition; while a seek runs only the newest waits. */
         void seekLocal(double s) {
             if (player == null) return;
+            skew = 0;
             // dragging the playhead: Media3's scrubbing mode takes every position (it drops the ones it is too late
             // for) and shows the frames it can; waiting for READY there left every seek waiting
             if (scrubbing) {
@@ -258,6 +263,7 @@ final class NativePreview {
             for (Lane o : overlays) if (o.player != null) o.player.play();
         }
         playing = true;
+        holdClock(at);
         main.removeCallbacks(tick);
         tick.run();
     }
@@ -272,6 +278,7 @@ final class NativePreview {
     void seek(double at) {
         if (playing) {
             showAt(at, true);
+            holdClock(at);
             return;
         }
         scrub(true);
@@ -326,9 +333,36 @@ final class NativePreview {
         return Math.max(0, spans.size() - 1);
     }
 
-    private double timeNow() {
+    /** Where the picture on screen is (timeline seconds), from its player's position. */
+    private double picTime() {
         if (cur == null || cur.unit < 0) return 0;
-        return spans.get(cur.unit)[0] + cur.local();
+        return spans.get(cur.unit)[0] + cur.local() - cur.skew;
+    }
+
+    /** While playing the clock runs on real time from the last play / seek (a player's position right after its
+     *  early start at a cut is unreliable: following it made the timeline jump 30-170 ms at every cut and the sound
+     *  following it speed up / slow down); it is moved to the picture only when they really part (a stall). */
+    private double clockBase = 0;
+    private long clockAt = 0;
+    /** false from play / seek until the picture really moves (its first unit takes ~0.5 s to start): the clock waits
+     *  there, so the sound (which waits for it, "playing" false in the reports) starts with the picture */
+    private boolean clockRunning = false;
+
+    private void setClock(double at) {
+        clockBase = at;
+        clockAt = System.nanoTime();
+    }
+
+    private void holdClock(double at) {
+        clockBase = at;
+        clockRunning = false;
+        clockAt = System.nanoTime();
+    }
+
+    private double timeNow() {
+        if (!playing) return picTime();
+        if (!clockRunning) return clockBase;
+        return clockBase + (System.nanoTime() - clockAt) / 1e9;
     }
 
     /** Puts the unit at `at` on screen from `at`, playing or paused, and the next one ready behind. */
@@ -378,6 +412,9 @@ final class NativePreview {
             next.started = true;
             next.player.play();
         }
+        // the clock goes on from where it was (the cut), not from where the early-started player already is
+        double before = timeNow();
+        next.skew = Math.max(0, Math.min(LEAD + 0.05, next.local() - Math.max(0, before - spans.get(next.unit)[0])));
         next.show(true);
         cur.show(false);
         cur.player.pause();
@@ -389,7 +426,7 @@ final class NativePreview {
     private void sendTime() {
         JSObject o = new JSObject();
         o.put("t", timeNow());
-        o.put("playing", playing);
+        o.put("playing", playing && clockRunning);
         plugin.emit("previewTime", o);
     }
 
@@ -418,6 +455,20 @@ final class NativePreview {
         public void run() {
             if (!playing || cur == null) return;
             double t = timeNow();
+            double pic = picTime();
+            if (!clockRunning) {
+                // the picture moves (or it didn't within 1.5 s: go on anyway): the clock starts from where it is
+                boolean moved = cur.player != null && cur.player.isPlaying() && pic > clockBase + 0.005;
+                if (moved || System.nanoTime() - clockAt > 1_500_000_000L) {
+                    if (moved) t = pic;
+                    setClock(t);
+                    clockRunning = true;
+                }
+            } else if (Math.abs(t - pic) > 0.25 && cur.player != null && cur.player.isPlaying()) {
+                // the picture stalled (or ran on) for real: the clock goes to it
+                setClock(pic);
+                t = pic;
+            }
             if (t >= total - 0.005) {
                 pause();
                 sendTime();

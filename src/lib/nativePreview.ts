@@ -59,8 +59,14 @@ class NativePreviewState {
         if (!this.plugin) {
           this.plugin = nx.nativePlugin;
           void this.plugin.addListener('previewTime', (e) => {
-            this.t = e.t;
-            this.tAt = performance.now();
+            // The reports arrive unevenly (bridge delay, a unit's player starting at a cut), so a clock reset on
+            // each one jumps back and forth and the sound following it speeds up / slows down. Keep our own steady
+            // clock and pull it gently towards the reports; only a real jump (seek, long stall) moves it at once.
+            const now = performance.now();
+            const ours = this.natPlaying ? this.t + (now - this.tAt) / 1000 : this.t;
+            const err = e.t - ours;
+            this.t = !this.natPlaying || !e.playing || Math.abs(err) > 0.25 ? e.t : ours + err * 0.08;
+            this.tAt = now;
             this.natPlaying = e.playing;
           });
           void this.plugin.addListener('previewEnded', () => this.onEnded?.());
@@ -118,7 +124,7 @@ class NativePreviewState {
     this.placed = ''; // (the views may be new: send where the viewer is on the first frame again)
     this.t = at;
     this.tAt = performance.now();
-    this.natPlaying = play;
+    this.natPlaying = false; // (until native reports its picture really moving: see `waiting`)
     document.documentElement.classList.add('native-preview');
     if (play) void this.plugin.previewPlay({ at });
     else void this.plugin.previewSeek({ at });
@@ -145,6 +151,12 @@ class NativePreviewState {
     this.t = at;
     this.tAt = performance.now();
     void this.plugin.previewSeek({ at });
+  }
+
+  /** Playing natively but its picture hasn't started moving yet: the sound waits too (else it starts ~0.5 s early
+   *  and the speed corrections that catch it up are heard as the music speeding up / slowing down). */
+  get waiting() {
+    return this.active && !this.natPlaying;
   }
 
   /** The native clock (seconds), extrapolated between its reports. */

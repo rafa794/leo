@@ -57,6 +57,12 @@ class PreviewEngine {
   private slots = new Map<string, string>();
   /** the leaf each element is playing */
   private playingLeaf = new WeakMap<HTMLMediaElement, string>();
+  /** when each element last jumped to its spot while the native picture plays (see sync) */
+  private natSeekAt = new WeakMap<HTMLMediaElement, number>();
+  /** how far ahead of its spot each element is sent on those jumps (learnt from the drift left after the last) */
+  private natLead = new WeakMap<HTMLMediaElement, number>();
+  /** each sounding piece's last drift (s, + = ahead of the clock): for checking the sync from a debugger */
+  readonly lastDrift = new Map<string, number>();
   private elementOf = (leafKey: string) => this.elements.get(this.slots.get(leafKey) ?? '');
   private leavesClips: Clip[] | null = null;
   private leavesTracks: Track[] | null = null;
@@ -408,10 +414,28 @@ class PreviewEngine {
           // just took over from another piece without having got ready for it: straight to its spot
           const entering = this.playingLeaf.get(el) !== leaf.key;
           this.playingLeaf.set(el, leaf.key);
-          if (Math.abs(drift) > (entering ? 0.12 * Math.max(1, rate) : Math.max(0.35, 0.2 * rate))) {
+          this.lastDrift.set(leaf.key, drift);
+          // native picture: its clock is steady, but on Android an <audio> lands 40-150 ms early on every seek / start
+          // and small speed changes hardly take (they were only heard as the music speeding up / slowing down) →
+          // the speed stays the clip's, and a drift is fixed by one jump with a lead learnt per element
+          // (then a pause, so a seek still settling isn't chased by another one)
+          if (nativePreview.active) {
+            if (el.playbackRate !== rate) el.playbackRate = rate;
+            const lead = this.natLead.get(el) ?? 0;
+            if (Math.abs(drift) > 0.06 && !el.seeking && performance.now() - (this.natSeekAt.get(el) ?? 0) > 800) {
+              // (the drift left after the last jump says how much lead it needs; half of it, so it doesn't overshoot)
+              const next = Math.max(0, Math.min(0.3, this.natSeekAt.has(el) ? lead - drift * 0.5 : 0));
+              this.natLead.set(el, next);
+              el.currentTime = desired + next;
+              this.natSeekAt.set(el, performance.now());
+            }
+            if (el.paused) el.play().catch(() => {});
+          } else if (Math.abs(drift) > (entering ? 0.12 * Math.max(1, rate) : Math.max(0.35, 0.2 * rate))) {
             if (!el.seeking) el.currentTime = desired;
           } else {
-            const target = Math.min(16, Math.max(0.0625, rate * (1 + Math.max(-0.08, Math.min(0.08, -drift * 0.6)))));
+            // (a dead zone and at most ±3 %: a bigger, constantly changing speed is heard as the music wobbling)
+            const fix = Math.abs(drift) < 0.04 ? 0 : Math.max(-0.03, Math.min(0.03, -drift * 0.3));
+            const target = Math.min(16, Math.max(0.0625, rate * (1 + fix)));
             if (Math.abs(el.playbackRate - target) > rate * 0.01) el.playbackRate = target;
           }
           if (el.paused) el.play().catch(() => {});
@@ -594,7 +618,7 @@ class PreviewEngine {
       nativePreview.seek(time);
       this.dirty = true;
     }
-    this.sync(time, s.playing);
+    this.sync(time, s.playing && !(nat && nativePreview.waiting));
     if (!this.canvas) {
       this.undrawn.clear();
       return;
