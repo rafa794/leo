@@ -653,6 +653,15 @@ public class NativeExportPlugin extends Plugin {
             // a photo: shown for the piece's length, repeated at the output frame rate (no decoder, no source fps)
             final String imageMime = s.optString("image", "");
             final boolean image = !imageMime.isEmpty();
+            // the preview: a file that's gone (deleted from the gallery) is refused now, so the web plays at once
+            // (else the player failed ~4 s later, with the music waiting for a picture that never moved)
+            if (preview && !empty && !srcFps.containsKey(uri)) {
+                try (android.os.ParcelFileDescriptor fd = getContext().getContentResolver().openFileDescriptor(Uri.parse(uri), "r")) {
+                    if (fd == null) throw new java.io.FileNotFoundException(uri);
+                } catch (Exception e) {
+                    throw new Exception("source missing: " + uri);
+                }
+            }
             if (!empty && !image && !srcFps.containsKey(uri)) srcFps.put(uri, sourceFps(uri));
             long startMs = s.getLong("startMs"), endMs = s.getLong("endMs");
             MediaItem mi = new MediaItem.Builder()
