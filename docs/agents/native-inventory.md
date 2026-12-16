@@ -198,6 +198,21 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     TextureViews above, tracks[0] on top) play along and are pulled back when they drift > 80 ms; a unit whose player
     ends before its span (transition) is cut then. Frame counter: `setVideoFrameMetadataListener` on the main lane on
     screen, logged every ~1 s (`LeoPreview: t … frames … longest gap`).
+  - 16 Dec, **start / wrong picture fixes** (his reports on Proyecto 16 dic 08:52): (a) another project's overlay
+    video showed on top: an overlay lane not used by the new project kept its last frame → hidden on load. (b) a jump
+    on play: the viewer turned see-through before the native picture moved (old frames under it) and the start was
+    read from a stale player position → the web frame stays on top until native reports moving, and the clock
+    starts from the 2nd frame really shown after play (its pts / release time, frame listener). (c) the music stopped
+    on the first play: native was loaded at play, the web started, then switched mid-play and the sound waited ~2 s
+    → native is loaded ahead while paused (1 s after the last edit, `preloadNative`), and a play it isn't ready for
+    stays web to the end. (d) never-starting plays: the S22 ran out of hardware video decoders (8–9 in use, a 1080p
+    HEVC one made / dropped in a loop) → the web's `<video>`s and scrub decoder are freed before native starts
+    (`freeWebDecoders`), the next unit's lane is let go while paused / starting and got ready 250 ms after the
+    picture moves, and if nothing moves within 1 s every player is let go and loaded again once; a second failure →
+    web preview (engineLog). No clock without picture any more. S22: first play after opening 458 ms (56 clips) /
+    198 ms (simple project); 7 play / pause cycles at spots after scrubbing all native, 280–725 ms, one spot (2.0 s
+    of the 56-clip project) needs the clean restart: 1.6 s. Scripts `/tmp/s22cold.sh`, `/tmp/s22cycrun.sh`.
+    To do: why that spot starves (a transition unit? the overlay track's player preloading).
   - 16 Dec, **sound sync with the native picture** (he heard the music speed up / slow down): three causes, all
     fixed and measured on the S22. (1) The clock followed the player positions, which jump 30–170 ms at every cut
     (the next unit starts LEAD early) → Java clock now runs on real time from play / seek (`setClock`), starts only

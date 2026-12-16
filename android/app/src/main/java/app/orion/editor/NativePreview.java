@@ -132,6 +132,14 @@ final class NativePreview {
             if (view.isOpaque()) p.setVideoFrameMetadataListener((pts, releaseNs, fmt, mf) -> {
                 synchronized (shown) {
                     if (Lane.this == cur) shown.add(releaseNs);
+                    // starting: the 2nd frame shown after play (the 1st may be the seek's still frame) starts the clock
+                    // at its own time and position (a player's position right after a seek is still the old one)
+                    if (Lane.this == cur && !clockRunning && playing && releaseNs > playAt && startNs < 0) {
+                        if (++startFrames >= 2) {
+                            startLocal = pts / 1e6;
+                            startNs = releaseNs;
+                        }
+                    }
                     if (Lane.this == other && cutAt > 0 && started) {
                         Log.i(TAG, "next unit " + unit + ": first frame " + Math.round((releaseNs - cutAt) / 1e6) + " ms after its early start, state before " + stateAtCut);
                         cutAt = 0;
@@ -196,6 +204,10 @@ final class NativePreview {
     private final List<Lane> overlays = new ArrayList<>();
     private boolean playing = false;
     private int ticks = 0;
+    /** the next unit is still to be got ready (put off while starting, see showAt) */
+    private boolean nextPending = false;
+    /** this play already started again from scratch once (see tick) */
+    private boolean retried = false;
     private double[] rect = { 0, 0, 2, 2 };
     private boolean scrubbing = false;
     /** release times (ns) of the frames shown by the main lane on screen, for the log */
@@ -223,8 +235,13 @@ final class NativePreview {
         place(rect[0], rect[1], rect[2], rect[3], null);
         for (Lane l : new Lane[] { laneA, laneB }) l.release();
         for (int k = 0; k < overlays.size(); k++) {
-            overlays.get(k).release();
-            if (k < tracks.size()) overlays.get(k).load(tracks.get(k), k);
+            Lane o = overlays.get(k);
+            o.release();
+            // a view keeps showing its last frame after its player is gone: the ones this project doesn't use (left
+            // over from a project with more overlay tracks) are hidden, or another project's video shows on top
+            boolean used = k < tracks.size();
+            o.show(used);
+            if (used) o.load(tracks.get(k), k);
         }
         showAt(at, false);
         Log.i(TAG, "loaded " + units.size() + " unit(s), " + tracks.size() + " overlay track(s), " + width + "x" + height + ", at " + at);
@@ -263,6 +280,8 @@ final class NativePreview {
             for (Lane o : overlays) if (o.player != null) o.player.play();
         }
         playing = true;
+        retried = false;
+        playAt = System.nanoTime();
         holdClock(at);
         main.removeCallbacks(tick);
         tick.run();
@@ -272,6 +291,10 @@ final class NativePreview {
         playing = false;
         main.removeCallbacks(tick);
         for (Lane l : allLanes()) if (l.player != null) l.player.pause();
+        // (paused, the web shows the picture with its own decoders: the next unit lets go of its own; it is got
+        // ready again once playing moves)
+        if (other != null && other != cur && other.player != null) other.release();
+        nextPending = true;
     }
 
     /** Shows the frame at `at` (seconds), paused (dragging the playhead: scrubbing mode, newest seek wins). */
@@ -347,6 +370,11 @@ final class NativePreview {
     /** false from play / seek until the picture really moves (its first unit takes ~0.5 s to start): the clock waits
      *  there, so the sound (which waits for it, "playing" false in the reports) starts with the picture */
     private boolean clockRunning = false;
+    private long playAt = 0;
+    /** set by the main lane's frame listener while starting (see there); -1 = not yet */
+    private volatile long startNs = -1;
+    private volatile double startLocal = 0;
+    private int startFrames = 0;
 
     private void setClock(double at) {
         clockBase = at;
@@ -357,6 +385,10 @@ final class NativePreview {
         clockBase = at;
         clockRunning = false;
         clockAt = System.nanoTime();
+        synchronized (shown) {
+            startNs = -1;
+            startFrames = 0;
+        }
     }
 
     private double timeNow() {
@@ -380,7 +412,16 @@ final class NativePreview {
         other.show(false);
         if (play) cur.player.play();
         else cur.player.pause();
-        prepareNext();
+        if (play) {
+            // starting: the phone's few video decoders go to the picture that has to move now; the next unit is
+            // got ready once it does (tick), with time to spare before its cut
+            if (other.player != null) other.release();
+            nextPending = true;
+        } else {
+            // (paused / loaded ahead: the web shows the picture with its own decoders, keep the next unit's free)
+            if (other.player != null) other.release();
+            nextPending = true;
+        }
         for (Lane ov : overlays) {
             if (ov.player == null) continue;
             ov.seeking = false;
@@ -457,17 +498,43 @@ final class NativePreview {
             double t = timeNow();
             double pic = picTime();
             if (!clockRunning) {
-                // the picture moves (or it didn't within 1.5 s: go on anyway): the clock starts from where it is
-                boolean moved = cur.player != null && cur.player.isPlaying() && pic > clockBase + 0.005;
-                if (moved || System.nanoTime() - clockAt > 1_500_000_000L) {
-                    if (moved) t = pic;
-                    setClock(t);
+                // the picture moves (two frames really shown since play): the clock (and the sound, which waits for
+                // it) starts from that frame's time and position. It never runs without the picture; if nothing
+                // moves within 1 s every player is let go and it starts again from scratch (the phone ran out of video
+                // decoders: a 1080p one was made and dropped in a loop); if that doesn't move within 2 s more either,
+                // the page goes back to the web preview (so play always plays)
+                if (startNs > 0) {
+                    clockBase = spans.get(cur.unit)[0] + startLocal - cur.skew;
+                    clockAt = startNs;
                     clockRunning = true;
+                    t = timeNow();
+                    Log.i(TAG, "started: picture moving " + Math.round((startNs - playAt) / 1e6) + " ms after play, at " + Math.round(clockBase * 1000) + " ms" + (retried ? " (after starting again)" : ""));
+                } else if (!retried && System.nanoTime() - playAt > 1_000_000_000L) {
+                    Log.w(TAG, "picture not moving 1 s after play (state " + (cur.player == null ? -1 : cur.player.getPlaybackState()) + "): all players again");
+                    retried = true;
+                    double at = clockBase;
+                    for (Lane l : allLanes()) l.release();
+                    for (int k = 0; k < overlays.size() && k < tracks.size(); k++) overlays.get(k).load(tracks.get(k), k);
+                    showAt(at, true);
+                    playAt = System.nanoTime();
+                    holdClock(at);
+                } else if (retried && System.nanoTime() - playAt > 2_000_000_000L) {
+                    Log.w(TAG, "picture not moving 2 s after starting again (state " + (cur.player == null ? -1 : cur.player.getPlaybackState()) + "): web preview");
+                    pause();
+                    JSObject o = new JSObject();
+                    o.put("error", "picture not moving after play");
+                    plugin.emit("previewError", o);
+                    return;
                 }
             } else if (Math.abs(t - pic) > 0.25 && cur.player != null && cur.player.isPlaying()) {
                 // the picture stalled (or ran on) for real: the clock goes to it
                 setClock(pic);
                 t = pic;
+            }
+            // the next unit, put off while starting: now, a moment after the picture moves (or at once if its cut is near)
+            if (clockRunning && nextPending && (System.nanoTime() - clockAt > 250_000_000L || t > spans.get(cur.unit)[1] - 1.0)) {
+                nextPending = false;
+                prepareNext();
             }
             if (t >= total - 0.005) {
                 pause();

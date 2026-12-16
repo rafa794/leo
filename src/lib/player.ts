@@ -161,6 +161,28 @@ class PreviewEngine {
     this.canvas = canvas;
     this.dirty = true;
     if (!this.raf) this.loop();
+    this.preloadNative();
+  }
+
+  /** Android: the native preview gets the project ready while you look / edit (1 s after the last change, paused),
+   *  so pressing play starts it at once instead of loading it then. */
+  private preloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private preloadUnsub: (() => void) | null = null;
+  private preloadNative() {
+    if (this.preloadUnsub || !nativePreview.enabled()) return;
+    const schedule = () => {
+      if (this.preloadTimer) clearTimeout(this.preloadTimer);
+      this.preloadTimer = setTimeout(() => {
+        this.preloadTimer = null;
+        const st = useEditor.getState();
+        if (st.playing || this.scrubbing) return schedule();
+        void nativePreview.ensure();
+      }, 1000);
+    };
+    this.preloadUnsub = useEditor.subscribe((st, prev) => {
+      if (st.clips !== prev.clips || st.tracks !== prev.tracks || st.settings !== prev.settings || st.media !== prev.media) schedule();
+    });
+    schedule();
   }
 
   detach() {
@@ -184,6 +206,7 @@ class PreviewEngine {
     this.audioCtx ??= new AudioContext();
     this.audioCtx.resume().catch(() => {});
     s.setPlaying(true);
+    const pressed = performance.now();
     // Android: the native engine plays the picture when it can (lib/nativePreview.ts); the web keeps the sound
     nativePreview.onEnded = () => {
       const st = useEditor.getState();
@@ -193,9 +216,29 @@ class PreviewEngine {
     void nativePreview.ensure().then((ok) => {
       const st = useEditor.getState();
       if (!ok || !st.playing || nativePreview.active) return;
+      // not loaded ahead (see preloadNative): this play stays on the web to the end — switching in the middle
+      // stopped the music while the native picture got going; the next play is native
+      if (performance.now() - pressed > 250) return;
+      this.freeWebDecoders();
       nativePreview.activate(true, st.time);
       this.dirty = true;
     });
+  }
+
+  /** The phone has few hardware video decoders (the S22 ran out at ~6): the native picture needs them, so the web's
+   *  <video> elements (paused frames, clips got ready ahead) and the scrub decoder let theirs go before it starts;
+   *  otherwise the native player can wait for one for ever. Sound comes back as <audio> (getElement). */
+  private freeWebDecoders() {
+    for (const [slot, el] of [...this.elements]) {
+      if (el.tagName.toLowerCase() !== 'video') continue;
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+      this.elements.delete(slot);
+    }
+    if (this.scrubRelease) clearTimeout(this.scrubRelease);
+    this.scrubRelease = null;
+    releaseScrub();
   }
 
   pause() {
@@ -621,6 +664,13 @@ class PreviewEngine {
     this.sync(time, s.playing && !(nat && nativePreview.waiting));
     if (!this.canvas) {
       this.undrawn.clear();
+      return;
+    }
+    // native is starting: the web's last frame (the right one, where play was pressed) stays on top until the native
+    // picture moves; under it the native views may still show an old frame (another spot, another project)
+    if (nat && nativePreview.waiting) {
+      nativePreview.place(this.canvas);
+      this.dirty = true;
       return;
     }
     if (!s.playing && !this.dirty) return;

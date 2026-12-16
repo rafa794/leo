@@ -68,6 +68,8 @@ class NativePreviewState {
             this.t = !this.natPlaying || !e.playing || Math.abs(err) > 0.25 ? e.t : ours + err * 0.08;
             this.tAt = now;
             this.natPlaying = e.playing;
+            // its picture moves: from now on it is what the viewer shows (see activate)
+            if (e.playing && this.active) document.documentElement.classList.add('native-preview');
           });
           void this.plugin.addListener('previewEnded', () => this.onEnded?.());
           void this.plugin.addListener('previewError', (e) => {
@@ -125,7 +127,9 @@ class NativePreviewState {
     this.t = at;
     this.tAt = performance.now();
     this.natPlaying = false; // (until native reports its picture really moving: see `waiting`)
-    document.documentElement.classList.add('native-preview');
+    // (playing: the viewer turns see-through only once the native picture moves, from the first report that says so;
+    // until then its views may hold an old frame)
+    if (!play) document.documentElement.classList.add('native-preview');
     if (play) void this.plugin.previewPlay({ at });
     else void this.plugin.previewSeek({ at });
   }
