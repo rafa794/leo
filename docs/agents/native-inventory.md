@@ -42,6 +42,23 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 16 Dec: **native preview, "smooth" defined and measured** (his ask). `scripts/preview-check.mjs` (S22 over adb,
+  `ANDROID_SERIAL=192.168.1.129:<port> node scripts/preview-check.mjs [--only name] [--secs 10]`) plays every video
+  project cold + warm and checks: picture moving ≤ 300 ms after play, no frame gap > 50 ms (logcat `LeoPreview`
+  lines; the first report after play is left out, it counts the pause), never back to the web, no `waiting` /
+  `stalled` of the sound while playing, sound drift ≤ 40 ms (95 %, page hook `__leoSync()`), ≤ 1 sync jump.
+  - Found + fixed: (1) every sync jump of an `<audio>` on Android makes it wait for data (100-600 ms of silence) →
+    jumps only for a lasting drift > 0.25 s (or > 0.6 s), ≥ 3 s apart; (2) the video clips' sound `<audio>` was made
+    only when play was pressed (started ~0.3 s late, then waited) → `prepSound()` makes and buffers them while
+    paused (`readySound`, by file); (3) an `<audio>` starts ~0.1-0.25 s after `play()` while the clock runs (steady
+    165-190 ms behind) → started that much ahead, learnt per media file (`orion.audioStartLeads`): ±30 ms by the
+    3rd play. Also: a source deleted from the gallery is refused at load (web at once instead of a 4 s wait),
+    native views released when leaving the editor (a frame showed behind the project list), cover from the main
+    track, filmstrip of rotated phone videos no longer squashed (mediabunny's display size already has the rotation).
+  - Still failing: projects whose video is gone from the gallery play on the web («Proyecto 10 dic», «11 dic»,
+    «16 dic 08:52» warm), «15 dic 16:34» never moves natively, gaps 52-125 ms at some cuts («14 dic 21:30»), the
+    first play of a file is still ~70-190 ms off until learnt. Phone timeline (16 Dec): main track on top, one row
+    per kind, unfolded kind scrolls vertically, panels / a kind's tracks pull up over the preview (never shrink it).
 - 15 Dec, evening: **phase 2 begun** (emulator only, his phone is away).
   - `src/lib/engineLog.ts` = the one register: `noteEngine(area, engine, reason)`, last 50 in localStorage
     `orion.engineLog`, nothing shown to the user. Export notes go there (not eligible / native failed).

@@ -63,8 +63,34 @@ class PreviewEngine {
   private natLead = new WeakMap<HTMLMediaElement, number>();
   /** since when each element's drift has been over the limit (a short wobble isn't chased) */
   private natOverSince = new WeakMap<HTMLMediaElement, number>();
+  /** how far ahead an <audio> is started under the native picture (its start delay), per media file; when each started */
+  private startLeads: Record<string, number> = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('orion.audioStartLeads') ?? '{}') as Record<string, number>;
+    } catch {
+      return {};
+    }
+  })();
+  private natStartAt = new WeakMap<HTMLMediaElement, number>();
+  private leadFor(mediaId: string | undefined) {
+    const v = mediaId ? this.startLeads[mediaId] : undefined;
+    return typeof v === 'number' ? v : 0.17;
+  }
+  private learnLead(mediaId: string | undefined, lead: number) {
+    if (!mediaId) return;
+    this.startLeads[mediaId] = Math.round(Math.max(0, Math.min(0.4, lead)) * 1000) / 1000;
+    const keys = Object.keys(this.startLeads);
+    if (keys.length > 200) delete this.startLeads[keys[0]]; // (small: the oldest go)
+    try {
+      localStorage.setItem('orion.audioStartLeads', JSON.stringify(this.startLeads));
+    } catch {
+      /* private mode: learnt again next time */
+    }
+  }
   /** each sounding piece's last drift (s, + = ahead of the clock): for checking the sync from a debugger */
   readonly lastDrift = new Map<string, number>();
+  /** when each of those was last measured (performance.now()) */
+  readonly lastDriftAt = new Map<string, number>();
   private elementOf = (leafKey: string) => this.elements.get(this.slots.get(leafKey) ?? '');
   private leavesClips: Clip[] | null = null;
   private leavesTracks: Track[] | null = null;
@@ -178,13 +204,46 @@ class PreviewEngine {
         this.preloadTimer = null;
         const st = useEditor.getState();
         if (st.playing || this.scrubbing) return schedule();
-        void nativePreview.ensure();
+        void nativePreview.ensure().then((ok) => ok && this.prepSound());
       }, 1000);
     };
     this.preloadUnsub = useEditor.subscribe((st, prev) => {
       if (st.clips !== prev.clips || st.tracks !== prev.tracks || st.settings !== prev.settings || st.media !== prev.media) schedule();
     });
     schedule();
+  }
+
+  /** Android, native picture: the sound of the video clips near the playhead as <audio> elements made and buffered
+   *  while paused (by file). Made only when play is pressed, they started ~0.3 s late and then waited for data. */
+  private readySound = new Map<string, HTMLAudioElement>();
+  private prepSound() {
+    const st = useEditor.getState();
+    if (st.playing || !nativePreview.enabled()) return;
+    const want = new Map<string, number>();
+    for (const leaf of this.getLeaves()) {
+      if (leaf.clip.type === 'audio' || leaf.muted || leaf.hidden) continue; // (audio clips already are <audio>)
+      if (st.time < leaf.t0 - 3 || st.time >= leaf.t1) continue;
+      const m = st.media.find((x) => x.id === leaf.clip.mediaId);
+      if (!m?.url || m.missing || !m.hasAudio || want.has(m.url)) continue;
+      want.set(m.url, Math.max(0, leaf.src0 + (Math.max(st.time, leaf.t0) - leaf.t0) * leaf.rate));
+      if (want.size >= MAX_VIDEOS) break;
+    }
+    for (const [url, el] of this.readySound) {
+      if (want.has(url)) continue;
+      el.removeAttribute('src');
+      el.load();
+      this.readySound.delete(url);
+    }
+    for (const [url, at] of want) {
+      let el = this.readySound.get(url);
+      if (!el) {
+        el = document.createElement('audio');
+        el.preload = 'auto';
+        el.src = url;
+        this.readySound.set(url, el);
+      }
+      if (Math.abs(el.currentTime - at) > 0.05) el.currentTime = at;
+    }
   }
 
   detach() {
@@ -252,6 +311,7 @@ class PreviewEngine {
     this.elements.forEach((el) => el.pause());
     this.stopFxVoices();
     this.dirty = true;
+    setTimeout(() => this.prepSound(), 300); // (ready for the next play)
   }
 
   toggle() {
@@ -268,9 +328,13 @@ class PreviewEngine {
       this.timeAtStart = Math.max(0, t);
       this.clockStart = performance.now();
       this.playStartedAt = this.clockStart;
+    } else if (this.readySound.size) {
+      if (this.prepTimer) clearTimeout(this.prepTimer);
+      this.prepTimer = setTimeout(() => this.prepSound(), 250); // (moved while paused: ready at the new spot)
     }
     this.dirty = true;
   }
+  private prepTimer: ReturnType<typeof setTimeout> | null = null;
 
   private getLeaves() {
     const { clips, tracks } = useEditor.getState();
@@ -299,12 +363,13 @@ class PreviewEngine {
         was.removeAttribute('src');
         was.load();
       }
-      el = document.createElement(kind);
+      el = this.readySound.get(src) ?? document.createElement(kind);
+      if (kind === 'audio') this.readySound.delete(src);
       el.dataset.mediaId = media.id;
       el.dataset.src = src;
       el.preload = 'auto';
       (el as HTMLVideoElement).playsInline = true;
-      el.src = src;
+      if (el.getAttribute('src') !== src) el.src = src;
       el.addEventListener('seeked', () => {
         // show this frame before seeking again (otherwise fast scrubbing never shows anything)
         this.undrawn.add(el!);
@@ -463,6 +528,7 @@ class PreviewEngine {
           const entering = this.playingLeaf.get(el) !== leaf.key;
           this.playingLeaf.set(el, leaf.key);
           this.lastDrift.set(leaf.key, drift);
+          this.lastDriftAt.set(leaf.key, performance.now());
           // native picture: its clock is steady, but on Android an <audio> lands 40-150 ms early on every seek / start
           // and small speed changes hardly take (they were only heard as the music speeding up / slowing down) →
           // the speed stays the clip's, and a drift is fixed by one jump with a lead learnt per element
@@ -470,15 +536,16 @@ class PreviewEngine {
           if (nativePreview.active) {
             if (el.playbackRate !== rate) el.playbackRate = rate;
             const lead = this.natLead.get(el) ?? 0;
-            // only a drift that lasts (or a big one) is fixed: on the first open the picture's clock still stutters
-            // while decoders warm up and the file buffers, and chasing every wobble was heard as the music pausing
+            // only a real, lasting drift is fixed: on Android every jump makes the <audio> wait for data (measured on
+            // the S22: 100-600 ms of silence each time), so jumping for 60-150 ms of drift every 0.8-2 s was heard as
+            // the music pausing again and again; a drift that small is hardly heard, a pause always is
             const now = performance.now();
-            const over = Math.abs(drift) > 0.08;
+            const over = Math.abs(drift) > 0.25;
             if (!over) this.natOverSince.delete(el);
             else if (!this.natOverSince.has(el)) this.natOverSince.set(el, now);
             const lasting = over && now - (this.natOverSince.get(el) ?? now) > 600;
-            const big = Math.abs(drift) > 0.35;
-            if ((lasting || big) && !el.seeking && el.readyState >= 3 && now - (this.natSeekAt.get(el) ?? 0) > 2000) {
+            const big = Math.abs(drift) > 0.6;
+            if ((lasting || big) && !el.seeking && el.readyState >= 3 && now - (this.natSeekAt.get(el) ?? 0) > 3000) {
               this.natOverSince.delete(el);
               // (the drift left after the last jump says how much lead it needs; half of it, so it doesn't overshoot)
               const next = Math.max(0, Math.min(0.3, this.natSeekAt.has(el) ? lead - drift * 0.5 : 0));
@@ -486,7 +553,21 @@ class PreviewEngine {
               el.currentTime = desired + next;
               this.natSeekAt.set(el, performance.now());
             }
-            if (el.paused) el.play().catch(() => {});
+            if (el.paused) {
+              // an <audio> on Android takes ~0.1-0.25 s to really start after play() while the clock already runs
+              // (measured on the S22: a steady 165-190 ms behind for the whole play), and how long depends on the file:
+              // it starts that much ahead, learnt per media file
+              el.currentTime = desired + this.leadFor(el.dataset.mediaId);
+              this.natStartAt.set(el, performance.now());
+              el.play().catch(() => {});
+            } else {
+              const at = this.natStartAt.get(el);
+              if (at && performance.now() - at > 1200) {
+                // what is left a second in says how much ahead the next start of this file should be
+                this.natStartAt.delete(el);
+                if (Math.abs(drift) < 0.4) this.learnLead(el.dataset.mediaId, this.leadFor(el.dataset.mediaId) - drift * 0.6);
+              }
+            }
           } else if (Math.abs(drift) > (entering ? 0.12 * Math.max(1, rate) : Math.max(0.35, 0.2 * rate))) {
             if (!el.seeking) el.currentTime = desired;
           } else {
@@ -783,6 +864,13 @@ class PreviewEngine {
 }
 
 export const player = new PreviewEngine();
+// measuring hook for scripts/preview-check.mjs: the drift (s) of each piece sounding right now (updated in the last
+// 0.3 s) and whether native drives the picture
+(globalThis as Record<string, unknown>).__leoSync = () => {
+  const now = performance.now();
+  const fresh = [...player.lastDrift.entries()].filter(([k]) => now - (player.lastDriftAt.get(k) ?? 0) < 300);
+  return { native: nativePreview.active, drift: fresh.map(([, d]) => d) };
+};
 // (for device tests over CDP: play / scrub without touching the screen)
 (window as unknown as { __orionPlayer?: PreviewEngine }).__orionPlayer = player;
 
