@@ -85,10 +85,11 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
 
   // tell the editor how tall the rows are, so the timeline takes only that (and the preview gets the rest)
   const content = useRef<HTMLDivElement>(null);
+  const extraH = useRef(0);
   useLayoutEffect(() => {
     const el = content.current;
     if (!el || !onNatural) return;
-    const measure = () => onNatural([...el.children].reduce((m, c) => Math.max(m, (c as HTMLElement).offsetTop + (c as HTMLElement).offsetHeight), 0) + 14);
+    const measure = () => onNatural([...el.children].reduce((m, c) => Math.max(m, (c as HTMLElement).offsetTop + (c as HTMLElement).offsetHeight), 0) + 14 - extraH.current);
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
@@ -536,6 +537,8 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   const selClip = selectedIds.length && !multi ? clips.find((c) => c.id === selectedIds[0]) : undefined;
   const selTrack = selClip && selClip.trackId !== MAIN_TRACK ? tracks.find((t) => t.id === selClip.trackId) : undefined;
   const open: Cat | null = drag?.kind === 'move' ? (catOfDrag.current ?? null) : selTrack ? catOf(selTrack) : (focus ?? null);
+  // unfolded tracks beyond the first don't grow the timeline (it scrolls vertically instead of pushing the preview up)
+  extraH.current = open ? Math.max(0, byCat(open).length - 1) * (ROW_H.other + 6) : 0;
   catOfDrag.current = open;
   const hints = open ? CATS.filter((k) => k !== open && byCat(k).length) : [];
   const HINT_H = 4;
