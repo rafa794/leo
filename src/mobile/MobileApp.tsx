@@ -131,24 +131,28 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     setWasOpen(sheetOpen);
     if (!sheetOpen) setSheetH(null);
   }
-  const sheetLimits = (docked: boolean) => ({ min: 140, max: Math.round(window.innerHeight * (docked ? 0.62 : 0.9)) });
-  const startSheetResize = (e: React.PointerEvent, docked: boolean) => {
+  // two sizes (Rafa 16 dic 2026): normal (--sheet-h) and pulled up over the preview, leaving a quarter of the screen
+  // for it; the preview is covered, never shrunk. Dragging far below the normal size closes the panel.
+  const sheetLimits = (_docked?: boolean) => ({ min: 140, max: Math.round(window.innerHeight * 0.75) });
+  const startSheetResize = (e: React.PointerEvent, _docked: boolean) => {
     const el = sheetEl.current;
     if (!el) return;
     e.preventDefault();
     const y0 = e.clientY;
     const h0 = el.getBoundingClientRect().height;
-    const { min, max } = sheetLimits(docked);
+    const normal = Math.round(window.innerHeight * 0.4);
+    const { min, max } = sheetLimits();
     const clamp = (v: number) => Math.max(min, Math.min(max, v));
     const move = (ev: PointerEvent) => setSheetH(clamp(h0 + (y0 - ev.clientY)));
     const up = (ev: PointerEvent) => {
       const raw = h0 + (y0 - ev.clientY);
-      if (raw < min - 60) {
-        // pulled well below its smallest size: close it
+      if (raw < Math.min(normal, h0) - 80) {
+        // pulled well below its normal size: close it
         setSheet(null);
         return;
       }
-      setSheetH(clamp(raw));
+      const pulledUp = h0 < max - 40 ? raw > h0 + 40 : raw > h0 - 40;
+      setSheetH(pulledUp ? max : null);
     };
     followPointer(move, up, { cancel: true });
   };
@@ -746,7 +750,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         // photo editor: panels sit under the picture (it stays visible while you choose); big catalogs still slide up
         <div
           ref={sheetEl}
-          className={`m-sheet ${dock ? 'dock' : ''}`}
+          className={`m-sheet ${dock ? 'dock' : ''} ${sheetH ? 'up' : ''}`}
           data-sheet={sheet.kind === 'clip' ? sheet.only : sheet.kind}
           style={(() => {
             const h = sheetH;

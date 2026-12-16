@@ -62,6 +62,10 @@
 .mt-row.hidden { opacity: .4; }
 /* a kind folded away while another is unfolded: a thin line with a mark where each clip is */
 .mt-hint { position: relative; }
+/* a kind's tracks pulled up over the preview (the preview keeps its size, it is just covered) */
+.mt-wrap.up { position: fixed; left: 0; right: 0; z-index: 25; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .55); }
+.mt-grip { flex: none; height: 14px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
+.mt-grip span { width: 38px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; }
 .mt-hint i { position: absolute; top: 0; height: 100%; border-radius: 2px; background: var(--video); opacity: .8; }
 .mt-hint.audio i { background: var(--audio); }
 .mt-hint.text i { background: var(--text-clip); }
@@ -367,6 +371,9 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-app.photo { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 0 auto calc(76px + env(safe-area-inset-bottom)); }
 .m-app.full.photo { grid-template-rows: 0 minmax(0, 1fr) 0 0 env(safe-area-inset-bottom); }
 .m-app.photo .m-preview { position: relative; }
+/* photo panel pulled up: it floats over the picture, and its normal room stays reserved so the picture keeps its size */
+.m-app.photo .m-sheet.dock.up { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }
+.m-app.photo:has(.m-sheet.dock.up) { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 0 calc(var(--sheet-h) - 76px - env(safe-area-inset-bottom)) calc(76px + env(safe-area-inset-bottom)); }
 .m-photo-float { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: flex-end; pointer-events: none; z-index: 3; }
 .m-photo-float > * { pointer-events: auto; }
 .m-undo-pill { display: flex; gap: 2px; padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .45); backdrop-filter: blur(6px); }

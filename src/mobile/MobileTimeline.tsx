@@ -86,6 +86,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   // tell the editor how tall the rows are, so the timeline takes only that (and the preview gets the rest)
   const content = useRef<HTMLDivElement>(null);
   const extraH = useRef(0);
+  const [up, setUp] = useState<{ h: number; base: number; bottom: number } | null>(null);
   useLayoutEffect(() => {
     const el = content.current;
     if (!el || !onNatural) return;
@@ -539,6 +540,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   const open: Cat | null = drag?.kind === 'move' ? (catOfDrag.current ?? null) : selTrack ? catOf(selTrack) : (focus ?? null);
   // unfolded tracks beyond the first don't grow the timeline (it scrolls vertically instead of pushing the preview up)
   extraH.current = open ? Math.max(0, byCat(open).length - 1) * (ROW_H.other + 6) : 0;
+  if (!open && up) setUp(null); // back to the main view: normal height again
   catOfDrag.current = open;
   const hints = open ? CATS.filter((k) => k !== open && byCat(k).length) : [];
   const HINT_H = 4;
@@ -642,11 +644,39 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
   const step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400].find((s) => s * zoom >= 90) ?? 14400;
   ticks.push(0);
   for (let i = Math.max(1, Math.floor(viewFrom / step)); i * step <= Math.min(total + step, viewTo); i++) ticks.push(i * step);
+  // a kind's own tracks (not the main view) can be pulled up over the preview without shrinking it; snaps to normal / up
+  const upMax = () => Math.round(window.innerHeight * 0.75);
+  const upOn = !!open && !!up;
+  const startUp = (e: React.PointerEvent) => {
+    const el = wrap.current;
+    if (!el) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    const y0 = e.clientY;
+    const h0 = up ? up.h : r.height;
+    const base = up ? up.base : r.height;
+    const bottom = up ? up.bottom : window.innerHeight - r.bottom;
+    const h = (ev: PointerEvent) => Math.max(base, Math.min(upMax() - bottom, h0 + (y0 - ev.clientY)));
+    followPointer(
+      (ev) => setUp({ h: h(ev), base, bottom }),
+      (ev) => setUp(h(ev) > base + 40 && h(ev) > h0 - 40 ? { h: upMax() - bottom, base, bottom } : null),
+      { cancel: true },
+    );
+  };
   const contentW = pad * 2 + total * zoom;
   const laneW = Math.max(160, total * zoom); // the add-lanes run to the end of the timeline (the clip that ends last)
 
   return (
-    <div className={`mt-wrap ${drag?.kind === 'main' ? 'reordering' : ''}`} ref={wrap}>
+    <div
+      className={`mt-wrap ${drag?.kind === 'main' ? 'reordering' : ''} ${upOn ? 'up' : ''}`}
+      ref={wrap}
+      style={upOn && up ? { height: up.h, bottom: up.bottom } : undefined}
+    >
+      {open && (
+        <div className="mt-grip" title="Arrastra arriba para ver más pistas" onPointerDown={startUp}>
+          <span />
+        </div>
+      )}
       <div className="mt-time">
         <TimeReadout frames={tcFrames} />
       </div>
