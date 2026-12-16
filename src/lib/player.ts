@@ -391,8 +391,11 @@ class PreviewEngine {
         was.removeAttribute('src');
         was.load();
       }
-      el = this.readySound.get(src) ?? document.createElement(kind);
-      if (kind === 'audio') this.readySound.delete(src);
+      // (only an <audio> takes a prepared sound, and takes it away: handed to <video> slots too, two clips of the same
+      // file fought over one element, seeking it back and forth every frame — the «177 waits» on the S22)
+      const ready = kind === 'audio' ? this.readySound.get(src) : undefined;
+      if (ready) this.readySound.delete(src);
+      el = ready ?? document.createElement(kind);
       el.dataset.mediaId = media.id;
       el.dataset.src = src;
       el.preload = 'auto';
