@@ -76,6 +76,11 @@ export default function ProjectBar() {
       return;
     }
     savedFolder().then(setFolder);
+    // phone: quietly back from the gallery, or out of the project if deleted from the phone (no notice, no banner)
+    if (hasGallery) {
+      void relinkFromGallery();
+      return;
+    }
     // videos imported before keep their access: bring them back without asking
     autoRelink().then((r) => {
       setNeedClick(r.needClick);
@@ -132,7 +137,7 @@ export default function ProjectBar() {
         </button>
       </div>
 
-      {missing.length > 0 && hiddenFor !== missingKey && (
+      {missing.length > 0 && !hasGallery && hiddenFor !== missingKey && (
         <div className="missing-banner" data-testid="missing-banner">
           <button className="icon-btn sm missing-close" title="Ocultar este aviso (los vídeos seguirán faltando)" onClick={() => setHiddenFor(missingKey)}>
             <X size={14} />

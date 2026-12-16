@@ -4,6 +4,7 @@ import { ArrowUpDown, Check, ChevronDown, FolderOpen, X } from 'lucide-react';
 import { formatTime } from '../lib/util';
 import { sourceUris } from '../lib/media';
 import { missingMedia, relinkFiles } from '../lib/project';
+import { useEditor } from '../store/editor';
 
 /**
  * Leo's own gallery on Android (like other mobile editors) instead of the system file browser: your videos and photos,
@@ -80,21 +81,39 @@ export function tagPicked(files: File[], uris: string[]) {
  * and size — and remember their id from then on. Needs a tap shortly before (opening the project, or the
  * "Recuperar vídeos" button). Returns how many came back.
  */
-export async function relinkFromGallery(): Promise<number> {
+let relinking: Promise<number> | null = null;
+export function relinkFromGallery(): Promise<number> {
+  // (opening a project and its bar both ask: one run)
+  relinking ??= relinkNow().finally(() => (relinking = null));
+  return relinking;
+}
+async function relinkNow(): Promise<number> {
   if (!hasGallery) return 0;
   const missing = missingMedia();
-  const uris = missing.map((m) => m.sourceUri).filter((u): u is string => !!u);
-  const lost = missing.filter((m) => !m.sourceUri);
-  if (lost.length) {
-    const { items } = await Gallery.list().catch(() => ({ items: [] as GalleryItem[] }));
-    for (const m of lost) {
-      const same = (i: GalleryItem) => i.name.toLowerCase() === m.name.toLowerCase();
-      const it = items.find((i) => same(i) && (!m.size || !i.size || i.size === m.size)) ?? items.find(same);
-      if (it && !uris.includes(it.uri)) {
-        known.set(it.uri, it);
-        uris.push(it.uri);
-      }
+  if (!missing.length) return 0;
+  const { items } = await Gallery.list().catch(() => ({ items: [] as GalleryItem[] }));
+  // (no gallery access → nothing is known: leave the project as it is)
+  if (!items.length) return 0;
+  const inGallery = new Set(items.map((i) => i.uri));
+  const uris: string[] = [];
+  const gone: string[] = [];
+  for (const m of missing) {
+    if (m.sourceUri && inGallery.has(m.sourceUri)) {
+      uris.push(m.sourceUri);
+      continue;
     }
+    const same = (i: GalleryItem) => i.name.toLowerCase() === m.name.toLowerCase();
+    const it = items.find((i) => same(i) && (!m.size || !i.size || i.size === m.size)) ?? items.find(same);
+    if (it && !uris.includes(it.uri)) {
+      known.set(it.uri, it);
+      uris.push(it.uri);
+    } else if (!it) gone.push(m.id);
+  }
+  // deleted from the phone: they leave the project (his choice), so nothing asks for them again — and nothing
+  // opens Android's own picker for a file that isn't there (that was the quick «buscar vídeo» flash)
+  if (gone.length) {
+    const st = useEditor.getState();
+    for (const id of gone) st.removeMedia(id);
   }
   if (!uris.length) return 0;
   return relinkPicked(uris, 4000);

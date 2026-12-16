@@ -81,7 +81,7 @@ class NativePreviewState {
         }
         const s = useEditor.getState();
         // videos that live only in the page are copied once to a file native can read (as the export does)
-        const job: ExportJob = await nx.stageForNative({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings }, s.settings.fps || 30);
+        const job: ExportJob = await nx.stageForNative({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings }, s.settings.fps || 30, undefined, true);
         const { width: W, height: H, fps } = s.settings;
         // the preview's size: the project's, at most 1280 on its longer side (less with a lower preview quality)
         const q = prefs().previewQuality;
@@ -100,6 +100,25 @@ class NativePreviewState {
         console.warn('[LeoPreview] load failed', e);
         noteEngine('preview', 'web', `native preview load failed: ${String(e)}`);
         this.refused = key;
+        // a video deleted from the gallery: if the project keeps its own copy, that copy is used from now on; if
+        // not, it leaves the project (his choice) — then native loads again (the project changed, so it isn't refused)
+        const gone = /source missing: (\S+)/.exec(String(e))?.[1];
+        if (gone) {
+          const st = useEditor.getState();
+          const hit = st.media.filter((x) => x.sourceUri === gone);
+          for (const m of hit) {
+            if (m.file) st.updateMedia(m.id, { sourceUri: undefined });
+            else st.removeMedia(m.id);
+          }
+          if (!hit.length) return false; // (nothing to fix: no loop)
+          // (the same load goes on with the fixed project: play waits for it instead of starting on the web)
+          return await new Promise<boolean>((done) =>
+            setTimeout(() => {
+              this.loading = null;
+              void this.ensure().then(done);
+            }, 0),
+          );
+        }
         return false;
       } finally {
         this.loading = null;

@@ -167,10 +167,18 @@ export interface PreviewArgs { segments: Seg[]; width: number; height: number; f
  * plays it, as today). Besides what the native export can't do: whatever the page can't draw over the native picture
  * (an effect decoration belongs to its clip's picture, a blended sticker needs the picture under it, a photo frame).
  */
+/** set while the preview's plan is made: a few export refusals that only change a detail are let through there */
+let previewing = false;
 export function nativePreviewArgs(job: ExportJob, width: number, height: number, fps = 30): PreviewArgs | string {
   if (!Native) return 'not on Android';
   if (job.settings.frame || job.settings.frameShape) return 'photo frame';
-  const r = nativeSegmentsWhy(job, fps);
+  previewing = true;
+  let r: ReturnType<typeof nativeSegmentsWhy>;
+  try {
+    r = nativeSegmentsWhy(job, fps);
+  } finally {
+    previewing = false;
+  }
   if (typeof r === 'string') return r;
   const { segs, extras } = r;
   if (blendLayers(extras.overlays, job.tracks)) return 'blended sticker';
@@ -195,14 +203,16 @@ export function nativeSegments(job: ExportJob, fps = 30, log = false): Plan | nu
  * Videos Leo made itself (Cámara lenta fluida, a flattened compound, a reversed clip…) live in the web side only, so native
  * can't read them. When they are all that keeps a project from the native export, copy them once to a file the app owns.
  */
-export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: number, label: string) => void): Promise<ExportJob> {
+export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: number, label: string) => void, preview = false): Promise<ExportJob> {
   if (!Native) return job;
   await glAssetsReady(job.clips).catch(() => undefined); // the GL transitions' shaders (nativeTransitions.ts)
-  if (nativeSegments(job, fps)) return job;
+  // (the preview has its own check, nativePreviewArgs: the export's — sound mix, texts… — doesn't apply to it, and it
+  // kept videos made inside Leo, e.g. «Cámara lenta fluida» / combined clips, off the native preview)
+  if (!preview && nativeSegments(job, fps)) return job;
   const need = job.media.filter((m) => (m.kind === 'video' || m.kind === 'image') && !m.sourceUri && !m.missing && m.file);
   if (!need.length) return job;
   const probe = { ...job, media: job.media.map((m) => (need.includes(m) ? { ...m, sourceUri: 'file:///pending' } : m)) };
-  if (typeof nativeSegmentsWhy(probe, fps) === 'string') return job; // something else needs the web exporter anyway
+  if (!preview && typeof nativeSegmentsWhy(probe, fps) === 'string') return job; // something else needs the web exporter anyway
   const uris = new Map<string, string>();
   const total = need.reduce((a, m) => a + (m.file as Blob).size, 0);
   let done = 0;
@@ -541,8 +551,11 @@ function foldWhy(l: Leaf, m: MediaItem, anc: MediaClip[], W: number, H: number, 
       const ey = (Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * h) * p.scale / 2;
       const cx = W / 2 + p.x * W, cy = H / 2 + p.y * H;
       const r = keptRect(anc[j], W, H);
-      if (!(cut && j === A.length - 1) && (cx - ex < r[0] - 1.5 || cy - ey < r[1] - 1.5 || cx + ex > r[2] + 1.5 || cy + ey > r[3] + 1.5))
-        return anc[j].crop ? 'clip goes past the crop of its compound' : 'clip goes past the edge of a moved compound (the compound clips it)';
+      if (!(cut && j === A.length - 1) && (cx - ex < r[0] - 1.5 || cy - ey < r[1] - 1.5 || cx + ex > r[2] + 1.5 || cy + ey > r[3] + 1.5)) {
+        // (the preview shows it unclipped rather than leave the native preview: his rule, no web preview on Android)
+        if (!(previewing && !anc[j].crop))
+          return anc[j].crop ? 'clip goes past the crop of its compound' : 'clip goes past the edge of a moved compound (the compound clips it)';
+      }
       p = into(A[j], p, W, H);
     }
   }
@@ -665,7 +678,8 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
     const c = l.key !== l.clip.id && blended(l.clip) ? ({ ...l.clip, blend: undefined } as MediaClip) : l.clip;
     if (c.type !== 'video' && !(c.type === 'image' && main.includes(c))) return `leaf type ${c.type}`;
     const m = job.media.find((x) => x.id === c.mediaId);
-    if (!m || m.missing || m.animated || m.avatar || !m.sourceUri) return `media: missing=${m?.missing} uri=${m?.sourceUri}`;
+    // (the preview reads the gallery file itself: a video the page can't read yet is still fine there)
+    if (!m || (m.missing && !(previewing && m.sourceUri)) || m.animated || m.avatar || !m.sourceUri) return `media: missing=${m?.missing} uri=${m?.sourceUri}`;
     const u = unsupported(c);
     if (u) return 'leaf: ' + u;
     // the compounds around it: a still place / opacity is folded into the leaf (also nested ones, which nothing

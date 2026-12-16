@@ -509,6 +509,14 @@ final class NativePreview {
                     clockRunning = true;
                     t = timeNow();
                     Log.i(TAG, "started: picture moving " + Math.round((startNs - playAt) / 1e6) + " ms after play, at " + Math.round(clockBase * 1000) + " ms" + (retried ? " (after starting again)" : ""));
+                } else if (cur.player != null && cur.player.isPlaying() && pic > clockBase + 0.05) {
+                    // a photo shows no new frames, but its player runs: that is moving too («15 dic 16:34», only
+                    // photos, went to the web preview every time)
+                    clockBase = pic;
+                    clockAt = System.nanoTime();
+                    clockRunning = true;
+                    t = timeNow();
+                    Log.i(TAG, "started: player running " + Math.round((clockAt - playAt) / 1e6) + " ms after play (no new frames: a photo), at " + Math.round(pic * 1000) + " ms");
                 } else if (!retried && System.nanoTime() - playAt > 2_000_000_000L) {
                     Log.w(TAG, "picture not moving 2 s after play (state " + (cur.player == null ? -1 : cur.player.getPlaybackState()) + "): all players again");
                     retried = true;

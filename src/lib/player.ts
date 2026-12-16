@@ -63,6 +63,8 @@ class PreviewEngine {
   private natLead = new WeakMap<HTMLMediaElement, number>();
   /** since when each element's drift has been over the limit (a short wobble isn't chased) */
   private natOverSince = new WeakMap<HTMLMediaElement, number>();
+  /** <audio> elements that had to wait for data while playing (they fell behind by that long) */
+  private natStalled = new WeakSet<HTMLMediaElement>();
   /** how far ahead an <audio> is started under the native picture (its start delay), per media file; when each started */
   private startLeads: Record<string, number> = (() => {
     try {
@@ -264,29 +266,54 @@ class PreviewEngine {
     const end = projectDuration(s.clips);
     if (end <= 0) return;
     if (s.time >= end - 0.05) s.setTime(0);
-    this.timeAtStart = useEditor.getState().time;
+    // Android: the picture is always the native one (his rule: no web preview there). Play waits until it is loaded
+    // and the sound near the playhead has data (else that sound got stuck loading for its first seconds and fell
+    // 0.6 s behind); only a project native refuses plays on the web
+    if (nativePreview.enabled()) {
+      const token = ++this.playToken;
+      this.audioCtx ??= new AudioContext();
+      this.audioCtx.resume().catch(() => {});
+      void nativePreview
+        .ensure()
+        .then(async (ok) => {
+          if (token !== this.playToken) return; // (paused meanwhile)
+          if (ok) await this.soundReady(800);
+          if (token !== this.playToken) return;
+          this.startPlay(ok);
+        });
+      return;
+    }
+    this.startPlay(false);
+  }
+  /** bumped by every play / pause: a play still waiting for the native preview is dropped by a pause */
+  private playToken = 0;
+
+  /** The <audio> elements that will sound at the playhead have data to play (or `ms` went by). */
+  private async soundReady(ms: number) {
+    this.prepSound();
+    const els = [...this.readySound.values(), ...[...this.elements.values()].filter((e) => e.tagName === 'AUDIO')];
+    const t0 = performance.now();
+    while (performance.now() - t0 < ms && els.some((e) => e.readyState < 3 || e.seeking)) await new Promise((r) => setTimeout(r, 30));
+  }
+
+  private startPlay(native: boolean) {
+    const s = useEditor.getState();
+    this.timeAtStart = s.time;
     this.clockStart = performance.now();
     this.playStartedAt = this.clockStart;
     this.audioCtx ??= new AudioContext();
     this.audioCtx.resume().catch(() => {});
     s.setPlaying(true);
-    const pressed = performance.now();
-    // Android: the native engine plays the picture when it can (lib/nativePreview.ts); the web keeps the sound
+    // Android: the native engine plays the picture (lib/nativePreview.ts); the web keeps the sound
     nativePreview.onEnded = () => {
       const st = useEditor.getState();
       st.setTime(projectDuration(st.clips));
       this.pause();
     };
-    void nativePreview.ensure().then((ok) => {
-      const st = useEditor.getState();
-      if (!ok || !st.playing || nativePreview.active) return;
-      // not loaded ahead (see preloadNative): this play stays on the web to the end — switching in the middle
-      // stopped the music while the native picture got going; the next play is native
-      if (performance.now() - pressed > 250) return;
-      this.freeWebDecoders();
-      nativePreview.activate(true, st.time);
-      this.dirty = true;
-    });
+    if (!native) return;
+    this.freeWebDecoders();
+    nativePreview.activate(true, s.time);
+    this.dirty = true;
   }
 
   /** The phone has few hardware video decoders (the S22 ran out at ~6): the native picture needs them, so the web's
@@ -306,6 +333,7 @@ class PreviewEngine {
   }
 
   pause() {
+    this.playToken++;
     nativePreview.deactivate();
     useEditor.getState().setPlaying(false);
     this.elements.forEach((el) => el.pause());
@@ -376,6 +404,8 @@ class PreviewEngine {
         this.dirty = true;
       });
       el.addEventListener('loadeddata', () => (this.dirty = true));
+      // (stuck loading while playing: put back in place as soon as it has data again, see sync)
+      el.addEventListener('waiting', () => !el!.seeking && performance.now() - (this.natSeekAt.get(el!) ?? 0) > 1500 && this.natStalled.add(el!));
       this.elements.set(slot, el);
     }
     return el;
@@ -545,7 +575,11 @@ class PreviewEngine {
             else if (!this.natOverSince.has(el)) this.natOverSince.set(el, now);
             const lasting = over && now - (this.natOverSince.get(el) ?? now) > 600;
             const big = Math.abs(drift) > 0.6;
-            if ((lasting || big) && !el.seeking && el.readyState >= 3 && now - (this.natSeekAt.get(el) ?? 0) > 3000) {
+            // it got stuck loading and has data again: it is behind by however long that took → back in place now
+            const unstuck = this.natStalled.has(el) && el.readyState >= 3 && !el.seeking;
+            if (unstuck && Math.abs(drift) < 0.1) this.natStalled.delete(el);
+            if ((unstuck && Math.abs(drift) >= 0.1) || ((lasting || big) && !el.seeking && el.readyState >= 3 && now - (this.natSeekAt.get(el) ?? 0) > 3000)) {
+              this.natStalled.delete(el);
               this.natOverSince.delete(el);
               // (the drift left after the last jump says how much lead it needs; half of it, so it doesn't overshoot)
               const next = Math.max(0, Math.min(0.3, this.natSeekAt.has(el) ? lead - drift * 0.5 : 0));
@@ -869,7 +903,11 @@ export const player = new PreviewEngine();
 (globalThis as Record<string, unknown>).__leoSync = () => {
   const now = performance.now();
   const fresh = [...player.lastDrift.entries()].filter(([k]) => now - (player.lastDriftAt.get(k) ?? 0) < 300);
-  return { native: nativePreview.active, drift: fresh.map(([, d]) => d) };
+  return {
+    native: nativePreview.active,
+    drift: fresh.map(([, d]) => d),
+    media: useEditor.getState().media.map((m) => ({ name: m.name, kind: m.kind, uri: m.sourceUri, file: !!m.file, size: m.file?.size, missing: m.missing, animated: m.animated, avatar: m.avatar })),
+  };
 };
 // (for device tests over CDP: play / scrub without touching the screen)
 (window as unknown as { __orionPlayer?: PreviewEngine }).__orionPlayer = player;

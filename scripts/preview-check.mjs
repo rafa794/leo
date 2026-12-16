@@ -61,6 +61,7 @@ async function coldStart() {
 // in the page: listens to every media element and samples the sync while playing
 const PROBE = `
   const P = window.__probe = { ev: [], drift: [], native: [], jumps: {} };
+  localStorage.removeItem('orion.engineLog'); // (this project's reasons only)
   const proto = HTMLMediaElement.prototype, d = Object.getOwnPropertyDescriptor(proto, 'currentTime');
   if (!window.__probed) {
     window.__probed = 1;
@@ -72,18 +73,21 @@ const PROBE = `
 const PLAY = `[...document.querySelectorAll('button')].find((b) => (b.title || b.getAttribute('aria-label') || '').startsWith('Reproducir / pausa')).click();`;
 const RUN = (secs) => `
   const P = window.__probe; P.ev = []; P.drift = []; P.native = []; P.jumps = {};
+  [...document.querySelectorAll('button')].find((b) => (b.title || b.getAttribute('aria-label') || '').startsWith('Ir al inicio'))?.click();
+  await new Promise((r) => setTimeout(r, 500));
   ${PLAY}
   await new Promise((r) => setTimeout(r, 600)); P.on = true; // (the start's own jumps are the start, not drift)
   const iv = setInterval(() => { const s = window.__leoSync?.(); if (!s) return; P.native.push(s.native); P.drift.push(...s.drift); }, 200);
   await new Promise((r) => setTimeout(r, ${secs * 1000 - 600}));
   clearInterval(iv); P.on = false;
   ${PLAY}
-  return { ev: P.ev, drift: P.drift, native: P.native, jumps: Object.values(P.jumps) };`;
+  return { ev: P.ev, drift: P.drift, native: P.native, jumps: Object.values(P.jumps),
+    why: (JSON.parse(localStorage.getItem('orion.engineLog') || '[]').filter((e) => e.area === 'preview').pop() || {}).reason };`;
 
 function parseLog(txt) {
   const n = (re) => [...txt.matchAll(re)].map((m) => Number(m[1]));
   return {
-    start: n(/picture moving (\d+) ms after play/g)[0],
+    start: n(/(?:picture moving|player running) (\d+) ms after play/g)[0],
     // (the first report after play counts the paused time before it as a gap: left out)
     gaps: n(/longest gap (\d+) ms, state/g).slice(1),
     cuts: n(/first frame (\d+) ms after/g),
@@ -94,12 +98,12 @@ function parseLog(txt) {
 function judge(page, log) {
   const fails = [];
   const native = page.native.length > 0 && page.native.filter(Boolean).length / page.native.length > 0.8;
-  if (!native) fails.push('web (not native)');
+  if (!native) fails.push(`web (not native${page.why ? `: ${String(page.why).slice(0, 90)}` : ''})`);
   if (log.stuck) fails.push('picture not moving');
   if (native && !(log.start <= LIMIT.startMs)) fails.push(`start ${log.start ?? '?'} ms`);
   const gap = Math.max(0, ...log.gaps);
   if (native && gap > LIMIT.gapMs) fails.push(`gap ${gap} ms`);
-  if (page.ev.length) fails.push(`sound ${page.ev.join(',')}`);
+  if (page.ev.length) fails.push(`sound ${page.ev.length}× ${[...new Set(page.ev)].join('/')}`);
   const abs = page.drift.map(Math.abs).sort((a, b) => a - b);
   const p95 = abs.length ? abs[Math.floor(abs.length * 0.95)] : 0;
   if (p95 > LIMIT.driftS) fails.push(`drift ${Math.round(p95 * 1000)} ms`);
