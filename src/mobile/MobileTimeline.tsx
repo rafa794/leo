@@ -38,11 +38,16 @@ const LONG_PRESS = 300; // ms holding a clip before it can be dragged (420 felt 
 const TILE = 52; // reorder mode: one square per main-track clip
 const TILE_GAP = 8;
 
+/** The kinds of rows under the main track (phones): one row each, unfolded into real tracks when used. */
+export type Cat = 'overlay' | 'audio' | 'text';
+const CATS: Cat[] = ['overlay', 'text', 'audio'];
+
 type Drag =
   | { kind: 'main'; id: string; x: number; rowLeft: number; index: number; order: Clip[] }
   | { kind: 'move'; id: string };
 
-export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural, onSilence }: { onAdd: () => void; onAddAudio: () => void; onAddText: () => void; onNatural?: (h: number) => void; onSilence?: () => void }) {
+export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural, onSilence, focus }: { onAdd: () => void; onAddAudio: () => void; onAddText: () => void; onNatural?: (h: number) => void; onSilence?: () => void; focus?: Cat | null }) {
+  const catOfDrag = useRef<Cat | null>(null); // the kind kept unfolded while a clip is dragged
   const clips = useEditor((s) => s.clips);
   const tracks = useEditor((s) => s.tracks);
   const media = useEditor((s) => s.media);
@@ -510,18 +515,41 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
     st.select(st.selectedIds.length === 1 && st.selectedIds[0] === clip.id ? [] : [clip.id]);
   };
 
-  /* ---- rows: same order as the Mac app — what's higher is in front in the video ---- */
+  /* ---- rows, like phone editors (Rafa, 16 dic 2026): the main track on top, then ONE row per kind (Superposición,
+     Audio, Texto — stickers count as texts) holding all its clips. Selecting a clip of a kind (or opening its panel)
+     unfolds that kind into its real tracks, front-most first; the other kinds become thin lines above the main track
+     («here are texts you can't see right now»). Phones only: computers keep one row per track. ---- */
   const used = (t: Track) => t.id === MAIN_TRACK || clips.some((c) => c.trackId === t.id);
-  const above = tracks.slice(0, Math.max(0, tracks.findIndex((t) => t.id === MAIN_TRACK))).filter((t) => t.kind !== 'audio' && used(t));
-  const below = tracks.slice(tracks.findIndex((t) => t.id === MAIN_TRACK) + 1).filter(used);
-  const hasAudio = tracks.some((t) => t.kind === 'audio' && used(t));
-  const hasText = tracks.some((t) => t.kind === 'text' && used(t));
+  const isSticker = (c: Clip) => {
+    if (c.type !== 'image') return false;
+    const m = mediaById.get((c as MediaClip).mediaId);
+    return !!m && (!!m.origin || !!m.animated || !!m.design);
+  };
+  const catOf = (t: Track): Cat => {
+    if (t.kind === 'audio') return 'audio';
+    if (t.kind === 'text') return 'text';
+    const own = clips.filter((c) => c.trackId === t.id);
+    return own.length && own.every(isSticker) ? 'text' : 'overlay';
+  };
+  const others = tracks.filter((t) => t.id !== MAIN_TRACK && used(t)); // already front → back
+  const byCat = (k: Cat) => others.filter((t) => catOf(t) === k);
+  const selClip = selectedIds.length && !multi ? clips.find((c) => c.id === selectedIds[0]) : undefined;
+  const selTrack = selClip && selClip.trackId !== MAIN_TRACK ? tracks.find((t) => t.id === selClip.trackId) : undefined;
+  const open: Cat | null = drag?.kind === 'move' ? (catOfDrag.current ?? null) : selTrack ? catOf(selTrack) : (focus ?? null);
+  catOfDrag.current = open;
+  const hints = open ? CATS.filter((k) => k !== open && byCat(k).length) : [];
+  const HINT_H = 4;
+  const HINT_GAP = 3;
+  const mainTop = 28 + hints.length * (HINT_H + HINT_GAP) + 6; // where the main row starts (reorder squares, «+»)
+  const hasAudio = byCat('audio').length > 0;
+  const hasText = byCat('text').length > 0;
 
   /** The clips of a row to draw: near the screen, and when zoomed far out not two on the same few pixels. */
-  const rowClips = (trackId: string) => {
+  const rowClips = (trackId: string | string[]) => {
+    const ids = new Set(Array.isArray(trackId) ? trackId : [trackId]);
     let lastX = -Infinity;
     return clips.filter((c) => {
-      if (c.trackId !== trackId) return false;
+      if (!ids.has(c.trackId)) return false;
       if (selectedIds.includes(c.id) || drag?.id === c.id) return true;
       if (c.start > viewTo || c.start + c.duration < viewFrom) return false;
       const x = c.start * zoom;
@@ -662,9 +690,12 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
               </span>
             ))}
           </div>
-          {above.map((t) => (
-            <div key={t.id} className={`mt-row ${t.hidden ? 'hidden' : ''}`} style={{ height: ROW_H.other }}>
-              {rowClips(t.id).map((c) => clipBox(c, ROW_H.other))}
+          {/* the kinds not unfolded right now: a thin line each, with a mark where their clips are */}
+          {hints.map((k) => (
+            <div key={k} className={`mt-hint ${k}`} style={{ height: HINT_H, marginTop: HINT_GAP }}>
+              {rowClips(byCat(k).map((t) => t.id)).map((c) => (
+                <i key={c.id} style={{ left: pad + c.start * zoom, width: Math.max(2, c.duration * zoom) }} />
+              ))}
             </div>
           ))}
           {/* main track, with its mute button before 0 s */}
@@ -705,11 +736,19 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
               </button>
             )}
           </div>
-          {below.map((t) => (
-            <div key={t.id} className={`mt-row ${t.hidden ? 'hidden' : ''}`} style={{ height: ROW_H.other }}>
-              {rowClips(t.id).map((c) => clipBox(c, ROW_H.other))}
-            </div>
-          ))}
+          {CATS.filter((k) => byCat(k).length && (!open || open === k)).flatMap((k) =>
+            open === k
+              ? byCat(k).map((t) => (
+                  <div key={t.id} className={`mt-row ${k} ${t.hidden ? 'hidden' : ''}`} style={{ height: ROW_H.other }}>
+                    {rowClips(t.id).map((c) => clipBox(c, ROW_H.other))}
+                  </div>
+                ))
+              : [
+                  <div key={k} className={`mt-row ${k} ${byCat(k).every((t) => t.hidden) ? 'hidden' : ''}`} style={{ height: ROW_H.other }}>
+                    {rowClips(byCat(k).map((t) => t.id)).map((c) => clipBox(c, ROW_H.other))}
+                  </div>,
+                ],
+          )}
           {!hasAudio && (
             <div className="mt-row add" style={{ height: ROW_H.other }}>
               {/* the icon sits in a square before 0 s (outside the timeline), like other phone editors */}
@@ -735,7 +774,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
         </div>
       </div>
       {drag?.kind === 'main' && (
-        <div className="mt-reorder" style={{ top: 28 + 6 + above.length * (ROW_H.other + 6) - 6, height: ROW_H.main + 12 }}>
+        <div className="mt-reorder" style={{ top: mainTop - 6, height: ROW_H.main + 12 }}>
           {(() => {
             const r = wrap.current?.getBoundingClientRect();
             const ox = r?.left ?? 0;
@@ -769,7 +808,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       )}
       <div className={`mt-playhead ${playing ? 'playing' : ''}`} />
       {keyMenu && <ContextMenu menu={keyMenu} onClose={() => setKeyMenu(null)} />}
-      <button className="mt-plus" style={{ top: 28 + 6 + above.length * (ROW_H.other + 6) + (ROW_H.main - 40) / 2 }} title="Añadir vídeos o fotos al final" onClick={onAdd}>
+      <button className="mt-plus" style={{ top: mainTop + (ROW_H.main - 40) / 2 }} title="Añadir vídeos o fotos al final" onClick={onAdd}>
         <Plus size={22} />
       </button>
     </div>

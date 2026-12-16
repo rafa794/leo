@@ -60,6 +60,11 @@
 .mt-ruler span:first-child { visibility: hidden; } /* 0:00 sits under the time readout */
 .mt-row { position: relative; margin-top: 6px; }
 .mt-row.hidden { opacity: .4; }
+/* a kind folded away while another is unfolded: a thin line with a mark where each clip is */
+.mt-hint { position: relative; }
+.mt-hint i { position: absolute; top: 0; height: 100%; border-radius: 2px; background: var(--video); opacity: .8; }
+.mt-hint.audio i { background: var(--audio); }
+.mt-hint.text i { background: var(--text-clip); }
 .mt-clip { position: absolute; top: 0; border-radius: 6px; overflow: hidden; background: var(--video); cursor: pointer; box-sizing: border-box; -webkit-touch-callout: none; }
 .mt-clip.audio { background: var(--audio); }
 .mt-clip.text { background: var(--text-clip); }

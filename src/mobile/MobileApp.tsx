@@ -714,7 +714,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       {cropClip ? (
         <MobileCropBar key={cropClip.id} clip={cropClip} />
       ) : photo ? null : (
-        <MobileTimeline onNatural={setMtNatural} onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={quickText} onSilence={() => rootTools.find((t) => t.id === 'silence-root')?.run()} />
+        <MobileTimeline focus={sheet?.kind === 'left' ? (sheet.tab === 'audio' ? 'audio' : sheet.tab === 'text' || sheet.tab === 'stickers' || sheet.tab === 'captions' ? 'text' : null) : null} onNatural={setMtNatural} onAdd={() => add('end')} onAddAudio={() => openLeft('audio', 'Audio')} onAddText={quickText} onSilence={() => rootTools.find((t) => t.id === 'silence-root')?.run()} />
       )}
       <nav className="m-tools" hidden={!!cropClip || dock}>
         {/* photo editor: the picture itself keeps the main row (its tools are all there); layers on top get their own */}

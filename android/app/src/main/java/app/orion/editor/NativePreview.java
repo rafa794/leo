@@ -500,7 +500,7 @@ final class NativePreview {
             if (!clockRunning) {
                 // the picture moves (two frames really shown since play): the clock (and the sound, which waits for
                 // it) starts from that frame's time and position. It never runs without the picture; if nothing
-                // moves within 1 s every player is let go and it starts again from scratch (the phone ran out of video
+                // moves within 2 s every player is let go and it starts again from scratch (the phone ran out of video
                 // decoders: a 1080p one was made and dropped in a loop); if that doesn't move within 2 s more either,
                 // the page goes back to the web preview (so play always plays)
                 if (startNs > 0) {
@@ -509,8 +509,8 @@ final class NativePreview {
                     clockRunning = true;
                     t = timeNow();
                     Log.i(TAG, "started: picture moving " + Math.round((startNs - playAt) / 1e6) + " ms after play, at " + Math.round(clockBase * 1000) + " ms" + (retried ? " (after starting again)" : ""));
-                } else if (!retried && System.nanoTime() - playAt > 1_000_000_000L) {
-                    Log.w(TAG, "picture not moving 1 s after play (state " + (cur.player == null ? -1 : cur.player.getPlaybackState()) + "): all players again");
+                } else if (!retried && System.nanoTime() - playAt > 2_000_000_000L) {
+                    Log.w(TAG, "picture not moving 2 s after play (state " + (cur.player == null ? -1 : cur.player.getPlaybackState()) + "): all players again");
                     retried = true;
                     double at = clockBase;
                     for (Lane l : allLanes()) l.release();
