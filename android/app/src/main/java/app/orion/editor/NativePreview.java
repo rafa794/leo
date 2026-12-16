@@ -69,7 +69,7 @@ final class NativePreview {
 
                 @Override
                 public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
-                    if (player != null) player.clearVideoSurface();
+                    if (player != null && surface != null) player.clearVideoSurface(surface);
                     surface = null;
                     return true;
                 }
@@ -215,6 +215,7 @@ final class NativePreview {
         this.tracks = tracks;
         this.total = total;
         ensureViews(tracks.size());
+        place(rect[0], rect[1], rect[2], rect[3], null);
         for (Lane l : new Lane[] { laneA, laneB }) l.release();
         for (int k = 0; k < overlays.size(); k++) {
             overlays.get(k).release();
@@ -317,7 +318,7 @@ final class NativePreview {
     private void scrub(boolean on) {
         if (scrubbing == on) return;
         scrubbing = on;
-        for (Lane l : allLanes()) if (l.player != null) l.player.setScrubbingModeEnabled(on);
+        // (scrubbing is the web's: neither CompositionPlayer's seeks nor its scrubbing mode gave usable frames)
     }
 
     private int unitAt(double at) {

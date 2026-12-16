@@ -115,6 +115,7 @@ class NativePreviewState {
     if (!this.plugin) return;
     this.active = true;
     this.pendingHide = false;
+    this.placed = ''; // (the views may be new: send where the viewer is on the first frame again)
     this.t = at;
     this.tAt = performance.now();
     this.natPlaying = play;

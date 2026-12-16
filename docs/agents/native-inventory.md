@@ -198,6 +198,12 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     TextureViews above, tracks[0] on top) play along and are pulled back when they drift > 80 ms; a unit whose player
     ends before its span (transition) is cut then. Frame counter: `setVideoFrameMetadataListener` on the main lane on
     screen, logged every ~1 s (`LeoPreview: t … frames … longest gap`).
+  - 16 Dec: **scrubbing stays on the web** (native plays, the web scrubs): on the S22 the native players' seeks gave
+    2–8 pictures a second, CompositionPlayer's scrubbing mode none, an ExoPlayer scrubber 1–3 (and failed on HDR).
+    `beginScrub` deactivates native; the views are placed again on every `load` / activate (`placed = ''`,
+    `place()` in `NativePreview.load`), `clearVideoSurface(surface)` only for its own surface. S22 check: play →
+    scrub → play again resumes native at 31–34 fps, surface on the viewer, engineLog empty. Next: bring the
+    75–92 ms hitch at cuts down, then sound sync and texts over the picture, other projects (photos, effects, 4K).
   - S22, 56-clip project with its overlay video and a transition: **31–37 frames a second all along** (transition
     included), start ~0.5 s, **75–92 ms at each cut** (≈ 2 frames) — still to bring down. Not checked yet: scrubbing,
     sound sync, texts over the picture, other projects (photos, effects, 4K).

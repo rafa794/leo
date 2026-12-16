@@ -86,10 +86,10 @@ class PreviewEngine {
 
   beginScrub() {
     this.scrubbing = true;
-    // Android: the native engine shows the frames while dragging (lib/nativePreview.ts)
-    void nativePreview.ensure().then((ok) => {
-      if (ok && this.scrubbing && !useEditor.getState().playing) nativePreview.activate(false, useEditor.getState().time);
-    });
+    // (dragging stays on the web's scrub decoder + cache: on the S22 the native players' seeks gave 2-8 pictures a
+    // second, CompositionPlayer's scrubbing mode none, an ExoPlayer scrubber 1-3 and it failed on HDR footage;
+    // native plays, the web scrubs — to improve, docs/agents/native-inventory.md)
+    nativePreview.deactivate();
     setScrubbing(true);
     setForeground('scrub', true);
     if (this.scrubRelease) clearTimeout(this.scrubRelease);
