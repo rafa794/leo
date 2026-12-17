@@ -44,8 +44,9 @@ interface NativePlugin {
   previewPause(): Promise<void>;
   previewSeek(o: { at: number }): Promise<void>;
   previewStop(): Promise<void>;
-  previewAudio(o: { path?: string; dur?: number }): Promise<void>;
-  mixFile(o: { path: string; bytes: number; fresh?: boolean }): Promise<void>;
+  previewAudio(o: { path?: string; dur?: number; until?: number }): Promise<void>;
+  mixFile(o: { path: string; bytes: number; fresh?: boolean; from?: string }): Promise<void>;
+  mixClean(o: { keep: string[] }): Promise<void>;
   mixWrite(o: { path: string; offset: number; data: string }): Promise<void>;
   renderSize(): Promise<{ bytes: number }>;
   renderClear(): Promise<void>;
@@ -932,9 +933,12 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   cache.clear();
   for (const [k, c] of fresh) cache.set(k, c);
   // the file is patched in place: only chunks that differ from what it holds are written
-  if (!liveFile || liveFile.path !== path) liveFile = { path, sigs: [], fresh: true };
-  await Native!.mixFile({ path, bytes: total * 4, fresh: liveFile.fresh });
-  if (liveFile.fresh) (liveFile.fresh = false), (liveFile.sigs = []);
+  // a new file each time (a player must never see its file change), made from the previous one by a native copy;
+  // then only chunks that differ from what it holds are written
+  const from = liveFile?.path;
+  await Native!.mixFile({ path, bytes: total * 4, fresh: !from, from });
+  if (!liveFile) liveFile = { path, sigs: [], fresh: false };
+  liveFile.path = path;
   liveFile.sigs.length = Math.min(liveFile.sigs.length, n - 1); // (the last chunk's length may have changed)
   let wrote = 0;
   for (let i = 0; i < n; i++) {
@@ -999,15 +1003,13 @@ export const clearPreviewRender = async () => void (Native && (await Native.rend
 export async function writePreviewMix(job: ExportJob, only?: [number, number], chunks?: MixChunks): Promise<{ path: string; dur: number; whole: boolean }> {
   const Fs = await import('@capacitor/filesystem');
   const dur = Math.max(0.1, projectDuration(job.clips));
-  // (with chunks: one file patched in place; the player is made again with it after each patch)
+  // (with chunks: a copy of the previous mix with only the changed chunks written, see writeChunkedMix)
   const path = chunks
-    ? await writeChunkedMix(job, 'leo-pmix-live.wav', dur, Math.ceil(dur * 48000), chunks, only)
+    ? await writeChunkedMix(job, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur, Math.ceil(dur * 48000), chunks, only)
     : await writeMix(job, Fs, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur, only);
   // (older ones, also from earlier runs; the previous one stays until native has the new one)
-  const keep = new Set([path, previewMixOld]);
-  void Fs.Filesystem.readdir({ path: '', directory: Fs.Directory.Cache })
-    .then((r) => r.files.forEach((f) => f.name.startsWith('leo-pmix-') && !keep.has(f.name) && void Fs.Filesystem.deleteFile({ path: f.name, directory: Fs.Directory.Cache }).catch(() => {})))
-    .catch(() => {});
+  // (native deletes them: it knows which one it is still playing)
+  void Native?.mixClean({ keep: previewMixOld ? [path, previewMixOld] : [path] }).catch(() => {});
   previewMixOld = path;
   return { path, dur: Math.ceil(dur * 48000) / 48000, whole: !chunks || lastMixWhole };
 }

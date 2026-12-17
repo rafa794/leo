@@ -57,6 +57,8 @@ final class NativePreview {
         double pendingSeek = -1;
         /** play() was called (read from the player's thread in the frame listener) */
         volatile boolean started = false;
+        /** it has drawn its first frame */
+        boolean drawn = false;
         /** how far this unit's player had run ahead when it came on screen (it starts LEAD early): taken off the
          *  clock, so the timeline doesn't jump forward at every cut (the sound following it sped up) */
         double skew = 0;
@@ -101,7 +103,19 @@ final class NativePreview {
             // a transition's two sides are mixed by the compositor: the multi-input graph (only there)
             if (c.sequences.size() > 1) pb.setVideoGraphFactory(new androidx.media3.effect.MultipleInputVideoGraph.Factory());
             // main lanes: the project's sound (Leo's mix) for this unit's span plays in the same player
-            Composition withSound = view.isOpaque() ? withMix(c, unit) : c;
+            Composition withSound = view.isOpaque() && !("0".equals(NativeExportPlugin.tuneStatic("rmix", "1")) && liveUnits != null) ? withMix(c, unit) : c;
+            // only light copies in it (every frame a key frame): one decoder goes on across the cuts. Pre-warming would
+            // alternate two and start a new one at each (package-private in Media3: by reflection; if it ever goes
+            // away, the cuts are as before)
+            if (keyed(c) && !"1".equals(NativeExportPlugin.tuneStatic("prewarm", "0"))) {
+                try {
+                    java.lang.reflect.Method m = CompositionPlayer.Builder.class.getDeclaredMethod("setVideoPrewarmingEnabled", boolean.class);
+                    m.setAccessible(true);
+                    m.invoke(pb, false);
+                } catch (Exception e) {
+                    Log.w(TAG, "pre-warming stays on", e);
+                }
+            }
             CompositionPlayer p = pb.build();
             try {
                 p.setComposition(withSound);
@@ -125,6 +139,10 @@ final class NativePreview {
 
                 @Override
                 public void onRenderedFirstFrame() {
+                    if (player == p) {
+                        drawn = true;
+                        if (Lane.this == cur && waiting != null) main.post(takeWaiting);
+                    }
                     // a seek's frame is on screen: the newest position asked meanwhile goes next
                     if (seeking) {
                         seeking = false;
@@ -150,6 +168,11 @@ final class NativePreview {
             // frames really sent to the screen by the main lanes (logged once a second: fps + longest gap)
             if (view.isOpaque()) p.setVideoFrameMetadataListener((pts, releaseNs, fmt, mf) -> {
                 synchronized (shown) {
+                    if (cutFrom > 0) cutFrames.add((Lane.this == cur ? "S" : "h") + Lane.this.unit + " " + Math.round(pts / 1000.0) + "@" + Math.round((releaseNs - cutFrom) / 1e6));
+                    if (Lane.this == other) {
+                        hidden.add(releaseNs);
+                        if (hidden.size() > 12) hidden.remove(0);
+                    }
                     if (Lane.this == cur) {
                         shown.add(releaseNs);
                         lastPts = pts;
@@ -175,6 +198,7 @@ final class NativePreview {
             });
             p.prepare();
             player = p;
+            lead = leadOf(p);
         }
 
         /** Seeks to `s` seconds of its own composition; while a seek runs only the newest waits. */
@@ -195,16 +219,46 @@ final class NativePreview {
             player.seekTo(Math.max(0, Math.round(s * 1000)));
         }
 
+        /** The first sequence's own player: its position is the sound really heard (the final sink's), and the picture
+         *  follows it. CompositionPlayer reports the MAX of its sequences: the mix's piece, once read to its end (short
+         *  units: at once), goes on with a free clock that started before the sound did, 40-170 ms ahead (S22). The
+         *  timeline and the texts ran ahead by that and units were cut short. (Private in Media3: by reflection; without
+         *  it, the reported position.) */
+        private Player lead = null;
+
+        private Player leadOf(CompositionPlayer p) {
+            try {
+                java.lang.reflect.Field f = CompositionPlayer.class.getDeclaredField("playerHolders");
+                f.setAccessible(true);
+                Object h = ((List<?>) f.get(p)).get(0);
+                java.lang.reflect.Field q = h.getClass().getDeclaredField("player");
+                q.setAccessible(true);
+                return (Player) q.get(h);
+            } catch (Exception e) {
+                Log.w(TAG, "no sequence clock: the player's position is used", e);
+                return null;
+            }
+        }
+
         double local() {
-            return player == null ? 0 : player.getCurrentPosition() / 1000.0;
+            if (player == null) return 0;
+            if (lead != null && lead.getPlaybackState() != Player.STATE_ENDED) return lead.getContentPosition() / 1000.0;
+            return player.getCurrentPosition() / 1000.0;
         }
 
         void release() {
             started = false;
+            drawn = false;
             // (marked replaced first: a release that times out reports it as an error of this player)
             CompositionPlayer old = player;
             player = null;
-            if (old != null) old.release();
+            lead = null;
+            if (old != null) {
+                final long r0 = System.nanoTime();
+                old.release();
+                final long ms = Math.round((System.nanoTime() - r0) / 1e6);
+                if (ms > 150) Log.w(TAG, "unit " + unit + "'s player took " + ms + " ms to let go (the page waited)");
+            }
             unit = -1;
             seeking = false;
             pendingSeek = -1;
@@ -213,6 +267,47 @@ final class NativePreview {
         void show(boolean on) {
             view.setAlpha(on ? 1f : 0f);
         }
+    }
+
+    /** Its videos are all light copies (NativeCopies), at least one. */
+    private static boolean keyed(Composition c) {
+        boolean any = false;
+        for (EditedMediaItemSequence q : c.sequences) for (EditedMediaItem it : q.editedMediaItems) {
+            MediaItem mi = it.mediaItem;
+            if (mi.clippingConfiguration.startsAtKeyFrame) any = true;
+            else if (mi.localConfiguration != null && mi.localConfiguration.imageDurationMs == C.TIME_UNSET) return false;
+        }
+        return any;
+    }
+
+    private Runnable atPause = null;
+
+    boolean isPlaying() {
+        return playing;
+    }
+
+    boolean isShown() {
+        return laneA != null;
+    }
+
+    /** Runs `r` now, or when playing stops (the newest one asked). */
+    void whenPaused(Runnable r) {
+        atPause = null;
+        if (playing) atPause = r;
+        else r.run();
+    }
+
+    /** The same timeline from other files (NativeCopies): same spans and sound. */
+    void swap(List<Composition> u, List<double[]> s, List<Composition> ov) {
+        if (laneA == null || playing) return;
+        double at = timeNow();
+        units = u;
+        spans = s;
+        tracks = ov;
+        for (Lane l : allLanes()) l.release();
+        for (int k = 0; k < overlays.size() && k < ov.size(); k++) overlays.get(k).load(ov.get(k), k);
+        showAt(at, false);
+        Log.i(TAG, "rebuilt: " + (keyed(u.get(0)) ? "light copies" : "originals"));
     }
 
     private final NativeExportPlugin plugin;
@@ -236,6 +331,31 @@ final class NativePreview {
     /** release times (ns) of the frames shown by the main lane on screen, for the log */
     private final List<Long> shown = new ArrayList<>();
     private volatile long cutAt = 0;
+    /** frames of both lanes around a unit change, for the log: S = on screen, h = hidden, unit, its own time @ ms from the
+     *  early start */
+    private volatile long cutFrom = 0;
+    private final List<String> cutFrames = new ArrayList<>();
+    /** when the next unit, started early, comes on screen (ns, real time; 0 = none started). The time can't say it: near
+     *  a unit's end its player's position (the sound's) slows down, and the swap came ~50 ms late with the last picture
+     *  frozen and as much of the next unit skipped */
+    private long swapAt = 0;
+    /** release times (ns) of the hidden lane's last frames: those still to come at the swap are seen */
+    private final List<Long> hidden = new ArrayList<>();
+
+    /** The other lane comes on screen now: the log counts what is seen, whichever lane it was sent by. */
+    private void swapLanes() {
+        synchronized (shown) {
+            long now = System.nanoTime();
+            shown.removeIf(x -> x > now);
+            shown.add(now);
+            for (long x : hidden) if (x > now) shown.add(x);
+            hidden.clear();
+            Lane old = cur;
+            cur = other;
+            other = old;
+            lastPts = -1; // (the frame seen last was the other lane's)
+        }
+    }
     private int seeks = 0;
     private long scrubLogAt = 0;
     /** how long before its cut the next unit starts playing, hidden (s) */
@@ -256,7 +376,29 @@ final class NativePreview {
 
     /** The preview's sound: Leo's mix of the whole timeline (the export's), played in each main unit's player for its
      *  span, so picture and sound share one clock (the sound's). The loaded players are made again with it. */
-    void setAudio(File f, long durUs) {
+    void setAudio(File f, long durUs, double until) {
+        // the player loaded hasn't drawn yet: the GPU is still compiling Leo's colour shader (the first time after the
+        // app opens), and letting the player go then made the whole page wait for it (370-870 ms, S22). The sound goes
+        // in once the first frame is out (or at play, or after 4 s)
+        main.removeCallbacks(takeWaiting);
+        waiting = null;
+        if (!playing && cur != null && cur.player != null && !cur.drawn && System.nanoTime() - loadedAt < 4_000_000_000L) {
+            waiting = () -> setAudio(f, durUs, until);
+            waitingMix = f;
+            main.postDelayed(takeWaiting, 4000);
+            return;
+        }
+        // playing with a quick first mix (the seconds up to `mixUntil`): making the players again now would freeze the
+        // picture ~200 ms. It waits for the pause, or for the first one's end (handOver)
+        if (playing && mix != null && f != null && cur != null) {
+            nextMix = f;
+            nextMixUs = durUs;
+            nextUntil = until;
+            return;
+        }
+        nextMix = null;
+        handAt = -1;
+        mixUntil = until;
         mix = f != null && f.exists() ? f : null;
         mixUs = durUs;
         Log.i(TAG, "sound: " + (mix == null ? "none (the page plays it)" : mix.getName() + ", " + Math.round(durUs / 1000.0) + " ms"));
@@ -268,6 +410,81 @@ final class NativePreview {
         showAt(at, false);
         // (the whole mix arriving while the quick first one plays: on from where it is)
         if (was) play(at);
+    }
+
+    /** a mix that came before the first frame was drawn (see setAudio) */
+    private Runnable waiting = null;
+    private File waitingMix = null;
+    private long loadedAt = 0;
+    private final Runnable takeWaiting = () -> {
+        Runnable w = waiting;
+        waiting = null;
+        waitingMix = null;
+        if (w == null) return;
+        loadedAt = 0; // (no more waiting)
+        w.run();
+    };
+
+    private File nextMix = null;
+    /** the mix before the one in use: after a hand-over starts, the lane on screen still plays it */
+    private File oldMix = null;
+
+    List<String> mixesInUse() {
+        List<String> l = new ArrayList<>();
+        for (File f : new File[] { mix, nextMix, oldMix, waitingMix }) if (f != null) l.add(f.getName());
+        return l;
+    }
+
+    private long nextMixUs = 0;
+    /** up to where (s) the mix in use, and the one waiting, have their sound */
+    private double mixUntil = Double.MAX_VALUE, nextUntil = Double.MAX_VALUE;
+    /** when the other lane, got ready with the new mix, takes over (timeline s; -1 = no hand-over running) */
+    private double handAt = -1;
+
+    /** Playing, and the quick mix ends soon: the same unit is got ready on the other lane with the new mix, a moment
+     *  ahead, and takes over when the time gets there (as a cut does). */
+    private void handOver(double t) {
+        if (handAt < 0) {
+            if (nextMix == null || !clockRunning || t < mixUntil - 2.5) return;
+            oldMix = mix;
+            mix = nextMix;
+            mixUs = nextMixUs;
+            mixUntil = nextUntil;
+            nextMix = null;
+            double at = t + 1.2, end = spans.get(cur.unit)[1];
+            if (at > end - 0.3) {
+                // (its cut comes first: the next unit already plays the new mix)
+                if (cur.unit + 1 < units.size()) {
+                    other.release();
+                    prepareNext();
+                }
+                return;
+            }
+            other.load(units.get(cur.unit), cur.unit);
+            other.seekLocal(at - LEAD + 0.05 - spans.get(cur.unit)[0]);
+            other.player.pause();
+            other.player.setVolume(0f);
+            handAt = at;
+            return;
+        }
+        if (other.player == null || other.unit != cur.unit) {
+            handAt = -1;
+            return;
+        }
+        if (t >= handAt - LEAD && !other.player.getPlayWhenReady()) {
+            other.started = true;
+            other.player.play();
+        }
+        if (t < handAt || (!other.player.isPlaying() && t < handAt + 1)) return;
+        handAt = -1;
+        Lane old = cur;
+        other.player.setVolume(1f);
+        other.show(true);
+        old.show(false);
+        swapLanes();
+        Log.i(TAG, "new mix taken over at " + Math.round(t * 1000) + " ms, picture " + Math.round((picTime() - t) * 1000) + " ms off");
+        old.release();
+        nextPending = true;
     }
 
     /** `c` (unit `unit`) with the mix's piece for its span as one more, audio-only, sequence. */
@@ -295,8 +512,17 @@ final class NativePreview {
     /** New compositions for the project (after an edit): kept at the current time, paused. */
     void load(List<Composition> units, List<double[]> spans, List<Composition> tracks, double total, int width, int height, PluginCall call) {
         double at = call.getDouble("at", 0.0);
+        atPause = null;
+        nextMix = null;
+        waiting = null;
+        waitingMix = null;
+        loadedAt = System.nanoTime();
+        handAt = -1;
         pause();
         mix = null; // (the page sends this project's sound next: an older mix doesn't fit these spans)
+        pendingRender = null;
+        liveUnits = null;
+        liveSpans = null;
         this.units = units;
         this.spans = spans;
         this.tracks = tracks;
@@ -343,6 +569,11 @@ final class NativePreview {
 
     void play(double at) {
         Log.i(TAG, "play at " + at);
+        plugin.copies().yield();
+        if (waiting != null) {
+            main.removeCallbacks(takeWaiting);
+            takeWaiting.run();
+        }
         scrub(false);
         if (cur == null || cur.player == null || Math.abs(timeNow() - at) > 0.08) showAt(at, true);
         else {
@@ -359,12 +590,82 @@ final class NativePreview {
 
     void pause() {
         playing = false;
+        swapAt = 0;
+        handAt = -1;
         main.removeCallbacks(tick);
         for (Lane l : allLanes()) if (l.player != null) l.player.pause();
         // (paused, the web shows the picture with its own decoders: the next unit lets go of its own; it is got
         // ready again once playing moves)
         if (other != null && other != cur && other.player != null) other.release();
         nextPending = true;
+        if (pendingRender != null) {
+            File f = pendingRender;
+            pendingRender = null;
+            Composition ru = renderedUnit(f);
+            // (the span = the file's own length, so the mix's piece matches the picture exactly)
+            double len = ru.sequences.get(0).editedMediaItems.get(0).durationUs / 1e6;
+            applyUnits(java.util.Collections.singletonList(ru), java.util.Collections.singletonList(new double[] { 0, Math.min(total, len) }));
+            Log.i(TAG, "render cache in use: " + f.getName());
+        }
+        // (posted: pause() is also a step of load / stop / a new sound)
+        main.post(() -> {
+            if (playing) return;
+            if (nextMix != null) setAudio(nextMix, nextMixUs, nextUntil);
+            Runnable r = atPause;
+            atPause = null;
+            if (r != null) r.run();
+            plugin.copies().kick();
+        });
+    }
+
+    // ---- Render cache (NativeExportPlugin.renderMain): the main track as one rendered file, played instead of its units.
+    private List<Composition> liveUnits = null;
+    private List<double[]> liveSpans = null;
+    private File pendingRender = null;
+
+    private Composition renderedUnit(File f) {
+        // (CompositionPlayer needs each item's length: the file's own, which follows the units' spans)
+        long us = Math.round(total * 1e6);
+        try (android.media.MediaMetadataRetriever mr = new android.media.MediaMetadataRetriever()) {
+            mr.setDataSource(f.getPath());
+            us = Long.parseLong(mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)) * 1000;
+        } catch (Exception ignored) {
+        }
+        EditedMediaItem it = new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(f))).setRemoveAudio(true).setDurationUs(us).build();
+        // (the file has no sound track: a video-only sequence, or the player waits on its missing audio at 0 s)
+        return new Composition.Builder(new EditedMediaItemSequence.Builder(ImmutableSet.of(C.TRACK_TYPE_VIDEO)).addItem(it).build()).build();
+    }
+
+    /** The rendered main track is ready: used from now on (at the next pause when playing). */
+    void useRendered(File f, double forTotal) {
+        if (Math.abs(forTotal - total) > 0.05 || units.isEmpty()) return;
+        pendingRender = f;
+        if (!playing) pause();
+    }
+
+    /** The render cache was cleared: back to the live units. */
+    void dropRendered() {
+        pendingRender = null;
+        if (liveUnits == null) return;
+        boolean was = playing;
+        double at = timeNow();
+        if (was) pause();
+        applyUnits(liveUnits, liveSpans);
+        liveUnits = null;
+        if (was) play(at);
+    }
+
+    private void applyUnits(List<Composition> u, List<double[]> s) {
+        if (liveUnits == null) {
+            liveUnits = units;
+            liveSpans = spans;
+        }
+        units = u;
+        spans = s;
+        if (laneA == null) return;
+        double at = timeNow();
+        for (Lane l : new Lane[] { laneA, laneB }) l.release();
+        showAt(at, false);
     }
 
     /** Shows the frame at `at` (seconds), paused (dragging the playhead: scrubbing mode, newest seek wins). */
@@ -397,6 +698,10 @@ final class NativePreview {
 
     /** Leaves the native preview: players released, views removed. */
     void stop() {
+        atPause = null;
+        nextMix = null;
+        waiting = null;
+        waitingMix = null;
         pause();
         for (Lane l : allLanes()) {
             l.release();
@@ -474,6 +779,7 @@ final class NativePreview {
     /** Puts the unit at `at` on screen from `at`, playing or paused, and the next one ready behind. */
     private void showAt(double at, boolean play) {
         if (units.isEmpty() || laneA == null) return;
+        swapAt = 0;
         int u = unitAt(at);
         Lane l = other != null && other.unit == u ? other : (cur != null ? cur : laneA);
         if (l.unit != u) l.load(units.get(u), u);
@@ -537,9 +843,15 @@ final class NativePreview {
         next.show(true);
         cur.show(false);
         cur.player.pause();
-        other = cur;
-        cur = next;
-        lastPts = -1; // (the frame seen last was the other lane's)
+        swapAt = 0;
+        swapLanes();
+        final long swapMs = Math.round((System.nanoTime() - cutFrom) / 1e6);
+        main.postDelayed(() -> {
+            synchronized (shown) {
+                if (cutFrom > 0) Log.i(TAG, "unit change at " + swapMs + " ms, skew " + Math.round(next.skew * 1000) + " ms: " + String.join(" ", cutFrames));
+                cutFrom = 0;
+            }
+        }, 500);
         prepareNext();
     }
 
@@ -644,8 +956,9 @@ final class NativePreview {
                 setClock(pic);
                 t = pic;
             }
+            if (nextMix != null || handAt >= 0) handOver(t);
             // the next unit, put off while starting: now, a moment after the picture moves (or at once if its cut is near)
-            if (clockRunning && nextPending && (System.nanoTime() - clockAt > 250_000_000L || t > spans.get(cur.unit)[1] - 1.0)) {
+            if (clockRunning && nextPending && handAt < 0 && (System.nanoTime() - clockAt > 250_000_000L || t > spans.get(cur.unit)[1] - 1.0)) {
                 nextPending = false;
                 prepareNext();
             }
@@ -659,7 +972,12 @@ final class NativePreview {
                 && (t >= spans.get(cur.unit)[1] - LEAD || (cur.player != null && cur.player.getDuration() > 0 && cur.local() >= cur.player.getDuration() / 1000.0 - LEAD))) {
                 stateAtCut = other.player.getPlaybackState() * 10 + (other.seeking ? 1 : 0);
                 cutAt = System.nanoTime();
+                swapAt = cutAt + Math.round(Math.max(0, Math.min(LEAD, spans.get(cur.unit)[1] - t)) * 1e9);
                 other.started = true;
+                synchronized (shown) {
+                    cutFrames.clear();
+                    cutFrom = cutAt;
+                }
                 other.player.setVolume(0f);
                 other.player.play();
             }
@@ -672,7 +990,7 @@ final class NativePreview {
                 plugin.emit("previewEnded", new JSObject());
                 return;
             }
-            if ((ended || t >= spans.get(cur.unit)[1] - 0.005) && cur.unit + 1 < units.size()) {
+            if ((ended || (swapAt > 0 ? System.nanoTime() >= swapAt - 24_000_000L /* (its last frame is out ~30 ms before its end) */ : t >= spans.get(cur.unit)[1] - 0.005)) && cur.unit + 1 < units.size()) {
                 cut();
                 t = timeNow();
             }

@@ -140,6 +140,85 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
       stretches with short pieces) into ONE continuous 540 p file in the background after an edit (Transformer
       ~10× real time on the S22: a 25 s proxy took 2.2 s) and play that single file (no item changes = no stalls),
       as Premiere / DaVinci render previews; the live path plays until it is ready.
+    - **Research 2 (17 Dec, read in Media3 1.11.1's source, then measured: next item): why every item change costs.**
+      A clipped item whose start isn't declared a key frame reports an "initial discontinuity"
+      (`ClippingMediaPeriod.shouldKeepInitialDiscontinuity`): the renderer plays out, is disabled and enabled again
+      (same with per-stream progression: `FLAG_HAS_PREROLL` in `ExoPlayerImplInternal.updateRendererForTransition`).
+      `ClippingConfiguration.Builder.setStartsAtKeyFrame(true)` turns it off and the codec goes on across items of the
+      same format (androidx/media #1744, google/ExoPlayer #5501: seamless when the clip really starts on a key frame).
+      **Our proxy tests never set it** (`exoTest`, `NativePreview`), so short GOPs could not help. With pre-warming on,
+      two renderers alternate anyway and the one left is `reset()` = codec released, so a new decoder per item
+      (`RendererHolder.maybeResetRenderer`). Also `DefaultVideoFrameProcessor.configure` rebuilds the shader programs at
+      every item whose effect list isn't `equals()` to the last one (Leo's effects have no `equals`).
+      Next test: `exoTest` with an all-key-frame proxy (`setiFrameIntervalSeconds(0)`; check it was honoured), starts in
+      µs on real key-frame times, `setStartsAtKeyFrame(true)`, pre-warming OFF. If cuts are < 50 ms: same in
+      CompositionPlayer (`setVideoPrewarmingEnabled` is package-private: open it in our patch; PR #3476's author saw a
+      12-item playback hang with it off, so test long sequences) + one effect list for all items. Else: render cache.
+    - **Measured on the S22 (17 Dec): it works, a cut costs nothing.** `exoTest` (debug method: every frame's release and
+      on-screen time), 540 p all-key-frame copy (`gop` 0 honoured: 714 of 714 key frames; 25 s of video = 2.7 s to make,
+      24 MB at 8 Mb/s), `setStartsAtKeyFrame(true)`, pre-warming off (reflection), offscreen surface, project «15 dic 12:00»:
+      ExoPlayer 301-410 ms → 72-92; CompositionPlayer as today 92-350 ms and frames lost → every frame (535 of 535),
+      also with the WAV mix. 60 pieces of 0.2-0.7 s: today 345 ms, 64 gaps > 50 → ≤ 84 ms, 2-12 gaps, no hang, 4 runs.
+      The ~84 ms left are NOT cuts: one uncut 18 s piece has them too in some runs, none in others (not the source's
+      timestamps either; cause unknown). One effect list or one per piece: same here (only Presentation tried; Leo's
+      shaders not). The flag matters: same copy without it 127-142 ms (ExoPlayer). Starts move ≤ 12 ms (half a frame).
+      Not tried: pieces of several files, speed ≠ 1, Leo's effects, the visible preview. **Next: put it in the preview**
+      (copies made in the background after import, `setVideoPrewarmingEnabled` opened in our Media3 patch, originals
+      until the copy is ready). Trap: `PluginCall.getDouble` / `getLong` give the default for whole JS numbers.
+    - The mix WAV fix (sizes read with `optDouble`; header said 0 bytes) checked on the S22: picture moves, sound vs
+      picture p95 12-16 ms. Render cache with the mix also plays (one 75 ms gap warm); off by default (`render=1`).
+    - **In the preview (17 Dec, `NativeCopies.java`, not committed yet).** After a load of a project with ≥ 2 video pieces
+      on the main track, the videos get a light copy in the background: 540 p (720 when shown larger, `copySide`), every
+      frame a key frame, SDR, no sound; `cacheDir/render/k-*.mp4` + `.idx` (frame times). Sources ≤ 30 s whole, longer
+      ones only the used ranges (± 2 s, joined when < 10 s apart); skipped over 10 min in total or < 1.5 GB free; cap
+      1.5 GB, oldest out; Configuración › Espacio shows / clears them. Originals until ALL are ready, then the main
+      track is rebuilt while paused (`rebuildPreview` → `NativePreview.swap`, same mix). `yield()` puts a copy off when play starts
+      (a third time it goes on to its end), `kick()` at pause; an export stops them. `Lane.load` turns pre-warming
+      off only when every video in the sequence is a copy (`keyed`; reflection on `setVideoPrewarmingEnabled`).
+      Paused and scrubbing the WEB draws the picture from the original, so only playback is at 540 / 720 p.
+      `setprop debug.leo.tune copies=0` plays the originals, for comparing.
+      S22, preview-check, longest gap originals → copies (warm): 15 dic 12:00 109-128 → 59 ms (one run of 5: 114);
+      11 dic 21:10 425 → 121; 13 dic 08:53 46 → 34-35 (cold + warm all OK); 14 dic 21:30 134-150 → 117-134, but its 20-clip
+      run itself 50-150 → 33-34 except its first second. Warm start: 15 dic 418-439 → 214-253. Runs vary; 1-5 each.
+      Copy speed: 7.5 s for 26 s, 11.6 s for 40 s, 13 s for 11 dic's three ranges. Picture compared by screenshot
+      on 2 projects: same framing and colour.
+    - **Everything from copies + preview at 540 p (17 Dec, his choice: smooth before sharp, not under ~500 px).** Transitions'
+      two sides and overlay tracks use copies too, and projects with one video (any use of a video, up to 10 min in total);
+      the native preview renders at 540 px of short side (360 with the low quality pref), was 1280 long.
+      Whole mix arriving mid-play: it waits for the pause or the end of what the quick mix covers (`until`, sent by the
+      page); then `handOver` gets the same unit ready on the other lane and swaps (S22: at 36 s, no gap > 50 ms).
+      S22, 2 cold + 2 warm each, longest gap: 15 dic 12:00 59 in all 4 (cold was 202-232); 14 dic 21:30 142-167 (cold was
+      321-624), only at transition → next unit, its 20-clip run 33-34 (one 100); 13 dic 08:53 33-35, all OK; 11 dic 21:10
+      84-100, mostly slow motion's own rate. Start 171-301 ms, 11 dic 262-443. Clearing the copies while a project is
+      open: checked, the originals play on.
+    - **Transition ↔ next unit: no freeze left (17 Dec, evening).** The next lane started in time, but the swap waited for the
+      player's position (the sound's), which slows down at a unit's end: ~50 ms late with the last picture frozen, then
+      ~110 ms of the next unit skipped. Now the swap goes by real time from the early start (`swapAt`). The log also
+      counted frames of the hidden lane that were already seen after the swap as missing: `swapLanes` counts what is seen;
+      each change logs its frames (`unit change at … S = on screen, h = hidden, unit, time@ms`). S22, 14 dic 21:30: both
+      changes 33 ms apart in 12 plays; longest gap 34 ms in 7 of the last 8 (100 in one, at ~7 s: not a transition).
+    - Bug of the first `until` version, fixed: the page deleted the mix file the player still used while a newer one waited
+      → "error from player 1", web preview. Native deletes them now (`mixClean`, `mixesInUse`).
+    - Heat matters when measuring: at 36 °C (Thermal Status 1) starts took 310-490 ms, at 33-34 °C 269-287.
+    - **Slow player release after opening: fixed (17 Dec, night).** Not the overlay: in 8 of 8 app openings (14 dic 21:30) the
+      first mix arrived while the GL thread was still in the first `glDrawArrays` of Leo's colour shader (the driver compiles
+      it there); `release()` waits for that thread, on the main thread: the page froze 370-870 ms. `setAudio` now waits for
+      the lane's first frame (`waiting`; or play, or 4 s). S22: none > 150 ms in 11 openings (a slower one is logged:
+      "took N ms to let go"); start 251-366 ms (4 of 6 plays <= 300) at 32 °C. An edit that loads again while a NEW shader compiles could
+      still wait the same way (not seen, not tried).
+    - **Timeline ahead of picture and sound in short units: fixed (17 Dec, night).** Picture and sound were together;
+      `CompositionPlayer.getCurrentPosition` is the MAX of its sequences' positions, and the mix's piece, once read to its end
+      (short units: at once), goes on with a free clock 40-170 ms ahead. Leo's time, the texts and the unit changes followed
+      it (each unit lost its last 1-4 frames). `Lane.local()` now reads the first sequence's player (`leadOf`, by
+      reflection: private in Media3). Swap 24 ms before the unit's end. S22, A/B in one build, 14 dic 21:30, 3 cold + 3 warm
+      each: drift p95 62-104 → 12-18 ms; final build 13-20. Longest gap there 34-42 in 6 of 12 plays, 95-185 in the other 6.
+    - Trap: one run came out terrible everywhere (starts to 1.8 s, gaps to 1.7 s) with the same code that measured fine later: the
+      phone was busy. Compare only A/B, alternating, cool phone (the battery passes 36 °C after ~5 min of runs).
+    - Left: (1) start of 14 dic 21:30 345-559 ms (its unit 0 is loaded at play: the player waits at another unit; preload
+      the unit at the play position); (2) isolated gaps ~100 ms, cause unknown; (3) preview-check counts slow motion
+      as gaps. Not tried: export while copies are made; by ear.
+    - Render cache, found reading it: with `pvunits=seq` (default when patched) the whole run of pieces is ONE unit / key,
+      so any edit renders everything again; cut it in fixed pieces of time instead.
   - Preview sound, quick first mix: long projects   - Preview sound, a WAV with only the 20 s from the playhead
     mixed (rest silence), then the whole one; native swaps the mix in while playing (`setAudio` keeps playing).
     S22: «12 dic 00:21» now plays native sound on the first play; «15 dic 11:52» / «12:45» still not ready in the

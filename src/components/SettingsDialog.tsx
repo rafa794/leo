@@ -140,7 +140,7 @@ export default function SettingsDialog() {
   const [tab, setTab] = useState<Tab>('edit');
   const p = usePrefs();
   const lang = useLang();
-  const [sizes, setSizes] = useState<{ models: number | null; total: number | null; scrub?: number | null; proxies?: number | null }>({ models: null, total: null, scrub: null });
+  const [sizes, setSizes] = useState<{ models: number | null; total: number | null; scrub?: number | null; proxies?: number | null; render?: number | null }>({ models: null, total: null, scrub: null });
   const proxiesOn = useEditor((s) => s.settings.proxies !== false);
   const proxyCount = useEditor((s) => s.media.filter(needsProxy).length);
   const proxyDone = Object.keys(useProxies((s) => s.urls)).length;
@@ -175,6 +175,7 @@ export default function SettingsDialog() {
     void modelsBytes().then((b) => setSizes((s) => ({ ...s, models: b })));
     void scrubCacheBytes().then((b) => setSizes((s) => ({ ...s, scrub: b })));
     void proxiesSize().then((b) => setSizes((s) => ({ ...s, proxies: b })));
+    if (isNative) void import('../lib/nativeExport').then((m) => m.previewRenderSize()).then((b) => setSizes((s) => ({ ...s, render: b })));
     void (navigator.storage?.estimate?.() ?? Promise.resolve({ usage: 0 })).then((e) => setSizes((s) => ({ ...s, total: e.usage ?? 0 })));
   };
   useEffect(() => {
@@ -328,6 +329,16 @@ export default function SettingsDialog() {
                 </button>
               </span>
             </Row>
+            {isNative && (
+              <Row label="Copias de la vista previa" hint="Versiones ligeras de tus vídeos, para que la vista previa no dé tirones en los cortes. Se hacen solas en segundo plano y no afectan al vídeo exportado. Si las borras, se vuelven a hacer cuando haga falta.">
+                <span className="set-inline">
+                  <b className="set-size" data-size="render">{fmtBytes(sizes.render ?? null)}</b>
+                  <button className="icon-btn" title="Borrar las copias de la vista previa" disabled={!sizes.render} onClick={() => void import('../lib/nativeExport').then((m) => m.clearPreviewRender()).then(measure)}>
+                    <Trash2 size={16} />
+                  </button>
+                </span>
+              </Row>
+            )}
             <Row label="Caché de arrastre" hint="Imágenes pequeñas de tus vídeos para que la aguja vaya fluida aunque la arrastres muy rápido. Se hacen solas en segundo plano. Si la borras, se vuelve a hacer cuando haga falta.">
               <span className="set-inline">
                 <b className="set-size" data-size="scrub">{fmtBytes(sizes.scrub ?? null)}</b>

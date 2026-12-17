@@ -19,6 +19,7 @@ import android.os.Process;
 import android.os.Looper;
 import android.util.Log;
 import androidx.media3.common.C;
+import androidx.media3.common.Player;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.audio.SpeedProvider;
@@ -39,6 +40,7 @@ import androidx.media3.common.Effect;
 import androidx.media3.effect.MatrixTransformation;
 import androidx.media3.effect.Presentation;
 import androidx.media3.transformer.Composition;
+import androidx.media3.transformer.CompositionPlayer;
 import androidx.media3.common.util.Clock;
 import androidx.media3.transformer.DefaultAssetLoaderFactory;
 import androidx.media3.transformer.DefaultDecoderFactory;
@@ -58,6 +60,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -410,8 +413,19 @@ public class NativeExportPlugin extends Plugin {
      */
     @PluginMethod
     public void mixFile(PluginCall call) {
+        // (`from`: the previous mix, copied first — a player must never see its file change under it: the picture
+        // froze when the same file was patched in place, S22 17 Dec)
+        String from = call.getString("from");
+        if (from != null) {
+            File src = new File(getContext().getCacheDir(), from);
+            if (src.exists()) try {
+                copy(src, new File(getContext().getCacheDir(), call.getString("path")));
+            } catch (Exception e) {
+                Log.w(TAG, "mix copy failed", e);
+            }
+        }
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getContext().getCacheDir(), call.getString("path")), "rw")) {
-            long bytes = call.getLong("bytes", 0L);
+            long bytes = Math.round(call.getData().optDouble("bytes", 0));
             if (Boolean.TRUE.equals(call.getBoolean("fresh", false))) f.setLength(0);
             f.setLength(44 + bytes);
             java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -425,10 +439,23 @@ public class NativeExportPlugin extends Plugin {
         }
     }
 
+    /** Deletes the preview's old mixes: all but `keep` (the page's) and those the preview plays or waits for. */
+    @PluginMethod
+    public void mixClean(PluginCall call) {
+        main.post(() -> {
+            java.util.Set<String> keep = new java.util.HashSet<>(NativePreview.get(this).mixesInUse());
+            JSArray k = call.getArray("keep", new JSArray());
+            for (int i = 0; i < k.length(); i++) keep.add(k.optString(i));
+            File[] fs = getContext().getCacheDir().listFiles();
+            if (fs != null) for (File f : fs) if (f.getName().startsWith("leo-pmix-") && !keep.contains(f.getName())) f.delete();
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void mixWrite(PluginCall call) {
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getContext().getCacheDir(), call.getString("path")), "rw")) {
-            f.seek(44 + call.getLong("offset", 0L));
+            f.seek(44 + Math.round(call.getData().optDouble("offset", 0)));
             f.write(android.util.Base64.decode(call.getString("data"), android.util.Base64.DEFAULT));
             call.resolve();
         } catch (Exception e) {
@@ -436,12 +463,407 @@ public class NativeExportPlugin extends Plugin {
         }
     }
 
+    /** Debug only: {uri, gop (s, 0 = every frame a key frame), bitrate} → a 540 p copy in the cache, {path, ms, keys, frames, kb}. */
+    @PluginMethod
+    public void exoProxy(final PluginCall call) {
+        main.post(() -> {
+            try {
+                final long t0 = System.currentTimeMillis();
+                String uri = call.getString("uri");
+                // (optDouble: PluginCall.getDouble gives its default for whole numbers sent by JS)
+                final float gop = (float) call.getData().optDouble("gop", 0.1);
+                final int bitrate = (int) Math.round(call.getData().optDouble("bitrate", 4_000_000));
+                final File out = new File(getContext().getCacheDir(), "exo-px-" + Integer.toHexString(uri.hashCode()) + "-" + gop + "-" + bitrate + ".mp4");
+                final Runnable done = () -> {
+                    try {
+                        long[] n = new long[1];
+                        List<Long> keys = keyTimes(Uri.fromFile(out), n);
+                        JSObject o = new JSObject();
+                        o.put("path", Uri.fromFile(out).toString());
+                        o.put("ms", System.currentTimeMillis() - t0);
+                        o.put("keys", keys.size());
+                        o.put("frames", n[0]);
+                        o.put("kb", out.length() / 1024);
+                        call.resolve(o);
+                    } catch (Exception e) {
+                        call.reject(String.valueOf(e));
+                    }
+                };
+                if (out.exists()) { done.run(); return; }
+                final File tmp = new File(out.getPath() + ".part");
+                EditedMediaItem item = new EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(uri))).setRemoveAudio(true)
+                    .setEffects(new Effects(ImmutableList.of(), ImmutableList.of(Presentation.createForShortSide(540)))).build();
+                new Transformer.Builder(getContext())
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setEncoderFactory(new DefaultEncoderFactory.Builder(getContext())
+                        .setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setiFrameIntervalSeconds(gop).setBitrate(bitrate).build())
+                        .setEnableFallback(true).build())
+                    .addListener(new Transformer.Listener() {
+                        @Override
+                        public void onCompleted(Composition c, ExportResult r) {
+                            tmp.renameTo(out);
+                            done.run();
+                        }
+
+                        @Override
+                        public void onError(Composition c, ExportResult r, ExportException e) {
+                            tmp.delete();
+                            call.reject(String.valueOf(e));
+                        }
+                    })
+                    .build().start(item, tmp.getPath());
+            } catch (Exception e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    /** Debug only: times (µs) of a file's video key frames; n[0] = how many frames it has. */
+    private List<Long> keyTimes(Uri uri, long[] n) throws Exception {
+        List<Long> out = new ArrayList<>();
+        android.media.MediaExtractor x = new android.media.MediaExtractor();
+        try {
+            x.setDataSource(getContext(), uri, null);
+            for (int i = 0; i < x.getTrackCount(); i++) if (String.valueOf(x.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)).startsWith("video/")) { x.selectTrack(i); break; }
+            while (x.getSampleTime() >= 0) {
+                n[0]++;
+                if ((x.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0) out.add(x.getSampleTime());
+                if (!x.advance()) break;
+            }
+        } finally {
+            x.release();
+        }
+        return out;
+    }
+
+    /**
+     * Debug only (17 Dec 2026): plays {pieces:[{uri,startMs,endMs}]} back to back into an offscreen surface and returns
+     * every released frame as [wall ms, item or composition time ms, due on screen ms]. `engine` exo | comp, `prewarm`, `key` = each start
+     * moved to the nearest key frame and declared one (setStartsAtKeyFrame), `fx` none | shared | each (one effect list
+     * for all pieces, or one per piece as the preview does).
+     */
+    @PluginMethod
+    public void exoTest(final PluginCall call) {
+        main.post(() -> {
+            try {
+                final org.json.JSONArray ps = call.getArray("pieces");
+                final boolean prewarm = Boolean.TRUE.equals(call.getBoolean("prewarm", true)), key = Boolean.TRUE.equals(call.getBoolean("key", false));
+                final boolean comp = "comp".equals(call.getString("engine", "exo"));
+                final String fx = call.getString("fx", "none");
+                java.util.Map<String, List<Long>> keys = new java.util.HashMap<>();
+                long totalUs = 0;
+                int moved = 0;
+                List<MediaItem> items = new ArrayList<>();
+                final org.json.JSONArray cuts = new org.json.JSONArray();
+                java.util.Map<String, Long> durs = new java.util.HashMap<>();
+                for (int i = 0; i < ps.length(); i++) {
+                    JSONObject s = ps.getJSONObject(i);
+                    String uri = s.getString("uri");
+                    long a = s.getLong("startMs") * 1000, len = s.getLong("endMs") * 1000 - a;
+                    if (key) {
+                        if (!keys.containsKey(uri)) keys.put(uri, keyTimes(Uri.parse(uri), new long[1]));
+                        long best = a;
+                        long d = Long.MAX_VALUE;
+                        for (long k : keys.get(uri)) if (Math.abs(k - a) < d) { d = Math.abs(k - a); best = k; }
+                        moved = (int) Math.max(moved, d / 1000);
+                        a = best;
+                    }
+                    if (!durs.containsKey(uri)) try (android.media.MediaMetadataRetriever mr = new android.media.MediaMetadataRetriever()) {
+                        mr.setDataSource(getContext(), Uri.parse(uri));
+                        durs.put(uri, Long.parseLong(mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)) * 1000);
+                    }
+                    len = Math.min(len, durs.get(uri) - a); // (a moved start must not push the end past the file)
+                    totalUs += len;
+                    cuts.put(totalUs / 1000.0);
+                    items.add(new MediaItem.Builder().setUri(Uri.parse(uri))
+                        .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionUs(a).setEndPositionUs(a + len).setStartsAtKeyFrame(key).build()).build());
+                }
+                final org.json.JSONArray frames = new org.json.JSONArray();
+                final androidx.media3.exoplayer.video.VideoFrameMetadataListener fl = (pts, rel, fmt, mf) -> {
+                    org.json.JSONArray f = new org.json.JSONArray();
+                    f.put(System.nanoTime() / 1_000_000);
+                    f.put(pts / 1000);
+                    f.put(rel / 1_000_000); // (when it is due on screen)
+                    synchronized (frames) { frames.put(f); }
+                };
+                final android.os.HandlerThread irThread = new android.os.HandlerThread("LeoExoTest");
+                irThread.start();
+                final android.media.ImageReader ir = android.media.ImageReader.newInstance(540, 960, comp ? android.graphics.PixelFormat.RGBA_8888 : android.graphics.ImageFormat.PRIVATE, 4);
+                ir.setOnImageAvailableListener(r -> { android.media.Image im = r.acquireLatestImage(); if (im != null) im.close(); }, new android.os.Handler(irThread.getLooper()));
+                final Player p;
+                if (comp) {
+                    CompositionPlayer.Builder b = new CompositionPlayer.Builder(getContext()).setPerStreamMediaProgressionEnabled(true);
+                    // (package-private in Media3: by reflection for this test only)
+                    java.lang.reflect.Method m = CompositionPlayer.Builder.class.getDeclaredMethod("setVideoPrewarmingEnabled", boolean.class);
+                    m.setAccessible(true);
+                    m.invoke(b, prewarm);
+                    CompositionPlayer cp = b.build();
+                    Effects shared = new Effects(ImmutableList.of(), ImmutableList.of(Presentation.createForShortSide(540)));
+                    List<EditedMediaItem> es = new ArrayList<>();
+                    for (MediaItem mi : items) {
+                        long us = durs.get(mi.localConfiguration.uri.toString());
+                        EditedMediaItem.Builder eb = new EditedMediaItem.Builder(mi).setRemoveAudio(true).setDurationUs(us);
+                        if (fx.equals("shared")) eb.setEffects(shared);
+                        if (fx.equals("each")) eb.setEffects(new Effects(ImmutableList.of(), ImmutableList.of(Presentation.createForShortSide(540))));
+                        es.add(eb.build());
+                    }
+                    cp.setVideoFrameMetadataListener(fl);
+                    cp.setVideoSurface(ir.getSurface(), new androidx.media3.common.util.Size(540, 960));
+                    List<EditedMediaItemSequence> seqs = new ArrayList<>();
+                    seqs.add(new EditedMediaItemSequence.Builder(ImmutableSet.of(C.TRACK_TYPE_VIDEO)).addItems(es).build());
+                    if (Boolean.TRUE.equals(call.getBoolean("mix", false))) {
+                        // the newest preview mix in the cache, as the preview plays it
+                        File w = null;
+                        for (File f : getContext().getCacheDir().listFiles()) if (f.getName().startsWith("leo-pmix") && (w == null || f.lastModified() > w.lastModified())) w = f;
+                        long wus = (w.length() - 44) * 1_000_000 / (48000 * 4);
+                        seqs.add(new EditedMediaItemSequence.Builder(ImmutableSet.of(C.TRACK_TYPE_AUDIO)).addItem(new EditedMediaItem.Builder(new MediaItem.Builder().setUri(Uri.fromFile(w))
+                            .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setEndPositionUs(Math.min(wus, totalUs)).build()).build()).setRemoveVideo(true).setDurationUs(wus).build()).build());
+                        cp.setVolume(0f);
+                    }
+                    cp.setComposition(new Composition.Builder(seqs).build());
+                    p = cp;
+                } else {
+                    androidx.media3.exoplayer.DefaultRenderersFactory rf = new androidx.media3.exoplayer.DefaultRenderersFactory(getContext());
+                    if (prewarm) rf.experimentalSetEnableMediaCodecVideoRendererPrewarming(true);
+                    androidx.media3.exoplayer.ExoPlayer ep = new androidx.media3.exoplayer.ExoPlayer.Builder(getContext(), rf).build();
+                    ep.setVolume(0f);
+                    ep.setVideoFrameMetadataListener(fl);
+                    ep.setVideoSurface(ir.getSurface());
+                    ep.setMediaItems(items);
+                    p = ep;
+                }
+                final String[] err = { null };
+                final int mv = moved;
+                final boolean[] over = { false };
+                final long[] t = { 0, 0 };
+                final Runnable end = () -> {
+                    if (over[0]) return;
+                    over[0] = true;
+                    JSObject o = new JSObject();
+                    synchronized (frames) { o.put("frames", frames); }
+                    o.put("cuts", cuts);
+                    o.put("moved", mv);
+                    o.put("error", err[0]);
+                    o.put("playedMs", t[1] - t[0]);
+                    p.release();
+                    ir.close();
+                    irThread.quitSafely();
+                    call.resolve(o);
+                };
+                final long wait = totalUs / 1000 * 2 + 4000;
+                p.addListener(new Player.Listener() {
+                    @Override
+                    public void onPlaybackStateChanged(int st) {
+                        if (st == Player.STATE_READY && t[0] == 0) {
+                            t[0] = System.currentTimeMillis();
+                            p.play();
+                        }
+                        if (st == Player.STATE_ENDED) {
+                            t[1] = System.currentTimeMillis();
+                            main.postDelayed(end, 200);
+                        }
+                    }
+
+                    @Override
+                    public void onPlayerError(androidx.media3.common.PlaybackException e) {
+                        err[0] = e + " / " + e.getCause();
+                        main.post(end);
+                    }
+                });
+                main.postDelayed(() -> { if (!over[0]) { err[0] = "did not end (hang)"; end.run(); } }, wait);
+                p.prepare();
+            } catch (Exception e) {
+                Log.e(TAG, "exoTest", e);
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    // ---- Render cache (17 Dec 2026, his choice). Every change of item in a Media3 player costs ~120-160 ms on the S22
+    // (CompositionPlayer or ExoPlayer, whatever the key frames: measured), so a timeline of short pieces stalls at each
+    // cut. After each preview load the main track's units are rendered in the background (preview size, a key frame
+    // every 0.5 s), an unchanged unit keeps its file (key = its pieces' JSON without their place on the timeline), and
+    // they are joined without re-encoding into ONE file that the preview then plays (no item changes = no stalls).
+    // Files: cacheDir/render; Configuración › Espacio shows and clears them.
+
+    private int renderGen = 0;
+    private Transformer rendering = null;
+    /** the main track's videos as light copies whose cuts cost nothing (see NativeCopies) */
+    private NativeCopies copies = null;
+    /** the preview being built again because its copies are ready or were deleted (not a new load from the page) */
+    private boolean rebuilding = false;
+
+    NativeCopies copies() {
+        if (copies == null) {
+            copies = new NativeCopies(getContext(), renderDir());
+            copies.playing = () -> NativePreview.get(this).isPlaying();
+        }
+        return copies;
+    }
+
+    /** The same preview again, now from the copies (or the originals): when paused, so nothing is seen. */
+    private void rebuildPreview(PluginCall call) {
+        NativePreview.get(this).whenPaused(() -> {
+            if (!NativePreview.get(this).isShown()) return;
+            rebuilding = true;
+            try {
+                run(call, true);
+            } catch (Throwable e) {
+                Log.w(TAG, "preview not rebuilt, it goes on as it was", e);
+            } finally {
+                rebuilding = false;
+            }
+        });
+    }
+
+    private PluginCall lastPreview = null;
+
+    private File renderDir() {
+        File d = new File(getContext().getCacheDir(), "render");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    /** A piece as the render sees it: its JSON without where it sits on the timeline. */
+    private static String renderKey(JSONObject s) {
+        try {
+            JSONObject c = new JSONObject(s.toString());
+            c.remove("at");
+            return c.toString();
+        } catch (Exception e) {
+            return s.toString();
+        }
+    }
+
+    /** Short side (px) a piece's copy needs for the preview at w x h: 540, or 720 when it is shown larger (a landscape
+     *  video filling a portrait project), never above the source. */
+    private static int copySide(JSONObject s, int[] wh, int w, int h) {
+        if (wh == null) return 540;
+        JSONObject c = s.optJSONObject("crop");
+        double cw = wh[0] * (c == null ? 1 : 1 - c.optDouble("l") - c.optDouble("r")), ch = wh[1] * (c == null ? 1 : 1 - c.optDouble("t") - c.optDouble("b"));
+        double zoom = Math.abs(s.optDouble("scale", 1));
+        JSONArray k = s.optJSONArray("keys");
+        int n = s.optInt("keyN", 4);
+        if (k != null) for (int q = 2; q < k.length(); q += n) zoom = Math.max(zoom, Math.abs(k.optDouble(q, 1)));
+        int src = Math.min(wh[0], wh[1]);
+        double shown = src * Math.min(w / cw, h / ch) * zoom;
+        return Math.max(2, Math.min(shown > 600 ? 720 : 540, src) & ~1);
+    }
+
+    private void renderMain(List<Composition> units, List<double[]> spans, List<String> keys, int width, int height, double total) {
+        final int gen = ++renderGen;
+        if (rendering != null) rendering.cancel();
+        rendering = null;
+        if (!"1".equals(tune("render", "0"))) return; // (off while the key-frame copies are tried: `setprop debug.leo.tune render=1` turns it on)
+        // (the units must tile the timeline: else play the live path)
+        double at = 0;
+        for (double[] sp : spans) {
+            if (Math.abs(sp[0] - at) > 0.02) { Log.i("LeoRender", "not rendered: units leave a gap at " + at + " s"); return; }
+            at = sp[1];
+        }
+        if (Math.abs(at - total) > 0.05) { Log.i("LeoRender", "not rendered: units end at " + at + " of " + total + " s"); return; }
+        final File dir = renderDir();
+        final File[] files = new File[units.size()];
+        final long[] durUs = new long[units.size()];
+        final List<Integer> todo = new ArrayList<>();
+        for (int i = 0; i < units.size(); i++) {
+            String k = keys.get(i);
+            files[i] = new File(dir, "u-" + Integer.toHexString(k.hashCode()) + "-" + k.length() + ".mp4");
+            durUs[i] = Math.round((spans.get(i)[1] - spans.get(i)[0]) * 1e6);
+            if (!files[i].exists() || files[i].length() == 0) todo.add(i);
+        }
+        final long t0 = System.currentTimeMillis();
+        final int bitrate = Math.max(1_000_000, Math.round(width * height * 30 * 0.12f));
+        Log.i("LeoRender", "gen " + gen + ": " + units.size() + " unit(s), " + todo.size() + " to render");
+        final Runnable[] next = new Runnable[1];
+        next[0] = () -> {
+            if (gen != renderGen) return;
+            if (todo.isEmpty()) {
+                new Thread(() -> {
+                    try {
+                        File out = new File(dir, "main-" + Integer.toHexString(String.join("/", keys).hashCode()) + ".mp4");
+                        if (!out.exists() || out.length() == 0) {
+                            File tmp = new File(out.getPath() + ".part");
+                            if (files.length == 1) copy(files[0], tmp);
+                            else join(files, durUs, tmp);
+                            tmp.renameTo(out);
+                        }
+                        String info = "";
+                        try (android.media.MediaMetadataRetriever mr = new android.media.MediaMetadataRetriever()) {
+                            mr.setDataSource(out.getPath());
+                            info = ", " + mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION) + " ms, " + mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT) + " frames";
+                        } catch (Exception ignored) {
+                        }
+                        Log.i("LeoRender", "gen " + gen + ": ready in " + (System.currentTimeMillis() - t0) + " ms → " + out.getName() + " (" + out.length() / 1024 + " KB" + info + ", timeline " + total + " s)");
+                        // (older joined files go; unit files stay for undo / similar edits until cleared)
+                        File[] olds = dir.listFiles();
+                        if (olds != null) for (File f : olds) if (f.getName().startsWith("main-") && !f.equals(out) && System.currentTimeMillis() - f.lastModified() > 60_000) f.delete();
+                        main.post(() -> { if (gen == renderGen) NativePreview.get(this).useRendered(out, total); });
+                    } catch (Throwable e) {
+                        Log.w("LeoRender", "join failed", e);
+                    }
+                }).start();
+                return;
+            }
+            final int i = todo.remove(0);
+            final File tmp = new File(files[i].getPath() + ".part");
+            final Job j = new Job();
+            j.maxSide = Math.max(width, height);
+            Transformer t = buildTransformer(bitrate, j, null, new Transformer.Listener() {
+                @Override
+                public void onCompleted(Composition c, ExportResult r) {
+                    j.releaseThreads();
+                    tmp.renameTo(files[i]);
+                    next[0].run();
+                }
+
+                @Override
+                public void onError(Composition c, ExportResult r, ExportException e) {
+                    j.releaseThreads();
+                    tmp.delete();
+                    Log.w("LeoRender", "unit " + i + " failed: " + e);
+                }
+            }, 0.5f);
+            rendering = t;
+            t.start(units.get(i), tmp.getPath());
+        };
+        // (a moment after the load: the live players get going first)
+        main.postDelayed(next[0], 500);
+    }
+
+    /** {bytes} of the render cache (Configuración › Espacio). */
+    @PluginMethod
+    public void renderSize(PluginCall call) {
+        long n = 0;
+        File[] fs = renderDir().listFiles();
+        if (fs != null) for (File f : fs) n += f.length();
+        JSObject o = new JSObject();
+        o.put("bytes", n);
+        call.resolve(o);
+    }
+
+    /** Deletes the render cache (the preview goes back to the live players until the next render). */
+    @PluginMethod
+    public void renderClear(PluginCall call) {
+        main.post(() -> {
+            renderGen++;
+            if (rendering != null) rendering.cancel();
+            rendering = null;
+            NativePreview.get(this).dropRendered();
+            copies().clear();
+            File[] fs = renderDir().listFiles();
+            if (fs != null) for (File f : fs) f.delete();
+            if (lastPreview != null && NativePreview.get(this).isShown()) rebuildPreview(lastPreview);
+            call.resolve();
+        });
+    }
+
     /** The preview's sound: Leo's mix of the whole timeline (a WAV in the cache, as the export's), {path, dur}. */
     @PluginMethod
     public void previewAudio(final PluginCall call) {
         main.post(() -> {
             String p = call.getString("path");
-            NativePreview.get(this).setAudio(p == null ? null : new File(getContext().getCacheDir(), p), Math.round(call.getDouble("dur", 0.0) * 1e6));
+            NativePreview.get(this).setAudio(p == null ? null : new File(getContext().getCacheDir(), p), Math.round(call.getData().optDouble("dur", 0) * 1e6), call.getData().optDouble("until", Double.MAX_VALUE));
             call.resolve();
         });
     }
@@ -583,6 +1005,7 @@ public class NativeExportPlugin extends Plugin {
         Log.i(TAG, "start (" + (jsT > 0 ? (System.currentTimeMillis() - jsT) + " ms after the JS call" : "?") + ") tune rate=" + tune("rate", "1") + " portrait=" + tune("portrait", "0") + " prio=" + tune("prio", "0") + " par=" + par + " drop=" + drop + " hevc=" + tune("hevc", "0") + " loop=" + tune("loop", "1"));
         final String name = call.getString("name");
         JSArray segs = call.getArray("segments");
+        if (!preview) copies().stop(); // (the encoder is for the export)
         final int width = call.getInt("width", 1080);
         final int height = call.getInt("height", 1920);
         final int bitrate = tune("br", "0").equals("0") ? call.getInt("bitrate", 12_000_000) : (int) (Double.parseDouble(tune("br", "0")) * 1e6); // br = Mbps, for tests
@@ -687,6 +1110,24 @@ public class NativeExportPlugin extends Plugin {
         // (native preview: where each main piece plays in the output, s)
         final double[] pT0 = new double[subs.size()], pDur = new double[subs.size()];
         final double[] ovCost = new double[parts.size()];
+        // the preview's videos (main track, transitions, overlay tracks) from their light copies, when all of them are ready (`debug.leo.tune copies=0`: never)
+        final List<NativeCopies.Need> needs = new ArrayList<>();
+        final Map<Integer, NativeCopies.Pick> picks = new HashMap<>();
+        final Map<String, Long> needDur = new HashMap<>();
+        if (preview && tune("copies", "1").equals("1")) {
+            List<Integer> at = new ArrayList<>();
+            for (int i = 0; i < all.size(); i++) {
+                JSONObject s = all.get(i);
+                String u = s.getString("uri");
+                if (u.isEmpty() || !s.optString("image", "").isEmpty()) continue;
+                if (!needDur.containsKey(u)) needDur.put(u, sourceDurUs(extractors, u));
+                needs.add(new NativeCopies.Need(u, s.getLong("startMs") * 1000, s.getLong("endMs") * 1000, copySide(s, displaySize(extractors, u), width, height)));
+                at.add(i);
+            }
+            List<NativeCopies.Pick> got = needs.isEmpty() ? null : copies().pick(needs);
+            if (got != null) for (int q = 0; q < got.size(); q++) picks.put(at.get(q), got.get(q));
+            if (!needs.isEmpty()) Log.i(TAG, "preview: " + needs.size() + " video pieces from " + (got != null ? "their copies" : "the originals"));
+        }
         double outAt = 0; // this piece's start in the output (s)
         for (int i = 0; i < all.size(); i++) {
             JSONObject s = all.get(i);
@@ -713,6 +1154,11 @@ public class NativeExportPlugin extends Plugin {
                 .setUri(Uri.parse(uri))
                 .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build())
                 .build();
+            final NativeCopies.Pick pick = picks.get(i);
+            if (pick != null) mi = new MediaItem.Builder()
+                .setUri(Uri.fromFile(pick.file))
+                .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionUs(pick.start).setEndPositionUs(pick.end).setStartsAtKeyFrame(true).build())
+                .build();
             boolean muted = preview || s.optBoolean("muted", false) || audioPath != null || isOv || image;
             anyAudio |= !muted;
             long pieceUs = Math.max(1000, (endMs - startMs) * 1000);
@@ -720,7 +1166,7 @@ public class NativeExportPlugin extends Plugin {
             // (the native preview's CompositionPlayer needs every video's whole length; the export finds it itself)
             if (preview && !empty && !image) {
                 // (some files don't say their length: the end of what is used is all the player needs then)
-                long whole = Math.max(sourceDurUs(extractors, uri), endMs * 1000);
+                long whole = pick != null ? pick.dur : Math.max(sourceDurUs(extractors, uri), endMs * 1000);
                 eb.setDurationUs(whole);
             }
             double speed = s.optDouble("speed", 1);
@@ -928,11 +1374,19 @@ public class NativeExportPlugin extends Plugin {
             // ~200 ms a sequence needs to get its next decoder going.
             final List<Composition> units = new ArrayList<>();
             final List<double[]> spans = new ArrayList<>();
+            // what each unit looks like (render cache: an unchanged unit keeps its rendered file)
+            final List<String> keys = new ArrayList<>();
+            int nPieces = 0;
             for (int g = 0; g < parts.size(); g++) {
                 int[] r = parts.get(g);
                 if (r[0] < 0) {
                     units.add(sdr(comps[g]));
                     spans.add(new double[] { partAt[g], partAt[g + 1] });
+                    int[] it = trItems[r[1]];
+                    StringBuilder k = new StringBuilder("tr|" + trGlsl[r[1]].hashCode() + "|" + trDur[r[1]]);
+                    for (int q : it) if (q >= 0) k.append('|').append(renderKey(subs.get(q)));
+                    keys.add(k.toString());
+                    nPieces += 2;
                 } else {
                     // Which pieces share one player (one sequence): measured on the S22 with Media3 1.11 (17 Dec),
                     // a sequence still stalls 100-400 ms at a cut between two VIDEOS (it starts the next decoder
@@ -945,6 +1399,7 @@ public class NativeExportPlugin extends Plugin {
                     // the default there.
                     String mode = tune("pvunits", getContext().getResources().getBoolean(R.bool.media3_patched) ? "seq" : "photos");
                     List<EditedMediaItem> run = new ArrayList<>();
+                    StringBuilder runKey = new StringBuilder("run");
                     double a = -1, b = 0;
                     boolean runPhotos = false;
                     for (int i = r[0]; i <= r[1]; i++) {
@@ -955,12 +1410,16 @@ public class NativeExportPlugin extends Plugin {
                         if (!joins && !run.isEmpty()) {
                             units.add(sdr(new Composition.Builder(new EditedMediaItemSequence.Builder(run).build()).build()));
                             spans.add(new double[] { a, b });
+                            keys.add(runKey.toString());
+                            runKey = new StringBuilder("run");
                             run = new ArrayList<>();
                             a = -1;
                         }
                         if (end) break;
                         if (a < 0) a = pT0[i];
                         run.add(items.get(i));
+                        runKey.append('|').append(renderKey(subs.get(i)));
+                        nPieces++;
                         b = pT0[i] + pDur[i];
                         runPhotos = photo;
                     }
@@ -987,7 +1446,19 @@ public class NativeExportPlugin extends Plugin {
                 if (total - cur > 0.001) gap(sb, total - cur, outFps, new int[] { width, height });
                 tracks.add(sdr(new Composition.Builder(sb.experimentalSetForceVideoTrack(true).build()).build()));
             }
+            if (rebuilding) {
+                NativePreview.get(this).swap(units, spans, tracks);
+                return;
+            }
+            lastPreview = call;
             NativePreview.get(this).load(units, spans, tracks, total, width, height, call);
+            if (picks.isEmpty() && !needs.isEmpty()) copies().want(needs, needDur, () -> { if (lastPreview == call) rebuildPreview(call); });
+            else copies().stop();
+            // looks shared by every unit (colour cubes, shaders, background): part of each unit's key
+            String look = width + "x" + height + "|" + String.valueOf(call.getData().opt("luts")).hashCode() + "|" + String.valueOf(call.getData().opt("shaders")).hashCode() + "|" + String.valueOf(call.getData().opt("bg")).hashCode();
+            List<String> full = new ArrayList<>();
+            for (String k : keys) full.add(look + "|" + k);
+            if (nPieces > 1) renderMain(units, spans, full, width, height, total);
             return;
         }
 
@@ -1183,9 +1654,15 @@ public class NativeExportPlugin extends Plugin {
     }
 
     private Transformer buildTransformer(int bitrate, Job j, androidx.media3.muxer.Muxer.Factory muxer, Transformer.Listener listener) {
+        return buildTransformer(bitrate, j, muxer, listener, 0f);
+    }
+
+    /** (`gop` > 0: a key frame every `gop` s — the preview's render cache, quick to seek in) */
+    private Transformer buildTransformer(int bitrate, Job j, androidx.media3.muxer.Muxer.Factory muxer, Transformer.Listener listener, float gop) {
         // Media3 leaves the decoders at their default (real-time) clock; ask for full speed like the encoder already does
         DefaultDecoderFactory decoders = new DefaultDecoderFactory.Builder(getContext()).setShouldConfigureOperatingRate(tune("rate", "1").equals("1")).build();
         VideoEncoderSettings.Builder enc = new VideoEncoderSettings.Builder().setBitrate(bitrate);
+        if (gop > 0) enc.setiFrameIntervalSeconds(gop);
         if (tune("prio", "0").equals("1")) enc.setEncoderPerformanceParameters(Integer.MAX_VALUE, 0);
         Transformer.Builder b = new Transformer.Builder(getContext());
         if (muxer != null) b.setMuxerFactory(muxer);

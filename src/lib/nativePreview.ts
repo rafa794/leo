@@ -106,10 +106,9 @@ class NativePreviewState {
         // videos that live only in the page are copied once to a file native can read (as the export does)
         const job: ExportJob = await nx.stageForNative({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings }, s.settings.fps || 30, undefined, true);
         const { width: W, height: H, fps } = s.settings;
-        // the preview's size: the project's, at most 1280 on its longer side (less with a lower preview quality)
-        const q = prefs().previewQuality;
-        const long = q === 'low' ? 640 : q === 'medium' ? 960 : 1280;
-        const k = Math.min(1, long / Math.max(W, H));
+        // the preview's size: 540 on its shorter side (his choice, 17 Dec: it takes half the phone's screen at most, smooth
+        // comes before sharp; under ~500 it shows), 360 with the low preview quality. Paused, the page draws the original
+        const k = Math.min(1, (prefs().previewQuality === 'low' ? 360 : 540) / Math.min(W, H));
         const args = nx.nativePreviewArgs(job, Math.max(2, Math.round((W * k) / 2) * 2), Math.max(2, Math.round((H * k) / 2) * 2), fps || 30);
         if (typeof args === 'string') {
           noteEngine('preview', 'web', args);
@@ -152,7 +151,7 @@ class NativePreviewState {
     return this.loading;
   }
 
-  private pendingMix: { path: string; dur: number } | null = null;
+  private pendingMix: { path: string; dur: number; until?: number } | null = null;
 
   /**
    * The sound: the export's mix, played by native in the same player as the picture (one clock, the sound's). Made in
@@ -173,7 +172,7 @@ class NativePreviewState {
     if (dur > 10) passes.push([Math.max(0, at - 0.5), at + 5]);
     if (dur > 60) passes.push([Math.max(0, at - 0.5), at + 30]);
     passes.push(undefined);
-    const take = (mix: { path: string; dur: number }, all: boolean, ms: number) => {
+    const take = (mix: { path: string; dur: number; until?: number }, all: boolean, ms: number) => {
       if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
       console.info(`[LeoPreview] sound ${all ? 'mixed' : 'part mixed'} in ${ms} ms (${mix.dur.toFixed(1)} s)`);
       if (all) this.mixMs = ms;
@@ -186,7 +185,7 @@ class NativePreviewState {
         for (const p of passes) {
           if (this.loadedFor !== key) return;
           const mix = await nx.writePreviewMix(job, p, this.mixChunks);
-          take({ path: mix.path, dur: mix.dur }, mix.whole, Math.round(performance.now() - t0));
+          take({ path: mix.path, dur: mix.dur, ...(!mix.whole && p && { until: p[1] }) }, mix.whole, Math.round(performance.now() - t0));
           if (mix.whole) return; // (every chunk was there already)
         }
       } catch (e) {
