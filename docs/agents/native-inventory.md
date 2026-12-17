@@ -70,6 +70,17 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     21:30, 15 dic 12:00, 13 dic 08:53, 15 dic 16:34) → step 2; cold start 330-430 ms on some; **mix time**:
     0.2-12.5 s (12 dic 00:21 / 15 dic 11:52 ~11-12 s) → a play within that after opening uses the page sound.
     Ideas: mix the window at the playhead first, keep the mix per project across sessions.
+  - **Step 2 tried (commit `01f924e`): one CompositionPlayer per run of pieces.** Measured on the S22 (Media3
+    1.11.1): a sequence still stalls **100-400 ms at a cut between two videos** (it opens the next decoder only
+    then; «15 dic 16:26» went from 34 to 108-181 ms gaps, «11 dic 21:10» 385-470 ms), worse than the two
+    alternating players (50-180 ms). Between photos one sequence is seamless. So the default is now
+    `pvunits=photos`: runs of photos = one unit, each video its own unit (alternating players as before);
+    `setprop debug.leo.tune pvunits=seq|piece` to compare. Overlays stay separate players. Result (preview-check,
+    13 projects): 8 smooth projects (warm), sound vs picture p95 6-16 ms wherever the native sound is on; left:
+    gaps at video cuts (77-500 ms on «11 dic», «13 dic», «14 dic 21:30», «15 dic 12:00», «15 dic 16:34»), first
+    play after opening on the page sound while the mix is being made. Next idea for the cuts: ExoPlayer-level
+    pre-warming isn't exposed by CompositionPlayer 1.11; keep the next unit's player started (silent) a bit
+    longer before its cut, or decode lower-resolution proxies.
   - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
     3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
     0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
