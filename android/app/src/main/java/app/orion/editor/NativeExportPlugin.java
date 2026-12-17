@@ -896,10 +896,34 @@ public class NativeExportPlugin extends Plugin {
                 if (r[0] < 0) {
                     units.add(sdr(comps[g]));
                     spans.add(new double[] { partAt[g], partAt[g + 1] });
-                } else for (int i = r[0]; i < r[1]; i++) {
-                    if (pDur[i] < 0.005) continue;
-                    units.add(sdr(new Composition.Builder(new EditedMediaItemSequence.Builder(items.get(i)).build()).build()));
-                    spans.add(new double[] { pT0[i], pT0[i] + pDur[i] });
+                } else {
+                    // Which pieces share one player (one sequence): measured on the S22 with Media3 1.11 (17 Dec),
+                    // a sequence still stalls 100-400 ms at a cut between two VIDEOS (it starts the next decoder
+                    // only then), worse than the two alternating players (50-180 ms); between PHOTOS (no decoder)
+                    // it is seamless, while the players' swap cost 100-125 ms. So: runs of photos are one unit,
+                    // each video its own. (`setprop debug.leo.tune pvunits=seq`: the whole run in one sequence,
+                    // `pvunits=piece`: every piece its own unit — for comparing)
+                    String mode = tune("pvunits", "photos");
+                    List<EditedMediaItem> run = new ArrayList<>();
+                    double a = -1, b = 0;
+                    boolean runPhotos = false;
+                    for (int i = r[0]; i <= r[1]; i++) {
+                        boolean end = i == r[1];
+                        boolean photo = !end && !subs.get(i).optString("image", "").isEmpty();
+                        if (!end && pDur[i] < 0.005) continue;
+                        boolean joins = !end && !run.isEmpty() && (mode.equals("seq") || (mode.equals("photos") && photo && runPhotos));
+                        if (!joins && !run.isEmpty()) {
+                            units.add(sdr(new Composition.Builder(new EditedMediaItemSequence.Builder(run).build()).build()));
+                            spans.add(new double[] { a, b });
+                            run = new ArrayList<>();
+                            a = -1;
+                        }
+                        if (end) break;
+                        if (a < 0) a = pT0[i];
+                        run.add(items.get(i));
+                        b = pT0[i] + pDur[i];
+                        runPhotos = photo;
+                    }
                 }
             }
             final List<Composition> tracks = new ArrayList<>();
