@@ -47,6 +47,10 @@ class NativePreviewState {
   get hasSound() {
     return this.sound && this.same(this.loadedFor);
   }
+  /** native has the project as it is now (dragging the playhead can show its frames at once) */
+  get ready() {
+    return this.enabled() && !!this.plugin && this.same(this.loadedFor);
+  }
 
   enabled() {
     return ON_ANDROID && prefs().nativePreview;

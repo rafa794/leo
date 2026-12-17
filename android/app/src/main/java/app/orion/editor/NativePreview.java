@@ -412,7 +412,9 @@ final class NativePreview {
     private void scrub(boolean on) {
         if (scrubbing == on) return;
         scrubbing = on;
-        // (scrubbing is the web's: neither CompositionPlayer's seeks nor its scrubbing mode gave usable frames)
+        // dragging the playhead: Media3's scrubbing mode (1.11) takes every position and shows what it can decode in
+        // time, dropping the ones it is late for
+        for (Lane l : allLanes()) if (l.player != null) l.player.setScrubbingModeEnabled(on);
     }
 
     private int unitAt(double at) {

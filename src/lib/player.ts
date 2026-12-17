@@ -128,10 +128,13 @@ class PreviewEngine {
 
   beginScrub() {
     this.scrubbing = true;
-    // (dragging stays on the web's scrub decoder + cache: on the S22 the native players' seeks gave 2-8 pictures a
-    // second, CompositionPlayer's scrubbing mode none, an ExoPlayer scrubber 1-3 and it failed on HDR footage;
-    // native plays, the web scrubs — to improve, docs/agents/native-inventory.md)
-    nativePreview.deactivate();
+    // Android: dragging stays on the web's scrub decoder + cache. Native scrubbing (Media3 1.11's scrubbing mode) was
+    // measured on the S22 (17 Dec): 1-9 pictures a second for ~115 positions asked, gaps up to 0.4 s and a player
+    // failure on «14 dic 21:30» — far below the web's. Kept to try again: `localStorage['orion.nativeScrub'] = '1'`
+    if (nativePreview.ready && localStorage.getItem('orion.nativeScrub') === '1') {
+      this.freeWebDecoders();
+      nativePreview.activate(false, useEditor.getState().time);
+    } else nativePreview.deactivate();
     setScrubbing(true);
     setForeground('scrub', true);
     if (this.scrubRelease) clearTimeout(this.scrubRelease);
