@@ -76,6 +76,8 @@ class PreviewEngine {
     }
   })();
   private natStartAt = new WeakMap<HTMLMediaElement, number>();
+  /** when each <audio> was last started (its first seconds are pulled in quicker) */
+  private natBorn = new WeakMap<HTMLMediaElement, number>();
   /** which learnt delay an <audio> was started with: the file's id (cold start) or `pre:<id>` (waiting, loaded) */
   private natStartKey = new WeakMap<HTMLMediaElement, string>();
   private leadFor(mediaId: string | undefined, fallback = 0.17) {
@@ -577,12 +579,14 @@ class PreviewEngine {
             const startedAt = this.natStartAt.get(el);
             const settled = (!startedAt || performance.now() - startedAt > 300) && !el.seeking;
             const pulling = this.natPull.get(el) ?? 0;
-            const strength = (d: number) => (Math.abs(d) > 0.08 ? 0.04 : 0.015); // (far off: 4 % for a moment)
+            const young = !!startedAt || (this.natBorn.get(el) ?? 0) > performance.now() - 3000;
+            // (far off: 4 %; in its first 3 s a start that landed off is pulled in quicker: 3 %; later gently 1.5 %)
+            const strength = (d: number) => (Math.abs(d) > 0.08 ? 0.04 : young ? 0.03 : 0.015);
             let pull = pulling;
             if (!settled) pull = 0;
             else if (pulling === 0 && Math.abs(drift) > 0.035) pull = (drift > 0 ? -1 : 1) * strength(drift);
             else if (pulling !== 0 && (Math.abs(drift) < 0.008 || Math.sign(drift) === Math.sign(pulling))) pull = 0;
-            else if (pulling !== 0 && Math.abs(pulling) > 0.02 && Math.abs(drift) < 0.05) pull = Math.sign(pulling) * 0.015; // (near: gently)
+            else if (pulling !== 0 && Math.abs(pulling) > 0.02 && Math.abs(drift) < 0.05 && !young) pull = Math.sign(pulling) * 0.015; // (near: gently)
             this.natPull.set(el, pull);
             const want = rate * (1 + pull);
             if (Math.abs(el.playbackRate - want) > 0.001) el.playbackRate = want;
@@ -614,16 +618,17 @@ class PreviewEngine {
               // it starts that much ahead, learnt per media file
               el.currentTime = desired + this.leadFor(el.dataset.mediaId);
               this.natStartAt.set(el, performance.now());
+              this.natBorn.set(el, performance.now());
               this.natStartKey.set(el, el.dataset.mediaId ?? '');
               el.play().catch(() => {});
             } else {
               const at = this.natStartAt.get(el);
-              if (at && performance.now() - at > 1200) {
+              if (at && performance.now() - at > 280) { // (before the speed pull starts at 0.3 s: what it sees is the start alone)
                 // what is left a second in says how much ahead the next start of this kind should be
                 this.natStartAt.delete(el);
                 const key = this.natStartKey.get(el) || el.dataset.mediaId;
                 const cur = this.leadFor(key, key?.startsWith('pre:') ? 0.06 : 0.17);
-                if (Math.abs(drift) < 0.12) this.learnLead(key, cur - drift * 0.5); // (only clean measurements: big ones came from a stall or a jump)
+                if (Math.abs(drift) < 0.2) this.learnLead(key, cur - drift * 0.6); // (only clean measurements: big ones came from a stall or a jump)
               }
             }
           } else if (Math.abs(drift) > (entering ? 0.12 * Math.max(1, rate) : Math.max(0.35, 0.2 * rate))) {
@@ -655,6 +660,7 @@ class PreviewEngine {
             else if (until <= this.leadFor(`pre:${el.dataset.mediaId}`, 0.06)) {
               if (el.playbackRate !== rate) el.playbackRate = rate;
               this.natStartAt.set(el, performance.now());
+              this.natBorn.set(el, performance.now());
               this.natStartKey.set(el, `pre:${el.dataset.mediaId}`);
               el.play().catch(() => {});
             }
