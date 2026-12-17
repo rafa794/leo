@@ -335,8 +335,76 @@ export async function loadWaveform(item: MediaItem) {
 /**
  * Decodes the audio of a source between [from, to) seconds into a single AudioBuffer.
  * Used for export mixing and for transcription.
+ *
+ * Short ranges (the sound mix asks ≤ 30 s at a time, for the export and for the phone's native preview after every
+ * edit) go through a cache of decoded 10 s pieces per file, kept in memory up to ~160 MB (least recently used out):
+ * decoding the clips' audio was most of the mix's time, and an edit re-mixed everything from scratch.
  */
+const PIECE = 10;
+const PIECE_BUDGET = 160e6;
+const pieces = new Map<string, { buf: Promise<AudioBuffer | null>; bytes: number }>();
+const fileIds = new WeakMap<File, number>();
+const wholeDecodes = new WeakMap<File, Promise<AudioBuffer>>();
+let nextFileId = 0;
+let piecesBytes = 0;
+
+function piece(file: File, i: number) {
+  let id = fileIds.get(file);
+  if (id === undefined) fileIds.set(file, (id = nextFileId++));
+  const key = `${id}:${i}`;
+  let p = pieces.get(key);
+  if (p) {
+    pieces.delete(key); // (most recently used goes last)
+    pieces.set(key, p);
+    return p.buf;
+  }
+  const entry = { buf: decodeAudioRangeRaw(file, i * PIECE, (i + 1) * PIECE), bytes: 0 };
+  pieces.set(key, entry);
+  void entry.buf.then((b) => {
+    if (!b || pieces.get(key) !== entry) return;
+    entry.bytes = b.length * b.numberOfChannels * 4;
+    piecesBytes += entry.bytes;
+    for (const [k, v] of pieces) {
+      if (piecesBytes <= PIECE_BUDGET) break;
+      if (k === key) continue;
+      pieces.delete(k);
+      piecesBytes -= v.bytes;
+    }
+  }, () => pieces.delete(key));
+  return entry.buf;
+}
+
 export async function decodeAudioRange(file: File, from: number, to: number, onProgress?: (p: number) => void): Promise<AudioBuffer | null> {
+  if (!(to - from > 0) || to - from > 60) return decodeAudioRangeRaw(file, from, to, onProgress);
+  const i0 = Math.floor(Math.max(0, from) / PIECE), i1 = Math.floor(Math.max(0, to - 1e-6) / PIECE);
+  const bufs: (AudioBuffer | null)[] = [];
+  for (let i = i0; i <= i1; i++) {
+    bufs.push(await piece(file, i));
+    onProgress?.((i - i0 + 1) / (i1 - i0 + 1));
+  }
+  const first = bufs.find((b) => b);
+  if (!first) return null;
+  const sr = first.sampleRate, ch = first.numberOfChannels;
+  const length = Math.max(1, Math.ceil((to - from) * sr));
+  const out = new AudioBuffer({ length, numberOfChannels: ch, sampleRate: sr });
+  bufs.forEach((b, k) => {
+    if (!b) return;
+    const offset = Math.round(((i0 + k) * PIECE - from) * sr);
+    for (let c = 0; c < ch; c++) {
+      const src = b.getChannelData(Math.min(c, b.numberOfChannels - 1));
+      let s = 0, d = offset;
+      if (d < 0) {
+        s = -d;
+        d = 0;
+      }
+      const n = Math.min(src.length - s, length - d);
+      if (n > 0) out.getChannelData(c).set(src.subarray(s, s + n), d);
+    }
+  });
+  return out;
+}
+
+async function decodeAudioRangeRaw(file: File, from: number, to: number, onProgress?: (p: number) => void): Promise<AudioBuffer | null> {
   try {
     const track = await openInput(file).getPrimaryAudioTrack();
     if (!track) return null;
@@ -369,10 +437,15 @@ export async function decodeAudioRange(file: File, from: number, to: number, onP
     }
     return out;
   } catch {
-    // Fallback: decode the whole file with WebAudio and slice
+    // Fallback: decode the whole file with WebAudio (once per file: the pieces above would each decode it all) and slice
     try {
-      const ctx = new OfflineAudioContext(2, 1, 48000);
-      const full = await ctx.decodeAudioData(await file.arrayBuffer());
+      let whole = wholeDecodes.get(file);
+      if (!whole) {
+        whole = file.arrayBuffer().then((b) => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b));
+        wholeDecodes.set(file, whole);
+        whole.catch(() => wholeDecodes.delete(file));
+      }
+      const full = await whole;
       const sr = full.sampleRate;
       const s0 = Math.floor(from * sr);
       const len = Math.max(1, Math.min(full.length - s0, Math.ceil((to - from) * sr)));
