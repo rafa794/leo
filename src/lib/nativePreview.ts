@@ -165,28 +165,38 @@ class NativePreviewState {
     const t0 = performance.now();
     this.pendingMix = null;
     const job = { clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings };
-    // long projects: first the 20 s from the playhead (a play right after opening sounds native at once), then all
+    // first the 5 s from the playhead (a play right after opening / an edit sounds native at once), on long projects
+    // then 30 s ahead of it, then all. Unchanged 5 s chunks come from the previous mix (only edited ones are mixed).
     const dur = projectDuration(s.clips);
-    const quick: [number, number] | undefined = dur > 30 ? [Math.max(0, s.time - 1), s.time + 20] : undefined;
-    const take = (mix: { path: string; dur: number }, all: boolean) => {
+    const at = s.time;
+    const passes: ([number, number] | undefined)[] = [];
+    if (dur > 10) passes.push([Math.max(0, at - 0.5), at + 5]);
+    if (dur > 60) passes.push([Math.max(0, at - 0.5), at + 30]);
+    passes.push(undefined);
+    const take = (mix: { path: string; dur: number }, all: boolean, ms: number) => {
       if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
-      if (all) {
-        this.mixMs = Math.round(performance.now() - t0);
-        console.info(`[LeoPreview] sound mixed in ${this.mixMs} ms (${mix.dur.toFixed(1)} s)`);
-      }
+      console.info(`[LeoPreview] sound ${all ? 'mixed' : 'part mixed'} in ${ms} ms (${mix.dur.toFixed(1)} s)`);
+      if (all) this.mixMs = ms;
       this.pendingMix = mix;
       this.sendMix();
     };
     const fail = (e: unknown) => noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`);
     void (async () => {
       try {
-        if (quick) take(await nx.writePreviewMix(job, quick), false);
-        take(await nx.writePreviewMix(job), true);
+        for (const p of passes) {
+          if (this.loadedFor !== key) return;
+          const mix = await nx.writePreviewMix(job, p, this.mixChunks);
+          take({ path: mix.path, dur: mix.dur }, mix.whole, Math.round(performance.now() - t0));
+          if (mix.whole) return; // (every chunk was there already)
+        }
       } catch (e) {
         fail(e);
       }
     })();
   }
+
+  /** mixed sound chunks kept between mixes (an edit re-mixes only the chunks it changed) */
+  private mixChunks: import('./nativeExport').MixChunks = new Map();
 
   private sendMix() {
     const mix = this.pendingMix;

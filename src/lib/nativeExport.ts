@@ -45,6 +45,8 @@ interface NativePlugin {
   previewSeek(o: { at: number }): Promise<void>;
   previewStop(): Promise<void>;
   previewAudio(o: { path?: string; dur?: number }): Promise<void>;
+  mixFile(o: { path: string; bytes: number; fresh?: boolean }): Promise<void>;
+  mixWrite(o: { path: string; offset: number; data: string }): Promise<void>;
   addListener(e: 'previewTime', f: (e: { t: number; playing: boolean; av?: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(e: 'previewEnded' | 'previewError', f: (e: { error?: string }) => void): Promise<{ remove: () => Promise<void> }>;
   audioReady(o: { ok: boolean }): Promise<void>;
@@ -860,9 +862,92 @@ function colourCube(c: Coloured): { n: number; data: string } {
   return { n, data: toB64(px as unknown as Uint8Array) };
 }
 
+/** Mixed preview sound kept between mixes, in 5 s chunks keyed by what sounds in them (see writeChunkedMix). */
+export type MixChunks = Map<string, Int16Array>;
+const CHUNK = 5;
+let lastMixWhole = false;
+const CHUNK_CAP = 160 * 1024 * 1024; // bytes of mixed sound kept (~14 min of stereo 48 kHz)
+
+/** What decides a chunk's sound: the audible pieces in it, with times relative to the chunk. Same text = same sound. */
+function chunkSig(leaves: Leaf[], media: MediaItem[], a: number, b: number): string | null {
+  const parts = leaves
+    .filter((l) => l.t1 > a && l.t0 < b)
+    .map((l) => {
+      const m = media.find((x) => x.id === l.clip.mediaId);
+      return [m?.id, m?.duration, +(l.t0 - a).toFixed(5), +(l.t1 - a).toFixed(5), +l.src0.toFixed(5), l.rate, l.envelopes, l.fx, !!l.clip.changePitch];
+    });
+  return parts.length ? `${(b - a).toFixed(5)}|${JSON.stringify(parts)}` : null;
+}
+
+/**
+ * The preview mix in 5 s chunks: a chunk whose sound is unchanged since the last mix (same signature) is reused, so
+ * after an edit only the chunks it touched are mixed again. `only`: just the chunks touching that stretch are mixed
+ * now; the others come from earlier mixes or stay silent (the quick first version). Chunks are mixed from the
+ * playhead stretch on, then written in order.
+ */
+async function writeChunkedMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path: string, dur: number, total: number, cache: MixChunks, only?: [number, number]): Promise<string> {
+  const { Filesystem, Directory } = Fs;
+  const sr = 48000;
+  const { audibleLeaves } = await import('./audioMix');
+  const leaves = audibleLeaves(job);
+  const n = Math.ceil(dur / CHUNK);
+  const out: (Int16Array | null)[] = new Array(n).fill(null);
+  const sigs: (string | null)[] = [];
+  const todo: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = i * CHUNK, b = Math.min(dur, a + CHUNK);
+    const sig = chunkSig(leaves, job.media, a, b);
+    sigs.push(sig);
+    if (!sig) continue;
+    const hit = cache.get(sig);
+    if (hit) out[i] = hit;
+    else if (!only || (b > only[0] && a < only[1])) todo.push(i);
+  }
+  // (the playhead's stretch first, then onwards, then what lies before it)
+  const first = only ? Math.floor(Math.max(0, only[0]) / CHUNK) : 0;
+  todo.sort((x, y) => (x >= first ? x - first : n + x) - (y >= first ? y - first : n + y));
+  for (const i of todo) {
+    const a = i * CHUNK, b = Math.min(dur, a + CHUNK);
+    const buf = await mixTimelineAudio(job, sr, 2, { from: a, to: b });
+    const len = Math.min(Math.ceil((b - a) * sr), total - Math.round(a * sr));
+    const pcm = new Int16Array(len * 2);
+    const L = buf.getChannelData(0), R = buf.getChannelData(1);
+    for (let k = 0; k < buf.length && k < len; k++) {
+      pcm[k * 2] = Math.max(-1, Math.min(1, L[k])) * 0x7fff;
+      pcm[k * 2 + 1] = Math.max(-1, Math.min(1, R[k])) * 0x7fff;
+    }
+    out[i] = pcm;
+  }
+  lastMixWhole = out.every((c, i) => c || !sigs[i]);
+  // keep this mix's chunks (and older ones while there is room: an undo brings them back)
+  const fresh = new Map<string, Int16Array>();
+  let bytes = 0;
+  out.forEach((c, i) => {
+    if (c && sigs[i] && !fresh.has(sigs[i]!)) (fresh.set(sigs[i]!, c), (bytes += c.byteLength));
+  });
+  for (const [k, c] of cache) if (!fresh.has(k) && bytes + c.byteLength < CHUNK_CAP) (fresh.set(k, c), (bytes += c.byteLength));
+  cache.clear();
+  for (const [k, c] of fresh) cache.set(k, c);
+  // written ~30 s at a time (fewer bridge calls)
+  let written = 0;
+  for (let i = 0; i < n; ) {
+    const j = Math.min(n, i + 6);
+    const len = Math.min(total, Math.ceil(Math.min(dur, j * CHUNK) * sr)) - written;
+    const pcm = new Int16Array(len * 2);
+    for (let k = i; k < j; k++) {
+      const c = out[k];
+      if (c) pcm.set(c.subarray(0, Math.max(0, Math.min(c.length, pcm.length - (Math.round(k * CHUNK * sr) - written) * 2))), (Math.round(k * CHUNK * sr) - written) * 2);
+    }
+    await Filesystem.appendFile({ path, data: toB64(pcm.buffer), directory: Directory.Cache });
+    written += len;
+    i = j;
+  }
+  return path;
+}
+
 /** The timeline's mixed sound as a 48 kHz stereo 16-bit WAV in the app's cache (written in 30 s windows). `only`:
  *  just that stretch is mixed, the rest is silence (a quick first version for the preview, see writePreviewMix). */
-async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number]): Promise<string> {
+async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number], chunks?: MixChunks): Promise<string> {
   const { Filesystem, Directory } = Fs;
   const sr = 48000;
   const total = Math.ceil(dur * sr);
@@ -872,6 +957,7 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
   head.setUint16(20, 1, true); head.setUint16(22, 2, true); head.setUint32(24, sr, true); head.setUint32(28, sr * 4, true);
   head.setUint16(32, 4, true); head.setUint16(34, 16, true); w(36, 'data'); head.setUint32(40, total * 4, true);
   await Filesystem.writeFile({ path, data: toB64(head.buffer), directory: Directory.Cache });
+  if (chunks) return writeChunkedMix(job, Fs, path, dur, total, chunks, only);
   let written = 0;
   for (let from = 0; from < dur; from += 30) {
     const to = Math.min(dur, from + 30);
@@ -900,17 +986,17 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
  */
 let previewMixN = 0;
 let previewMixOld: string | null = null;
-export async function writePreviewMix(job: ExportJob, only?: [number, number]): Promise<{ path: string; dur: number }> {
+export async function writePreviewMix(job: ExportJob, only?: [number, number], chunks?: MixChunks): Promise<{ path: string; dur: number; whole: boolean }> {
   const Fs = await import('@capacitor/filesystem');
   const dur = Math.max(0.1, projectDuration(job.clips));
-  const path = await writeMix(job, Fs, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur, only);
+  const path = await writeMix(job, Fs, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur, only, chunks);
   // (older ones, also from earlier runs; the previous one stays until native has the new one)
   const keep = new Set([path, previewMixOld]);
   void Fs.Filesystem.readdir({ path: '', directory: Fs.Directory.Cache })
     .then((r) => r.files.forEach((f) => f.name.startsWith('leo-pmix-') && !keep.has(f.name) && void Fs.Filesystem.deleteFile({ path: f.name, directory: Fs.Directory.Cache }).catch(() => {})))
     .catch(() => {});
   previewMixOld = path;
-  return { path, dur: Math.ceil(dur * 48000) / 48000 };
+  return { path, dur: Math.ceil(dur * 48000) / 48000, whole: !chunks || lastMixWhole };
 }
 
 export async function exportVideoNative(plan: Plan, job: ExportJob, opts: ExportOptions, onProgress: (p: number, label: string) => void, signal: AbortSignal): Promise<Blob | SavedVideo> {

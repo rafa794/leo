@@ -403,6 +403,39 @@ public class NativeExportPlugin extends Plugin {
         });
     }
 
+    /**
+     * The preview mix file, patched in place: {path, bytes, fresh} sizes it to a 48 kHz stereo 16-bit WAV of `bytes`
+     * of sound (new space is silence; `fresh` empties it first); {path, offset, data} writes base64 PCM at `offset`
+     * bytes into the sound. Only the 5 s chunks an edit changed are written (nativeExport.ts writeChunkedMix).
+     */
+    @PluginMethod
+    public void mixFile(PluginCall call) {
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getContext().getCacheDir(), call.getString("path")), "rw")) {
+            long bytes = call.getLong("bytes", 0L);
+            if (Boolean.TRUE.equals(call.getBoolean("fresh", false))) f.setLength(0);
+            f.setLength(44 + bytes);
+            java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            h.put("RIFF".getBytes()).putInt((int) (36 + bytes)).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 2)
+                .putInt(48000).putInt(48000 * 4).putShort((short) 4).putShort((short) 16).put("data".getBytes()).putInt((int) bytes);
+            f.seek(0);
+            f.write(h.array());
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e));
+        }
+    }
+
+    @PluginMethod
+    public void mixWrite(PluginCall call) {
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getContext().getCacheDir(), call.getString("path")), "rw")) {
+            f.seek(44 + call.getLong("offset", 0L));
+            f.write(android.util.Base64.decode(call.getString("data"), android.util.Base64.DEFAULT));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(String.valueOf(e));
+        }
+    }
+
     /** The preview's sound: Leo's mix of the whole timeline (a WAV in the cache, as the export's), {path, dur}. */
     @PluginMethod
     public void previewAudio(final PluginCall call) {
