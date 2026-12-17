@@ -87,6 +87,23 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     Far below the web scrub decoder + cache → **off by default**, opt-in `localStorage['orion.nativeScrub'] = '1'`
     to try again with a later Media3. Test: `/tmp/scrub17.js` (CDP, `__PROJ__` = project name; needs
     `orion.debug=1`), logcat `LeoPreview: scrub:` lines.
+  - **Research (his, 17 Dec, via Claude) + what was tried after it:**
+    - Cut gaps = a **known Media3 1.11.1 bug**: the next clip is pre-warmed into a BufferingVideoSink that is only
+      connected to the frame processor at the cut (androidx/media PR #3476, closed unmerged; Google tracks it
+      internally, ref 522758674; the maintainer said a local patch is fine). `PreloadConfiguration` /
+      `DefaultPreloadManager` are ExoPlayer-only. CompositionPlayer officially supports 1 video + 1 audio sequence.
+    - Done: `setPerStreamMediaProgressionEnabled(true)` (commit after `86c2ef6`; safe per the Media3 team, fixes
+      #3453 stalls at 2× cuts). Cut gaps about the same.
+    - Tried **Media3 1.12.0-rc01** (needs compileSdk 37: platform installed as `android-37.0`, AGP 8.13 needs a
+      `android-37` symlink; API changes: `experimentalSetForceVideoTrack` gone → `Builder(ImmutableSet.of(
+      C.TRACK_TYPE_VIDEO))`, `setPerStreamMediaProgressionEnabled` gone). S22: cuts **not better** (photos mode
+      108-284 ms, one sequence 114-364 ms) → reverted to 1.11.1.
+    - Scrubbing: CompositionPlayer has no `scrubbingModeParameters` (checked with javap) → the fractional seek
+      tolerance the docs recommend can't be set; keep the web scrub; low-res short-GOP proxies are the other lever.
+    - Next options for the cuts (his rule: keep looking for a better wheel): (a) build Media3 from source with the
+      PR #3476 patch; (b) read Videomator (F-Droid, one AudioTrack clock) / NovaCut — Leo is GPL-3.0, so GPL
+      code is usable with attribution; (c) ExoPlayer playlist with `experimentalSetEnableMediaCodecVideoRendererPrewarming`
+      for the main track + one time-indexed GlEffect for per-clip effects (music would need its own mixing).
   - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
     3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
     0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
