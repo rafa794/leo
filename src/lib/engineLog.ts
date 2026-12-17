@@ -3,7 +3,7 @@
  * plan, docs/agents/native-inventory.md), listed in Configuración › Rendimiento; nothing leaves the device: the last
  * entries stay in localStorage so a session over adb (or a bug report) can read them.
  */
-export type Engine = 'gpu' | 'cpu' | 'web';
+export type Engine = 'gpu' | 'cpu' | 'web' | 'native';
 export interface EngineNote {
   at: number;
   /** what was being done: 'export', 'preview', 'ai:<model>'… */

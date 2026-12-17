@@ -1,12 +1,12 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { isMediaClip, type MediaClip } from '../types';
 import { MAIN_TRACK } from '../store/editor';
-import { flattenLeaves, type Leaf } from './timeline';
+import { flattenLeaves, wireEnvelope, type Leaf } from './timeline';
 import { animated } from './keyframes';
 import type { ExportJob, ExportOptions, SavedVideo } from './exporter';
 import type { BlendMode, Clip, MediaItem, TextClip, Track } from '../types';
 import { renderFrame, animState as clipAnim, type FrameSource } from './render';
-import { mixTimelineAudio } from './audioMix';
+import { audibleLeaves, mixTimelineAudio } from './audioMix';
 import { colorPass, hexRgb, MASK_TYPES, needsColorPass } from './gl';
 import { animFrame, animsReady } from './animatedImage';
 import { avatarFrame, releaseAvatarSlot } from './avatars';
@@ -48,6 +48,7 @@ interface NativePlugin {
   mixFile(o: { path: string; bytes: number; fresh?: boolean; from?: string }): Promise<void>;
   mixClean(o: { keep: string[] }): Promise<void>;
   mixWrite(o: { path: string; offset: number; data: string }): Promise<void>;
+  mixNative(o: { path: string; bytes: number; from: number; to: number; fresh?: boolean; pieces: NativeMixPiece[] }): Promise<{ ms: number }>;
   renderSize(): Promise<{ bytes: number }>;
   renderClear(): Promise<void>;
   addListener(e: 'previewTime', f: (e: { t: number; playing: boolean; av?: number }) => void): Promise<{ remove: () => Promise<void> }>;
@@ -958,7 +959,49 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
 
 /** The timeline's mixed sound as a 48 kHz stereo 16-bit WAV in the app's cache (written in 30 s windows). `only`:
  *  just that stretch is mixed, the rest is silence (a quick first version for the preview, see writePreviewMix). */
+interface NativeMixPiece {
+  uri?: string;
+  t0: number;
+  t1: number;
+  src0: number;
+  rate: number;
+  changePitch: boolean;
+  envelopes: ReturnType<typeof wireEnvelope>[];
+}
+
+/** What NativeMix needs to mix [from, to), or why it can't (the JS mix does it then; noted in the engine log). */
+async function nativeMixPieces(job: ExportJob, from: number, to: number): Promise<NativeMixPiece[] | string> {
+  const out: NativeMixPiece[] = [];
+  for (const l of audibleLeaves(job).filter((x) => x.t1 > from && x.t0 < to)) {
+    const m = job.media.find((x) => x.id === l.clip.mediaId)!;
+    if (l.fx !== 'none') return `voice effect ${l.fx}`;
+    if (Math.abs(l.rate - 1) > 1e-3) return `speed ${l.rate.toFixed(3)}`;
+    const uri = m.sourceUri ?? (await stageMedia(m));
+    if (!uri) return `media ${m.kind} without a file`;
+    out.push({ uri, t0: l.t0, t1: l.t1, src0: l.src0, rate: l.rate, changePitch: !!l.clip.changePitch, envelopes: l.envelopes.map((e) => wireEnvelope(e, l.t0, l.t1)) });
+  }
+  return out;
+}
+
 async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number]): Promise<string> {
+  const sr0 = 48000;
+  // (off until the clap test settles where the AAC priming goes, docs/agents/native-inventory.md Hand-over; on with
+  // localStorage 'orion.nativeMix' = '1')
+  const pieces = localStorage.getItem('orion.nativeMix') !== '1' ? 'native mix not on yet' : await nativeMixPieces(job, only?.[0] ?? 0, only?.[1] ?? dur).catch((e) => `pieces: ${e}`);
+  if (typeof pieces !== 'string') {
+    try {
+      const r = await Native!.mixNative({ path, bytes: Math.ceil(dur * sr0) * 4, from: only?.[0] ?? 0, to: only?.[1] ?? dur, fresh: true, pieces });
+      console.info(`[LeoNative] native mix ${pieces.length} pieces in ${r.ms} ms`);
+      noteEngine('sound mix', 'native', `${pieces.length} pieces, ${r.ms} ms`);
+      return path;
+    } catch (e) {
+      noteEngine('sound mix', 'web', `native mix failed: ${e}`);
+    }
+  } else noteEngine('sound mix', 'web', pieces);
+  return writeMixJs(job, Fs, path, dur, only);
+}
+
+async function writeMixJs(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number]): Promise<string> {
   const { Filesystem, Directory } = Fs;
   const sr = 48000;
   const total = Math.ceil(dur * sr);
@@ -1076,3 +1119,51 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
     void sub.remove();
   }
 }
+
+/**
+ * Debug (CDP, scripts/mix-check.mjs): the open project's sound mixed by NativeMix and by the JS mix, compared —
+ * worst RMS difference per 20 ms window (dB, windows above −60 dBFS), lengths in samples and the time each took.
+ */
+if (Native)
+  (globalThis as Record<string, unknown>).__leoMixAB = async (secs?: number) => {
+    const { useEditor } = await import('../store/editor');
+    const s = useEditor.getState();
+    const job = await stageForNative({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings } as ExportJob);
+    const Fs = await import('@capacitor/filesystem');
+    const dur = Math.min(secs ?? Infinity, Math.max(0.1, projectDuration(job.clips)));
+    const only: [number, number] | undefined = secs ? [0, dur] : undefined;
+    let t = performance.now();
+    await writeMixJs(job, Fs, 'leo-ab-js.wav', dur, only);
+    const msJs = performance.now() - t;
+    t = performance.now();
+    const pieces = await nativeMixPieces(job, 0, dur);
+    if (typeof pieces === 'string') return { why: pieces };
+    const nat = await Native!.mixNative({ path: 'leo-ab-nat.wav', bytes: Math.ceil(dur * 48000) * 4, from: 0, to: dur, fresh: true, pieces });
+    const msNat = performance.now() - t;
+    const read = async (p: string) => {
+      const { uri } = await Fs.Filesystem.getUri({ path: p, directory: Fs.Directory.Cache });
+      return new Int16Array((await (await fetch(Capacitor.convertFileSrc(uri))).arrayBuffer()).slice(44));
+    };
+    const a = await read('leo-ab-js.wav'), b = await read('leo-ab-nat.wav');
+    const W = 960 * 2;
+    let worst = 0, worstAt = 0, n = 0;
+    const db = (x: number) => 10 * Math.log10(x + 1e-12);
+    for (let i = 0; i + W <= Math.min(a.length, b.length); i += W) {
+      let ea = 0, eb = 0;
+      for (let k = i; k < i + W; k++) { ea += (a[k] / 32768) ** 2; eb += (b[k] / 32768) ** 2; }
+      ea /= W; eb /= W;
+      if (Math.max(ea, eb) < 1e-6) continue; // (−60 dBFS: silence)
+      n++;
+      const d = Math.abs(db(ea) - db(eb));
+      if (d > worst) { worst = d; worstAt = i / 2 / 48000; }
+    }
+    // lag (samples, native vs JS) by cross-correlation of the left channel, ±50 ms, around the worst / loudest moment
+    const c0 = Math.max(2400, Math.round(worstAt * 48000)), L = 12000;
+    let lag = 0, best = -Infinity;
+    for (let d = -2400; d <= 2400; d++) {
+      let acc = 0;
+      for (let k = c0; k < c0 + L && k + d < b.length / 2 && k < a.length / 2; k++) acc += a[k * 2] * b[(k + d) * 2];
+      if (acc > best) { best = acc; lag = d; }
+    }
+    return { lag, pieces: pieces.length, worstDb: +worst.toFixed(2), worstAt: +worstAt.toFixed(2), windows: n, lenJs: a.length / 2, lenNat: b.length / 2, msJs: Math.round(msJs), msNat: Math.round(msNat), nativeMs: nat.ms };
+  };

@@ -452,6 +452,22 @@ public class NativeExportPlugin extends Plugin {
         });
     }
 
+    /** The timeline's sound mixed natively into a WAV in the cache (NativeMix; args there). Resolves {ms}. */
+    @PluginMethod
+    public void mixNative(PluginCall call) {
+        new Thread(() -> {
+            try {
+                long ms = NativeMix.run(getContext(), call.getData());
+                JSObject r = new JSObject();
+                r.put("ms", ms);
+                call.resolve(r);
+            } catch (Throwable e) {
+                Log.w(TAG, "native mix failed", e);
+                call.reject(String.valueOf(e));
+            }
+        }, "leo-mix").start();
+    }
+
     @PluginMethod
     public void mixWrite(PluginCall call) {
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getContext().getCacheDir(), call.getString("path")), "rw")) {
