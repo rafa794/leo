@@ -95,6 +95,9 @@ final class NativePreview {
             this.unit = unit;
             skew = 0;
             CompositionPlayer.Builder pb = new CompositionPlayer.Builder(plugin.getContext());
+            // (Media3 team: safe to turn on, becoming the default; fixes stalls at cuts at 2x, androidx/media #3453.
+            // `setprop debug.leo.tune pvpsmp=0` turns it off for comparing)
+            if (!"0".equals(NativeExportPlugin.tuneStatic("pvpsmp", "1"))) pb.setPerStreamMediaProgressionEnabled(true);
             // a transition's two sides are mixed by the compositor: the multi-input graph (only there)
             if (c.sequences.size() > 1) pb.setVideoGraphFactory(new androidx.media3.effect.MultipleInputVideoGraph.Factory());
             // main lanes: the project's sound (Leo's mix) for this unit's span plays in the same player

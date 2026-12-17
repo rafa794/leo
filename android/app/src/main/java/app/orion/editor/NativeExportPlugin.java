@@ -228,6 +228,10 @@ public class NativeExportPlugin extends Plugin {
      * Speed knobs, read from the system property debug.leo.tune ("rate=1,portrait=0,frames=0,prio=0") so they can be
      * compared on the phone with `adb shell setprop debug.leo.tune …` without rebuilding. Defaults = the fastest found.
      */
+    static String tuneStatic(String key, String def) {
+        return tune(key, def);
+    }
+
     private static String tune(String key, String def) {
         try {
             String all = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "debug.leo.tune");
