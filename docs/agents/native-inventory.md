@@ -123,6 +123,14 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
       seq). → `seq` is the default when patched. Left: some cuts still 100-500 ms (11 dic, 14 dic 21:30, 15 dic
       12:00), start 370-450 ms with one sequence. Next: (c) ExoPlayer with renderer prewarming, or study why
       those projects still stall (logcat per cut).
+    - **Preview proxies tried and dropped (17 Dec, not committed).** Hypothesis: the stalls left are cuts INTO a
+      file (decode from the keyframe before). Built native proxies (Transformer, 540 p short side, keyframe every
+      0.25 s, no sound; used by the preview only) for videos with a piece starting > 0.3 s in. S22: the preview
+      did decode the 540 p copies, but gaps unchanged (14 dic 21:30 134-782, 11 dic 100-210, 15 dic 12:00 233-288)
+      → keyframes are NOT the cause. What the logs show: 15 dic 12:00 = 7 pieces of 0.26-0.84 s of one file in
+      2.8 s, main track only + music; the stall is a fixed cost per new item in a CompositionPlayer sequence
+      (codec flush / re-open per item). Next: option (c), ExoPlayer playlist of clipped items of the same file
+      (it can reuse the codec between items with the same format) + renderer prewarming.
   - Preview sound, quick first mix: long projects   - Preview sound, a WAV with only the 20 s from the playhead
     mixed (rest silence), then the whole one; native swaps the mix in while playing (`setAudio` keeps playing).
     S22: «12 dic 00:21» now plays native sound on the first play; «15 dic 11:52» / «12:45» still not ready in the
