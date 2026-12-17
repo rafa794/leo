@@ -54,12 +54,28 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     `SpeedChangeEffect` + `SpeedChangingAudioProcessor` → `eb.setSpeed(constantSpeed(speed))` (preview + export;
     **export not re-checked yet on the S22 — do one native export with a sped-up clip**). With 1.11 and the
     current two-alternating-players design: start ~230-320 ms (was ~200), cut gaps 50-184 ms (photos 100-125).
+    Re-checked 17 Dec on the S22: native export with a clip at 2× (720p) → native, right length, picture = source at
+    2× (diff 1.6-1.9 vs 23-46 at 1×), sound present.
+  - **Step 1 done (commit `ab2ff0a`): preview sound = the export's mix, native.** `writePreviewMix` (nativeExport.ts,
+    `leo-pmix-<stamp>.wav` in the cache, older ones deleted) is written in the background after each load
+    (`nativePreview.mixSound`; play doesn't wait for it) and handed over while paused (`previewAudio` →
+    `NativePreview.setAudio`, players made again). Each main unit's CompositionPlayer gets its span of the mix as an
+    audio-only sequence (`withMix`); the hidden next unit is silent (`setVolume(0)`) until its cut. With the mix the
+    clock is the player's position (`timeNow` → `picTime`). Page: `sync` releases every media element while
+    `nativePreview.nativeSound`; `prepSound` / `soundReady` skipped. Until the mix exists (or if it fails) the old
+    `<audio>` path plays (kept as fallback). Measured: `measureAv` (frame on screen vs player position) in the
+    1 s log + `av` in `previewTime`; preview-check: drift = that, limit 33 ms, "texts" = page clock vs native.
+    S22 results (preview-check, 13 projects): **sound vs picture p95 6-16 ms on every project without cuts inside
+    the 10 s; texts 4-10 ms**. Fails left: cut gaps 75-595 ms with drift 47-277 ms at cuts (11 dic 21:10, 14 dic
+    21:30, 15 dic 12:00, 13 dic 08:53, 15 dic 16:34) → step 2; cold start 330-430 ms on some; **mix time**:
+    0.2-12.5 s (12 dic 00:21 / 15 dic 11:52 ~11-12 s) → a play within that after opening uses the page sound.
+    Ideas: mix the window at the playhead first, keep the mix per project across sessions.
   - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
     3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
     0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
     capped 0.25 s). S22: typical 8-18 ms, 2 of 6 plays start ~100 ms off and take ~3 s to settle.
   - **Next (in this order, each tried on the S22, own commit):**
-    1. Preview sound = the export's mix: `writeMix` (nativeExport.ts) already writes the whole timeline's sound
+    1. ~~Preview sound = the export's mix~~ (done, above). Original plan: `writeMix` (nativeExport.ts) already writes the whole timeline's sound
        (music, volumes, fades, voice effects) as `leo-mix.wav`; the export hands it as `audio` to
        `NativeExportPlugin.run` (`audioPath`, ignored when `preview`). Plan: for the preview, write the mix (in the
        background after an edit, like `preloadNative`), give it to the native preview as one audio-only
