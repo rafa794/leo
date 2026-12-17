@@ -452,6 +452,19 @@ public class NativeExportPlugin extends Plugin {
         });
     }
 
+    /** How far the preview's light copies are (NativeCopies.status): {total, done (s of video), busy}. */
+    @PluginMethod
+    public void copiesStatus(PluginCall call) {
+        main.post(() -> {
+            double[] st = copies().status();
+            JSObject r = new JSObject();
+            r.put("total", st[0]);
+            r.put("done", st[1]);
+            r.put("busy", st[2] > 0);
+            call.resolve(r);
+        });
+    }
+
     /** The timeline's sound mixed natively into a WAV in the cache (NativeMix; args there). Resolves {ms}. */
     @PluginMethod
     public void mixNative(PluginCall call) {

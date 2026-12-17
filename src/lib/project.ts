@@ -408,6 +408,8 @@ export async function openProject(id: string) {
   rememberCurrent(p.id);
   status = { state: 'saved', at: p.updatedAt };
   emit();
+  // Android: «Preparando tus clips» while the native preview gets ready (prepOverlay.ts)
+  void import('./prepOverlay').then(({ prepareAfterOpen }) => prepareAfterOpen(p.cover));
   // filmstrips saved by older versions are low-res: remake them quietly
   const opened = p.id;
   void import('./media').then(({ refreshLowResThumbnails }) =>

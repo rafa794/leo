@@ -261,10 +261,29 @@ final class NativeCopies {
         Log.i(TAG, list.size() + " to make, " + sum / 1_000_000 + " s of video");
         todo = list;
         whenReady = ready;
+        totalUs = sum;
+        doneUs = 0;
         t0 = System.currentTimeMillis();
         // (a moment after the load: the players get going first)
         main.removeCallbacks(step);
         main.postDelayed(step, 500);
+    }
+
+    private long totalUs, doneUs;
+    private long runningUs;
+
+    /**
+     * For the «Preparando tus clips» screen: {seconds of video to copy, seconds done (the running copy's progress
+     * included), still working}. Main thread.
+     */
+    double[] status() {
+        double run = 0;
+        if (running != null) {
+            androidx.media3.transformer.ProgressHolder h = new androidx.media3.transformer.ProgressHolder();
+            if (running.getProgress(h) == Transformer.PROGRESS_STATE_AVAILABLE) run = runningUs * h.progress / 100.0;
+        }
+        boolean busy = !todo.isEmpty() && whenReady != null;
+        return new double[] { totalUs / 1e6, Math.min(totalUs, doneUs + run) / 1e6, busy ? 1 : 0 };
     }
 
     /** Stops what is being made (an export needs the encoder; another project). */
@@ -323,6 +342,7 @@ final class NativeCopies {
         }
         if (playing.getAsBoolean()) return; // (kick() comes back)
         final Todo t = todo.get(0);
+        runningUs = (t.to == Long.MAX_VALUE ? Math.max(t.srcDur, t.from) : t.to) - t.from;
         final File out = new File(dir, t.name), tmp = new File(out.getPath() + ".part");
         final long s0 = System.currentTimeMillis();
         MediaItem.ClippingConfiguration.Builder cut = new MediaItem.ClippingConfiguration.Builder().setStartPositionUs(t.from);
@@ -359,6 +379,7 @@ final class NativeCopies {
                             add(k);
                             Log.i(TAG, out.getName() + ": " + k.times.length + " frames, " + out.length() / 1024 + " KB, " + (System.currentTimeMillis() - s0) + " ms, offset " + k.off / 1000.0 + " ms");
                             todo.removeIf(x -> x.name.equals(t.name));
+                            doneUs += runningUs;
                             next();
                         });
                     }).start();

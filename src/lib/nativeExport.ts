@@ -49,6 +49,7 @@ interface NativePlugin {
   mixFile(o: { path: string; bytes: number; fresh?: boolean; from?: string }): Promise<void>;
   mixClean(o: { keep: string[] }): Promise<void>;
   mixWrite(o: { path: string; offset: number; data: string }): Promise<void>;
+  copiesStatus(): Promise<{ total: number; done: number; busy: boolean }>;
   mixNative(o: { path: string; bytes: number; from: number; to: number; fresh?: boolean; pieces: NativeMixPiece[] }): Promise<{ ms: number }>;
   renderSize(): Promise<{ bytes: number }>;
   renderClear(): Promise<void>;

@@ -35,6 +35,8 @@ class NativePreviewState {
   private sound = false;
   /** how long the last mix took (ms), and the last sound-vs-picture offset native measured (s), for preview-check */
   mixMs = 0;
+  /** the loaded project's whole sound is mixed (or the mix gave up): «Preparando tus clips» waits for it */
+  soundDone = false;
   av: number | null = null;
   /** the page's clock minus native's report when it arrived (s): how far texts / stickers are off the picture */
   pageErr: number | null = null;
@@ -163,6 +165,7 @@ class NativePreviewState {
     const s = useEditor.getState();
     const t0 = performance.now();
     this.pendingMix = null;
+    this.soundDone = false;
     const job = { clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings };
     // first the 5 s from the playhead (a play right after opening / an edit sounds native at once), on long projects
     // then 30 s ahead of it, then all. Unchanged 5 s chunks come from the previous mix (only edited ones are mixed).
@@ -175,11 +178,11 @@ class NativePreviewState {
     const take = (mix: { path: string; dur: number; until?: number }, all: boolean, ms: number) => {
       if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
       console.info(`[LeoPreview] sound ${all ? 'mixed' : 'part mixed'} in ${ms} ms (${mix.dur.toFixed(1)} s)`);
-      if (all) this.mixMs = ms;
+      if (all) (this.mixMs = ms), (this.soundDone = true);
       this.pendingMix = mix;
       this.sendMix();
     };
-    const fail = (e: unknown) => noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`);
+    const fail = (e: unknown) => ((this.soundDone = true), noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`));
     void (async () => {
       try {
         for (const p of passes) {

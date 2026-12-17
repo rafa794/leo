@@ -42,6 +42,12 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 18 Dec: **«Preparando tus clips»** (`src/lib/prepOverlay.ts`, his choice): on opening a project on Android, if the
+  native preview still has work (load, light copies — `copiesStatus` / `NativeCopies.status()` — and the sound mix,
+  `nativePreview.soundDone`) a full screen with the cover blurred, bar + step waits for it; shows after 400 ms only
+  (prepared projects open straight away), no skip, gives up after 5 min. S22: 15 dic 12:00 9 s (7.6 s of it the JS
+  sound mix: with NativeMix's cache this would be ~0.5 s), 13 dic 08:53 3.8 s. Not measured: a project whose copies
+  are not made yet.
 - 18 Dec, later: **steps 3–4 in, still behind `orion.nativeMix`** (commit after `a5a4e3b`). `NativeMix.Source` keeps
   each source's decoded sound in 10 s blocks in the cache (`leo-np-*`, 600 MB, placed by timestamp); speed ≠ 1 goes
   through Sonic (pitch 1, or = speed with «Cambiar tono»); voice effects / Mejorar voz are rendered by the page
