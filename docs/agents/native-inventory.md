@@ -42,6 +42,21 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 16 Dec, afternoon: **no web preview on the phone** (his rule: "si va lento, no lo quiero"). Play waits for the
+  native load + sound data (`player.play` → `startPlay`, `soundReady`; a pause meanwhile drops it via `playToken`);
+  before, a play not loaded within 0.25 s stayed web to the end. Reasons found with `preview-check` (it prints the
+  engineLog reason) and fixed: videos deleted from the gallery → removed from the project quietly
+  (`relinkFromGallery`: only gallery uris that still exist are relinked; no banner / toast on the phone; the quick
+  system-picker flash was the file input asked for a uri that no longer exists); a stale `sourceUri` whose file the
+  project keeps → Java refuses `source missing: <uri>`, the page drops the link (or the media if no copy) and loads
+  again in the same `ensure`; Leo-made videos (combined, smooth slow) were never staged for the preview (the export's
+  eligibility check ran first: `stageForNative(..., preview=true)` skips it); a photo-only project never "moved"
+  (photos send no new frames: the clock also starts when the player position advances); a clip past a moved
+  compound's edge is shown unclipped in the preview (`previewing` flag in nativeExport); a missing-on-the-web media
+  with a gallery uri is fine natively. Sound: stuck loading → put back at once when it has data (`natStalled`); a
+  prepared `<audio>` is handed only to `<audio>` slots (two clips of one file fought over it, ~177 waits). Tried
+  LEAD 0.2 at cuts: worse (gaps up to 550 ms), back to 0.12. Left: cut gaps 75-250 ms («15 dic 12:00», «11 dic»,
+  «14 dic 21:30»), drift ~50-100 ms on first plays, «16 dic 08:52» one sound up to 580 ms at start.
 - 16 Dec: **native preview, "smooth" defined and measured** (his ask). `scripts/preview-check.mjs` (S22 over adb,
   `ANDROID_SERIAL=192.168.1.129:<port> node scripts/preview-check.mjs [--only name] [--secs 10]`) plays every video
   project cold + warm and checks: picture moving ≤ 300 ms after play, no frame gap > 50 ms (logcat `LeoPreview`

@@ -65,26 +65,30 @@ class PreviewEngine {
   private natOverSince = new WeakMap<HTMLMediaElement, number>();
   /** <audio> elements that had to wait for data while playing (they fell behind by that long) */
   private natStalled = new WeakSet<HTMLMediaElement>();
+  /** the speed pull each <audio> has on (±0.015 or 0), see sync */
+  private natPull = new WeakMap<HTMLMediaElement, number>();
   /** how far ahead an <audio> is started under the native picture (its start delay), per media file; when each started */
   private startLeads: Record<string, number> = (() => {
     try {
-      return JSON.parse(localStorage.getItem('orion.audioStartLeads') ?? '{}') as Record<string, number>;
+      return JSON.parse(localStorage.getItem('orion.audioStartLeads2') ?? '{}') as Record<string, number>;
     } catch {
       return {};
     }
   })();
   private natStartAt = new WeakMap<HTMLMediaElement, number>();
-  private leadFor(mediaId: string | undefined) {
+  /** which learnt delay an <audio> was started with: the file's id (cold start) or `pre:<id>` (waiting, loaded) */
+  private natStartKey = new WeakMap<HTMLMediaElement, string>();
+  private leadFor(mediaId: string | undefined, fallback = 0.17) {
     const v = mediaId ? this.startLeads[mediaId] : undefined;
-    return typeof v === 'number' ? v : 0.17;
+    return typeof v === 'number' ? v : fallback;
   }
   private learnLead(mediaId: string | undefined, lead: number) {
     if (!mediaId) return;
-    this.startLeads[mediaId] = Math.round(Math.max(0, Math.min(0.4, lead)) * 1000) / 1000;
+    this.startLeads[mediaId] = Math.round(Math.max(0, Math.min(0.25, lead)) * 1000) / 1000;
     const keys = Object.keys(this.startLeads);
     if (keys.length > 200) delete this.startLeads[keys[0]]; // (small: the oldest go)
     try {
-      localStorage.setItem('orion.audioStartLeads', JSON.stringify(this.startLeads));
+      localStorage.setItem('orion.audioStartLeads2', JSON.stringify(this.startLeads));
     } catch {
       /* private mode: learnt again next time */
     }
@@ -567,13 +571,27 @@ class PreviewEngine {
           // the speed stays the clip's, and a drift is fixed by one jump with a lead learnt per element
           // (then a pause, so a seek still settling isn't chased by another one)
           if (nativePreview.active) {
-            if (el.playbackRate !== rate) el.playbackRate = rate;
+            // the small drift left (tens of ms, heard as the music a little off the picture) is pulled in by the speed.
+            // On Android every speed change loses ~20-40 ms of sound (measured on the S22: a step each time), so it
+            // changes as rarely as possible: a fixed ±1.5 % only past 35 ms, back to the clip's speed within 8 ms
+            const startedAt = this.natStartAt.get(el);
+            const settled = (!startedAt || performance.now() - startedAt > 300) && !el.seeking;
+            const pulling = this.natPull.get(el) ?? 0;
+            const strength = (d: number) => (Math.abs(d) > 0.08 ? 0.04 : 0.015); // (far off: 4 % for a moment)
+            let pull = pulling;
+            if (!settled) pull = 0;
+            else if (pulling === 0 && Math.abs(drift) > 0.035) pull = (drift > 0 ? -1 : 1) * strength(drift);
+            else if (pulling !== 0 && (Math.abs(drift) < 0.008 || Math.sign(drift) === Math.sign(pulling))) pull = 0;
+            else if (pulling !== 0 && Math.abs(pulling) > 0.02 && Math.abs(drift) < 0.05) pull = Math.sign(pulling) * 0.015; // (near: gently)
+            this.natPull.set(el, pull);
+            const want = rate * (1 + pull);
+            if (Math.abs(el.playbackRate - want) > 0.001) el.playbackRate = want;
             const lead = this.natLead.get(el) ?? 0;
             // only a real, lasting drift is fixed: on Android every jump makes the <audio> wait for data (measured on
             // the S22: 100-600 ms of silence each time), so jumping for 60-150 ms of drift every 0.8-2 s was heard as
             // the music pausing again and again; a drift that small is hardly heard, a pause always is
             const now = performance.now();
-            const over = Math.abs(drift) > 0.25;
+            const over = Math.abs(drift) > 0.25; // (tried 0.15: the jump itself made it wait ~0.7 s and land further off)
             if (!over) this.natOverSince.delete(el);
             else if (!this.natOverSince.has(el)) this.natOverSince.set(el, now);
             const lasting = over && now - (this.natOverSince.get(el) ?? now) > 600;
@@ -596,13 +614,16 @@ class PreviewEngine {
               // it starts that much ahead, learnt per media file
               el.currentTime = desired + this.leadFor(el.dataset.mediaId);
               this.natStartAt.set(el, performance.now());
+              this.natStartKey.set(el, el.dataset.mediaId ?? '');
               el.play().catch(() => {});
             } else {
               const at = this.natStartAt.get(el);
               if (at && performance.now() - at > 1200) {
-                // what is left a second in says how much ahead the next start of this file should be
+                // what is left a second in says how much ahead the next start of this kind should be
                 this.natStartAt.delete(el);
-                if (Math.abs(drift) < 0.4) this.learnLead(el.dataset.mediaId, this.leadFor(el.dataset.mediaId) - drift * 0.6);
+                const key = this.natStartKey.get(el) || el.dataset.mediaId;
+                const cur = this.leadFor(key, key?.startsWith('pre:') ? 0.06 : 0.17);
+                if (Math.abs(drift) < 0.12) this.learnLead(key, cur - drift * 0.5); // (only clean measurements: big ones came from a stall or a jump)
               }
             }
           } else if (Math.abs(drift) > (entering ? 0.12 * Math.max(1, rate) : Math.max(0.35, 0.2 * rate))) {
@@ -625,6 +646,21 @@ class PreviewEngine {
         const until = leaf.v0 - time;
         const first = Math.max(0, leaf.src0 - (leaf.t0 - leaf.v0) * leaf.rate);
         const lead = Math.min(LEAD, first / leaf.rate);
+        if (playing && nativePreview.active && until > 0 && until < 1.5) {
+          // native picture: the next piece's <audio> waits on its first sound and is started its learnt start delay
+          // before the cut, so it really sounds at the cut (started earlier from an older spot it came in 100-190 ms
+          // off and took seconds to be pulled in)
+          if (el.paused && !el.seeking) {
+            if (Math.abs(el.currentTime - first) > 0.03) el.currentTime = first;
+            else if (until <= this.leadFor(`pre:${el.dataset.mediaId}`, 0.06)) {
+              if (el.playbackRate !== rate) el.playbackRate = rate;
+              this.natStartAt.set(el, performance.now());
+              this.natStartKey.set(el, `pre:${el.dataset.mediaId}`);
+              el.play().catch(() => {});
+            }
+          }
+          continue;
+        }
         if (playing && until > 0 && until <= lead) {
           if (el.paused && !el.seeking) {
             if (el.playbackRate !== rate) el.playbackRate = rate;
