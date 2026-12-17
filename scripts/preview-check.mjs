@@ -17,7 +17,7 @@ const PORT = 9333;
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const ONLY = arg('--only');
 const SECS = Number(arg('--secs', 10));
-const LIMIT = { startMs: 300, gapMs: 50, driftS: 0.04, jumps: 1 };
+const LIMIT = { startMs: 300, gapMs: 50, driftS: 0.033, jumps: 1 }; // (drift: under one frame at 30 fps)
 
 const sh = (c) => execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const adb = (c) => sh(`"${ADB}" ${c}`);
@@ -72,16 +72,16 @@ const PROBE = `
   }`;
 const PLAY = `[...document.querySelectorAll('button')].find((b) => (b.title || b.getAttribute('aria-label') || '').startsWith('Reproducir / pausa')).click();`;
 const RUN = (secs) => `
-  const P = window.__probe; P.ev = []; P.drift = []; P.native = []; P.jumps = {};
+  const P = window.__probe; P.ev = []; P.drift = []; P.native = []; P.jumps = {}; P.page = []; P.ns = [];
   [...document.querySelectorAll('button')].find((b) => (b.title || b.getAttribute('aria-label') || '').startsWith('Ir al inicio'))?.click();
   await new Promise((r) => setTimeout(r, 500));
   ${PLAY}
   await new Promise((r) => setTimeout(r, 600)); P.on = true; // (the start's own jumps are the start, not drift)
-  const iv = setInterval(() => { const s = window.__leoSync?.(); if (!s) return; P.native.push(s.native); P.drift.push(...s.drift); }, 200);
+  const iv = setInterval(() => { const s = window.__leoSync?.(); if (!s) return; P.native.push(s.native); P.ns.push(!!s.nativeSound); P.drift.push(...s.drift); if (s.page != null) P.page.push(s.page); }, 200);
   await new Promise((r) => setTimeout(r, ${secs * 1000 - 600}));
   clearInterval(iv); P.on = false;
   ${PLAY}
-  return { ev: P.ev, drift: P.drift, native: P.native, jumps: Object.values(P.jumps),
+  return { ev: P.ev, drift: P.drift, native: P.native, ns: P.ns, page: P.page, mixMs: window.__leoSync?.().mixMs, jumps: Object.values(P.jumps),
     why: (JSON.parse(localStorage.getItem('orion.engineLog') || '[]').filter((e) => e.area === 'preview').pop() || {}).reason };`;
 
 function parseLog(txt) {
@@ -107,9 +107,12 @@ function judge(page, log) {
   const abs = page.drift.map(Math.abs).sort((a, b) => a - b);
   const p95 = abs.length ? abs[Math.floor(abs.length * 0.95)] : 0;
   if (p95 > LIMIT.driftS) fails.push(`drift ${Math.round(p95 * 1000)} ms`);
+  const pg = page.page.map(Math.abs).sort((a, b) => a - b);
+  const pageP95 = pg.length ? Math.round(pg[Math.floor(pg.length * 0.95)] * 1000) : null;
+  const sound = page.ns.length && page.ns.filter(Boolean).length / page.ns.length > 0.8 ? `native sound (mix ${page.mixMs} ms)` : 'page sound';
   const jumps = Math.max(0, ...page.jumps);
   if (jumps > LIMIT.jumps) fails.push(`${jumps} jumps`);
-  return { ok: !fails.length, fails, info: `start ${log.start ?? '-'} ms · gap ${gap} ms · drift p95 ${Math.round(p95 * 1000)} ms · jumps ${jumps}` };
+  return { ok: !fails.length, fails, info: `start ${log.start ?? '-'} ms · gap ${gap} ms · drift p95 ${Math.round(p95 * 1000)} ms · jumps ${jumps} · ${sound}${pageP95 !== null ? ` · texts p95 ${pageP95} ms` : ''}` };
 }
 
 async function measure(project, mode) {

@@ -44,7 +44,8 @@ interface NativePlugin {
   previewPause(): Promise<void>;
   previewSeek(o: { at: number }): Promise<void>;
   previewStop(): Promise<void>;
-  addListener(e: 'previewTime', f: (e: { t: number; playing: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+  previewAudio(o: { path?: string; dur?: number }): Promise<void>;
+  addListener(e: 'previewTime', f: (e: { t: number; playing: boolean; av?: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(e: 'previewEnded' | 'previewError', f: (e: { error?: string }) => void): Promise<{ remove: () => Promise<void> }>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
@@ -860,10 +861,8 @@ function colourCube(c: Coloured): { n: number; data: string } {
 }
 
 /** The timeline's mixed sound as a 48 kHz stereo 16-bit WAV in the app's cache (written in 30 s windows). */
-async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem')): Promise<string> {
+async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips))): Promise<string> {
   const { Filesystem, Directory } = Fs;
-  const path = 'leo-mix.wav';
-  const dur = Math.max(0.1, projectDuration(job.clips));
   const sr = 48000;
   const total = Math.ceil(dur * sr);
   const head = new DataView(new ArrayBuffer(44));
@@ -886,6 +885,26 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
     written += len;
   }
   return path;
+}
+
+/**
+ * The native preview's sound: the same mix as the export (music, volumes, fades, voice effects…), written to its own
+ * file in the app's cache (a new name each time: the player may still be reading the previous one, deleted after).
+ * Native plays it in the same player as the picture, so there is one clock (the sound's).
+ */
+let previewMixN = 0;
+let previewMixOld: string | null = null;
+export async function writePreviewMix(job: ExportJob): Promise<{ path: string; dur: number }> {
+  const Fs = await import('@capacitor/filesystem');
+  const dur = Math.max(0.1, projectDuration(job.clips));
+  const path = await writeMix(job, Fs, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur);
+  // (older ones, also from earlier runs; the previous one stays until native has the new one)
+  const keep = new Set([path, previewMixOld]);
+  void Fs.Filesystem.readdir({ path: '', directory: Fs.Directory.Cache })
+    .then((r) => r.files.forEach((f) => f.name.startsWith('leo-pmix-') && !keep.has(f.name) && void Fs.Filesystem.deleteFile({ path: f.name, directory: Fs.Directory.Cache }).catch(() => {})))
+    .catch(() => {});
+  previewMixOld = path;
+  return { path, dur: Math.ceil(dur * 48000) / 48000 };
 }
 
 export async function exportVideoNative(plan: Plan, job: ExportJob, opts: ExportOptions, onProgress: (p: number, label: string) => void, signal: AbortSignal): Promise<Blob | SavedVideo> {

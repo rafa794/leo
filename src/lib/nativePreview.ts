@@ -2,7 +2,8 @@
  * Android's native preview (phase 4 of the native plan, docs/agents/native-inventory.md): while playing and while the
  * playhead is dragged, the videos / photos / background are played by the native engine (NativePreview.java, the
  * same compositions as the native export) on a surface under the WebView; the page turns the viewer transparent and
- * draws only what lies over them (texts, stickers, selection), and plays the sound with its own audio elements. When
+ * draws only what lies over them (texts, stickers, selection). The sound is the export's mix played by native in the
+ * picture's own player (one clock, see mixSound); until that mix is ready the page plays it with <audio> elements. When
  * the project has something native can't do yet, the web preview plays it as before (the reason goes to engineLog).
  * Paused, the web preview draws the frame (selection handles need it).
  */
@@ -30,6 +31,22 @@ class NativePreviewState {
   /** set when the web preview took over again: the viewer stays transparent until the web drew a full frame */
   pendingHide = false;
   onEnded: (() => void) | null = null;
+  /** native has the project's mixed sound and plays it with the picture (the page plays none) */
+  private sound = false;
+  /** how long the last mix took (ms), and the last sound-vs-picture offset native measured (s), for preview-check */
+  mixMs = 0;
+  av: number | null = null;
+  /** the page's clock minus native's report when it arrived (s): how far texts / stickers are off the picture */
+  pageErr: number | null = null;
+
+  /** Native plays the sound too: the page's <audio> elements stay silent / released. */
+  get nativeSound() {
+    return this.active && this.sound;
+  }
+  /** the loaded project's sound is native's (whether or not it is playing now) */
+  get hasSound() {
+    return this.sound && this.same(this.loadedFor);
+  }
 
   enabled() {
     return ON_ANDROID && prefs().nativePreview;
@@ -65,6 +82,8 @@ class NativePreviewState {
             const now = performance.now();
             const ours = this.natPlaying ? this.t + (now - this.tAt) / 1000 : this.t;
             const err = e.t - ours;
+            if (this.natPlaying && e.playing) this.pageErr = -err;
+            this.av = e.av ?? null;
             this.t = !this.natPlaying || !e.playing || Math.abs(err) > 0.25 ? e.t : ours + err * 0.08;
             this.tAt = now;
             this.natPlaying = e.playing;
@@ -94,7 +113,9 @@ class NativePreviewState {
           return false;
         }
         await this.plugin.previewLoad({ ...args, at: s.time });
+        this.sound = false;
         this.loadedFor = key;
+        this.mixSound(nx, key);
         return true;
       } catch (e) {
         console.warn('[LeoPreview] load failed', e);
@@ -125,6 +146,42 @@ class NativePreviewState {
       }
     })();
     return this.loading;
+  }
+
+  private pendingMix: { path: string; dur: number } | null = null;
+
+  /**
+   * The sound: the export's mix, played by native in the same player as the picture (one clock, the sound's). Made in
+   * the background after a load (seconds on long projects: play doesn't wait for it); until it is there — or if it
+   * fails — the page plays the sound with <audio> elements as before. Handed over only while paused (native makes
+   * its players again with it).
+   */
+  private mixSound(nx: typeof import('./nativeExport'), key: unknown[]) {
+    const s = useEditor.getState();
+    const t0 = performance.now();
+    this.pendingMix = null;
+    void nx
+      .writePreviewMix({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings })
+      .then((mix) => {
+        if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
+        this.mixMs = Math.round(performance.now() - t0);
+        console.info(`[LeoPreview] sound mixed in ${this.mixMs} ms (${mix.dur.toFixed(1)} s)`);
+        this.pendingMix = mix;
+        if (!this.active || !this.natPlaying) this.sendMix();
+      })
+      .catch((e) => noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`));
+  }
+
+  private sendMix() {
+    const mix = this.pendingMix;
+    if (!mix || !this.plugin) return;
+    this.pendingMix = null;
+    // (playing with the page's sound right now: it stays so until the next pause)
+    if (useEditor.getState().playing && this.active) {
+      this.pendingMix = mix;
+      return;
+    }
+    void this.plugin.previewAudio(mix).then(() => (this.sound = true));
   }
 
   /** Puts the native surface where the viewer's canvas is (called every frame while active; sends only changes). */
@@ -160,6 +217,7 @@ class NativePreviewState {
     this.pendingHide = true;
     this.natPlaying = false;
     void this.plugin?.previewPause();
+    this.sendMix(); // (a mix that came while playing)
   }
 
   /** Called after the web preview drew a whole frame: the native surface may go behind it again. */

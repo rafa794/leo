@@ -399,6 +399,16 @@ public class NativeExportPlugin extends Plugin {
         });
     }
 
+    /** The preview's sound: Leo's mix of the whole timeline (a WAV in the cache, as the export's), {path, dur}. */
+    @PluginMethod
+    public void previewAudio(final PluginCall call) {
+        main.post(() -> {
+            String p = call.getString("path");
+            NativePreview.get(this).setAudio(p == null ? null : new File(getContext().getCacheDir(), p), Math.round(call.getDouble("dur", 0.0) * 1e6));
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void previewPlay(final PluginCall call) {
         main.post(() -> {

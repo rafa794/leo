@@ -227,6 +227,15 @@ class PreviewEngine {
   private prepSound() {
     const st = useEditor.getState();
     if (st.playing || !nativePreview.enabled()) return;
+    // (native plays the project's mixed sound itself: nothing to get ready here)
+    if (nativePreview.hasSound) {
+      for (const el of this.readySound.values()) {
+        el.removeAttribute('src');
+        el.load();
+      }
+      this.readySound.clear();
+      return;
+    }
     const want = new Map<string, number>();
     for (const leaf of this.getLeaves()) {
       if (leaf.clip.type === 'audio' || leaf.muted || leaf.hidden) continue; // (audio clips already are <audio>)
@@ -283,7 +292,7 @@ class PreviewEngine {
         .ensure()
         .then(async (ok) => {
           if (token !== this.playToken) return; // (paused meanwhile)
-          if (ok) await this.soundReady(800);
+          if (ok && !nativePreview.hasSound) await this.soundReady(800);
           if (token !== this.playToken) return;
           this.startPlay(ok);
         });
@@ -504,6 +513,19 @@ class PreviewEngine {
 
   private sync(time: number, playing: boolean) {
     const { media } = useEditor.getState();
+    // Android, native picture with its own sound (the export's mix, in the same player: one clock): the page plays
+    // nothing; its media elements let go (a <audio> on Android starts 0.1-0.25 s late and drifts off a second clock)
+    if (nativePreview.nativeSound) {
+      for (const [slot, el] of this.elements) {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+        this.elements.delete(slot);
+        this.undrawn.delete(el);
+      }
+      this.stopFxVoices();
+      return;
+    }
     const fxLive = new Set<string>();
     const resting = !this.scrubbing || performance.now() - this.lastMove > 180;
     // Only clips near the playhead keep a <video>: each one holds a hardware decoder, and phones have few
@@ -948,9 +970,15 @@ export const player = new PreviewEngine();
 (globalThis as Record<string, unknown>).__leoSync = () => {
   const now = performance.now();
   const fresh = [...player.lastDrift.entries()].filter(([k]) => now - (player.lastDriftAt.get(k) ?? 0) < 300);
+  // (native sound: the sound-vs-picture offset native measures in its player, and how far the page's clock — texts,
+  // stickers — is off native's)
+  const nat = nativePreview.nativeSound;
   return {
     native: nativePreview.active,
-    drift: fresh.map(([, d]) => d),
+    nativeSound: nat,
+    drift: nat ? (nativePreview.av === null ? [] : [nativePreview.av]) : fresh.map(([, d]) => d),
+    page: nat ? nativePreview.pageErr : null,
+    mixMs: nativePreview.mixMs,
     media: useEditor.getState().media.map((m) => ({ name: m.name, kind: m.kind, uri: m.sourceUri, file: !!m.file, size: m.file?.size, missing: m.missing, animated: m.animated, avatar: m.avatar })),
   };
 };

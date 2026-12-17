@@ -2,6 +2,7 @@ package app.orion.editor;
 
 import android.graphics.Color;
 import android.graphics.SurfaceTexture;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -9,13 +10,20 @@ import android.view.Surface;
 import android.view.TextureView;
 import android.view.ViewGroup;
 import android.webkit.WebView;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.Size;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.CompositionPlayer;
+import androidx.media3.transformer.EditedMediaItem;
+import androidx.media3.transformer.EditedMediaItemSequence;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
+import com.google.common.collect.ImmutableSet;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -89,8 +97,16 @@ final class NativePreview {
             CompositionPlayer.Builder pb = new CompositionPlayer.Builder(plugin.getContext());
             // a transition's two sides are mixed by the compositor: the multi-input graph (only there)
             if (c.sequences.size() > 1) pb.setVideoGraphFactory(new androidx.media3.effect.MultipleInputVideoGraph.Factory());
+            // main lanes: the project's sound (Leo's mix) for this unit's span plays in the same player
+            Composition withSound = view.isOpaque() ? withMix(c, unit) : c;
             CompositionPlayer p = pb.build();
-            p.setComposition(c);
+            try {
+                p.setComposition(withSound);
+            } catch (RuntimeException e) {
+                // (never the app down for the sound: this unit plays without it)
+                Log.e(TAG, "unit " + unit + " refused with its sound, playing it without", e);
+                p.setComposition(c);
+            }
             p.addListener(new Player.Listener() {
                 @Override
                 public void onPlaybackStateChanged(int state) {
@@ -131,7 +147,11 @@ final class NativePreview {
             // frames really sent to the screen by the main lanes (logged once a second: fps + longest gap)
             if (view.isOpaque()) p.setVideoFrameMetadataListener((pts, releaseNs, fmt, mf) -> {
                 synchronized (shown) {
-                    if (Lane.this == cur) shown.add(releaseNs);
+                    if (Lane.this == cur) {
+                        shown.add(releaseNs);
+                        lastPts = pts;
+                        lastRelease = releaseNs;
+                    }
                     // starting: the 2nd frame shown after play (the 1st may be the seek's still frame) starts the clock
                     // at its own time and position (a player's position right after a seek is still the old one)
                     if (Lane.this == cur && !clockRunning && playing && releaseNs > playAt && startNs < 0) {
@@ -218,15 +238,59 @@ final class NativePreview {
     /** how long before its cut the next unit starts playing, hidden (s) */
     private static final double LEAD = 0.12;
     private volatile int stateAtCut = 0;
+    /** the project's sound (Leo's mix, see setAudio) and its whole length (µs); null = the page plays the sound */
+    private File mix = null;
+    private long mixUs = 0;
+    /** the main lane's last frame on screen (its own time, µs) and when it was released (ns), for the sound offset */
+    private volatile long lastPts = -1, lastRelease = 0;
+    /** sound vs picture (s, + = the picture ahead) measured while playing, the last one and those of the last ~1 s */
+    private double av = Double.NaN;
+    private final List<Double> avs = new ArrayList<>();
 
     private NativePreview(NativeExportPlugin plugin) {
         this.plugin = plugin;
+    }
+
+    /** The preview's sound: Leo's mix of the whole timeline (the export's), played in each main unit's player for its
+     *  span, so picture and sound share one clock (the sound's). The loaded players are made again with it. */
+    void setAudio(File f, long durUs) {
+        mix = f != null && f.exists() ? f : null;
+        mixUs = durUs;
+        Log.i(TAG, "sound: " + (mix == null ? "none (the page plays it)" : mix.getName() + ", " + Math.round(durUs / 1000.0) + " ms"));
+        if (laneA == null || units.isEmpty()) return;
+        double at = timeNow();
+        pause();
+        for (Lane l : new Lane[] { laneA, laneB }) l.release();
+        showAt(at, false);
+    }
+
+    /** `c` (unit `unit`) with the mix's piece for its span as one more, audio-only, sequence. */
+    private Composition withMix(Composition c, int unit) {
+        if (mix == null || unit < 0 || unit >= spans.size()) return c;
+        double[] sp = spans.get(unit);
+        // (inside the file: the timeline's spans can end a few µs past the mix)
+        long endMs = Math.min(Math.round(sp[1] * 1000), mixUs / 1000), startMs = Math.min(Math.round(sp[0] * 1000), endMs - 1);
+        if (startMs < 0) return c;
+        MediaItem mi = new MediaItem.Builder()
+            .setUri(Uri.fromFile(mix))
+            .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build())
+            .build();
+        // (CompositionPlayer needs the whole file's length)
+        EditedMediaItem it = new EditedMediaItem.Builder(mi).setRemoveVideo(true).setDurationUs(mixUs).build();
+        List<EditedMediaItemSequence> seqs = new ArrayList<>(c.sequences);
+        seqs.add(new EditedMediaItemSequence.Builder(ImmutableSet.of(C.TRACK_TYPE_AUDIO)).addItem(it).build());
+        return new Composition.Builder(seqs)
+            .setEffects(c.effects)
+            .setVideoCompositorSettings(c.videoCompositorSettings)
+            .setHdrMode(c.hdrMode)
+            .build();
     }
 
     /** New compositions for the project (after an edit): kept at the current time, paused. */
     void load(List<Composition> units, List<double[]> spans, List<Composition> tracks, double total, int width, int height, PluginCall call) {
         double at = call.getDouble("at", 0.0);
         pause();
+        mix = null; // (the page sends this project's sound next: an older mix doesn't fit these spans)
         this.units = units;
         this.spans = spans;
         this.tracks = tracks;
@@ -394,6 +458,8 @@ final class NativePreview {
     private double timeNow() {
         if (!playing) return picTime();
         if (!clockRunning) return clockBase;
+        // with its sound the player's position is the sound's clock: that is the time (one clock)
+        if (mix != null && cur != null && cur.player != null) return picTime();
         return clockBase + (System.nanoTime() - clockAt) / 1e9;
     }
 
@@ -410,6 +476,7 @@ final class NativePreview {
         other = o;
         cur.show(true);
         other.show(false);
+        cur.player.setVolume(1f);
         if (play) cur.player.play();
         else cur.player.pause();
         if (play) {
@@ -438,6 +505,8 @@ final class NativePreview {
         other.load(units.get(n), n);
         other.seekLocal(0);
         other.player.pause();
+        // (silent until its cut: it starts a little early, hidden, while the one on screen still sounds)
+        other.player.setVolume(0f);
     }
 
     /** The cut: the other lane (ready on its first frame) starts and comes on screen; this one goes behind. */
@@ -456,11 +525,13 @@ final class NativePreview {
         // the clock goes on from where it was (the cut), not from where the early-started player already is
         double before = timeNow();
         next.skew = Math.max(0, Math.min(LEAD + 0.05, next.local() - Math.max(0, before - spans.get(next.unit)[0])));
+        next.player.setVolume(1f);
         next.show(true);
         cur.show(false);
         cur.player.pause();
         other = cur;
         cur = next;
+        lastPts = -1; // (the frame seen last was the other lane's)
         prepareNext();
     }
 
@@ -468,7 +539,33 @@ final class NativePreview {
         JSObject o = new JSObject();
         o.put("t", timeNow());
         o.put("playing", playing && clockRunning);
+        if (!Double.isNaN(av)) o.put("av", av);
         plugin.emit("previewTime", o);
+    }
+
+    /** Sound vs picture now: where the frame on screen is (its time + how long it has been shown) minus the player's
+     *  position (the sound's clock when it has the mix). */
+    private void measureAv() {
+        av = Double.NaN;
+        if (mix == null || !clockRunning || cur == null || cur.player == null || !cur.player.isPlaying()) return;
+        long pts = lastPts, rel = lastRelease;
+        if (pts < 0) return;
+        double age = (System.nanoTime() - rel) / 1e9;
+        if (age < -0.05 || age > 0.1) return; // (no fresh frame: a photo, or a stall)
+        av = pts / 1e6 + age - cur.local();
+        avs.add(av);
+    }
+
+    private String avReport() {
+        if (avs.isEmpty()) return "";
+        List<Double> a = new ArrayList<>();
+        for (double v : avs) a.add(Math.abs(v));
+        Collections.sort(a);
+        double sum = 0;
+        for (double v : avs) sum += v;
+        String r = ", sound-picture mean " + Math.round(sum / avs.size() * 1000) + " ms, |p95| " + Math.round(a.get((int) Math.floor(a.size() * 0.95)) * 1000) + " ms";
+        avs.clear();
+        return r;
     }
 
     private void ensureViews(int nOverlays) {
@@ -555,6 +652,7 @@ final class NativePreview {
                 stateAtCut = other.player.getPlaybackState() * 10 + (other.seeking ? 1 : 0);
                 cutAt = System.nanoTime();
                 other.started = true;
+                other.player.setVolume(0f);
                 other.player.play();
             }
             // (a unit's player can end a little before its span: its leading sequence is shorter, e.g. a transition's
@@ -570,6 +668,7 @@ final class NativePreview {
                 cut();
                 t = timeNow();
             }
+            measureAv();
             if (++ticks % 30 == 0) {
                 for (Lane o : overlays) {
                     // overlay tracks run on their own clocks: pulled back in step when they drift
@@ -583,7 +682,7 @@ final class NativePreview {
                         for (int q = 1; q < n; q++) maxGap = Math.max(maxGap, (shown.get(q) - shown.get(q - 1)) / 1e6);
                         shown.clear();
                     }
-                    Log.i(TAG, "t " + Math.round(t * 1000) + " ms, unit " + cur.unit + "/" + units.size() + ": " + n + " frames in the last ~1 s, longest gap " + Math.round(maxGap) + " ms, state " + cur.player.getPlaybackState() + " playing " + cur.player.isPlaying() + " seeking " + cur.seeking + " surface " + (cur.surface != null) + " " + cur.view.getWidth() + "x" + cur.view.getHeight());
+                    Log.i(TAG, "t " + Math.round(t * 1000) + " ms, unit " + cur.unit + "/" + units.size() + ": " + n + " frames in the last ~1 s, longest gap " + Math.round(maxGap) + " ms, state " + cur.player.getPlaybackState() + " playing " + cur.player.isPlaying() + " seeking " + cur.seeking + " surface " + (cur.surface != null) + " " + cur.view.getWidth() + "x" + cur.view.getHeight() + avReport());
                 }
             }
             sendTime();
