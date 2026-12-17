@@ -44,7 +44,7 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
 **Where it stands** (newest first)
 - 18 Dec: **«Preparando tus clips»** (`src/lib/prepOverlay.ts`, his choice): on opening a project on Android, if the
   native preview still has work (load, light copies — `copiesStatus` / `NativeCopies.status()` — and the sound mix,
-  `nativePreview.soundDone`) a full screen with the cover blurred, bar + step waits for it; shows after 400 ms only
+  `nativePreview.soundDone`) the AI loading cover (`AiLoader`, his choice: reuse it) with a smooth percentage (100 ms steps) waits for it; shows after 400 ms only
   (prepared projects open straight away), no skip, gives up after 5 min. S22: 15 dic 12:00 9 s (7.6 s of it the JS
   sound mix: with NativeMix's cache this would be ~0.5 s), 13 dic 08:53 3.8 s. Not measured: a project whose copies
   are not made yet.
