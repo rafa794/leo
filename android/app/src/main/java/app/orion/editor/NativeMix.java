@@ -34,6 +34,8 @@ final class NativeMix {
 
     static final class Piece {
         String uri, pcm;
+        int pcmRate;
+        double pcmFrom;
         double t0, t1, src0, rate;
         boolean changePitch;
         MixGain gain;
@@ -46,6 +48,7 @@ final class NativeMix {
      */
     static long run(Context ctx, JSONObject o) throws Exception {
         long t = System.nanoTime();
+        Source.trim(ctx, 600_000_000L);
         File out = new File(ctx.getCacheDir(), o.getString("path"));
         long bytes = Math.round(o.getDouble("bytes"));
         double from = o.optDouble("from", 0), to = o.getDouble("to");
@@ -57,6 +60,8 @@ final class NativeMix {
             Piece x = new Piece();
             x.uri = p.optString("uri", null);
             x.pcm = p.optString("pcm", null);
+            x.pcmRate = p.optInt("pcmRate", SR);
+            x.pcmFrom = p.optDouble("pcmFrom", 0);
             x.t0 = p.getDouble("t0");
             x.t1 = p.getDouble("t1");
             x.src0 = p.getDouble("src0");
@@ -116,71 +121,41 @@ final class NativeMix {
         if (b >= p1) { p.reader.close(); p.reader = null; }
     }
 
+
     /**
-     * A piece's sound as 48 kHz stereo float at timeline speed: decoded from `srcA` on, resampled to 48 kHz and
-     * through Sonic when the speed isn't 1 (or the source isn't 48 kHz: Sonic resamples too).
+     * A piece's sound as 48 kHz stereo float at timeline speed, from source second `srcA` on: source PCM (Source,
+     * cached on disk in 10 s blocks, or the page's rendered voice effect) through Sonic when the speed isn't 1 or the
+     * source isn't 48 kHz (Sonic resamples too; pitch kept unless «Cambiar tono del audio»).
      */
     static final class Reader {
-        private MediaExtractor ex;
-        private MediaCodec dec;
+        private final Source src;
         private RandomAccessFile raw;
-        private boolean inEos, srcDone, eosQueued;
-        private int ch = 2, rate = SR;
-        private final long startUs;
-        private long dropFrames = -1;
-        private Boolean floatOut;
-        private long waits, waitNs, bufs;
+        private int rate = SR;
+        private long pos; // next source frame
+        private boolean srcDone, eosQueued;
         private SonicAudioProcessor sonic;
-        private final Piece p;
-        /** stereo float frames ready to hand out */
         private float[] ready = new float[0];
         private int readyN;
 
         Reader(Context ctx, Piece p, double srcA) throws Exception {
-            this.p = p;
-            startUs = Math.round(srcA * 1e6);
             if (p.pcm != null) {
-                // already rendered by the page (voice effects): raw float32 stereo, 48 kHz, starting at source time 0
+                // the page's voice effect render: float32 stereo at pcmRate, its first frame = source second pcmFrom
+                src = null;
+                rate = p.pcmRate;
                 raw = new RandomAccessFile(new File(ctx.getCacheDir(), p.pcm), "r");
-                raw.seek(Math.max(0, Math.round(srcA * SR)) * 8);
+                raw.seek(Math.max(0, Math.round((srcA - p.pcmFrom) * rate)) * 8);
             } else {
-                ex = new MediaExtractor();
-                Uri u = Uri.parse(p.uri);
-                try {
-                    if ("file".equals(u.getScheme())) ex.setDataSource(u.getPath());
-                    else ex.setDataSource(ctx, u, null);
-                } catch (java.io.IOException e) {
-                    // (some gallery videos only open through a file descriptor)
-                    try (android.os.ParcelFileDescriptor fd = ctx.getContentResolver().openFileDescriptor(u, "r")) {
-                        ex.release();
-                        ex = new MediaExtractor();
-                        ex.setDataSource(fd.getFileDescriptor());
-                    } catch (Exception e2) {
-                        throw new java.io.IOException(e.getMessage() + " (" + p.uri + ")", e);
-                    }
-                }
-                int track = -1;
-                for (int i = 0; i < ex.getTrackCount(); i++) {
-                    String mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
-                    if (mime != null && mime.startsWith("audio/")) { track = i; break; }
-                }
-                if (track < 0) { srcDone = true; return; }
-                ex.selectTrack(track);
-                MediaFormat fmt = ex.getTrackFormat(track);
-                ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-                rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-                dec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME));
-                dec.configure(fmt, null, null, 0);
-                dec.start();
+                src = new Source(ctx, p.uri);
+                rate = src.rate;
+                pos = Math.max(0, Math.round(srcA * rate));
+                if (rate <= 0) srcDone = true;
             }
             if (Math.abs(p.rate - 1) > 1e-4 || rate != SR) {
                 sonic = new SonicAudioProcessor();
-                // sped up: same pitch unless «Cambiar tono del audio» (then pitch follows the speed)
                 sonic.setSpeed((float) p.rate);
                 sonic.setPitch(p.changePitch ? (float) p.rate : 1f);
                 sonic.setOutputSampleRateHz(SR);
-                sonic.configure(new AudioProcessor.AudioFormat(rate, 2, androidx.media3.common.C.ENCODING_PCM_16BIT));
+                sonic.configure(new AudioProcessor.AudioFormat(Math.max(rate, 1), 2, androidx.media3.common.C.ENCODING_PCM_16BIT));
                 sonic.flush(AudioProcessor.StreamMetadata.DEFAULT);
             }
         }
@@ -196,123 +171,241 @@ final class NativeMix {
             return out;
         }
 
-        private void push(float[] st, int frames) {
-            if (readyN + frames > ready.length / 2) ready = Arrays.copyOf(ready, Math.max(ready.length * 2, (readyN + frames) * 2));
-            System.arraycopy(st, 0, ready, readyN * 2, frames * 2);
-            readyN += frames;
+        private void push(ByteBuffer o) {
+            int fr = o.remaining() / 4;
+            if (readyN + fr > ready.length / 2) ready = Arrays.copyOf(ready, Math.max(ready.length * 2, (readyN + fr) * 2));
+            for (int i = 0; i < fr * 2; i++) ready[readyN * 2 + i] = o.getShort() / 32768f;
+            readyN += fr;
         }
 
-        /** One step: some decoded stereo frames, at the source rate, go to Sonic (or straight to `ready`). */
         private void pump() throws Exception {
             if (sonic != null) {
                 ByteBuffer o = sonic.getOutput();
-                if (o.hasRemaining()) {
-                    o.order(ByteOrder.LITTLE_ENDIAN);
-                    int fr = o.remaining() / 4;
-                    float[] st = new float[fr * 2];
-                    for (int i = 0; i < fr * 2; i++) st[i] = o.getShort() / 32768f;
-                    push(st, fr);
-                    return;
-                }
+                if (o.hasRemaining()) { push(o.order(ByteOrder.LITTLE_ENDIAN)); return; }
                 if (srcDone) { if (!eosQueued) { sonic.queueEndOfStream(); eosQueued = true; } return; }
             }
-            float[] st = decodeSome();
-            if (st == null) return;
-            int fr = st.length / 2;
-            if (sonic == null) { push(st, fr); return; }
-            ByteBuffer in = ByteBuffer.allocateDirect(fr * 4).order(ByteOrder.nativeOrder());
-            for (int i = 0; i < fr * 2; i++) in.putShort((short) Math.round(Math.max(-1f, Math.min(1f, st[i])) * 32767f));
-            in.flip();
-            while (in.hasRemaining()) {
-                sonic.queueInput(in);
+            ByteBuffer in = next();
+            if (in == null) return;
+            if (sonic == null) { push(in); return; }
+            ByteBuffer d = ByteBuffer.allocateDirect(in.remaining()).order(ByteOrder.nativeOrder());
+            d.asShortBuffer().put(in.asShortBuffer());
+            while (d.hasRemaining()) {
+                sonic.queueInput(d);
                 ByteBuffer o = sonic.getOutput();
-                if (o.hasRemaining()) {
-                    o.order(ByteOrder.LITTLE_ENDIAN);
-                    int n = o.remaining() / 4;
-                    float[] s2 = new float[n * 2];
-                    for (int i = 0; i < n * 2; i++) s2[i] = o.getShort() / 32768f;
-                    push(s2, n);
-                }
+                if (o.hasRemaining()) push(o.order(ByteOrder.LITTLE_ENDIAN));
             }
         }
 
-        /** Decoded stereo float frames from startUs on, or null when nothing came out this time. */
-        private float[] decodeSome() throws Exception {
+        /** The next stereo 16-bit frames at the source rate (little endian), or null at the end. */
+        private ByteBuffer next() throws Exception {
             if (raw != null) {
                 byte[] b = new byte[8192 * 8];
                 int got = raw.read(b);
-                if (got <= 0) { srcDone = true; return null; }
-                ByteBuffer bb = ByteBuffer.wrap(b, 0, got - got % 8).order(ByteOrder.LITTLE_ENDIAN);
-                float[] st = new float[bb.remaining() / 4];
-                for (int i = 0; i < st.length; i++) st[i] = bb.getFloat();
-                return st;
+                if (got < 8) { srcDone = true; return null; }
+                ByteBuffer f = ByteBuffer.wrap(b, 0, got - got % 8).order(ByteOrder.LITTLE_ENDIAN);
+                ByteBuffer o = ByteBuffer.allocate(f.remaining() / 2).order(ByteOrder.LITTLE_ENDIAN);
+                while (f.hasRemaining()) o.putShort((short) Math.round(Math.max(-1f, Math.min(1f, f.getFloat())) * 32767f));
+                o.flip();
+                return o;
             }
-            if (srcDone) return null;
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            while (!inEos) {
-                int ib = dec.dequeueInputBuffer(0);
-                if (ib < 0) break;
-                int sz = ex.readSampleData(dec.getInputBuffer(ib), 0);
-                if (sz < 0) { dec.queueInputBuffer(ib, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inEos = true; }
-                else { dec.queueInputBuffer(ib, 0, sz, ex.getSampleTime(), 0); ex.advance(); }
-            }
-            int ob = dec.dequeueOutputBuffer(info, 0);
-            if (ob == MediaCodec.INFO_TRY_AGAIN_LATER) { waits++; long w = System.nanoTime(); ob = dec.dequeueOutputBuffer(info, 2000); waitNs += System.nanoTime() - w; }
-            if (ob == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                MediaFormat f = dec.getOutputFormat();
-                ch = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-                floatOut = null;
-                if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE) && f.getInteger(MediaFormat.KEY_SAMPLE_RATE) != rate)
-                    throw new IllegalStateException("decoder sample rate changed");
-                return null;
-            }
-            if (ob < 0) return null;
-            bufs++;
-            if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) srcDone = true;
-            ByteBuffer o = dec.getOutputBuffer(ob);
-            float[] st = null;
-            if (o != null && info.size > 0) {
-                o.position(info.offset).limit(info.offset + info.size);
-                o.order(ByteOrder.nativeOrder());
-                if (floatOut == null) {
-                    MediaFormat of = dec.getOutputFormat();
-                    floatOut = of.containsKey(MediaFormat.KEY_PCM_ENCODING) && of.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT;
-                }
-                boolean fl = floatOut;
-                int frames = info.size / ((fl ? 4 : 2) * ch);
-                // frames before startUs (the decoder starts at the sync sample before it) are dropped
-                int skip = 0;
-                int pad = 0;
-                if (dropFrames < 0) {
-                    // placed by its timestamp: a decoder that already removed the AAC priming starts later than
-                    // asked (41 ms, 201 ms… on the S22): silence until then
-                    long d = Math.round((startUs - info.presentationTimeUs) * rate / 1e6);
-                    dropFrames = Math.max(0, d);
-                    pad = (int) Math.max(0, -d);
-                    MediaFormat tf = ex.getTrackFormat(ex.getSampleTrackIndex() >= 0 ? ex.getSampleTrackIndex() : 0);
-                    Log.i(TAG, "mix piece: start " + startUs + " us, first out " + info.presentationTimeUs + " us, " + frames + " frames, drop " + dropFrames
-                        + ", encoder-delay " + (tf.containsKey("encoder-delay") ? tf.getInteger("encoder-delay") : -1)
-                        + ", out " + dec.getOutputFormat());
-                }
-                if (dropFrames > 0) { skip = (int) Math.min(frames, dropFrames); dropFrames -= skip; }
-                st = new float[(pad + frames - skip) * 2];
-                for (int i = 0; i < frames; i++) {
-                    float l, r;
-                    if (fl) { l = o.getFloat(); r = ch > 1 ? o.getFloat() : l; for (int c = 2; c < ch; c++) o.getFloat(); }
-                    else { l = o.getShort() / 32768f; r = ch > 1 ? o.getShort() / 32768f : l; for (int c = 2; c < ch; c++) o.getShort(); }
-                    if (i >= skip) { st[(pad + i - skip) * 2] = l; st[(pad + i - skip) * 2 + 1] = r; }
-                }
-            }
-            dec.releaseOutputBuffer(ob, false);
-            return st;
+            int bi = (int) (pos / src.blockFrames());
+            short[] blk = src.block(bi);
+            int off = (int) (pos - (long) bi * src.blockFrames());
+            if (off * 2 >= blk.length) { srcDone = true; return null; }
+            ByteBuffer o = ByteBuffer.allocate(blk.length * 2 - off * 4).order(ByteOrder.LITTLE_ENDIAN);
+            o.asShortBuffer().put(blk, off * 2, blk.length - off * 2);
+            pos += (blk.length - off * 2) / 2;
+            if (blk.length < src.blockFrames() * 2) srcDone = pos >= (long) bi * src.blockFrames() + blk.length / 2;
+            return o;
         }
 
         void close() {
-            if (dec != null) Log.i(TAG, "mix piece done: " + bufs + " buffers, " + waits + " waits, " + waitNs / 1000000 + " ms waiting");
-            try { if (dec != null) { dec.stop(); dec.release(); } } catch (Exception e) { Log.w(TAG, "mix decoder", e); }
-            if (ex != null) ex.release();
+            if (src != null) src.close();
             try { if (raw != null) raw.close(); } catch (Exception ignored) { }
             if (sonic != null) sonic.reset();
+        }
+    }
+
+    /**
+     * A source file's sound as stereo 16-bit PCM at its own rate, in 10 s blocks kept in the cache
+     * (`leo-np-<file>-<block>-<rate>.pcm`, ~1.9 MB each, oldest go past BUDGET), so a project mixed again doesn't
+     * read its 4K files again. Samples are placed by their timestamps (a decoder that removed the AAC priming starts
+     * a little later than 0: silence before).
+     */
+    static final class Source {
+        static final int BLOCK_S = 10;
+        private static final java.util.Map<String, int[]> RATES = new java.util.concurrent.ConcurrentHashMap<>();
+        private final Context ctx;
+        private final String uri;
+        final int rate;
+        private final String key;
+        private MediaExtractor ex;
+        private MediaCodec dec;
+        private int ch = 2;
+        private Boolean floatOut;
+        private int decBlock = -1; // the block the decoder is positioned at
+        private long anchor = Long.MIN_VALUE, count; // frame index of the decoder's next output frame
+        private boolean inEos, outEos;
+        private short[] carry = new short[0];
+        private long carryAt;
+
+        Source(Context ctx, String uri) throws Exception {
+            this.ctx = ctx;
+            this.uri = uri;
+            int[] r = RATES.get(uri);
+            if (r == null) {
+                open();
+                r = new int[] { rate0, (int) (size0 % Integer.MAX_VALUE) };
+                RATES.put(uri, r);
+            }
+            rate = r[0];
+            key = Integer.toHexString(uri.hashCode()) + "_" + Integer.toHexString(r[1]);
+        }
+
+        int blockFrames() { return rate * BLOCK_S; }
+
+        private int rate0 = -1;
+        private long size0;
+
+        private void open() throws Exception {
+            ex = new MediaExtractor();
+            Uri u = Uri.parse(uri);
+            if ("file".equals(u.getScheme())) {
+                ex.setDataSource(u.getPath());
+                size0 = new File(u.getPath()).length();
+            } else {
+                try (android.os.ParcelFileDescriptor fd = ctx.getContentResolver().openFileDescriptor(u, "r")) {
+                    size0 = fd.getStatSize();
+                    ex.setDataSource(fd.getFileDescriptor());
+                } catch (Exception e) {
+                    throw new java.io.IOException(e.getMessage() + " (" + uri + ")", e);
+                }
+            }
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String mime = f.getString(MediaFormat.KEY_MIME);
+                if (mime == null || !mime.startsWith("audio/")) continue;
+                ex.selectTrack(i);
+                ch = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                rate0 = f.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                dec = MediaCodec.createDecoderByType(mime);
+                dec.configure(f, null, null, 0);
+                dec.start();
+                return;
+            }
+        }
+
+        short[] block(int b) throws Exception {
+            File f = new File(ctx.getCacheDir(), "leo-np-" + key + "-" + b + "-" + rate + ".pcm");
+            if (f.exists()) {
+                byte[] bytes = new byte[(int) f.length()];
+                try (RandomAccessFile r = new RandomAccessFile(f, "r")) { r.readFully(bytes); }
+                f.setLastModified(System.currentTimeMillis());
+                short[] s = new short[bytes.length / 2];
+                ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(s);
+                return s;
+            }
+            short[] s = decode(b);
+            File tmp = new File(f.getPath() + ".tmp");
+            try (RandomAccessFile w = new RandomAccessFile(tmp, "rw")) {
+                ByteBuffer bb = ByteBuffer.allocate(s.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+                bb.asShortBuffer().put(s);
+                w.setLength(0);
+                w.write(bb.array());
+            }
+            tmp.renameTo(f);
+            return s;
+        }
+
+        private short[] decode(int b) throws Exception {
+            if (ex == null) open();
+            if (dec == null) return new short[0];
+            long b0 = (long) b * blockFrames(), b1 = b0 + blockFrames();
+            if (decBlock != b) {
+                ex.seekTo(b0 * 1000000L / rate, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                dec.flush();
+                anchor = Long.MIN_VALUE;
+                inEos = outEos = false;
+                carry = new short[0];
+            }
+            short[] out = new short[blockFrames() * 2];
+            long end = b0; // one past the last frame written
+            if (carry.length > 0) {
+                for (int i = 0; i < carry.length / 2; i++) {
+                    long idx = carryAt + i;
+                    if (idx >= b0 && idx < b1) { out[(int) (idx - b0) * 2] = carry[i * 2]; out[(int) (idx - b0) * 2 + 1] = carry[i * 2 + 1]; end = Math.max(end, idx + 1); }
+                }
+                carry = new short[0];
+            }
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            while (!outEos && end < b1) {
+                while (!inEos) {
+                    int ib = dec.dequeueInputBuffer(0);
+                    if (ib < 0) break;
+                    int sz = ex.readSampleData(dec.getInputBuffer(ib), 0);
+                    if (sz < 0) { dec.queueInputBuffer(ib, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inEos = true; }
+                    else { dec.queueInputBuffer(ib, 0, sz, ex.getSampleTime(), 0); ex.advance(); }
+                }
+                int ob = dec.dequeueOutputBuffer(info, 2000);
+                if (ob == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat of = dec.getOutputFormat();
+                    ch = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    floatOut = null;
+                    continue;
+                }
+                if (ob < 0) continue;
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outEos = true;
+                ByteBuffer o = dec.getOutputBuffer(ob);
+                if (o != null && info.size > 0) {
+                    if (floatOut == null) {
+                        MediaFormat of = dec.getOutputFormat();
+                        floatOut = of.containsKey(MediaFormat.KEY_PCM_ENCODING) && of.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT;
+                    }
+                    boolean fl = floatOut;
+                    o.position(info.offset).limit(info.offset + info.size);
+                    o.order(ByteOrder.nativeOrder());
+                    int frames = info.size / ((fl ? 4 : 2) * ch);
+                    // placed by the first timestamp after a seek, then counted (one clock per decoding run)
+                    if (anchor == Long.MIN_VALUE) { anchor = Math.round(info.presentationTimeUs * rate / 1e6); count = 0; }
+                    short[] over = null;
+                    long overAt = 0;
+                    for (int i = 0; i < frames; i++) {
+                        short l, r;
+                        if (fl) { l = f2s(o.getFloat()); r = ch > 1 ? f2s(o.getFloat()) : l; for (int c = 2; c < ch; c++) o.getFloat(); }
+                        else { l = o.getShort(); r = ch > 1 ? o.getShort() : l; for (int c = 2; c < ch; c++) o.getShort(); }
+                        long idx = anchor + count++;
+                        if (idx >= b0 && idx < b1) { out[(int) (idx - b0) * 2] = l; out[(int) (idx - b0) * 2 + 1] = r; end = Math.max(end, idx + 1); }
+                        else if (idx >= b1) {
+                            if (over == null) { over = new short[(frames - i) * 2]; overAt = idx; }
+                            over[(int) (idx - overAt) * 2] = l;
+                            over[(int) (idx - overAt) * 2 + 1] = r;
+                        }
+                    }
+                    if (over != null) { carry = over; carryAt = overAt; }
+                }
+                dec.releaseOutputBuffer(ob, false);
+            }
+            decBlock = b + 1;
+            // the last block is cut where the sound ends
+            return outEos && end < b1 ? Arrays.copyOf(out, (int) (end - b0) * 2) : out;
+        }
+
+        private static short f2s(float v) { return (short) Math.round(Math.max(-1f, Math.min(1f, v)) * 32767f); }
+
+        void close() {
+            try { if (dec != null) { dec.stop(); dec.release(); } } catch (Exception e) { Log.w(TAG, "mix decoder", e); }
+            if (ex != null) ex.release();
+            dec = null;
+            ex = null;
+        }
+
+        /** Oldest blocks go when they pass `budget` bytes. */
+        static void trim(Context ctx, long budget) {
+            File[] fs = ctx.getCacheDir().listFiles((d, n) -> n.startsWith("leo-np-"));
+            if (fs == null) return;
+            Arrays.sort(fs, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            long total = 0;
+            for (File f : fs) if ((total += f.length()) > budget) f.delete();
         }
     }
 }

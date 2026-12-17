@@ -7,6 +7,7 @@ import type { ExportJob, ExportOptions, SavedVideo } from './exporter';
 import type { BlendMode, Clip, MediaItem, TextClip, Track } from '../types';
 import { renderFrame, animState as clipAnim, type FrameSource } from './render';
 import { audibleLeaves, mixTimelineAudio } from './audioMix';
+import { decodeWithFx } from '../ai/voice';
 import { colorPass, hexRgb, MASK_TYPES, needsColorPass } from './gl';
 import { animFrame, animsReady } from './animatedImage';
 import { avatarFrame, releaseAvatarSlot } from './avatars';
@@ -911,8 +912,34 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   // (the playhead's stretch first, then onwards, then what lies before it)
   const first = only ? Math.floor(Math.max(0, only[0]) / CHUNK) : 0;
   todo.sort((x, y) => (x >= first ? x - first : n + x) - (y >= first ? y - first : n + y));
+  // native mix (phase 5 step 4): every chunk to do into one scratch WAV, read back once (JS mix if it can't)
+  let nat: Int16Array | null = null;
+  if (todo.length && localStorage.getItem('orion.nativeMix') === '1') {
+    try {
+      const scratch = 'leo-pchunks.wav';
+      let fresh = true;
+      for (const i of todo) {
+        const a = i * CHUNK, b = Math.min(dur, a + CHUNK);
+        const pieces = await nativeMixPieces(job, a, b);
+        if (typeof pieces === 'string') throw new Error(pieces);
+        await Native!.mixNative({ path: scratch, bytes: total * 4, from: a, to: b, fresh, pieces }).finally(() => dropFxFiles(pieces));
+        fresh = false;
+      }
+      const { Filesystem, Directory } = await import('@capacitor/filesystem');
+      const { uri } = await Filesystem.getUri({ path: scratch, directory: Directory.Cache });
+      nat = new Int16Array((await (await fetch(Capacitor.convertFileSrc(uri))).arrayBuffer()).slice(44));
+    } catch (e) {
+      noteEngine('preview sound', 'web', `native mix: ${e}`);
+      nat = null;
+    }
+  }
   for (const i of todo) {
     const a = i * CHUNK, b = Math.min(dur, a + CHUNK);
+    if (nat) {
+      const off = Math.round(a * sr), len = Math.min(Math.ceil((b - a) * sr), total - off);
+      out[i] = nat.slice(off * 2, (off + len) * 2);
+      continue;
+    }
     const buf = await mixTimelineAudio(job, sr, 2, { from: a, to: b });
     const len = Math.min(Math.ceil((b - a) * sr), total - Math.round(a * sr));
     const pcm = new Int16Array(len * 2);
@@ -961,6 +988,10 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
  *  just that stretch is mixed, the rest is silence (a quick first version for the preview, see writePreviewMix). */
 interface NativeMixPiece {
   uri?: string;
+  /** voice effects: the page's render (float32 stereo at pcmRate, first frame = source second pcmFrom) */
+  pcm?: string;
+  pcmRate?: number;
+  pcmFrom?: number;
   t0: number;
   t1: number;
   src0: number;
@@ -974,13 +1005,38 @@ async function nativeMixPieces(job: ExportJob, from: number, to: number): Promis
   const out: NativeMixPiece[] = [];
   for (const l of audibleLeaves(job).filter((x) => x.t1 > from && x.t0 < to)) {
     const m = job.media.find((x) => x.id === l.clip.mediaId)!;
-    if (l.fx !== 'none') return `voice effect ${l.fx}`;
-    if (Math.abs(l.rate - 1) > 1e-3) return `speed ${l.rate.toFixed(3)}`;
+    const env = l.envelopes.map((e) => wireEnvelope(e, l.t0, l.t1));
+    if (l.fx !== 'none') {
+      // voice effects / Mejorar voz stay in the page: their render goes to a file the native mix reads
+      const a = Math.max(0, l.src0 + (Math.max(l.t0, from) - l.t0) * l.rate - 0.1);
+      const b = Math.min(m.duration, l.src0 + (Math.min(l.t1, to) - l.t0) * l.rate + 0.1);
+      const buf = b > a ? await decodeWithFx(m, a, b, l.fx) : null;
+      if (!buf) continue;
+      const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+      const f = new Float32Array(buf.length * 2);
+      for (let i = 0; i < buf.length; i++) { f[i * 2] = L[i]; f[i * 2 + 1] = R[i]; }
+      const pcm = `leo-fx-${out.length}-${Date.now().toString(36)}.f32`;
+      const { Filesystem, Directory } = await import('@capacitor/filesystem');
+      const CH = 1 << 20; // (base64 in 4 MB pieces)
+      for (let o = 0; o < f.length; o += CH) {
+        const part = toB64(f.slice(o, o + CH).buffer);
+        if (o) await Filesystem.appendFile({ path: pcm, data: part, directory: Directory.Cache });
+        else await Filesystem.writeFile({ path: pcm, data: part, directory: Directory.Cache });
+      }
+      out.push({ pcm, pcmRate: buf.sampleRate, pcmFrom: a, t0: l.t0, t1: l.t1, src0: l.src0, rate: l.rate, changePitch: !!l.clip.changePitch, envelopes: env });
+      continue;
+    }
     const uri = m.sourceUri ?? (await stageMedia(m));
     if (!uri) return `media ${m.kind} without a file`;
-    out.push({ uri, t0: l.t0, t1: l.t1, src0: l.src0, rate: l.rate, changePitch: !!l.clip.changePitch, envelopes: l.envelopes.map((e) => wireEnvelope(e, l.t0, l.t1)) });
+    out.push({ uri, t0: l.t0, t1: l.t1, src0: l.src0, rate: l.rate, changePitch: !!l.clip.changePitch, envelopes: env });
   }
   return out;
+}
+
+/** The voice-effect renders a native mix read (deleted once it is written). */
+async function dropFxFiles(pieces: NativeMixPiece[]) {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  for (const p of pieces) if (p.pcm) await Filesystem.deleteFile({ path: p.pcm, directory: Directory.Cache }).catch(() => {});
 }
 
 async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number]): Promise<string> {
@@ -990,7 +1046,7 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
   const pieces = localStorage.getItem('orion.nativeMix') !== '1' ? 'native mix not on yet' : await nativeMixPieces(job, only?.[0] ?? 0, only?.[1] ?? dur).catch((e) => `pieces: ${e}`);
   if (typeof pieces !== 'string') {
     try {
-      const r = await Native!.mixNative({ path, bytes: Math.ceil(dur * sr0) * 4, from: only?.[0] ?? 0, to: only?.[1] ?? dur, fresh: true, pieces });
+      const r = await Native!.mixNative({ path, bytes: Math.ceil(dur * sr0) * 4, from: only?.[0] ?? 0, to: only?.[1] ?? dur, fresh: true, pieces }).finally(() => dropFxFiles(pieces));
       console.info(`[LeoNative] native mix ${pieces.length} pieces in ${r.ms} ms`);
       noteEngine('sound mix', 'native', `${pieces.length} pieces, ${r.ms} ms`);
       return path;
@@ -1138,8 +1194,12 @@ if (Native)
     t = performance.now();
     const pieces = await nativeMixPieces(job, 0, dur);
     if (typeof pieces === 'string') return { why: pieces };
-    const nat = await Native!.mixNative({ path: 'leo-ab-nat.wav', bytes: Math.ceil(dur * 48000) * 4, from: 0, to: dur, fresh: true, pieces });
+    const nat = await Native!.mixNative({ path: 'leo-ab-nat.wav', bytes: Math.ceil(dur * 48000) * 4, from: 0, to: dur, fresh: true, pieces }).finally(() => dropFxFiles(pieces));
     const msNat = performance.now() - t;
+    t = performance.now();
+    const again = await nativeMixPieces(job, 0, dur);
+    if (typeof again !== 'string') await Native!.mixNative({ path: 'leo-ab-nat.wav', bytes: Math.ceil(dur * 48000) * 4, from: 0, to: dur, fresh: true, pieces: again }).finally(() => dropFxFiles(again));
+    const msNat2 = performance.now() - t;
     const read = async (p: string) => {
       const { uri } = await Fs.Filesystem.getUri({ path: p, directory: Fs.Directory.Cache });
       return new Int16Array((await (await fetch(Capacitor.convertFileSrc(uri))).arrayBuffer()).slice(44));
@@ -1165,5 +1225,5 @@ if (Native)
       for (let k = c0; k < c0 + L && k + d < b.length / 2 && k < a.length / 2; k++) acc += a[k * 2] * b[(k + d) * 2];
       if (acc > best) { best = acc; lag = d; }
     }
-    return { lag, pieces: pieces.length, worstDb: +worst.toFixed(2), worstAt: +worstAt.toFixed(2), windows: n, lenJs: a.length / 2, lenNat: b.length / 2, msJs: Math.round(msJs), msNat: Math.round(msNat), nativeMs: nat.ms };
+    return { lag, pieces: pieces.length, worstDb: +worst.toFixed(2), worstAt: +worstAt.toFixed(2), windows: n, lenJs: a.length / 2, lenNat: b.length / 2, msJs: Math.round(msJs), msNat: Math.round(msNat), msNatWarm: Math.round(msNat2), nativeMs: nat.ms };
   };
