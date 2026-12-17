@@ -42,6 +42,31 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 18 Dec, night: **phase 5 (native mix) — steps 0–2 done, native mix OFF by default** (`localStorage 'orion.nativeMix' = '1'`
+  turns it on). Step 0: `audioMix.ts` does only volume (0–2), fades, volume keys, mute / hidden, compound clips, voice
+  effects (`decodeWithFx`) and speed (WSOLA or «Cambiar tono»): no pan, ducking or music fades; Media3 reference:
+  `SonicAudioProcessor` is public (`@UnstableApi`) with `setSpeed` / `setPitch` / `setOutputSampleRateHz`;
+  `EditedMediaItem.Builder.setSpeed(SpeedProvider)` = `SpeedParameters(provider, false)`, the pitch-keeping overload is
+  `@ExperimentalApi` (developer.android.com/reference/androidx/media3/common/audio/SonicAudioProcessor,
+  …/transformer/EditedMediaItem.Builder). Step 1 (`c038d48`): `MixGain.java` = `wireGain` (timeline.ts); volume keys
+  go native **sampled every 20 ms** (as the JS mix used them), so no keyframe / easing code in Java; shared vectors
+  `tests/vectors/mixGain.json` (vitest + `MixGainTest`, both pass). Step 2 (`a5a4e3b`): `NativeMix.java` (plugin
+  `mixNative`): MediaExtractor + MediaCodec per piece, streamed in 10 s windows, Sonic already wired for speed / pitch /
+  sample rate (step 3 = let JS send pieces with speed ≠ 1: `nativeMixPieces` refuses them today, and voice effects).
+  `scripts/mix-check.mjs` (debug build) compares native vs JS per project (worst RMS per 20 ms, length, lag, time).
+  **S22 results (60 s per project)**: length equal to the sample everywhere; 2 projects OK (0.21 / 0.46 dB, lag 0).
+  **Open problem 1 — AAC priming / start offset:** the S22 camera's AAC (encoder-delay 2112) decodes with the priming
+  already removed and the first buffer stamped ~41 ms (other files 14 ms, 201 ms); native places samples by timestamp
+  (silence before), the JS mix puts the first decoded sample at source 0 → up to 41 ms apart at every clip start; one
+  project shows native 2041 samples LATER, another 678. **Which is right must be settled with the clap test** (record a
+  clip clapping in front of the S22 camera, check picture vs both WAVs) before turning native on. **Open problem 2 —
+  time:** cold both read the whole 4K file (JS 12.0 s vs native 10.5 s for 60 s, hot phone); warm JS uses its PCM disk
+  cache (`audioPieceDisk.ts`) → 1.4–2 s vs native 5–10 s: native needs its own decoded-PCM cache (or read JS's
+  `leo-ap-*.pcm` pieces). Problem 3: «Proyecto 10 dic 19:08» `content://media/...` fails in MediaExtractor even
+  through a file descriptor (JS falls back). Steps 3–4 (Sonic in use, preview chunks from NativeMix, `preservesPitch` /
+  WSOLA gone) not started.
+- 18 Dec: phone preview at **720 p** (native preview 540 → 720 short side; phone drag pictures 854 → 1280 wide), his
+  choice; not yet measured for smoothness / heat on the S22.
 - 17 Dec, night: **phase 5 (native sound) — proposal, waiting for his OK; no code yet.** His choices: mix + Mejorar voz
   (voice effects stay JS, their rendered output feeds the mix); one speed-with-pitch method for preview and export.
   Read in Media3 1.11.1 source: `DefaultAudioMixer` has only a fixed volume per source; `GainProcessor` gives gain over time
