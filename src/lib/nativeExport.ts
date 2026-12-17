@@ -860,8 +860,9 @@ function colourCube(c: Coloured): { n: number; data: string } {
   return { n, data: toB64(px as unknown as Uint8Array) };
 }
 
-/** The timeline's mixed sound as a 48 kHz stereo 16-bit WAV in the app's cache (written in 30 s windows). */
-async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips))): Promise<string> {
+/** The timeline's mixed sound as a 48 kHz stereo 16-bit WAV in the app's cache (written in 30 s windows). `only`:
+ *  just that stretch is mixed, the rest is silence (a quick first version for the preview, see writePreviewMix). */
+async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number]): Promise<string> {
   const { Filesystem, Directory } = Fs;
   const sr = 48000;
   const total = Math.ceil(dur * sr);
@@ -873,13 +874,18 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
   await Filesystem.writeFile({ path, data: toB64(head.buffer), directory: Directory.Cache });
   let written = 0;
   for (let from = 0; from < dur; from += 30) {
-    const buf = await mixTimelineAudio(job, sr, 2, { from, to: Math.min(dur, from + 30) });
-    const len = Math.min(buf.length, total - written);
-    const L = buf.getChannelData(0), R = buf.getChannelData(1);
+    const to = Math.min(dur, from + 30);
+    const len = Math.min(Math.ceil((to - from) * sr), total - written);
     const pcm = new Int16Array(len * 2);
-    for (let i = 0; i < len; i++) {
-      pcm[i * 2] = Math.max(-1, Math.min(1, L[i])) * 0x7fff;
-      pcm[i * 2 + 1] = Math.max(-1, Math.min(1, R[i])) * 0x7fff;
+    const a = only ? Math.max(from, only[0]) : from, b = only ? Math.min(to, only[1]) : to;
+    if (b > a) {
+      const buf = await mixTimelineAudio(job, sr, 2, { from: a, to: b });
+      const L = buf.getChannelData(0), R = buf.getChannelData(1);
+      const off = Math.round((a - from) * sr);
+      for (let i = 0; i < buf.length && off + i < len; i++) {
+        pcm[(off + i) * 2] = Math.max(-1, Math.min(1, L[i])) * 0x7fff;
+        pcm[(off + i) * 2 + 1] = Math.max(-1, Math.min(1, R[i])) * 0x7fff;
+      }
     }
     await Filesystem.appendFile({ path, data: toB64(pcm.buffer), directory: Directory.Cache });
     written += len;
@@ -894,10 +900,10 @@ async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem
  */
 let previewMixN = 0;
 let previewMixOld: string | null = null;
-export async function writePreviewMix(job: ExportJob): Promise<{ path: string; dur: number }> {
+export async function writePreviewMix(job: ExportJob, only?: [number, number]): Promise<{ path: string; dur: number }> {
   const Fs = await import('@capacitor/filesystem');
   const dur = Math.max(0.1, projectDuration(job.clips));
-  const path = await writeMix(job, Fs, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur);
+  const path = await writeMix(job, Fs, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur, only);
   // (older ones, also from earlier runs; the previous one stays until native has the new one)
   const keep = new Set([path, previewMixOld]);
   void Fs.Filesystem.readdir({ path: '', directory: Fs.Directory.Cache })

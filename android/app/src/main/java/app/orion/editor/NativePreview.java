@@ -262,9 +262,12 @@ final class NativePreview {
         Log.i(TAG, "sound: " + (mix == null ? "none (the page plays it)" : mix.getName() + ", " + Math.round(durUs / 1000.0) + " ms"));
         if (laneA == null || units.isEmpty()) return;
         double at = timeNow();
+        boolean was = playing;
         pause();
         for (Lane l : new Lane[] { laneA, laneB }) l.release();
         showAt(at, false);
+        // (the whole mix arriving while the quick first one plays: on from where it is)
+        if (was) play(at);
     }
 
     /** `c` (unit `unit`) with the mix's piece for its span as one more, audio-only, sequence. */

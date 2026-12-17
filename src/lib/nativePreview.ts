@@ -8,7 +8,7 @@
  * Paused, the web preview draws the frame (selection handles need it).
  */
 import { Capacitor } from '@capacitor/core';
-import { useEditor } from '../store/editor';
+import { projectDuration, useEditor } from '../store/editor';
 import { prefs } from '../store/prefs';
 import { noteEngine } from './engineLog';
 import type { ExportJob } from './exporter';
@@ -164,24 +164,37 @@ class NativePreviewState {
     const s = useEditor.getState();
     const t0 = performance.now();
     this.pendingMix = null;
-    void nx
-      .writePreviewMix({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings })
-      .then((mix) => {
-        if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
+    const job = { clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings };
+    // long projects: first the 20 s from the playhead (a play right after opening sounds native at once), then all
+    const dur = projectDuration(s.clips);
+    const quick: [number, number] | undefined = dur > 30 ? [Math.max(0, s.time - 1), s.time + 20] : undefined;
+    const take = (mix: { path: string; dur: number }, all: boolean) => {
+      if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
+      if (all) {
         this.mixMs = Math.round(performance.now() - t0);
         console.info(`[LeoPreview] sound mixed in ${this.mixMs} ms (${mix.dur.toFixed(1)} s)`);
-        this.pendingMix = mix;
-        if (!this.active || !this.natPlaying) this.sendMix();
-      })
-      .catch((e) => noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`));
+      }
+      this.pendingMix = mix;
+      this.sendMix();
+    };
+    const fail = (e: unknown) => noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`);
+    void (async () => {
+      try {
+        if (quick) take(await nx.writePreviewMix(job, quick), false);
+        take(await nx.writePreviewMix(job), true);
+      } catch (e) {
+        fail(e);
+      }
+    })();
   }
 
   private sendMix() {
     const mix = this.pendingMix;
     if (!mix || !this.plugin) return;
     this.pendingMix = null;
-    // (playing with the page's sound right now: it stays so until the next pause)
-    if (useEditor.getState().playing && this.active) {
+    // (playing with the page's sound right now: it stays so until the next pause; playing with native's quick first
+    // mix: native swaps it in and goes on from where it is)
+    if (useEditor.getState().playing && this.active && !this.sound) {
       this.pendingMix = mix;
       return;
     }
