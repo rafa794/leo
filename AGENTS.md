@@ -37,6 +37,13 @@ short index: one table row per area file; add a row only for a new area file.
 > except the user-facing UI text, which is written in Spanish first (see *Translations*).
 
 **How the maintainer likes to work**
+- **Don't reinvent the wheel (his rule, 17 Dec 2026).** Before building any editor feature whose best / most optimised
+  approach isn't obvious (playback, sync, decoding, scrubbing, effects, export…), look for how it is already done:
+  official docs, official samples / demos, release notes of the libraries we use (Media3, WebCodecs, Capacitor…) and
+  well-known open-source editors. If you can't research it yourself, **give him ready-to-paste research prompts** (in
+  Spanish, precise, asking for official sources with links) so he can run them in Claude, and wait for the findings
+  before coding. Lesson: the two-clock preview (page `<audio>` + native picture) took days of tuning; the official
+  answer (one player, the audio is the clock) was in the Media3 docs.
 - Before a big feature, ask a few **multiple-choice questions** (scope, options, trade-offs), then build ALL of it.
 - While developing: typecheck + now and then a unit test for the newest feature; the full suites only before a release.
 - He tests on his phone and in the Mac app; **publish (push, tag, GitHub Release) only when he asks**.
