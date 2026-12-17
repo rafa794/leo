@@ -21,7 +21,6 @@ import android.util.Log;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.common.audio.SpeedChangingAudioProcessor;
 import androidx.media3.common.audio.SpeedProvider;
 import androidx.media3.effect.DefaultVideoFrameProcessor;
 import androidx.media3.effect.FrameDropEffect;
@@ -36,7 +35,6 @@ import androidx.media3.common.OverlaySettings;
 import androidx.media3.effect.SingleColorLut;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import androidx.media3.effect.SpeedChangeEffect;
 import androidx.media3.common.Effect;
 import androidx.media3.effect.MatrixTransformation;
 import androidx.media3.effect.Presentation;
@@ -684,7 +682,9 @@ public class NativeExportPlugin extends Plugin {
             if (image) video.add(new PhotoColour());
             // a sped-up 30 fps clip would hand the encoder 30 × speed frames a second: keep only what the output needs
             double fps = empty || image ? outFps : srcFps.get(uri);
-            if (fast) video.add(new SpeedChangeEffect((float) speed));
+            // (speed: EditedMediaItem.setSpeed since Media3 1.9 — picture and sound together; CompositionPlayer 1.11
+            // refuses the old SpeedChangeEffect + SpeedChangingAudioProcessor pair)
+            if (fast) eb.setSpeed(constantSpeed((float) speed));
             if (drop && fps > 0 && fps * speed > outFps * 1.02) video.add(FrameDropEffect.createDefaultFrameDropEffect((float) outFps));
             JSONArray keys = s.optJSONArray("keys");
             int keyN = s.optInt("keyN", 4);
@@ -818,7 +818,7 @@ public class NativeExportPlugin extends Plugin {
                 pDur[i] = segDur;
             }
             outAt += segDur;
-            eb.setEffects(new Effects(fast ? ImmutableList.of(new SpeedChangingAudioProcessor(constantSpeed((float) speed))) : ImmutableList.of(), video.build()));
+            eb.setEffects(new Effects(ImmutableList.of(), video.build()));
             items.add(eb.build());
             // the decoder starts at the key frame before the piece, so that's the work to balance (Leo's footage:
             // key frames ~1 s apart at 118 Mbps, ~20 % extra frames)

@@ -65,9 +65,9 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     // native video export (docs/agents/native-engine.md)
-    implementation 'androidx.media3:media3-transformer:1.8.0'
-    implementation 'androidx.media3:media3-effect:1.8.0'
-    implementation 'androidx.media3:media3-common:1.8.0'
+    implementation 'androidx.media3:media3-transformer:1.11.1'
+    implementation 'androidx.media3:media3-effect:1.11.1'
+    implementation 'androidx.media3:media3-common:1.11.1'
     // native AI: same .onnx models on NNAPI / XNNPACK (docs/agents/native-engine.md, phase 1a)
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
     testImplementation "junit:junit:$junitVersion"
