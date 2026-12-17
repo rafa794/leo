@@ -19,6 +19,10 @@ apply from: "variables.gradle"
 
 allprojects {
     repositories {
+        // Media3 built from source with the cut-stall fix (androidx/media PR #3476), when this Mac has it
+        // (~/src/leo-media3/repo, see docs/agents/native-inventory.md); otherwise the published one
+        def m3 = new File(System.getProperty('user.home'), 'src/leo-media3/repo')
+        if (m3.exists()) maven { url m3.toURI() }
         google()
         mavenCentral()
     }

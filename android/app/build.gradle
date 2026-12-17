@@ -6,6 +6,17 @@ def keystoreProps = new Properties()
 def keystoreFile = file(System.getenv('ORION_KEYSTORE_PROPERTIES') ?: "${System.getProperty('user.home')}/.orion-signing/keystore.properties")
 if (keystoreFile.exists()) keystoreFile.withInputStream { keystoreProps.load(it) }
 
+// Media3: '1.11.1-leo' = built from source with the cut-stall fix (androidx/media PR #3476) when this Mac has it
+// (~/src/leo-media3/repo, docs/agents/native-inventory.md), else the published 1.11.1
+def media3 = new File(System.getProperty('user.home'), 'src/leo-media3/repo/androidx/media3/media3-transformer/1.11.1-leo').exists() ? '1.11.1-leo' : '1.11.1'
+
+android {
+    defaultConfig {
+        // (the preview puts a run of videos in one sequence only with the fixed Media3: NativeExportPlugin pvunits)
+        resValue 'bool', 'media3_patched', media3.endsWith('-leo') ? 'true' : 'false'
+    }
+}
+
 android {
     ndkVersion = '29.0.14206865'
     externalNativeBuild { cmake { path = file('src/main/cpp/CMakeLists.txt'); version = '3.22.1' } }
@@ -64,10 +75,11 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    // native video export (docs/agents/native-engine.md)
-    implementation 'androidx.media3:media3-transformer:1.11.1'
-    implementation 'androidx.media3:media3-effect:1.11.1'
-    implementation 'androidx.media3:media3-common:1.11.1'
+    // native video export (docs/agents/native-engine.md); '1.11.1-leo' = built from source with the cut-stall fix,
+    // used when this Mac has it (android/build.gradle)
+    implementation "androidx.media3:media3-transformer:$media3"
+    implementation "androidx.media3:media3-effect:$media3"
+    implementation "androidx.media3:media3-common:$media3"
     // native AI: same .onnx models on NNAPI / XNNPACK (docs/agents/native-engine.md, phase 1a)
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
     testImplementation "junit:junit:$junitVersion"

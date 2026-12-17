@@ -940,7 +940,10 @@ public class NativeExportPlugin extends Plugin {
                     // it is seamless, while the players' swap cost 100-125 ms. So: runs of photos are one unit,
                     // each video its own. (`setprop debug.leo.tune pvunits=seq`: the whole run in one sequence,
                     // `pvunits=piece`: every piece its own unit — for comparing)
-                    String mode = tune("pvunits", "photos");
+                    // With Media3 built with the cut-stall fix (PR #3476, 17 Dec) one sequence is better on most
+                    // projects (S22: 13 dic 08:53 34-62 ms vs 109-125, 14 dic 21:30 120-138 vs 201-421), so it is
+                    // the default there.
+                    String mode = tune("pvunits", getContext().getResources().getBoolean(R.bool.media3_patched) ? "seq" : "photos");
                     List<EditedMediaItem> run = new ArrayList<>();
                     double a = -1, b = 0;
                     boolean runPhotos = false;
