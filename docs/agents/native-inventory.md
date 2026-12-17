@@ -122,6 +122,16 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     the app: «15 dic 11:52» 14.2 → **3.9 s**, «12 dic 00:21» 11.3 → **2.9 s** (re-mix after an edit 2.6-3.9 s).
     Trap found: a background job that runs `adb` / `node` without `< /dev/null` gets stopped (SIGTTIN) and stale
     `gradlew` clients block the next build; `pkill -9 -f gradle-wrapper.jar` before building again.
+  - **Mix in 5 s chunks, only changed ones re-mixed (commit `c2ef1ba`, his ask 17 Dec).** `writeChunkedMix`
+    (nativeExport.ts): each 5 s chunk has a signature (the audible leaves in it, times relative to the chunk); a
+    chunk with the same signature is reused from `nativePreview.mixChunks` (≤ 160 MB). One file
+    `leo-pmix-live.wav` is patched in place (`NativeExportPlugin.mixFile` / `mixWrite`, RandomAccessFile): only
+    chunks that differ from what it holds are written. Passes: 5 s from the playhead → 30 s ahead (projects > 60 s)
+    → all; stops early when every chunk is there. S22: 15 dic 11:52 (118 s) after reopening: playhead 5 s ready in
+    0.5 s, all in 3.8 s; editing its only clip's volume: 0.1 s / 2.8 s. 14 dic 21:30 (58 clips): editing one 2 s
+    clip: 39 ms / **178 ms all**. (The native reload after an edit adds ~1.3 s before the mix starts.) Measured with
+    `/tmp/mixcheck.mjs` (CDP, debug-enabled build; console lines `sound part mixed` / `mix file: n of m chunks`).
+    Not checked by ear yet. Moving a clip on the main track shifts every later chunk (all re-mixed: same as before).
   - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
     3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
     0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
