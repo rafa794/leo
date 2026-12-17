@@ -21,7 +21,8 @@ import type { CacheOut } from './scrubCache.worker';
 // Computers draw the preview much bigger (and decode much faster): bigger, less compressed pictures, so a fast drag
 // looks almost as sharp as the paused frame (854 px at 60 % looked soft on a 1440 px wide preview).
 const PHONE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-const WIDTHS = PHONE ? ({ high: 854, medium: 640, low: 480 } as const) : ({ high: 1280, medium: 854, low: 640 } as const);
+// (phones: 1280 = 720 p while dragging, his choice 18 Dec: smaller pictures looked bad)
+const WIDTHS = PHONE ? ({ high: 1280, medium: 854, low: 480 } as const) : ({ high: 1280, medium: 854, low: 640 } as const);
 const ALL_WIDTHS = [1280, 854, 640, 480]; // every size a cache may have been made at (to find / delete old ones)
 const QUALITY = PHONE ? 0.6 : 0.8; // WebP
 const widthFor = () => {

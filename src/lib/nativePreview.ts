@@ -106,9 +106,9 @@ class NativePreviewState {
         // videos that live only in the page are copied once to a file native can read (as the export does)
         const job: ExportJob = await nx.stageForNative({ clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings }, s.settings.fps || 30, undefined, true);
         const { width: W, height: H, fps } = s.settings;
-        // the preview's size: 540 on its shorter side (his choice, 17 Dec: it takes half the phone's screen at most, smooth
-        // comes before sharp; under ~500 it shows), 360 with the low preview quality. Paused, the page draws the original
-        const k = Math.min(1, (prefs().previewQuality === 'low' ? 360 : 540) / Math.min(W, H));
+        // the preview's size: 720 on its shorter side (his choice, 18 Dec: 540 looked soft), 360 with the low preview
+        // quality. Paused, the page draws the original
+        const k = Math.min(1, (prefs().previewQuality === 'low' ? 360 : 720) / Math.min(W, H));
         const args = nx.nativePreviewArgs(job, Math.max(2, Math.round((W * k) / 2) * 2), Math.max(2, Math.round((H * k) / 2) * 2), fps || 30);
         if (typeof args === 'string') {
           noteEngine('preview', 'web', args);
