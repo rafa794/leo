@@ -42,6 +42,37 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 17 Dec: **decision — all preview sound goes native (one clock).** Research he did (Media3 docs / blog, see below):
+  editors on Android play picture + sound in ONE player whose clock is the audio (AudioTrack timestamps); the
+  video follows it. Our page `<audio>` + native picture = two clocks, so every sync trick (seeks, rate nudges,
+  learnt start delays) stops at ~10-50 ms typical with random 50-190 ms starts. The WebView keeps owning the
+  project (sends the timeline), native owns playback + clock and reports the time. Sources: Media3 1.8 / 1.9 /
+  1.11 "what's new" posts on android-developers.googleblog.com (CompositionPlayer experimental since 1.9,
+  `EditedMediaItem.setSpeed(SpeedProvider)` since 1.9, audio gaps in CompositionPlayer since 1.8), scrubbing
+  docs developer.android.com/media/media3/exoplayer/scrubbing, androidx/media `demos/composition`.
+  - Done: **Media3 1.8.0 → 1.11.1** (commit "Media3 1.8.0 → 1.11.1…"); CompositionPlayer 1.11 refuses the old
+    `SpeedChangeEffect` + `SpeedChangingAudioProcessor` → `eb.setSpeed(constantSpeed(speed))` (preview + export;
+    **export not re-checked yet on the S22 — do one native export with a sped-up clip**). With 1.11 and the
+    current two-alternating-players design: start ~230-320 ms (was ~200), cut gaps 50-184 ms (photos 100-125).
+  - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
+    3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
+    0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
+    capped 0.25 s). S22: typical 8-18 ms, 2 of 6 plays start ~100 ms off and take ~3 s to settle.
+  - **Next (in this order, each tried on the S22, own commit):**
+    1. Preview sound = the export's mix: `writeMix` (nativeExport.ts) already writes the whole timeline's sound
+       (music, volumes, fades, voice effects) as `leo-mix.wav`; the export hands it as `audio` to
+       `NativeExportPlugin.run` (`audioPath`, ignored when `preview`). Plan: for the preview, write the mix (in the
+       background after an edit, like `preloadNative`), give it to the native preview as one audio-only
+       EditedMediaItemSequence in the units' / a single composition, unmute it, stop all `<audio>` while native
+       plays (player.ts `sync`). Watch: mix time on long projects, re-mix only the edited window if needed.
+    2. One CompositionPlayer for the whole main track (all clips in one sequence + overlays as sequences +
+       the mix) instead of two alternating players → should remove the 50-184 ms cut gaps (in 1.8 a multi-part
+       composition froze the overlay picture: re-test on 1.11).
+    3. Scrubbing with `setScrubbingModeEnabled` again on 1.11 (on 1.8 it gave too few pictures).
+  - Measuring: `scripts/preview-check.mjs` (whole check, prints the engineLog reason when not native) and
+    `/tmp/drift.sh` + `/tmp/drift.js` (sound drift, first 2 s and 8 s, 3 plays × 2 projects). The S22 is on
+    wireless adb (`192.168.1.129:<port>`, he gives the port; he allows opening Leo on it). The emulator
+    (`emulator-5554`, `-gpu host`) is useless for sync / fps (software decoding: seconds of drift).
 - 16 Dec, afternoon: **no web preview on the phone** (his rule: "si va lento, no lo quiero"). Play waits for the
   native load + sound data (`player.play` → `startPlay`, `soundReady`; a pause meanwhile drops it via `playToken`);
   before, a play not loaded within 0.25 s stayed web to the end. Reasons found with `preview-check` (it prints the
