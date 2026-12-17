@@ -42,6 +42,15 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 18 Dec, later: **steps 3–4 in, still behind `orion.nativeMix`** (commit after `a5a4e3b`). `NativeMix.Source` keeps
+  each source's decoded sound in 10 s blocks in the cache (`leo-np-*`, 600 MB, placed by timestamp); speed ≠ 1 goes
+  through Sonic (pitch 1, or = speed with «Cambiar tono»); voice effects / Mejorar voz are rendered by the page
+  (`decodeWithFx`) to `leo-fx-*.f32` and read by native; preview chunks (`writeChunkedMix`) come from one native call
+  per changed chunk into `leo-pchunks.wav` (JS mix if it refuses). S22, 60 s per project: **warm native 0.1–1.0 s vs JS
+  0.3–1.6 s**, cold 3–11 s (whole 4K file read once); speed projects and a 21-piece Mejorar voz project now native
+  (1.46 dB); remaining differences = clip-start AAC offset (clap test, his call: later) and Sonic vs WSOLA (listen
+  A/B 0.5× / 2×). Not done: turning it on by default, then removing `preservesPitch` / WSOLA / the JS mix on Android;
+  first-time (cold) speed.
 - 18 Dec, night: **phase 5 (native mix) — steps 0–2 done, native mix OFF by default** (`localStorage 'orion.nativeMix' = '1'`
   turns it on). Step 0: `audioMix.ts` does only volume (0–2), fades, volume keys, mute / hidden, compound clips, voice
   effects (`decodeWithFx`) and speed (WSOLA or «Cambiar tono»): no pan, ducking or music fades; Media3 reference:
