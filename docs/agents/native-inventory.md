@@ -104,6 +104,16 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
       PR #3476 patch; (b) read Videomator (F-Droid, one AudioTrack clock) / NovaCut — Leo is GPL-3.0, so GPL
       code is usable with attribution; (c) ExoPlayer playlist with `experimentalSetEnableMediaCodecVideoRendererPrewarming`
       for the main track + one time-indexed GlEffect for per-clip effects (music would need its own mixing).
+    - (a) tried: `~/src/media` (tag 1.11.1) + PR #3476 ported by hand (3 hunks rejected, ported; `MediaSource.@Nullable`
+      → `@Nullable MediaSource.`), `lib-transformer` AAR used in Leo with the other modules from Maven 1.11.1
+      (patch + AAR kept in `~/src/leo-media3/`). **No picture at all** on the S22 — and the same with an UNPATCHED
+      self-built transformer AAR, so the mix of a source-built module with Maven modules is what breaks (probably
+      needs every Media3 module built from the same source, e.g. `core_settings.gradle` module substitution).
+      Reverted to Maven 1.11.1. To retry: include Media3's modules as local Gradle projects, not one AAR.
+  - Preview sound, quick first mix: long projects   - Preview sound, a WAV with only the 20 s from the playhead
+    mixed (rest silence), then the whole one; native swaps the mix in while playing (`setAudio` keeps playing).
+    S22: «12 dic 00:21» now plays native sound on the first play; «15 dic 11:52» / «12:45» still not ready in the
+    3.5 s the check waits (the slow part is decoding the clips' audio, `decodeWithFx`: caching it is the next lever).
   - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
     3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
     0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
