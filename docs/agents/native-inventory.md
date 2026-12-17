@@ -117,7 +117,11 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   - Decoded-audio cache (`media.ts decodeAudioRange`): ranges ≤ 60 s come from 10 s decoded pieces per file, kept in
     memory up to ~160 MB (LRU); the WebAudio fallback decodes a whole file once per file (it was once per call).
     S22 («15 dic 11:52»): first mix 12.2 s (unchanged: it still decodes everything), **re-mix after an edit 3.5 s**.
-    Next lever for the first mix: keep the decoded pieces on disk across sessions (cache dir, by file id + size).
+    Disk layer (`audioPieceDisk.ts`, Android only): every decoded piece is also kept as 16-bit PCM in the app's cache
+    (`leo-ap-<name hash>_<size>-<piece>-<rate>-<ch>.pcm`, oldest out past ~600 MB). S22, first mix after reopening
+    the app: «15 dic 11:52» 14.2 → **3.9 s**, «12 dic 00:21» 11.3 → **2.9 s** (re-mix after an edit 2.6-3.9 s).
+    Trap found: a background job that runs `adb` / `node` without `< /dev/null` gets stopped (SIGTTIN) and stale
+    `gradlew` clients block the next build; `pkill -9 -f gradle-wrapper.jar` before building again.
   - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
     3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
     0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
