@@ -5,6 +5,7 @@ import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, EncodedPacketSink
 import type { MediaItem, MediaKind } from '../types';
 import { uid, withTimeout } from './util';
 import { isAnimated } from './animatedImage';
+import { diskPiece, saveDiskPiece } from './audioPieceDisk';
 
 
 const THUMB_COUNT = 12;
@@ -358,7 +359,17 @@ function piece(file: File, i: number) {
     pieces.set(key, p);
     return p.buf;
   }
-  const entry = { buf: decodeAudioRangeRaw(file, i * PIECE, (i + 1) * PIECE), bytes: 0 };
+  const entry = {
+    buf: (async () => {
+      // (Android: from the disk when an earlier session decoded it; decoded pieces are kept there for the next one)
+      const fromDisk = await diskPiece(file, i);
+      if (fromDisk) return fromDisk;
+      const b = await decodeAudioRangeRaw(file, i * PIECE, (i + 1) * PIECE);
+      if (b) void saveDiskPiece(file, i, b);
+      return b;
+    })(),
+    bytes: 0,
+  };
   pieces.set(key, entry);
   void entry.buf.then((b) => {
     if (!b || pieces.get(key) !== entry) return;
