@@ -110,6 +110,19 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
       self-built transformer AAR, so the mix of a source-built module with Maven modules is what breaks (probably
       needs every Media3 module built from the same source, e.g. `core_settings.gradle` module substitution).
       Reverted to Maven 1.11.1. To retry: include Media3's modules as local Gradle projects, not one AAR.
+    - **(a) done right (commit `2849f2e`)**: Media3's official "depend locally" (`includeMedia3`) needs Gradle 9.1
+      / AGP 9 (Capacitor is on 8.x), so instead every module is built from `~/src/media` (tag 1.11.1 + the PR #3476
+      port, `releaseVersion = "1.11.1-leo"` in `gradle/libs.versions.toml`) and published to a local Maven repo:
+      `cd ~/src/media && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew -PmavenRepo=$HOME/src/leo-media3/repo
+      :lib-{common,effect,transformer,exoplayer,container,decoder,datasource,extractor,muxer,database}:publishReleasePublicationToMavenRepository -x lint`.
+      Leo uses it when `~/src/leo-media3/repo` has it (android/build.gradle + app/build.gradle; else Maven
+      1.11.1, and `R.bool.media3_patched` false). Patch kept in `tools/media3/media3-1.11.1-leo.patch`.
+      **Picture works** (all modules from one source). S22, preview-check, one sequence (`pvunits=seq`) vs photos
+      mode, both patched: 13 dic 08:53 **34-62 ms** vs 109-125; 14 dic 21:30 120-506 vs 201-421; 15 dic 16:26 34
+      vs 34; 11 dic 21:10 132-448 vs 101-802; 15 dic 12:00 101-298 vs 119-265 (one "error from player 1" once in
+      seq). → `seq` is the default when patched. Left: some cuts still 100-500 ms (11 dic, 14 dic 21:30, 15 dic
+      12:00), start 370-450 ms with one sequence. Next: (c) ExoPlayer with renderer prewarming, or study why
+      those projects still stall (logcat per cut).
   - Preview sound, quick first mix: long projects   - Preview sound, a WAV with only the 20 s from the playhead
     mixed (rest silence), then the whole one; native swaps the mix in while playing (`setAudio` keeps playing).
     S22: «12 dic 00:21» now plays native sound on the first play; «15 dic 11:52» / «12:45» still not ready in the
