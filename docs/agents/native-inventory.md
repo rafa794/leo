@@ -81,6 +81,12 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
     play after opening on the page sound while the mix is being made. Next idea for the cuts: ExoPlayer-level
     pre-warming isn't exposed by CompositionPlayer 1.11; keep the next unit's player started (silent) a bit
     longer before its cut, or decode lower-resolution proxies.
+  - **Step 3 tried: native scrubbing with `setScrubbingModeEnabled` on 1.11** (`NativePreview.scrub` sets it on
+    every lane; `player.beginScrub` activates native when `nativePreview.ready`). S22, 3 s drag over 6 s
+    (~115 positions a second): **1-9 pictures a second**, gaps up to 0.4 s, a player failure on «14 dic 21:30».
+    Far below the web scrub decoder + cache → **off by default**, opt-in `localStorage['orion.nativeScrub'] = '1'`
+    to try again with a later Media3. Test: `/tmp/scrub17.js` (CDP, `__PROJ__` = project name; needs
+    `orion.debug=1`), logcat `LeoPreview: scrub:` lines.
   - Page-sound sync (kept until native sound replaces it, `player.ts`): speed pull ±1.5 % (3 % in a sound's first
     3 s, 4 % past 80 ms), changed as rarely as possible (each change loses 20-40 ms on Android); jumps only past
     0.25 s; start delay learnt per file (`orion.audioStartLeads2`, cold vs `pre:` pre-rolled, learnt at 0.28 s,
