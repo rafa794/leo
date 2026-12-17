@@ -53,6 +53,45 @@ export function envelopeGain(e: Envelope, t: number) {
 
 export const leafGain = (l: Leaf, t: number) => l.envelopes.reduce((g, e) => g * envelopeGain(e, t), 1);
 
+/** An envelope as the native mixer reads it (MixGain.java): volume keyframes sampled every 20 ms over [t0, t1]
+ *  (linear in between, as the JS mix's setValueCurveAtTime does), so native needs no keyframe / easing code. */
+export interface WireEnvelope {
+  start: number;
+  end: number;
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  volT0?: number;
+  volStep?: number;
+  vol?: number[];
+}
+
+export const VOL_STEP = 0.02;
+
+export function wireEnvelope(e: Envelope, t0: number, t1: number): WireEnvelope {
+  const w: WireEnvelope = { start: e.start, end: e.end, volume: e.volume, fadeIn: e.fadeIn, fadeOut: e.fadeOut };
+  if (e.vol) {
+    const n = Math.max(2, Math.ceil((t1 - t0) / VOL_STEP) + 1);
+    w.volT0 = t0;
+    w.volStep = VOL_STEP;
+    w.vol = Array.from({ length: n }, (_, k) => e.vol!(t0 + k * VOL_STEP));
+  }
+  return w;
+}
+
+/** Same maths as MixGain.java (the shared vectors in tests/vectors/mixGain.json keep the two equal). */
+export function wireGain(e: WireEnvelope, t: number) {
+  let v = e.volume;
+  if (e.vol && e.volStep) {
+    const x = Math.max(0, Math.min(e.vol.length - 1, (t - (e.volT0 ?? 0)) / e.volStep));
+    const k = Math.min(e.vol.length - 2, Math.floor(x));
+    v = k < 0 ? e.vol[0] : e.vol[k] + (e.vol[k + 1] - e.vol[k]) * (x - k);
+  }
+  if (e.fadeIn > 0 && t < e.start + e.fadeIn) v *= Math.max(0, (t - e.start) / e.fadeIn);
+  if (e.fadeOut > 0 && t > e.end - e.fadeOut) v *= Math.max(0, (e.end - t) / e.fadeOut);
+  return v;
+}
+
 export function flattenLeaves(
   clips: Clip[],
   tracks: Track[],

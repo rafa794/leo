@@ -42,6 +42,18 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 17 Dec, night: **phase 5 (native sound) — proposal, waiting for his OK; no code yet.** His choices: mix + Mejorar voz
+  (voice effects stay JS, their rendered output feeds the mix); one speed-with-pitch method for preview and export.
+  Read in Media3 1.11.1 source: `DefaultAudioMixer` has only a fixed volume per source; `GainProcessor` gives gain over time
+  but 0..1 (Leo goes to 2); `EditedMediaItem.setSpeed(SpeedProvider)` changes pitch (keeping it is the `@ExperimentalApi`
+  `SpeedParameters(provider, true)`); `SonicAudioProcessor.setSpeed/setPitch` are public («Cambiar tono»: pitch = speed or 1).
+  GTCRN runs in `voice.worker.ts` on onnxruntime-web (1 thread), not through `ortSession.ts createSession` (native ORT on
+  Android via `NativeAiPlugin.java`). Proposed order: 1 GTCRN through native ORT (one batch call) · 2 RNNoise in C (NDK,
+  BSD) · 3 `envelopeGain`/`leafGain` in Java with shared test vectors · 4 own Java mixer (`NativeMix`) for export, 1x
+  clips, JS fallback · 5 Sonic speed / pitch in it · 6 preview chunks from it, `preservesPitch` / WSOLA gone on Android ·
+  7 JS fallback removed. Checks: RMS per 20 ms ≤ 0.5 dB vs today's WAV, length to the sample, clap lip-sync, time vs
+  today (mix 2.7-4.4 s, Mejorar voz ~60 s first run). Not verified yet: official docs online, open-source editors, every
+  feature of `audioMix.ts` (pan? ducking?) — check before step 4.
 - 17 Dec: **decision — all preview sound goes native (one clock).** Research he did (Media3 docs / blog, see below):
   editors on Android play picture + sound in ONE player whose clock is the audio (AudioTrack timestamps); the
   video follows it. Our page `<audio>` + native picture = two clocks, so every sync trick (seeks, rate nudges,
