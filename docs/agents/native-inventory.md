@@ -131,6 +131,15 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
       2.8 s, main track only + music; the stall is a fixed cost per new item in a CompositionPlayer sequence
       (codec flush / re-open per item). Next: option (c), ExoPlayer playlist of clipped items of the same file
       (it can reuse the codec between items with the same format) + renderer prewarming.
+    - **Option (c) measured, dropped (17 Dec, debug methods not committed).** His research (Claude): no Media3
+      player promises seamless 0.2-1 s pieces today; suggested proxy with very short GOP + ExoPlayer + prewarming.
+      S22, 15 dic 12:00's 7 pieces played by a plain ExoPlayer (clipped items, offscreen ImageReader PRIVATE
+      surface, gap per item change): no prewarm 140-391 ms; prewarm 59-281; prewarm + 540 p proxy with a keyframe
+      every 0.1 s 54-165; every 0.25 s 51-158. → **every item change costs ~120-160 ms in ExoPlayer too**, whatever
+      the keyframes. Idea left (his decision pending): a **render cache** — natively render the main track (or the
+      stretches with short pieces) into ONE continuous 540 p file in the background after an edit (Transformer
+      ~10× real time on the S22: a 25 s proxy took 2.2 s) and play that single file (no item changes = no stalls),
+      as Premiere / DaVinci render previews; the live path plays until it is ready.
   - Preview sound, quick first mix: long projects   - Preview sound, a WAV with only the 20 s from the playhead
     mixed (rest silence), then the whole one; native swaps the mix in while playing (`setAudio` keeps playing).
     S22: «12 dic 00:21» now plays native sound on the first play; «15 dic 11:52» / «12:45» still not ready in the
