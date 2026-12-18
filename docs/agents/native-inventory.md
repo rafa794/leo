@@ -28,10 +28,15 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   that it looks like the preview (a few frames looked at / a quick box check). No PSNR studies vs the web exporter, no
   web reference exports unless something looks wrong; a pixel off vs the WebView doesn't matter. Unit tests only for
   tricky maths.
-- **GPU work is checked on his phone before moving on (15 Dec, his rule).** Anything that renders on the GPU at this
-  level (native preview, effects, compositing) is tried on the S22 (adb wireless, `192.168.1.129:<port>` he gives;
-  signed build with WebView debugging only for that build, never uninstall: his projects live in the app) and only then
-  the next topic starts. The emulator's GPU is translated and its decoders are software: its frame rates mean nothing.
+- **GPU work on his phone: by blocks (19 Dec, replaces the 15 Dec "before moving on" rule).** Build a whole block
+  native, check it on the emulator (pictures only), then one short smoke test on the S22 (adb wireless,
+  `192.168.1.129:<port>` he gives; signed build, never uninstall: his projects live in the app) and go on; the long
+  checks wait for the end (status.md list). The emulator's GPU is translated and its decoders are software: its frame
+  rates mean nothing.
+- **Block order (19 Dec, his yes)**: 1 MediaPipe native (Retrato, Maquillaje, Iluminación analysis, Reencuadre /
+  Seguir cámara, MagicTouch, scrubbing matte) → 2 EdgeTAM (animals / objects) → 3 OpenCV native (stabiliser analysis,
+  Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
+  of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.

@@ -57,6 +57,13 @@ short index: one table row per area file; add a row only for a new area file.
 - He often sends screenshots of other apps (CapCut, Hypic, InShot): copy the *behaviour* with free / open tools,
   never their assets, names or look one-to-one. Say clearly what can't be done for free (e.g. generative AI).
 - Report honestly what was tested and what wasn't (e.g. "not tried on a real phone").
+- **Native first, test on the phone by blocks (his rule, 19 Dec 2026).** Move everything native (video AND photo),
+  one block at a time, checked on the emulator (pictures, not speed; `-gpu host` = the Mac's GPU). At the end of each
+  block, one short smoke test on his S22 (install, one export / one look, ~10 min) to catch GPU-only bugs; then the
+  next block without waiting. The long checks (listening, long projects, rare cases) go together at the end, from the
+  «Done but NOT measured on the S22» list in `status.md`. Block order and where it stands: the Hand-over in
+  `docs/agents/native-inventory.md`. **Write every decision and finding in the docs as you go** (AGENTS.md for rules,
+  the area file / hand-over for the rest).
 - He watches his Claude quota: suggest moving to a fresh conversation (or start one) with a short hand-over of
   where things stand **when a task is finished, or once the context passes ~150k tokens**, whichever comes first.
 - Read as little as possible: only the code the change needs (grep + small line ranges, never whole files), and keep
