@@ -42,7 +42,24 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, 18:00 — **HAND-OVER (latest). Quitar fondo in video: measured and researched, NO code yet; waiting for his answers.**
+- 18 Dec, 18:25 — **HAND-OVER (latest). Candidates measured on the S22 (GPU, fp16, ncnn), still NO app code.**
+  Work folder (temporary, copy what matters): `/private/tmp/claude-501/s/399276864884/scratchpad/` — `w/` EdgeTAM
+  (`mkmatt.py` builds the memory attention by hand; `b2` / `b2.cpp` = multi-input phone bench, usage in its header;
+  phone copies in `/data/local/tmp/et`), `rvm/` (RVM at 512×288 portrait, `cmp.py` quality / flicker).
+  **Bugs found in ncnn's Vulkan layers** (CPU is right): `RotaryEmbed` gives wrong numbers on the GPU (both modes) →
+  done as two `InnerProduct` (W and the pair-rotated W) + `BinaryOp` with full-width cos / sin; `SDPA` is ~3× slower
+  than `MatMul` (transB) + `Softmax` + `MatMul` (4096 tokens: 305 → 107 ms). After both: S22 output = original
+  (mean diff 0.2 % fp32 path, ~3 % fp16).
+  **EdgeTAM on the S22**: vision encoder ≈ 0.2 s / frame; memory attention 1.5 s → **0.77 s** (7 memories) / 0.65 s
+  (2): its self-attention over 64×64 tokens dominates. Memory encoder and mask decoder still have `torch.gt` /
+  `Tensor` ops pnnx didn't convert (not measured). ≈ 1 s+ a frame at 1024 → 5 s clip ≈ 2.5–3 min: slower than today's
+  web (66 s). Ways out (his call): run it at 512 (32×32 tokens, ~4–10× less, RoPE tables to rebuild), track every
+  2nd–3rd frame + light edge pass in between, or only for export.
+  **RVM vs MODNet** (Mac, original models, his clips, 512×288): S22 GPU RVM ≈ 90 ms / frame (CPU 105), MODNet 78–101.
+  Person: same area (24 %), flicker RVM 0.36 % vs MODNet 0.56 % of the picture per frame. Dog: RVM nothing (right:
+  people only), MODNet 7 % in flickering bits (3.7 %). → RVM for people. Note: Python ncnn on the Mac gives a wrong
+  MODNet (0.016 vs 0.24 mean); the phone GPU one was checked before — compare with ONNX Runtime on the Mac.
+- 18 Dec, 18:00 — **HAND-OVER (superseded by the entry above). Quitar fondo in video: measured and researched, NO code yet; waiting for his answers.**
   Today on the S22, 5 s clip 1080p30 (web exporter vs the same clip without it, native): person 55.5 s vs 1.4 s, dog
   65.8 s vs 2.5 s, an Efecto IA (`outline`) 64.9 s. Preview (web): 1.5–2 new pictures/s (counted with a 16 px copy per
   screen frame, which costs a little itself). Cutout today: holes in the head, the dog's shadow instead of the dog.
@@ -58,6 +75,10 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   **not measured on Exynos**; its mask is hard-edged, so the edge needs a refine pass). Ruled out: MatAnyone 1 / 2
   (S-Lab licence, non-commercial), RMBG-2.0 (CC-BY-NC). Scripts (`gen.js`, `base.mjs`, `clean.mjs`, `bench.cpp`,
   `prep.py`) are in the shared notes folder of session `local_d4df760c…`.
+  **His answers (18 Dec, 18:15):** people → measure MODNet AND RVM on the S22, keep the better; animals / objects → yes,
+  download EdgeTAM and measure it on the S22 first; export → best quality, time is secondary; phone → same port.
+  Open bug in the bench: an attention output comes with one extra dimension and the next layer reads it wrong (fix in
+  `bench.cpp` / param before measuring).
 - 18 Dec, 17:45 — **HAND-OVER (superseded by the entry above). Native export tried on the S22 feature by feature** (test projects made in IndexedDB,
   exported, frames compared with the paused editor; scripts in the shared notes folder `s22-export-cases/`). Same as the
   editor: overlay videos (turn, opacity, keyframes, speed, two at once, text in front, across a transition), 13 blend
