@@ -298,6 +298,10 @@ class PreviewEngine {
         .ensure()
         .then(async (ok) => {
           if (token !== this.playToken) return; // (paused meanwhile)
+          // (right after an edit native's first part of the sound is ~0.3-1 s away: waited for, or the page's sound —
+          // without the clip's voice effect — played until the next pause)
+          if (ok && !nativePreview.hasSound) await nativePreview.soundSoon(1200, () => token !== this.playToken);
+          if (token !== this.playToken) return;
           if (ok && !nativePreview.hasSound) await this.soundReady(800);
           if (token !== this.playToken) return;
           this.startPlay(ok);

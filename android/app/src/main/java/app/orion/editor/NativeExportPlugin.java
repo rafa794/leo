@@ -418,10 +418,13 @@ public class NativeExportPlugin extends Plugin {
         String from = call.getString("from");
         if (from != null) {
             File src = new File(getContext().getCacheDir(), from);
-            if (src.exists()) try {
+            try {
                 copy(src, new File(getContext().getCacheDir(), call.getString("path")));
             } catch (Exception e) {
+                // (the page must know: it counts on what the previous file holds)
                 Log.w(TAG, "mix copy failed", e);
+                call.reject("mix copy failed: " + e);
+                return;
             }
         }
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getContext().getCacheDir(), call.getString("path")), "rw")) {
@@ -442,12 +445,14 @@ public class NativeExportPlugin extends Plugin {
     /** Deletes the preview's old mixes: all but `keep` (the page's) and those the preview plays or waits for. */
     @PluginMethod
     public void mixClean(PluginCall call) {
+        // (the page thread can be busy making players: files made after the call aren't in its list, they stay)
+        final long asked = System.currentTimeMillis();
         main.post(() -> {
             java.util.Set<String> keep = new java.util.HashSet<>(NativePreview.get(this).mixesInUse());
             JSArray k = call.getArray("keep", new JSArray());
             for (int i = 0; i < k.length(); i++) keep.add(k.optString(i));
             File[] fs = getContext().getCacheDir().listFiles();
-            if (fs != null) for (File f : fs) if (f.getName().startsWith("leo-pmix-") && !keep.contains(f.getName())) f.delete();
+            if (fs != null) for (File f : fs) if (f.getName().startsWith("leo-pmix-") && !keep.contains(f.getName()) && f.lastModified() < asked - 1000) f.delete();
             call.resolve();
         });
     }
@@ -924,7 +929,7 @@ public class NativeExportPlugin extends Plugin {
     public void previewAudio(final PluginCall call) {
         main.post(() -> {
             String p = call.getString("path");
-            NativePreview.get(this).setAudio(p == null ? null : new File(getContext().getCacheDir(), p), Math.round(call.getData().optDouble("dur", 0) * 1e6), call.getData().optDouble("until", Double.MAX_VALUE));
+            NativePreview.get(this).setAudio(p == null ? null : new File(getContext().getCacheDir(), p), Math.round(call.getData().optDouble("dur", 0) * 1e6), call.getData().optDouble("from", 0), call.getData().optDouble("until", Double.MAX_VALUE));
             call.resolve();
         });
     }

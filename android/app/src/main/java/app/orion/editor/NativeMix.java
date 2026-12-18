@@ -70,6 +70,8 @@ final class NativeMix {
             x.gain = MixGain.fromJson(p.getJSONArray("envelopes"));
             if (x.t1 > from && x.t0 < to) pieces.add(x);
         }
+        // (a stretch of a file that is gone: a new one would be silence but for this stretch)
+        if (!o.optBoolean("fresh", false) && !out.exists()) throw new java.io.FileNotFoundException(out.getName() + " is gone");
         try (RandomAccessFile f = new RandomAccessFile(out, "rw")) {
             if (o.optBoolean("fresh", false)) f.setLength(0);
             if (f.length() < 44 + bytes) f.setLength(44 + bytes);

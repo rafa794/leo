@@ -165,7 +165,7 @@ class NativePreviewState {
     return this.loading;
   }
 
-  private pendingMix: { path: string; dur: number; until?: number } | null = null;
+  private pendingMix: { path: string; dur: number; from?: number; until?: number } | null = null;
 
   /**
    * The sound: the export's mix, played by native in the same player as the picture (one clock, the sound's). Made in
@@ -179,6 +179,7 @@ class NativePreviewState {
     this.pendingMix = null;
     this.soundDone = false;
     this.soundStarted = false;
+    this.soundFailed = false;
     const job = { clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings };
     // first the 5 s from the playhead (a play right after opening / an edit sounds native at once), on long projects
     // then 30 s ahead of it, then all. Unchanged 5 s chunks come from the previous mix (only edited ones are mixed).
@@ -188,7 +189,7 @@ class NativePreviewState {
     if (dur > 10) passes.push([Math.max(0, at - 0.5), at + 5]);
     if (dur > 60) passes.push([Math.max(0, at - 0.5), at + 30]);
     passes.push(undefined);
-    const take = (mix: { path: string; dur: number; until?: number }, all: boolean, ms: number) => {
+    const take = (mix: { path: string; dur: number; from?: number; until?: number }, all: boolean, ms: number) => {
       if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
       console.info(`[LeoPreview] sound ${all ? 'mixed' : 'part mixed'} in ${ms} ms (${mix.dur.toFixed(1)} s)`);
       this.soundStarted = true;
@@ -196,13 +197,13 @@ class NativePreviewState {
       this.pendingMix = mix;
       this.sendMix();
     };
-    const fail = (e: unknown) => ((this.soundDone = true), noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`));
+    const fail = (e: unknown) => ((this.soundDone = this.soundFailed = true), noteEngine('preview', 'web', `preview sound mix failed: ${String(e)}`));
     void (async () => {
       try {
         for (const p of passes) {
           if (this.loadedFor !== key) return;
           const mix = await nx.writePreviewMix(job, p, this.mixChunks);
-          take({ path: mix.path, dur: mix.dur, ...(!mix.whole && p && { until: p[1] }) }, mix.whole, Math.round(performance.now() - t0));
+          take({ path: mix.path, dur: mix.dur, ...(!mix.whole && p && { from: p[0], until: p[1] }) }, mix.whole, Math.round(performance.now() - t0));
           if (mix.whole) return; // (every chunk was there already)
         }
       } catch (e) {
@@ -214,13 +215,24 @@ class NativePreviewState {
   /** mixed sound chunks kept between mixes (an edit re-mixes only the chunks it changed) */
   private mixChunks: import('./nativeExport').MixChunks = new Map();
 
+  /** Waits (at most `ms`) for native's first part of the sound while it is being mixed. */
+  async soundSoon(ms: number, stop: () => boolean) {
+    const t0 = performance.now();
+    while (!this.hasSound && !this.soundFailed && performance.now() - t0 < ms && !stop()) await new Promise((r) => setTimeout(r, 25));
+  }
+  private soundFailed = false;
+
   private sendMix() {
     const mix = this.pendingMix;
     if (!mix || !this.plugin) return;
     this.pendingMix = null;
     // (playing with the page's sound right now: it stays so until the next pause; playing with native's quick first
     // mix: native swaps it in and goes on from where it is)
-    if (useEditor.getState().playing && this.active && !this.sound) {
+    // (but a clip with a voice effect sounds without it on the page: once the WHOLE mix is there — a partial one is
+    // around where the playhead was — native takes over at once, a short stop instead of the wrong voice)
+    const st = useEditor.getState();
+    const fx = st.clips.some((c) => ['isolate', 'remove-voice', 'enhance', 'enhance-pro'].includes((c as { audioFx?: string }).audioFx ?? ''));
+    if (st.playing && this.active && !this.sound && (mix.until !== undefined || !fx)) {
       this.pendingMix = mix;
       return;
     }

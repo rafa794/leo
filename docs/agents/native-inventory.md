@@ -42,7 +42,19 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, afternoon — **HAND-OVER (latest). Part B: voice effects native (F5), installed and tried on the S22.**
+- 18 Dec, evening — **HAND-OVER (latest). Silent stretches after an edit fixed (he found it: speed 0.5× → 1× on a
+  «Mejorar voz · Potente» clip, first 10 s mute for good).** Cause: a late `mixClean` (main thread busy making players)
+  deleted the next pass's mix file while it was being written; it was made again empty but for that pass, and the page
+  still counted the earlier stretch as there. Now: `mixClean` is waited for, leaves files newer than its call and the
+  ones being written (`mixWriting`); each mix keeps its own list of what its file holds (two can run at once);
+  `mixFile` / `mixNative` fail instead of going on with a missing file (→ all mixed again). S22, test copy, 14 speed
+  changes calm and in bursts: no lost stretch; final mix = the voice render sample by sample. Also: play waits up to
+  1.2 s for native's first sound after an edit (`soundSoon`; it played the page's sound, without the voice effect, until
+  the next pause), and with an AI voice effect the whole mix takes over while playing (one ~0.3 s stop); a play before
+  the quick mix's stretch hands over as soon as the next has it (`mixFrom`, not tested by itself). Measured: native
+  sound 0.5–2 s after play in 3 of 4 plays pressed 0.1–0.7 s after an edit, over ~1.6 s later in the other; voice not
+  cached: 10.6 s. Test trick: copy a project's IndexedDB record under another id, delete it after.
+- 18 Dec, afternoon — **HAND-OVER (superseded by the entry above). Part B: voice effects native (F5), installed and tried on the S22.**
   `VoiceFx.java` (plugin `voiceFx`): decode (`NativeMix.Source`) → 48 kHz → RNNoise 0.2 in C (`cpp/rnnoise/`, fetched
   at the first build, SHA-256 pinned; `shim/os_support.h` because the release lacks it) → GTCRN on ORT Java (Potente)
   → studio chain (port of voiceEnhance.ts) → `leo-vfx-*.f32` in the cache (400 MB, oldest out first), read by

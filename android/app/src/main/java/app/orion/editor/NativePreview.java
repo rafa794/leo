@@ -389,14 +389,14 @@ final class NativePreview {
 
     /** The preview's sound: Leo's mix of the whole timeline (the export's), played in each main unit's player for its
      *  span, so picture and sound share one clock (the sound's). The loaded players are made again with it. */
-    void setAudio(File f, long durUs, double until) {
+    void setAudio(File f, long durUs, double since, double until) {
         // the player loaded hasn't drawn yet: the GPU is still compiling Leo's colour shader (the first time after the
         // app opens), and letting the player go then made the whole page wait for it (370-870 ms, S22). The sound goes
         // in once the first frame is out (or at play, or after 4 s)
         main.removeCallbacks(takeWaiting);
         waiting = null;
         if (!playing && cur != null && cur.player != null && !cur.drawn && System.nanoTime() - loadedAt < 4_000_000_000L) {
-            waiting = () -> setAudio(f, durUs, until);
+            waiting = () -> setAudio(f, durUs, since, until);
             waitingMix = f;
             main.postDelayed(takeWaiting, 4000);
             return;
@@ -406,11 +406,13 @@ final class NativePreview {
         if (playing && mix != null && f != null && cur != null) {
             nextMix = f;
             nextMixUs = durUs;
+            nextFrom = since;
             nextUntil = until;
             return;
         }
         nextMix = null;
         handAt = -1;
+        mixFrom = since;
         mixUntil = until;
         mix = f != null && f.exists() ? f : null;
         mixUs = durUs;
@@ -449,7 +451,8 @@ final class NativePreview {
     }
 
     private long nextMixUs = 0;
-    /** up to where (s) the mix in use, and the one waiting, have their sound */
+    /** from and up to where (s) the mix in use, and the one waiting, have their sound */
+    private double mixFrom = 0, nextFrom = 0;
     private double mixUntil = Double.MAX_VALUE, nextUntil = Double.MAX_VALUE;
     /** when the other lane, got ready with the new mix, takes over (timeline s; -1 = no hand-over running) */
     private double handAt = -1;
@@ -458,10 +461,13 @@ final class NativePreview {
      *  ahead, and takes over when the time gets there (as a cut does). */
     private void handOver(double t) {
         if (handAt < 0) {
-            if (nextMix == null || !clockRunning || t < mixUntil - 2.5) return;
+            // (played from before the quick mix's stretch: at once, as soon as the waiting one has that moment)
+            boolean before = t < mixFrom && t >= nextFrom;
+            if (nextMix == null || !clockRunning || (t < mixUntil - 2.5 && !before)) return;
             oldMix = mix;
             mix = nextMix;
             mixUs = nextMixUs;
+            mixFrom = nextFrom;
             mixUntil = nextUntil;
             nextMix = null;
             double at = t + 1.2, end = spans.get(cur.unit)[1];
@@ -625,7 +631,7 @@ final class NativePreview {
         // (posted: pause() is also a step of load / stop / a new sound)
         main.post(() -> {
             if (playing) return;
-            if (nextMix != null) setAudio(nextMix, nextMixUs, nextUntil);
+            if (nextMix != null) setAudio(nextMix, nextMixUs, nextFrom, nextUntil);
             Runnable r = atPause;
             atPause = null;
             if (r != null) r.run();

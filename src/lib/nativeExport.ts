@@ -48,7 +48,7 @@ interface NativePlugin {
   previewPark(o: { at: number }): Promise<void>;
   voiceFx(o: { uri: string; mode: string; from: number; to: number; ep?: string }): Promise<{ pcm: string; ms: number }>;
   previewStop(): Promise<void>;
-  previewAudio(o: { path?: string; dur?: number; until?: number }): Promise<void>;
+  previewAudio(o: { path?: string; dur?: number; from?: number; until?: number }): Promise<void>;
   mixFile(o: { path: string; bytes: number; fresh?: boolean; from?: string }): Promise<void>;
   mixClean(o: { keep: string[] }): Promise<void>;
   mixWrite(o: { path: string; offset: number; data: string }): Promise<void>;
@@ -875,9 +875,10 @@ function colourCube(c: Coloured): { n: number; data: string } {
 /** Mixed preview sound kept between mixes, in 5 s chunks keyed by what sounds in them (see writeChunkedMix). */
 export type MixChunks = Map<string, Int16Array>;
 const CHUNK = 5;
-let lastMixWhole = false;
 /** what the preview's mix file holds, chunk by chunk (null: silence) */
-let liveFile: { path: string; sigs: (string | null)[]; fresh: boolean } | null = null;
+let liveFile: { path: string; sigs: (string | null)[] } | null = null;
+/** mix files being written now (mixClean must leave them) */
+const mixWriting = new Set<string>();
 const CHUNK_CAP = 160 * 1024 * 1024; // bytes of mixed sound kept (~14 min of stereo 48 kHz)
 
 /** What decides a chunk's sound: the audible pieces in it, with times relative to the chunk. Same text = same sound. */
@@ -897,11 +898,20 @@ function chunkSig(leaves: Leaf[], media: MediaItem[], a: number, b: number): str
  * now; the others come from earlier mixes or stay silent (the quick first version). Chunks are mixed from the
  * playhead stretch on, then written in order.
  */
-async function writeChunkedMix(job: ExportJob, path: string, dur: number, total: number, cache: MixChunks, only?: [number, number]): Promise<string> {
+async function writeChunkedMix(job: ExportJob, path: string, dur: number, total: number, cache: MixChunks, only?: [number, number]): Promise<boolean> {
   const sr = 48000;
-  const { audibleLeaves } = await import('./audioMix');
   const leaves = audibleLeaves(job);
   const n = Math.ceil(dur / CHUNK);
+  // a new file each time (a player must never see its file change), made from the previous one by a native copy. What
+  // the copy holds is this call's own list: two mixes can run at once (an edit during a mix), and a shared list
+  // claimed stretches that only the other file had — 10 s of silence that stayed (18 Dec)
+  let base = liveFile;
+  await Native!.mixFile({ path, bytes: total * 4, fresh: !base, from: base?.path }).catch(async (e) => {
+    noteEngine('preview sound', 'native', `previous mix not copied, all mixed again: ${e}`);
+    base = null;
+    await Native!.mixFile({ path, bytes: total * 4, fresh: true });
+  });
+  const have: (string | null)[] = base ? base.sigs.slice(0, n - 1) : []; // (the last chunk's length may have changed)
   const out: (Int16Array | null)[] = new Array(n).fill(null);
   const sigs: (string | null)[] = [];
   const todo: number[] = [];
@@ -911,7 +921,7 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
     const sig = chunkSig(leaves, job.media, a, b);
     sigs.push(sig);
     if (!sig) continue;
-    if (liveFile && i < liveFile.sigs.length && liveFile.sigs[i] === sig && !(i === n - 1)) {
+    if (have[i] === sig) {
       kept.add(i);
       continue;
     }
@@ -922,9 +932,6 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   // (the playhead's stretch first, then onwards, then what lies before it)
   const first = only ? Math.floor(Math.max(0, only[0]) / CHUNK) : 0;
   todo.sort((x, y) => (x >= first ? x - first : n + x) - (y >= first ? y - first : n + y));
-  // a new file each time (a player must never see its file change), made from the previous one by a native copy
-  const from = liveFile?.path;
-  await Native!.mixFile({ path, bytes: total * 4, fresh: !from, from });
   // native mix: straight into the new file, runs of neighbouring chunks in one call (no PCM through the page: a
   // whole-project scratch WAV read back here made a 2-chunk first pass of a 286 s project take ~4 s, 18 Dec)
   const natDone = new Set<number>();
@@ -960,7 +967,7 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
     }
     out[i] = pcm;
   }
-  lastMixWhole = out.every((c, i) => c || natDone.has(i) || kept.has(i) || !sigs[i]);
+  const whole = out.every((c, i) => c || natDone.has(i) || kept.has(i) || !sigs[i]);
   // keep this mix's chunks (and older ones while there is room: an undo brings them back)
   const fresh = new Map<string, Int16Array>();
   let bytes = 0;
@@ -971,25 +978,23 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   cache.clear();
   for (const [k, c] of fresh) cache.set(k, c);
   // then only chunks that differ from what the file holds are written (native ones are in it already)
-  if (!liveFile) liveFile = { path, sigs: [], fresh: false };
-  liveFile.path = path;
-  liveFile.sigs.length = Math.min(liveFile.sigs.length, n - 1); // (the last chunk's length may have changed)
   let wrote = 0;
-  for (const i of natDone) liveFile.sigs[i] = sigs[i];
+  for (const i of natDone) have[i] = sigs[i];
   for (let i = 0; i < n; i++) {
     if (natDone.has(i)) continue;
     const want = out[i] ? sigs[i] : sigs[i] === null ? null : undefined; // (undefined: not mixed yet, keep what is there)
-    if (want === undefined || (liveFile.sigs[i] ?? null) === want) continue;
+    if (want === undefined || (have[i] ?? null) === want) continue;
     const off = Math.round(i * CHUNK * sr);
     const len = Math.min(Math.ceil(Math.min(dur, (i + 1) * CHUNK) * sr), total) - off;
     if (len <= 0) continue;
     const pcm = out[i] ? out[i]!.subarray(0, len * 2) : new Int16Array(len * 2);
     await Native!.mixWrite({ path, offset: off * 4, data: toB64(pcm.slice().buffer) });
-    liveFile.sigs[i] = want;
+    have[i] = want;
     wrote++;
   }
   console.info(`[LeoPreview] mix file: ${natDone.size} chunks mixed natively, ${wrote} of ${n} written from the page`);
-  return path;
+  liveFile = { path, sigs: have };
+  return whole;
 }
 
 /** The timeline's mixed sound as a 48 kHz stereo 16-bit WAV in the app's cache (written in 30 s windows). `only`:
@@ -1152,15 +1157,24 @@ export const clearPreviewRender = async () => void (Native && (await Native.rend
 export async function writePreviewMix(job: ExportJob, only?: [number, number], chunks?: MixChunks): Promise<{ path: string; dur: number; whole: boolean }> {
   const Fs = await import('@capacitor/filesystem');
   const dur = Math.max(0.1, projectDuration(job.clips));
-  // (with chunks: a copy of the previous mix with only the changed chunks written, see writeChunkedMix)
-  const path = chunks
-    ? await writeChunkedMix(job, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur, Math.ceil(dur * 48000), chunks, only)
-    : await writeMix(job, Fs, `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`, dur, only);
-  // (older ones, also from earlier runs; the previous one stays until native has the new one)
-  // (native deletes them: it knows which one it is still playing)
-  void Native?.mixClean({ keep: previewMixOld ? [path, previewMixOld] : [path] }).catch(() => {});
+  const path = `leo-pmix-${Date.now().toString(36)}-${++previewMixN}.wav`;
+  let whole = true;
+  mixWriting.add(path);
+  if (liveFile) mixWriting.add(liveFile.path); // (being copied)
+  const base = liveFile?.path;
+  try {
+    // (with chunks: a copy of the previous mix with only the changed chunks written, see writeChunkedMix)
+    if (chunks) whole = await writeChunkedMix(job, path, dur, Math.ceil(dur * 48000), chunks, only);
+    else await writeMix(job, Fs, path, dur, only);
+  } finally {
+    mixWriting.delete(path);
+    if (base) mixWriting.delete(base);
+  }
+  // (older ones, also from earlier runs; the previous one stays until native has the new one. Native also keeps the
+  // ones it still plays. Waited for: cleaning late, it deleted the next pass's file while it was being written)
+  await Native?.mixClean({ keep: [path, previewMixOld, liveFile?.path, ...mixWriting].filter((x): x is string => !!x) }).catch(() => {});
   previewMixOld = path;
-  return { path, dur: Math.ceil(dur * 48000) / 48000, whole: !chunks || lastMixWhole };
+  return { path, dur: Math.ceil(dur * 48000) / 48000, whole };
 }
 
 export async function exportVideoNative(plan: Plan, job: ExportJob, opts: ExportOptions, onProgress: (p: number, label: string) => void, signal: AbortSignal): Promise<Blob | SavedVideo> {
