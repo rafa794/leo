@@ -51,9 +51,12 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   project gave the SAME signature and the 2nd open skipped the cover — not reproduced; debug code removed. If he sees
   it again, re-add a log of the signature. (3) **Clap test passed** (`scripts/mix-check.mjs --only "Proyecto 18 dic"`:
   lag 0, worst 0.35 dB, same length; native 20 ms warm vs JS 87 ms): **native mix is now ON by default**
-  (`orion.nativeMix = '0'` turns it off; the JS mix stays as fallback when native refuses). **Next**: A/B listen with
-  him at 0.5× / 2× (Sonic vs WSOLA, toggle with `orion.nativeMix`), then remove `preservesPitch` / WSOLA
-  (`timeStretch.ts`, `player.ts`, `voiceChanger.ts`) / the JS mix on Android only.
+  (`orion.nativeMix = '0'` turns it off; the JS mix stays as fallback when native refuses). **A/B listen done
+  with him** (same clip, `orion.nativeMix` 0 vs 1): 2× native (Sonic) «much better», 0.5× fine → native approved.
+  Native prep: ~6 s the first open (sound decoded into the cache), 2–3 s after (the rest is copies + load).
+  **Decided NOT to remove** `preservesPitch` / WSOLA / the JS mix: they don't run on Android while native works,
+  they are the computer / web path, the Android fallback when native refuses a clip, and `voiceChanger.ts` renders
+  voice effects with WSOLA for native to read. Step 3 closed. Next native work: see the list below.
 - 18 Dec, late night — **HAND-OVER (superseded by the entry above).**
   **Open now, in this order:**
   1. **«Preparando tus clips» (`src/lib/prepOverlay.ts`, called from `openProject` in `project.ts` BEFORE the project is
