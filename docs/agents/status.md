@@ -14,3 +14,13 @@ State only, no history (that's `git log`). Update your area's line when you fini
 - **Import**: «Descargar desde URL» merged (computers and Android). Before Google Play: its rules usually forbid YouTube downloaders, ask him about leaving it out of that build.
 - **Web**: AI on the GPU and the iPhone «Añadir a pantalla de inicio» hint merged, not deployed.
 - **Photo editor / effects**: nothing known to be pending.
+
+## Done but NOT measured on the S22 (his list, add to it; remove an item once measured)
+
+- Web exporter (12 Dec, «Exportar · móvil» session): audio mixed in parallel with the video and the event-driven
+  decoder wait — kept, but their effect on export time was never measured on its own (only the whole export).
+- Web exporter: frames decoded at ≤1.25× the export size (`createPuller` cap) — no S22 numbers for 4K sources.
+- Phone export page (`MobileExport.tsx`) on the web exporter path: «Compartir» and the ✕ cancel while exporting not
+  tried on the S22 (the page itself, the filling frame and the real % were seen working).
+- No proxies on phones (`proxiesOn()`): preview fluidity with 4K footage without proxies not measured.
+- Hundreds of tiny clips (11 Dec, see Performance line) and the makeup studio opening (see Makeup line).
