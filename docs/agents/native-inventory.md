@@ -42,7 +42,19 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, late night — **HAND-OVER for the next session (another Claude account may continue).**
+- 18 Dec, night (2) — **HAND-OVER (latest).** (1) **«Preparando tus clips» DONE**, he likes it: blur animated every
+  frame (rAF easing towards the % ticks), `blur(16→0 px, curve (1-v)^1.4) saturate(.45→1) brightness(.62→1)` on
+  `#root`, a radial vignette that lifts with the %, and NO box: white text + % with a text shadow and a 2 px accent
+  line under it, fading out at 100 %. CDP check on the S22: blur on at 42 ms, editor at 50–59 ms (no sharp frame
+  before), % never goes back (max jump 3 points/frame), sharp at ~4–4.7 s; page stalls up to ~0.8 s in the first
+  1.5 s are the project load / JS sound mix, not the blur. (2) `orion.prepared` signature: in two CDP runs the same
+  project gave the SAME signature and the 2nd open skipped the cover — not reproduced; debug code removed. If he sees
+  it again, re-add a log of the signature. (3) **Clap test passed** (`scripts/mix-check.mjs --only "Proyecto 18 dic"`:
+  lag 0, worst 0.35 dB, same length; native 20 ms warm vs JS 87 ms): **native mix is now ON by default**
+  (`orion.nativeMix = '0'` turns it off; the JS mix stays as fallback when native refuses). **Next**: A/B listen with
+  him at 0.5× / 2× (Sonic vs WSOLA, toggle with `orion.nativeMix`), then remove `preservesPitch` / WSOLA
+  (`timeStretch.ts`, `player.ts`, `voiceChanger.ts`) / the JS mix on Android only.
+- 18 Dec, late night — **HAND-OVER (superseded by the entry above).**
   **Open now, in this order:**
   1. **«Preparando tus clips» (`src/lib/prepOverlay.ts`, called from `openProject` in `project.ts` BEFORE the project is
      put in the editor).** His final design (after trying a full-screen AiLoader and a background jobs pill): the

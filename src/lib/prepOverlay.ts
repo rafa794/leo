@@ -23,7 +23,6 @@ const prepared = (): Record<string, number> => {
 /** Called when a project is opened (`hash`: its files / cuts, see openProject). */
 export function prepareOnOpen(projectId: string, hash: number) {
   if (!nativePreview.enabled()) return;
-  console.info(`[LeoPrep] ${projectId} hash ${hash}, prepared ${prepared()[projectId]}`);
   if (prepared()[projectId] === hash) return;
   const id = ++runId;
   const t0 = performance.now();
@@ -38,20 +37,27 @@ export function prepareOnOpen(projectId: string, hash: number) {
   const app = document.getElementById('root');
   const cover = document.createElement('div');
   cover.className = 'prep-cover';
-  cover.innerHTML = '<div class="prep-label"><span></span> <b translate="no"></b></div>';
-  const txt = cover.querySelector('span')!, pct = cover.querySelector('b')!;
+  cover.innerHTML =
+    '<div class="prep-label"><div class="prep-row"><span></span><b translate="no"></b></div><i><em></em></i></div>';
+  const txt = cover.querySelector('span')!, pct = cover.querySelector('b')!, bar = cover.querySelector('em')!;
   document.body.appendChild(cover);
+  // drawn every frame, easing towards `shown`, so the blur never moves in steps
+  let vis = 0, raf = 0;
   const draw = () => {
-    if (app) app.style.filter = shown >= 1 ? '' : `blur(${(14 * (1 - shown)).toFixed(1)}px) brightness(${(0.65 + 0.35 * shown).toFixed(2)})`;
+    vis = shown >= 1 && vis > 0.995 ? 1 : vis + (shown - vis) * 0.12;
+    const soft = Math.pow(1 - vis, 1.4); // sharpens gently, the last bit of focus lands softly
+    if (app) app.style.filter = vis >= 1 ? '' : `blur(${(16 * soft).toFixed(2)}px) saturate(${(0.45 + 0.55 * vis).toFixed(3)}) brightness(${(0.62 + 0.38 * vis).toFixed(3)})`;
+    cover.style.setProperty('--prep', vis.toFixed(3));
     txt.textContent = label;
-    pct.textContent = `${Math.floor(shown * 100)} %`;
+    pct.textContent = `${Math.floor(vis * 100)} %`;
+    bar.style.transform = `scaleX(${vis.toFixed(3)})`;
+    raf = requestAnimationFrame(draw);
   };
   draw();
   // smooth: eases towards the known progress; while a step has no progress of its own it creeps on slowly
   const tick = setInterval(() => {
     const cap = target >= 1 ? 1 : Math.min(0.97, target + 0.25);
-    shown = target >= 1 ? Math.min(1, shown + 0.04) : Math.max(shown, Math.min(cap, shown + Math.max((target - shown) * 0.15, (cap - shown) * 0.015)));
-    draw();
+    shown = target >= 1 ? Math.min(1, shown + 0.06) : Math.max(shown, Math.min(cap, shown + Math.max((target - shown) * 0.15, (cap - shown) * 0.015)));
   }, 100);
   void (async () => {
     try {
@@ -74,9 +80,12 @@ export function prepareOnOpen(projectId: string, hash: number) {
       // (the number runs up to 100 % as the picture gets sharp)
       target = 1;
       label = 'Listo';
-      while (shown < 1 && id === runId) await new Promise((r) => setTimeout(r, 100));
+      while (vis < 1 && id === runId) await new Promise((r) => setTimeout(r, 50));
+      cover.classList.add('done'); // the card fades out over the now sharp editor
+      await new Promise((r) => setTimeout(r, 260));
     } finally {
       clearInterval(tick);
+      cancelAnimationFrame(raf);
       if (app) app.style.filter = '';
       cover.remove();
     }

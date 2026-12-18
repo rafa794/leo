@@ -915,7 +915,7 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   todo.sort((x, y) => (x >= first ? x - first : n + x) - (y >= first ? y - first : n + y));
   // native mix (phase 5 step 4): every chunk to do into one scratch WAV, read back once (JS mix if it can't)
   let nat: Int16Array | null = null;
-  if (todo.length && localStorage.getItem('orion.nativeMix') === '1') {
+  if (todo.length && localStorage.getItem('orion.nativeMix') !== '0') {
     try {
       const scratch = 'leo-pchunks.wav';
       let fresh = true;
@@ -1043,8 +1043,8 @@ async function dropFxFiles(pieces: NativeMixPiece[]) {
 async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number]): Promise<string> {
   const sr0 = 48000;
   // (off until the clap test settles where the AAC priming goes, docs/agents/native-inventory.md Hand-over; on with
-  // localStorage 'orion.nativeMix' = '1')
-  const pieces = localStorage.getItem('orion.nativeMix') !== '1' ? 'native mix not on yet' : await nativeMixPieces(job, only?.[0] ?? 0, only?.[1] ?? dur).catch((e) => `pieces: ${e}`);
+  // localStorage 'orion.nativeMix' = '0' turns it off; on by default since 18 Dec)
+  const pieces = localStorage.getItem('orion.nativeMix') === '0' ? 'native mix not on yet' : await nativeMixPieces(job, only?.[0] ?? 0, only?.[1] ?? dur).catch((e) => `pieces: ${e}`);
   if (typeof pieces !== 'string') {
     try {
       const r = await Native!.mixNative({ path, bytes: Math.ceil(dur * sr0) * 4, from: only?.[0] ?? 0, to: only?.[1] ?? dur, fresh: true, pieces }).finally(() => dropFxFiles(pieces));

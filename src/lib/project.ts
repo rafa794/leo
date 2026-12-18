@@ -405,7 +405,6 @@ export async function openProject(id: string) {
     ]);
     let h = 5381;
     for (let i = 0; i < sig.length; i++) h = ((h * 33) ^ sig.charCodeAt(i)) >>> 0;
-    (globalThis as Record<string, unknown>).__leoPrepSig = sig;
     (await import('./prepOverlay')).prepareOnOpen(p.id, h);
   }
   suspend = true;
