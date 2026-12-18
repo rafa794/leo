@@ -2185,3 +2185,23 @@ html.native-preview body,
 html.native-preview .m-app,
 html.native-preview .preview,
 html.native-preview .canvas-wrap canvas { background: transparent !important; }
+
+/* «Preparando tus clips» (lib/prepOverlay.ts): the editor shows blurred, sharper as it gets ready; taps wait */
+#root { transition: filter 0.15s linear; }
+.prep-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+.prep-label {
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+.prep-label b { font-variant-numeric: tabular-nums; margin-left: 6px; }

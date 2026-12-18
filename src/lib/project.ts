@@ -393,6 +393,21 @@ export async function openProject(id: string) {
     }
   }
   if (p.extra) for (const [k, v] of Object.entries(p.extra)) extraProviders.get(k)?.set(v);
+  // Android: «Preparando tus clips» in the background (prepOverlay.ts)
+  {
+    // (what the preparation depends on: which files and where each clip cuts them; not the whole project, which
+    // opening / saving touches)
+    const r3 = (x: number) => Math.round((x ?? 0) * 1000);
+    const sig = JSON.stringify([
+      p.media.map((r) => [r.id, r.size]),
+      p.clips.map((c) => ('mediaId' in c ? [c.mediaId, c.trackId, r3(c.start), r3(c.duration), r3(c.trimStart), r3(c.speed)] : c.id)),
+      [p.settings.width, p.settings.height],
+    ]);
+    let h = 5381;
+    for (let i = 0; i < sig.length; i++) h = ((h * 33) ^ sig.charCodeAt(i)) >>> 0;
+    (globalThis as Record<string, unknown>).__leoPrepSig = sig;
+    (await import('./prepOverlay')).prepareOnOpen(p.id, h);
+  }
   suspend = true;
   useEditor.setState({
     ...freshState(),
@@ -408,8 +423,6 @@ export async function openProject(id: string) {
   rememberCurrent(p.id);
   status = { state: 'saved', at: p.updatedAt };
   emit();
-  // Android: «Preparando tus clips» while the native preview gets ready (prepOverlay.ts)
-  void import('./prepOverlay').then(({ prepareAfterOpen }) => prepareAfterOpen());
   // filmstrips saved by older versions are low-res: remake them quietly
   const opened = p.id;
   void import('./media').then(({ refreshLowResThumbnails }) =>

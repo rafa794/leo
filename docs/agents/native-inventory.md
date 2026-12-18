@@ -42,12 +42,37 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec: **«Preparando tus clips»** (`src/lib/prepOverlay.ts`, his choice): on opening a project on Android, if the
-  native preview still has work (load, light copies — `copiesStatus` / `NativeCopies.status()` — and the sound mix,
-  `nativePreview.soundDone`) the AI loading cover (`AiLoader`, his choice: reuse it) with a smooth percentage (100 ms steps) waits for it; shows after 400 ms only
-  (prepared projects open straight away), no skip, gives up after 5 min. S22: 15 dic 12:00 9 s (7.6 s of it the JS
-  sound mix: with NativeMix's cache this would be ~0.5 s), 13 dic 08:53 3.8 s. Not measured: a project whose copies
-  are not made yet.
+- 18 Dec, late night — **HAND-OVER for the next session (another Claude account may continue).**
+  **Open now, in this order:**
+  1. **«Preparando tus clips» (`src/lib/prepOverlay.ts`, called from `openProject` in `project.ts` BEFORE the project is
+     put in the editor).** His final design (after trying a full-screen AiLoader and a background jobs pill): the
+     editor shows at once but **blurred** (`#root` CSS `filter: blur(14px→0) brightness(.65→1)` tied to the %),
+     with a pill «Preparando tus clips · N %» / «Mezclando el sonido · N %» on top (`.prep-cover`, styles.css, it
+     also swallows taps); at 100 % sharp and usable. The % is smooth (100 ms ticks, never back, creeps while a step
+     has no progress, runs to 100 % at the end). Progress = load 10 % + light copies 60 % (`copiesStatus` →
+     `NativeCopies.status()`) + sound 30 % (`nativePreview.soundDone`). Gives up after 5 min. **State: code written,
+     typecheck clean, committed as WIP, NOT yet built / tried on the S22** (before it: full-screen AiLoader
+     version `7ef5a14`). To do: build, install, check on the S22 (no frame of the project sharp before the blur —
+     `scripts`-style CDP check with requestAnimationFrame like in this session; the blur must not cost much GPU),
+     show him.
+  2. **Skip for an already-prepared project**: `orion.prepared` (id → hash of files + clip cuts, computed in
+     `openProject`) — but on the S22 the hash still DIFFERED between two opens of the same untouched project, so it
+     shows every time. Debug code in place: `console.info('[LeoPrep] …')` and `window.__leoPrepSig` (the signature
+     string); a CDP run opening «Proyecto 13 dic 08:53» twice and diffing `__leoPrepSig` was running. Find what
+     changes (probably a clip field or media size written by the open / save), fix the signature, remove the debug.
+  3. **The wait is mostly the JS sound mix** (4–19 s per open; it also slows the page, the % nearly stops at 70–74 %).
+     Turning the native mix on (`localStorage orion.nativeMix = '1'` today; make it the default) makes that step
+     ~0.3–1 s warm. Blocked by the **clap test** (he postponed it): AAC priming — native places samples by timestamp
+     (S22 camera audio starts ~41 ms in), the JS mix at 0. Record a clip clapping in front of the S22 camera, compare
+     picture vs both WAVs (`scripts/mix-check.mjs`, debug build). Then: native mix on by default, remove
+     `preservesPitch` / WSOLA / the JS mix on Android, listen A/B 0.5× / 2× (Sonic vs today's WSOLA).
+  **Debug builds**: set `"webContentsDebuggingEnabled": true` in `capacitor.config.json` android section only for
+  that build (restore it after), `vite build && cap sync android && gradlew assembleRelease`, `adb install -r` (never
+  uninstall). Don't run `npm run android:release` blindly: it regenerates `public/licenses.json`, which has someone
+  else's uncommitted change. Other uncommitted files that are NOT ours: `src/lib/pointer.ts`, `src/mobile/*`,
+  `.codex-attachments/` — never commit them. Phone over wireless adb `192.168.1.129:<port he gives>` (last 39905).
+- 18 Dec: phone preview at **720 p** (`c4b1308`): native preview short side 540 → 720, phone drag pictures 854 →
+  1280 wide (his choice). Not yet measured for smoothness / heat.
 - 18 Dec, later: **steps 3–4 in, still behind `orion.nativeMix`** (commit after `a5a4e3b`). `NativeMix.Source` keeps
   each source's decoded sound in 10 s blocks in the cache (`leo-np-*`, 600 MB, placed by timestamp); speed ≠ 1 goes
   through Sonic (pitch 1, or = speed with «Cambiar tono»); voice effects / Mejorar voz are rendered by the page
@@ -80,8 +105,6 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   `leo-ap-*.pcm` pieces). Problem 3: «Proyecto 10 dic 19:08» `content://media/...` fails in MediaExtractor even
   through a file descriptor (JS falls back). Steps 3–4 (Sonic in use, preview chunks from NativeMix, `preservesPitch` /
   WSOLA gone) not started.
-- 18 Dec: phone preview at **720 p** (native preview 540 → 720 short side; phone drag pictures 854 → 1280 wide), his
-  choice; not yet measured for smoothness / heat on the S22.
 - 17 Dec, night: **phase 5 (native sound) — proposal, waiting for his OK; no code yet.** His choices: mix + Mejorar voz
   (voice effects stay JS, their rendered output feeds the mix); one speed-with-pitch method for preview and export.
   Read in Media3 1.11.1 source: `DefaultAudioMixer` has only a fixed volume per source; `GainProcessor` gives gain over time
