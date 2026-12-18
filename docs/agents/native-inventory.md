@@ -58,7 +58,18 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   big 89 s 2468×2160 file (mix 15–25 s), 3–7 s otherwise. (5) **bug**: when `orion.prepared` skips the cover, the
   native mix still takes 3 s (warm) to 10 s (Mejorar voz: the page renders `decodeWithFx` + base64 to `leo-fx-*`):
   playing in that time uses the page sound (waits, drift up to 1 s). Proposed fixes and Part B (Mejorar voz native)
-  questions sent to him; waiting for his answers. Raw outputs in the shared notes folder of this session family.
+  questions sent to him; **his answers (18 Dec night)**: Raw outputs in the shared notes folder of this session family.
+  A1 (a) always check on open; when the hash says "prepared", show the cover only if not ready after ~300 ms.
+  A2 (a) per-lane logs in NativePreview (start of each Lane's player, overlay lanes, units with transitions), measure,
+  fix the 340–450 ms starts and the rare 1.6–2 s starts. A3: **his rule: no wait over 8 s for anything** — the cover
+  must end ≤ 8 s: wait only for the first mix pass (`mixSound` already mixes 5 s around the playhead first, then 30 s,
+  then all; `soundDone` = all) + copies, hard cap 8 s, the rest in the background. Native decode already reads only
+  the 10 s blocks used (`NativeMix.Source.decode` seeks), so the 25 s of «15 dic 12:00» (songs 286 + 246 s, not
+  gallery files?) is still unexplained: suspect `stageMedia` (blob → disk in base64) or the JS-mix fallback — a CDP
+  console capture of that open was the next step (script `open-console.mjs` in the shared notes folder). B1 (a) whole
+  Mejorar voz chain native (decode, RNNoise C, GTCRN ORT Java, studio chain in Java, writes what NativeMix reads),
+  B2 (a) «Aislar voz» / «Quitar voz» native too, B3 (b) try GTCRN on the GPU too (expect CPU faster: 0.5 MB model,
+  one frame at a time). Order: A first, then B. Nothing coded yet for these.
 - 18 Dec, night (2) — **HAND-OVER (superseded by the entry above).** (1) **«Preparando tus clips» DONE**, he likes it: blur animated every
   frame (rAF easing towards the % ticks), `blur(16→0 px, curve (1-v)^1.4) saturate(.45→1) brightness(.62→1)` on
   `#root`, a radial vignette that lifts with the %, and NO box: white text + % with a text shadow and a 2 px accent
