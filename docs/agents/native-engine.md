@@ -522,6 +522,12 @@ falling back to the web exporter. Branch `claude/native-overlay-video-77fda6` (`
 - [ ] Time: the same project with and without the overlay (emulator said ≈2×; the phone's hardware decoders may differ).
 - [ ] The first export with a text right after opening Leo: is the text wrapped like the preview?
 
+### To try on the S22 (blend modes, 14 Dec — checked on the emulator only, never on a phone)
+- [ ] Stickers / images with blend modes (multiply, screen, overlay…, 13 in all) on other tracks: export natively
+      (logcat: no `[native export] not eligible`) and look like the preview; a text above a blended sticker stays in front.
+- [ ] A **main-track clip** with a blend mode (baked into the colour cube over black): not even run on the emulator yet.
+- [ ] Time: the same project with and without blended stickers (one extra GPU pass per blended layer).
+
 ## How to add anything to the native engine (his rule, 15 Dec 2026: one way of doing things)
 
 Same order every time: **look for the shared piece → extend it → delete the old way in the same change → compare frames
