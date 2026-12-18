@@ -430,6 +430,9 @@ class PreviewEngine {
         // show this frame before seeking again (otherwise fast scrubbing never shows anything)
         this.undrawn.add(el!);
         this.dirty = true;
+        // (Android says «seeked» a moment before the new frame can be drawn — HDR camera clips: the old one stayed on
+        // screen while paused, S22 18 Dec — so it is drawn again shortly after)
+        if (COARSE) for (const ms of [120, 400]) setTimeout(() => !el!.seeking && (this.dirty = true), ms);
       });
       el.addEventListener('loadeddata', () => (this.dirty = true));
       // (stuck loading while playing: put back in place as soon as it has data again, see sync)

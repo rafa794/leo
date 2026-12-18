@@ -85,7 +85,9 @@ final class Overlays {
     private static File dir;
     private static long waited;
 
-    static void start(File cache, JSONArray sp) throws Exception {
+    /** `deco`: effect decorations (REC, VHS…) come too, on their own layer without a span: with nothing else the GPU
+     *  didn't wait for them and the first seconds went out without (18 Dec) */
+    static void start(File cache, JSONArray sp, boolean deco) throws Exception {
         synchronized (layers) {
             layers.clear();
             spans.clear();
@@ -95,7 +97,7 @@ final class Overlays {
             }
             dir = cache;
             waited = 0;
-            until = spans.isEmpty() ? Double.MAX_VALUE : -1;
+            until = spans.isEmpty() && !deco ? Double.MAX_VALUE : -1;
         }
     }
 

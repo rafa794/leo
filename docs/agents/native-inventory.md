@@ -42,7 +42,21 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, evening — **HAND-OVER (latest). Silent stretches after an edit fixed (he found it: speed 0.5× → 1× on a
+- 18 Dec, 17:45 — **HAND-OVER (latest). Native export tried on the S22 feature by feature** (test projects made in IndexedDB,
+  exported, frames compared with the paused editor; scripts in the shared notes folder `s22-export-cases/`). Same as the
+  editor: overlay videos (turn, opacity, keyframes, speed, two at once, text in front, across a transition), 13 blend
+  modes, photos (zoom, turn, blur), blur / wipe / iris / zoom-blur / shrink animations, enlarging, colour / gradient /
+  blurred backgrounds, compounds with REC / VHS and transitions, motion blur (export only: the paused editor doesn't
+  show it), stabiliser (made-up data, looked at once), 24 pieces / 5 min 36 s (exported in the background, notification
+  shown; joins by eye, sound not listened to), cancel (stops, no half file, next export starts).
+  **Found and fixed**: (1) since Media3 1.11 (17 Dec) **every project with its sound untouched failed natively and went to
+  the web exporter** (`experimentalSetForceAudioTrack` + old sequence builder throws): 3 s clip 3.7 → 1.5 s; (2) decorations
+  (REC…) missing for the first second or so when the project had no texts / stickers (the GPU didn't wait: `Overlays.start`
+  `deco`); (3) exporting again **wrote over the earlier video and a cancel deleted it** → «name (2).mp4» (`free`); the web
+  exporter's `platform.ts` save not checked; (4) HDR camera clips with an effect too bright while paused (`gl.ts` `VIA_2D`);
+  (5) a jump to another HDR clip while paused could keep the old frame (`player.ts` `seeked`). **Next (his order): Efectos IA
+  and Quitar fondo in video, native.**
+- 18 Dec, evening — **HAND-OVER (superseded by the entry above). Silent stretches after an edit fixed (he found it: speed 0.5× → 1× on a
   «Mejorar voz · Potente» clip, first 10 s mute for good).** Cause: a late `mixClean` (main thread busy making players)
   deleted the next pass's mix file while it was being written; it was made again empty but for that pass, and the page
   still counted the earlier stretch as there. Now: `mixClean` is waited for, leaves files newer than its call and the

@@ -24,10 +24,6 @@ State only, no history (that's `git log`). Update your area's line when you fini
   tried on the S22 (the page itself, the filling frame and the real % were seen working).
 - No proxies on phones (`proxiesOn()`): preview fluidity with 4K footage without proxies not measured.
 - Hundreds of tiny clips (11 Dec, see Performance line) and the makeup studio opening (see Makeup line).
-- Native export, steps in `native-engine.md` «To try on the S22» (3 lists): cancel halfway, leave Leo while exporting,
-  1 piece / 20+ pieces / > 5 min, overlay videos (one was in his «14 dic 21:30» export on 18 Dec: native, picture not
-  compared with the preview), 13 blend modes (the main-track one not run anywhere).
-- Native export, emulator only: Desenfoque de movimiento, Nitidez al ampliar, blur / wipe / iris Animaciones, photos on
-  the main track, Estabilizador, decorations and transitions inside / next to a compound, backgrounds other than black.
+- Native export (the rest was tried on 18 Dec, see native-inventory.md): joins and sound of a > 5 min export listened to,
+  a real stabiliser analysis, Documentos/Leo not writable.
 - Native voice effects: a source > 10 min (60 s windows); Normal / Aislar / Quitar voz not listened to.
-- Not checked anywhere: Texturas in the native export (`native-inventory.md` D17: may be lost).

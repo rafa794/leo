@@ -285,10 +285,22 @@ public class NativeExportPlugin extends Plugin {
      * Moves the finished video to Documentos/Leo (as saveFile in src/lib/platform.ts does), natively: no round trip
      * of the whole file through the WebView as base64. Falls back to the app's own files (exports/) like saveFile.
      */
+    /**
+     * name.mp4, or «name (2).mp4»… when there is one: a project exported again wrote over the earlier video, and
+     * cancelling (or failing) then deleted it (18 Dec).
+     */
+    private static File free(File dir, String name) {
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        File f = new File(dir, name);
+        for (int n = 2; f.exists(); n++) f = new File(dir, base + " (" + n + ")" + ext);
+        return f;
+    }
+
     /** Where a finished video goes: Documentos/Leo/name, or the app's own exports/ when Documents can't be written. */
     private Object[] destFor(String name) {
         File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Leo");
-        File dest = new File(dir, name);
+        File dest = free(dir, name);
         try {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no Documents");
             new FileOutputStream(dest).close();
@@ -297,7 +309,7 @@ public class NativeExportPlugin extends Plugin {
             Log.w(TAG, "Documents not writable, keeping it in the app: " + e);
             File d2 = new File(getContext().getFilesDir(), "exports");
             d2.mkdirs();
-            return new Object[] { new File(d2, name), "la app (usa Compartir para guardarlo)" };
+            return new Object[] { free(d2, name), "la app (usa Compartir para guardarlo)" };
         }
     }
 
@@ -308,7 +320,7 @@ public class NativeExportPlugin extends Plugin {
     private JSObject saveVideo(String name, Writer w) throws Exception {
         File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Leo");
         String where = "Documentos/Leo";
-        File dest = new File(dir, name);
+        File dest = free(dir, name);
         try {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no Documents");
             w.write(dest);
@@ -317,7 +329,7 @@ public class NativeExportPlugin extends Plugin {
             dest.delete();
             dir = new File(getContext().getFilesDir(), "exports");
             dir.mkdirs();
-            dest = new File(dir, name);
+            dest = free(dir, name);
             w.write(dest);
             where = "la app (usa Compartir para guardarlo)";
         }
@@ -1109,7 +1121,7 @@ public class NativeExportPlugin extends Plugin {
         // texts / stickers drawn by Leo: pictures cropped to what they cover, each with its place and time. They come
         // while the video exports (overlaysMore, in time order): ovSpans says only where something will be shown
         JSArray spanArr = call.getArray("ovSpans", new JSArray());
-        if (!preview) Overlays.start(getContext().getCacheDir(), spanArr);
+        if (!preview) Overlays.start(getContext().getCacheDir(), spanArr, call.getArray("decoSpans", new JSArray()).length() > 0);
         final JSONObject bgJson = call.getObject("bg"); // project background, see NativeBackground
         final int blendBase = call.getInt("blendBase", 0);
         // layers blendBase… : stretches with a blended sticker (multiply, screen…), one layer per group, see BlendOverlay
@@ -1437,7 +1449,12 @@ public class NativeExportPlugin extends Plugin {
                 Log.i(TAG, "part " + g + ": pieces " + r[0] + "-" + (r[1] - 1));
                 EditedMediaItemSequence seq = new EditedMediaItemSequence.Builder(items.subList(r[0], r[1]).toArray(new EditedMediaItem[0])).build();
                 composition = layered(g, seq, ovSubs, ovItems, partAt, outFps, new int[] { width, height }, preview);
-                if (composition == null) composition = new Composition.Builder(seq).experimentalSetForceAudioTrack(anyAudioF && audioPath == null).build();
+                // (sound passed through: the sequence says it has sound, pieces without it get silence. Media3 1.11's
+                // Composition-level experimentalSetForceAudioTrack throws with the old sequence builder: since 17 Dec every
+                // project with its sound untouched went to the web exporter, 18 Dec)
+                if (composition == null) composition = new Composition.Builder(anyAudioF && audioPath == null
+                    ? new EditedMediaItemSequence.Builder(ImmutableSet.of(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(items.subList(r[0], r[1])).build()
+                    : seq).build();
             }
             comps[g] = composition;
         }

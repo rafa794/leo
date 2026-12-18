@@ -892,6 +892,8 @@ export function needsColorPass(c: MediaClip) {
   return !!(adj || (c.lut && c.lut.intensity > 0 && luts.has(c.lut.id)) || c.chroma?.on || c.mask || (c.effect && c.effect.intensity > 0 && effectDef(c.effect.id)));
 }
 
+const VIA_2D = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent);
+
 class ColorPass {
   canvas: HTMLCanvasElement | null = null;
   private gl: WebGL2RenderingContext | null = null;
@@ -1119,6 +1121,9 @@ class ColorPass {
     return { vs: VS, fs, calls: calls.filter((x) => x[1] !== 'fxT' && x[1] !== 'size'), lut, tone, fxSpeed: c.effect?.speed || 1 };
   }
 
+  /** Android: the video frame drawn on a 2D canvas first (see run) */
+  private flat: HTMLCanvasElement | null = null;
+
   run(c: MediaClip, image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, t = 0): HTMLCanvasElement | null {
     if (this.gl?.isContextLost()) this.drop();
     try {
@@ -1150,6 +1155,14 @@ class ColorPass {
       if (sm && sm !== 'pending' && sm.width >= w && sm.height >= h) image = sm;
     }
     if (!still || image !== this.uploaded) {
+      // Android: an HDR video (the S22's camera) uploaded straight to WebGL isn't toned down to SDR as a 2D canvas
+      // does it: any clip with an effect looked brighter while paused than played / exported (18 Dec)
+      if (VIA_2D && (image instanceof HTMLVideoElement || (typeof VideoFrame !== 'undefined' && image instanceof VideoFrame))) {
+        const f = (this.flat ??= document.createElement('canvas'));
+        if (f.width !== w || f.height !== h) (f.width = w), (f.height = h);
+        f.getContext('2d')!.drawImage(image, 0, 0, w, h);
+        image = f;
+      }
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image as TexImageSource);
       this.uploaded = still ? image : null;
     }
