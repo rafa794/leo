@@ -42,7 +42,23 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, 17:45 — **HAND-OVER (latest). Native export tried on the S22 feature by feature** (test projects made in IndexedDB,
+- 18 Dec, 18:00 — **HAND-OVER (latest). Quitar fondo in video: measured and researched, NO code yet; waiting for his answers.**
+  Today on the S22, 5 s clip 1080p30 (web exporter vs the same clip without it, native): person 55.5 s vs 1.4 s, dog
+  65.8 s vs 2.5 s, an Efecto IA (`outline`) 64.9 s. Preview (web): 1.5–2 new pictures/s (counted with a 16 px copy per
+  screen frame, which costs a little itself). Cutout today: holes in the head, the dog's shadow instead of the dog.
+  **ncnn + Vulkan on the S22, models Leo already has** (ms per frame, CPU upload included, first load compiles ~8 s):
+  ISNet 384 = 76–109, 512 = 126–161, 640 = 187–222, 1024 = 436–505; MODNet 288×512 = 78–101, 384×672 = 131–156
+  (native CPU: ISNet 384 ≈ 150, MODNet 288×512 ≈ 124). ISNet runs at other sizes by scaling the `Interp` sizes in its param.
+  **Quality on his clips**: MODNet very good on people (curly hair, no holes), useless on the dog. ISNet changes its mind
+  about the subject between frames (shadow, leash, half transparent) even at 1024 → "salient object" models can't do
+  animals / objects in video: it needs a tap + a tracker with memory.
+  **Candidates**: RVM mobilenetv3 (people, recurrent = no flicker, GPL-3.0, 7.5 MB fp16 / 15 MB, ncnn ships an example
+  `examples/rvm.cpp`); **EdgeTAM** (Meta, Apache-2.0, tap once and track anything, ONNX with memory at
+  `jax-image-tools/edgetam-video-onnx`, 65 MB fp32 in four graphs, 16 fps on an iPhone 15 Pro Max per its authors,
+  **not measured on Exynos**; its mask is hard-edged, so the edge needs a refine pass). Ruled out: MatAnyone 1 / 2
+  (S-Lab licence, non-commercial), RMBG-2.0 (CC-BY-NC). Scripts (`gen.js`, `base.mjs`, `clean.mjs`, `bench.cpp`,
+  `prep.py`) are in the shared notes folder of session `local_d4df760c…`.
+- 18 Dec, 17:45 — **HAND-OVER (superseded by the entry above). Native export tried on the S22 feature by feature** (test projects made in IndexedDB,
   exported, frames compared with the paused editor; scripts in the shared notes folder `s22-export-cases/`). Same as the
   editor: overlay videos (turn, opacity, keyframes, speed, two at once, text in front, across a transition), 13 blend
   modes, photos (zoom, turn, blur), blur / wipe / iris / zoom-blur / shrink animations, enlarging, colour / gradient /
