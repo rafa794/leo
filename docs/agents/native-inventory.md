@@ -64,6 +64,12 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   plan told to him: (1) build Quitar fondo native with RVM (people) + Efectos IA on top, (2) then EdgeTAM at half size
   (32×32 tokens, RoPE rebuilt) + track every 2nd frame with the edge refined in between, shown to him with numbers
   before it goes in the app.
+  **21:21 — RVM uploaded (he said yes)** to release `ai-gpu-1` as `rvm.ncnn.param` / `rvm.ncnn.bin` (7 508 828 bytes;
+  fixed 512×288 portrait, inputs in0 = picture 0…1 RGB, in1–in4 = recurrent states 16/20/40/64 ch at 1/2…1/16; outputs
+  out0 fgr, out1 alpha, out2–out5 next states; downsample_ratio folded to 1). Uploaded as rafa794 with
+  `GH_TOKEN=$(gh auth token -u rafa794)` — the active gh account on this Mac is NOT his, never use it. To do: add RVM
+  (GPL-3.0, PeterL1n/RobustVideoMatting) to `public/licenses.json` once that file's other uncommitted change is his.
+  Next: step 1, RVM in `leogpu.cpp` with its state per clip.
 - 18 Dec, 18:00 — **HAND-OVER (superseded by the entry above). Quitar fondo in video: measured and researched, NO code yet; waiting for his answers.**
   Today on the S22, 5 s clip 1080p30 (web exporter vs the same clip without it, native): person 55.5 s vs 1.4 s, dog
   65.8 s vs 2.5 s, an Efecto IA (`outline`) 64.9 s. Preview (web): 1.5–2 new pictures/s (counted with a 16 px copy per
