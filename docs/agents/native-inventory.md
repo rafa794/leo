@@ -64,7 +64,7 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   picture until then, sets the playhead there, then `deactivate()`. After: paused frame = last playing frame, nothing
   visible changes after the pause (max change 0.3 vs 13.2 before).
   Still open: photos with an effect and effects on a compound go web; scrubbing uses the MediaPipe matte; EdgeTAM;
-  RVM in `public/licenses.json` (someone else's uncommitted change there — ask him); the web exporter's 1-frame lead.
+  the web exporter's 1-frame lead. RVM credited (his yes, 19 Dec) in `scripts/licenses.mjs` (regenerates public/licenses.json at every build; that file itself not committed: someone else's change in it).
 - 18 Dec, 23:50 — **HAND-OVER (superseded by the entry above). «Efectos IA» on video native (all 32) + the paused frame's matte. Tried ONLY on the
   emulator; the S22 is still to do** (he was out, without the phone).
   `AiFx.java` = `drawAiFx` on the GPU, fed by the matte of `RemoveBgPass` (one model run a frame, shared with removeBg):
