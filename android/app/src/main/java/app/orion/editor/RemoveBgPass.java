@@ -1,8 +1,10 @@
 package app.orion.editor;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.opengl.GLES20;
 import android.util.Log;
+import androidx.annotation.Nullable;
 import androidx.media3.common.VideoFrameProcessingException;
 import androidx.media3.common.util.GlProgram;
 import androidx.media3.effect.GlEffect;
@@ -12,12 +14,14 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.json.JSONObject;
 
 /**
  * «Quitar fondo» on a video clip, all on the phone's GPU (no frame crosses the WebView bridge): each frame is drawn
  * small (512 on its long side; the preview 320), read back (0.6 MB), run through RVM (leogpu.cpp, ncnn +
  * Vulkan, recurrent so the edge doesn't flicker), and the matte comes back as a texture that becomes the picture's
  * alpha. What is cut out stays transparent, so the background (or what is behind) shows, as in the preview.
+ * With «Efectos IA» the same matte (one model run a frame) feeds {@link AiFx}, whose last shader replaces the cut.
  * Model files: rvm.ncnn.param / .bin in NativeAiPlugin's ncnn folder (release ai-gpu-1), downloaded before the export.
  */
 final class RemoveBgPass implements GlEffect {
@@ -29,10 +33,52 @@ final class RemoveBgPass implements GlEffect {
         return t;
     });
     private final boolean preview;
+    private final JSONObject aiFx;
+    private final boolean cut;
+    private final double off;
 
-    /** preview: a smaller picture for the model, so playing keeps up */
-    RemoveBgPass(boolean preview) {
+    /**
+     * preview: a smaller picture for the model, so playing keeps up. aiFx: the clip's «Efecto IA» (see AiFx) or null;
+     * cut: «Quitar fondo» is on; off: seconds of the piece already played where this part of it starts.
+     */
+    RemoveBgPass(boolean preview, @Nullable JSONObject aiFx, boolean cut, double off) {
         this.preview = preview;
+        this.aiFx = aiFx;
+        this.cut = cut;
+        this.off = off;
+    }
+
+    /** The matte of one picture on its own (the page's paused frame), at the export's size: w × h bytes; null = no model. */
+    static byte[] still(Context ctx, Bitmap src, int[] wh) throws Exception {
+        if (!ready(ctx)) return null;
+        modelSize(src.getWidth(), src.getHeight(), 512, wh);
+        final int w = wh[0], h = wh[1];
+        Bitmap b = Bitmap.createScaledBitmap(src, w, h, true);
+        ByteBuffer rgba = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+        ByteBuffer alpha = ByteBuffer.allocateDirect(w * h).order(ByteOrder.nativeOrder());
+        b.copyPixelsToBuffer(rgba);
+        boolean ok = RVM.submit(() -> {
+            long state = rvmNew();
+            try {
+                boolean done = true;
+                for (int k = 0; done && k < 3; k++) done = rvmRun(state, rgba, alpha, w, h, k == 0);
+                return done;
+            } finally {
+                rvmFree(state);
+            }
+        }).get();
+        if (!ok) return null;
+        byte[] out = new byte[w * h];
+        alpha.rewind();
+        alpha.get(out);
+        return out;
+    }
+
+    /** The model's picture for a w × h one: its shape, sides in multiples of 32. */
+    private static void modelSize(int w, int h, int side, int[] out) {
+        double fit = side / (double) Math.max(w, h);
+        out[0] = Math.max(96, (int) Math.round(w * fit / 32) * 32);
+        out[1] = Math.max(96, (int) Math.round(h * fit / 32) * 32);
     }
 
     private static boolean lib;
@@ -82,28 +128,44 @@ final class RemoveBgPass implements GlEffect {
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
         if (!ready(context)) throw new VideoFrameProcessingException("Quitar fondo: RVM not available on the GPU");
         final GlProgram small;
+        final AiFx fx;
         try {
             small = GpuPass.program(FS_SMALL);
+            fx = aiFx == null ? null : new AiFx(aiFx, off, cut);
         } catch (Exception e) {
             throw VideoFrameProcessingException.from(e);
         }
-        return new GpuPass(FS) {
+        return new GpuPass(fx == null ? FS : fx.fragment()) {
             final long state = rvmNew();
             int mw, mh;
             ByteBuffer rgba, alpha;
             byte[] row, row2;
             long last = Long.MIN_VALUE;
             final int[] fbo = new int[1], tex = new int[2];
-            long frames, ms, since;
+            long frames, ms, since, runs, fxNs, fxN;
 
             @Override
             void uniforms(double s, long t) throws Exception {
+                matte(t);
+                if (fx != null) {
+                    long t0 = System.nanoTime();
+                    fx.draw(p, input, tex[1], alpha, mw, mh, runs, s, preview);
+                    fxNs += System.nanoTime() - t0;
+                    fxN++;
+                    return;
+                }
+                p.use();
+                texture("uTex", input, 0);
+                texture("uMask", tex[1], 1);
+            }
+
+            /** tex[1] (and `alpha`) = this frame's matte */
+            void matte(long t) throws Exception {
                 if (fbo[0] == 0) {
-                    // the picture's shape, sides in multiples of 32
-                    int side = preview ? 320 : 512;
-                    double fit = side / (double) Math.max(w, h);
-                    mw = Math.max(96, (int) Math.round(w * fit / 32) * 32);
-                    mh = Math.max(96, (int) Math.round(h * fit / 32) * 32);
+                    int[] wh = new int[2];
+                    modelSize(w, h, preview ? 320 : 512, wh);
+                    mw = wh[0];
+                    mh = wh[1];
                     rgba = ByteBuffer.allocateDirect(mw * mh * 4).order(ByteOrder.nativeOrder());
                     alpha = ByteBuffer.allocateDirect(mw * mh).order(ByteOrder.nativeOrder());
                     row = new byte[mw * 4];
@@ -121,12 +183,7 @@ final class RemoveBgPass implements GlEffect {
                     GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, mw, mh, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
                 }
                 // playing, the preview cuts every second frame or so (40 ms a run) with the matte of the one before
-                if (preview && last != Long.MIN_VALUE && t >= last && t - last < 60_000) {
-                    p.use();
-                    texture("uTex", input, 0);
-                    texture("uMask", tex[1], 1);
-                    return;
-                }
+                if (preview && last != Long.MIN_VALUE && t >= last && t - last < 60_000) return;
                 // 1. the small picture, read back
                 int[] prevFbo = new int[1], vp = new int[4];
                 GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0);
@@ -171,9 +228,7 @@ final class RemoveBgPass implements GlEffect {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[1]);
                 GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, mw, mh, 0, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, alpha);
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-                p.use();
-                texture("uTex", input, 0);
-                texture("uMask", tex[1], 1);
+                runs++;
             }
 
             void flipRows(ByteBuffer b) {
@@ -189,8 +244,10 @@ final class RemoveBgPass implements GlEffect {
 
             @Override
             void free() throws androidx.media3.common.util.GlUtil.GlException {
-                Log.i(TAG, "piece done: " + frames + " frames, model " + (frames > 0 ? ms / frames : 0) + " ms a frame");
+                Log.i(TAG, "piece done: " + frames + " frames, model " + (frames > 0 ? ms / frames : 0) + " ms a frame"
+                    + (fxN > 0 ? ", effect " + aiFx.optString("id") + " " + fxNs / fxN / 10_000 / 100.0 + " ms" : ""));
                 small.delete();
+                if (fx != null) fx.free();
                 if (fbo[0] != 0) {
                     GLES20.glDeleteFramebuffers(1, fbo, 0);
                     GLES20.glDeleteTextures(2, tex, 0);

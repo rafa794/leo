@@ -186,6 +186,29 @@ public class NativeAiPlugin extends Plugin {
         }, "leo-rvm-load").start();
     }
 
+    /** {jpeg: base64} → {w, h, alpha: base64 bytes}: RVM's matte of one picture (the page's paused frame). */
+    @PluginMethod
+    public void cutoutStill(PluginCall call) {
+        new Thread(() -> {
+            try {
+                byte[] j = Base64.decode(call.getString("jpeg", ""), Base64.DEFAULT);
+                int[] wh = new int[2];
+                byte[] a = RemoveBgPass.still(getContext(), android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length), wh);
+                if (a == null) {
+                    call.reject("no model");
+                    return;
+                }
+                JSObject r = new JSObject();
+                r.put("w", wh[0]);
+                r.put("h", wh[1]);
+                r.put("alpha", Base64.encodeToString(a, Base64.NO_WRAP));
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        }, "leo-rvm-still").start();
+    }
+
     /** {files: [names]} → {ok}: every file of a GPU model is on the phone and the GPU isn't marked broken */
     @PluginMethod
     public void hasGpu(PluginCall call) {

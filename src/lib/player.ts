@@ -17,6 +17,8 @@ import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './t
 import { getPreviewFx, onFxReady } from '../ai/voice';
 import { stretchBuffer } from './timeStretch';
 import { prefs, usePrefs } from '../store/prefs';
+import { setFineMatte } from '../ai/segmenter';
+import { matteWaiting, pausedMatte } from './pausedMatte';
 import { nativePreview } from './nativePreview';
 
 /** voice effects native makes itself on Android (VoiceFx.java) */
@@ -910,18 +912,32 @@ class PreviewEngine {
       ctx.clip();
     }
     setVisibleArea(vis, this.canvas);
-    this.hits = renderFrame(ctx, this.canvas.width, this.canvas.height, {
-      time,
-      tracks: s.tracks,
-      clips: s.clips,
-      settings: s.settings,
-      getSource: this.source,
-      pool: this.pool,
-      overNative: nat,
-    });
+    const canvas = this.canvas;
+    const paint = (overNative: boolean) =>
+      (this.hits = renderFrame(ctx, canvas.width, canvas.height, {
+        time,
+        tracks: s.tracks,
+        clips: s.clips,
+        settings: s.settings,
+        getSource: this.source,
+        pool: this.pool,
+        overNative,
+      }));
+    // paused: «Quitar fondo» / «Efectos IA» with the matte of the native model, as while playing (lib/pausedMatte.ts)
+    if (!s.playing && !this.scrubbing && !nat) {
+      setFineMatte((small) => pausedMatte(small, () => this.invalidate()) ?? (nativePreview.pendingHide && matteWaiting() ? 'wait' : null));
+    }
+    paint(nat);
+    setFineMatte(null);
+    // it isn't here yet: the last native picture stays on screen until it is
+    const held = !nat && nativePreview.pendingHide && matteWaiting();
+    if (held) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      paint(true);
+    }
     setVisibleArea(null, null);
     if (nat) nativePreview.place(this.canvas);
-    else nativePreview.webDrew();
+    else if (!held) nativePreview.webDrew();
     this.undrawn.clear();
     // selection box with corner handles (preview only)
     if (!s.playing) {

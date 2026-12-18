@@ -1296,9 +1296,11 @@ public class NativeExportPlugin extends Plugin {
             if (bgFx != null && bgFx.capture() != null) video.add(bgFx.capture());
             // «Quitar fondo»: RVM on the GPU, on the whole source picture before anything else (render.ts drawMedia cuts
             // src.image before the crop and the colour)
-            if (removeBg) {
-                Log.i(TAG, "piece " + i + ": Quitar fondo (RVM, GPU)");
-                video.add(new RemoveBgPass(preview));
+            // («Efectos IA» use the same matte, one model run for both)
+            JSONObject aiFx = s.optJSONObject("aiFx");
+            if (removeBg || aiFx != null) {
+                Log.i(TAG, "piece " + i + ":" + (removeBg ? " Quitar fondo" : "") + (aiFx != null ? " Efecto IA " + aiFx.optString("id") : "") + " (RVM, GPU)");
+                video.add(new RemoveBgPass(preview, aiFx, removeBg, s.optDouble("off", 0)));
             }
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");

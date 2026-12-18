@@ -3,6 +3,7 @@
 #include <jni.h>
 #include <net.h>
 #include <gpu.h>
+#include <cstring>
 #include <vector>
 
 // The ncnn prebuilt was made with a newer NDK whose libc++ has this hash helper (used by unordered_map); ours lacks
@@ -14,6 +15,11 @@ namespace std { inline namespace __ndk1 {
     return h;
 }
 }}
+
+// The Android emulator on a Mac runs Vulkan on Metal (MoltenVK), which has no half-float tanh / atan2: the shaders don't
+// compile and the whole emulator dies. There half floats are only used to store. Still slow (RVM 1.2 s a frame, S22
+// 70 ms; the emulator's processor is no faster): good to check pictures, not times.
+static bool halfMath() { return !strstr(ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name(), "Apple"); }
 
 struct Model { ncnn::Net net; };
 
@@ -30,7 +36,7 @@ Java_app_orion_editor_NativeAiPlugin_gpuLoad(JNIEnv *env, jclass, jstring param,
     m->net.opt.use_vulkan_compute = true;
     m->net.opt.use_fp16_packed = fp16;
     m->net.opt.use_fp16_storage = fp16;
-    m->net.opt.use_fp16_arithmetic = fp16;
+    m->net.opt.use_fp16_arithmetic = fp16 && halfMath();
     const char *p = env->GetStringUTFChars(param, nullptr);
     const char *b = env->GetStringUTFChars(bin, nullptr);
     int ok = m->net.load_param(p) == 0 && m->net.load_model(b) == 0;
@@ -102,6 +108,7 @@ Java_app_orion_editor_RemoveBgPass_rvmLoad(JNIEnv *env, jclass, jstring param, j
     auto *n = new ncnn::Net();
     n->opt.use_vulkan_compute = true;
     n->opt.use_fp16_packed = n->opt.use_fp16_storage = n->opt.use_fp16_arithmetic = true;
+    n->opt.use_fp16_arithmetic = halfMath();
     n->opt.pipeline_cache = rvmCache;
     const char *p = env->GetStringUTFChars(param, nullptr);
     const char *b = env->GetStringUTFChars(bin, nullptr);

@@ -129,16 +129,21 @@ const smooth = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Set by the player while it draws a paused frame (Android): the native model's matte of that small picture, null = not
+ * here yet (the page's own one is used meanwhile), 'wait' = not here yet and nothing of this drawing will be seen. */
+let fineMatte: ((small: HTMLCanvasElement) => HTMLCanvasElement | null | 'wait') | null = null;
+export const setFineMatte = (f: typeof fineMatte) => {
+  fineMatte = f;
+};
+
 /**
  * Returns a canvas with the person(s) kept and the background transparent.
  * If the model isn't loaded yet, starts loading and returns null (caller draws the original).
  * The returned canvas is reused: draw it before calling again.
  */
 export function cutout(source: TexImageSource, width: number, height: number): HTMLCanvasElement | null {
-  if (!segmenter) {
-    if (!failed) ensureSegmenter().catch(() => {});
-    return null;
-  }
+  if (!segmenter && !failed) ensureSegmenter().catch(() => {});
+  if (!segmenter && !fineMatte) return null;
   if (!width || !height) return null;
   const still = typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap || source instanceof HTMLImageElement;
   if (!(still && source === stillSrc)) {
@@ -151,6 +156,10 @@ export function cutout(source: TexImageSource, width: number, height: number): H
       segCanvas.height = sh;
     }
     segCtx.drawImage(source as CanvasImageSource, 0, 0, sw, sh);
+    const fine = still ? null : fineMatte?.(segCanvas);
+    if (fine === 'wait') return null;
+    if (fine) return keep(source, fine, width, height);
+    if (!segmenter) return null;
     lastTs = Math.max(lastTs + 1, Math.round(performance.now()));
     let result;
     try {
@@ -186,7 +195,11 @@ export function cutout(source: TexImageSource, width: number, height: number): H
     maskCtx.putImageData(maskData, 0, 0);
     if (still) stillSrc = source;
   }
+  return keep(source, maskCanvas, width, height);
+}
 
+/** the picture where the mask is, w × h */
+function keep(source: TexImageSource, mask: HTMLCanvasElement, width: number, height: number) {
   if (outCanvas.width !== width || outCanvas.height !== height) {
     outCanvas.width = width;
     outCanvas.height = height;
@@ -197,7 +210,7 @@ export function cutout(source: TexImageSource, width: number, height: number): H
   outCtx.globalCompositeOperation = 'destination-in';
   outCtx.imageSmoothingEnabled = true;
   outCtx.imageSmoothingQuality = 'high';
-  outCtx.drawImage(maskCanvas, 0, 0, width, height);
+  outCtx.drawImage(mask, 0, 0, width, height);
   outCtx.globalCompositeOperation = 'source-over';
   return outCanvas;
 }

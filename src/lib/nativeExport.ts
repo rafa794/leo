@@ -32,6 +32,7 @@ import { stabAt } from './stabilize';
 import { echoPlan } from './frameEcho';
 import { prefs } from '../store/prefs';
 import { videoCutoutReady } from './nativeAi';
+import { aiFxDef } from './aiEffects';
 
 /** «Quitar fondo» on video clips can go native (RVM on the phone, RemoveBgPass.java): set by stageForNative */
 let videoCutout = false;
@@ -73,6 +74,9 @@ interface Seg {
   uri: string;
   /** «Quitar fondo» (RVM on the GPU, RemoveBgPass.java) */
   removeBg?: boolean;
+  /** «Efecto IA» on the same matte (AiFx.java): colour 0…1, intensity 0…1 (one, or one per output frame at `fps`),
+   * the clip's own time where the piece starts, and the size the web version works at (its sizes are in those pixels) */
+  aiFx?: { id: string; col: [number, number, number]; k: number[]; fps: number; t0: number; ew: number; eh: number };
   startMs: number;
   endMs: number;
   speed: number;
@@ -226,7 +230,8 @@ export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: 
   if (!Native) return job;
   await glAssetsReady(job.clips).catch(() => undefined); // the GL transitions' shaders (nativeTransitions.ts)
   // «Quitar fondo» on a video: its model on the phone first (downloaded once), else the web exporter does it
-  if (job.clips.some((c) => isMediaClip(c) && c.removeBg)) videoCutout = await videoCutoutReady().catch(() => false);
+  const cuts = (cs: Clip[]): boolean => cs.some((c) => isMediaClip(c) && (c.removeBg || c.aiFx || (!!c.compound && cuts(c.compound.clips))));
+  if (cuts(job.clips)) videoCutout = await videoCutoutReady().catch(() => false);
   // (the preview has its own check, nativePreviewArgs: the export's — sound mix, texts… — doesn't apply to it, and it
   // kept videos made inside Leo, e.g. «Cámara lenta fluida» / combined clips, off the native preview)
   if (!preview && nativeSegments(job, fps)) return job;
@@ -287,17 +292,19 @@ function blendOnBlack(mode: BlendMode | undefined, r: number, g: number, b: numb
 /** Colour that is the same for every pixel of a given colour (so it can become a cube): no vignette, blur, grain… */
 const perPixelColour = (c: MediaClip) => {
   const a = c.adjust ?? ({} as MediaClip['adjust']);
-  return !(a.vignette || a.sharpen || a.blur || a.clarity || a.dehaze || a.grain || c.effect || c.aiFx);
+  return !(a.vignette || a.sharpen || a.blur || a.clarity || a.dehaze || a.grain || c.effect);
 };
 const audioKey = (p: string) => p === 'volume';
 
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    c.aiFx || (c.removeBg && !videoCutout) ||
+    ((c.aiFx || c.removeBg) && !videoCutout) ||
+    // (a photo would run the model on every output frame: the page finds its person once)
+    (c.aiFx && c.type !== 'video') ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
-    Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && !audioKey(p)) ||
+    Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && p !== 'aiFx.intensity' && !audioKey(p)) ||
     // (a compound's still place and opacity are folded into its leaf: pieceOf)
     (outer && c.type === 'compound' && !!compoundWhy(c));
   if (!bad) return '';
@@ -353,6 +360,22 @@ function sampleAnimFx(l: Leaf, fps: number, blur = 0): Pick<Seg, 'am'> {
     am.push(blur + a.blur, r.l, r.t, r.r, r.b, a.iris);
   }
   return { am };
+}
+
+/** «Efecto IA» of a piece for native AiFx.java (render.ts drawMedia: the picture at 1.25 × its size on screen, at most its own). */
+function aiFxOf(l: Leaf, m: MediaItem, W: number, H: number, fps: number): Pick<Seg, 'aiFx'> {
+  const c = l.clip as MediaClip;
+  const def = aiFxDef(c.aiFx?.id);
+  if (!c.aiFx || !def) return {};
+  const cr = c.crop;
+  const fit = Math.min(W / (m.width! * (cr ? 1 - cr.l - cr.r : 1)), H / (m.height! * (cr ? 1 - cr.t - cr.b : 1))) * c.transform.scale;
+  const s = Math.min(1, fit * 1.25);
+  const at = (t: number) => Math.max(0, Math.min(1, animated(c, c.start + (l.src0 + t * l.rate - c.trimStart) / c.speed).aiFx!.intensity / 100));
+  const k = c.keyframes?.['aiFx.intensity']?.length ? Array.from({ length: Math.ceil((l.t1 - l.t0) * fps) + 1 }, (_, i) => at(i / fps)) : [at(0)];
+  const col = cssRgb(c.aiFx.color ?? def.color ?? '#ffffff') ?? [1, 1, 1];
+  return {
+    aiFx: { id: def.id, col: [col[0], col[1], col[2]], k, fps, t0: (l.src0 - c.trimStart) / c.speed, ew: Math.max(1, Math.round(m.width! * s)), eh: Math.max(1, Math.round(m.height! * s)) },
+  };
 }
 
 /** «Desenfoque de movimiento» (frameEcho.ts) for native EchoPass: the main picture's delay and [at, w] of each echo. */
@@ -615,7 +638,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     uri: m.sourceUri!, ...photo, removeBg: c.removeBg || undefined,
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
-    ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), light: lightOf(at, fps), at: t0,
+    ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), ...aiFxOf(at, m, W, H, fps), light: lightOf(at, fps), at: t0,
     sharp: prefs().sharpZoom || undefined,
   };
   // compounds that move / scale / turn / flip / fade their picture (still or animated): folded into the leaf's place
@@ -678,7 +701,7 @@ function nativeSegmentsWhy(job: ExportJob, fps = 30): Plan | string {
   const bg: Bg | undefined = st.bgStyle === 'blur' || [...top, ...bottom].some((v) => v > 0)
     ? { top, bottom, ...(st.bgStyle === 'blur' ? { blur: (st.bgBlur ?? 50) / 100 } : {}) } : undefined;
   const main = job.clips.filter((c) => c.trackId === MAIN_TRACK);
-  const isPhoto = (c: Clip): c is MediaClip => c.type === 'image' && !c.removeBg && !!job.media.find((m) => m.id === c.mediaId && m.kind === 'image' && !m.animated && !m.avatar && !m.design);
+  const isPhoto = (c: Clip): c is MediaClip => c.type === 'image' && !c.removeBg && !c.aiFx && !!job.media.find((m) => m.id === c.mediaId && m.kind === 'image' && !m.animated && !m.avatar && !m.design);
   if (!main.length || !main.every((c) => isVid(c) || isPhoto(c))) return 'clips that are not video or photo on the main track';
   for (const c of [...main, ...vids] as MediaClip[]) {
     const u = unsupported(c, true);

@@ -46,7 +46,27 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   only (`saveFile` in platform.ts, `galleryDir()` in NativeExportPlugin, then a media scan), other files stay in
   Documentos/Leo (Android refuses them in DCIM). A folder in the phone's root would need «all files access»: not done.
   Notification text changed in Spanish: en / fr / pt keys to redo in the next translation pass.
-- 18 Dec, 22:15 — **HAND-OVER (latest). «Quitar fondo» in video native in export AND preview, tried on the S22.**
+- 18 Dec, 23:50 — **HAND-OVER (latest). «Efectos IA» on video native (all 32) + the paused frame's matte. Tried ONLY on the
+  emulator; the S22 is still to do** (he was out, without the phone).
+  `AiFx.java` = `drawAiFx` on the GPU, fed by the matte of `RemoveBgPass` (one model run a frame, shared with removeBg):
+  layer ≤ 960 px (one shader per effect) → last shader frame + layer + person. Ornaments (dots, fire, sparkle, hearts,
+  stars, bubbles, confetti, rays, doodle) are drawn with android.graphics on a bitmap from the matte's outline, the
+  same calls as the canvas. `aiFxOf` in nativeExport.ts sends colour, intensity (also keyframed), the clip's clock and
+  the web version's picture size (`ew` × `eh`: every size is in those pixels, so preview = export).
+  Compared with the web export, same frames, 32 effects: they look the same (pictures: shared notes folder of session
+  local_bad2828f…, `efectos-ia/cmp*.png`; scripts next to them, `gen2.js` + `exp.mjs`). Also fine: effect + removeBg, two exports
+  in a row, keyframed intensity. Still web, with its reason logged: a **photo** with an effect, an effect on a compound.
+  **Paused frame**: `lib/pausedMatte.ts` asks native (`NativeAi.cutoutStill`, RVM at 512) for the matte of the frame on
+  screen; after playing, the native picture stays up to 1.5 s until it comes. MediaPipe stays for scrubbing, photos,
+  desktop and as the fallback, so MediaInspector still downloads it.
+  **To do on the S22**: (1) times: the old "64.9 s web" was measured with `outline`, an id that doesn't exist (the web ran the
+  matte and drew nothing): measure the web again with `line` (`orion.nativeCutout = '0'`) and native twice; (2) the
+  preview's pictures/s (logcat `LeoRemoveBg … effect X n ms`); (3) **playing → pause: no jump, the hold never seen working**
+  (on the emulator the native preview gives up after 2 s: the model is too slow there).
+  **Emulator with the Mac's GPU**: `emulator -avd Leo_Bg -port 5570 -gpu host` (headless ones draw on the processor). Its Vulkan
+  is MoltenVK: RVM with half-float sums killed the whole emulator → `halfMath()` in leogpu.cpp. RVM there ≈ 0.9 s a
+  frame (S22 0.07), on its processor no faster: use it for pictures, not times.
+- 18 Dec, 22:15 — **HAND-OVER (superseded by the entry above). «Quitar fondo» in video native in export AND preview, tried on the S22.**
   5 s 1080p clip with a person, S22: **export 55.5 s → 10–11 s** (RVM 70–75 ms a frame; +4.6–9 s only the first time on
   a phone), **preview 1.5–3 → 25 pictures/s** (= the source's 24 fps), picture moving 0.14–0.2 s after play. 7 exports in
   one go fine, also after a cancel. Landscape with a person: right. Edges (curls, shoulders, straps) are sharp against the

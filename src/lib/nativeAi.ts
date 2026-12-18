@@ -15,6 +15,7 @@ interface NativeAiApi {
   has(o: { key: string }): Promise<{ ok: boolean }>;
   hasGpu(o: { files: string[] }): Promise<{ ok: boolean }>;
   loadCutout(): Promise<{ ok: boolean }>;
+  cutoutStill(o: { jpeg: string }): Promise<{ w: number; h: number; alpha: string }>;
   fetchGpu(o: { files: string[]; url: string }): Promise<void>;
   put(o: { key: string; data: string; first: boolean; last: boolean }): Promise<void>;
   open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
@@ -97,11 +98,17 @@ export async function fetchGpuModel(id: string) {
  * `orion.nativeCutout = '0'` turns it off for tests.
  */
 let cutoutReady: Promise<boolean> | null = null;
+let cutoutHere = false;
+/** the native model of «Quitar fondo» is loaded (a project with it or with an «Efecto IA» on a video was opened) */
+export const cutoutLoaded = () => cutoutHere;
+/** RVM's matte of one picture (base64 jpeg): `alpha` = w × h bytes, base64 (lib/pausedMatte.ts) */
+export const cutoutStill = (jpeg: string) => Native!.cutoutStill({ jpeg });
 export function videoCutoutReady(): Promise<boolean> {
   if (!Native || localStorage.getItem('orion.nativeCutout') === '0') return Promise.resolve(false);
   // (loaded once for the app; a failure is tried again the next time)
   return (cutoutReady ??= loadVideoCutout(Native).then((ok) => {
     if (!ok) cutoutReady = null;
+    cutoutHere = ok;
     return ok;
   }));
 }
