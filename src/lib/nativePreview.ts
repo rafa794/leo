@@ -37,6 +37,8 @@ class NativePreviewState {
   mixMs = 0;
   /** the loaded project's whole sound is mixed (or the mix gave up): «Preparando tus clips» waits for it */
   soundDone = false;
+  /** native has a first part of the sound (the stretch around the playhead): enough to play at once */
+  soundStarted = false;
   av: number | null = null;
   /** the page's clock minus native's report when it arrived (s): how far texts / stickers are off the picture */
   pageErr: number | null = null;
@@ -117,9 +119,19 @@ class NativePreviewState {
           this.refused = key;
           return false;
         }
+        // the store changed but native would get exactly the same (media metadata written after an open: sizes,
+        // thumbnails…): keep what it has, sound included (a reload dropped the mixed sound and the page played it, 18 Dec)
+        const sig = JSON.stringify([args, W, H]);
+        const audioSig = JSON.stringify([s.clips, s.tracks, s.media.map((m) => [m.id, m.sourceUri, m.duration, m.file?.size])]);
+        if (this.loadedFor && sig === this.loadedSig && audioSig === this.loadedAudio) {
+          this.loadedFor = key;
+          return true;
+        }
         await this.plugin.previewLoad({ ...args, at: s.time });
         this.sound = false;
         this.loadedFor = key;
+        this.loadedSig = sig;
+        this.loadedAudio = audioSig;
         this.mixSound(nx, key);
         return true;
       } catch (e) {
@@ -166,6 +178,7 @@ class NativePreviewState {
     const t0 = performance.now();
     this.pendingMix = null;
     this.soundDone = false;
+    this.soundStarted = false;
     const job = { clips: s.clips, tracks: s.tracks, media: s.media, settings: s.settings };
     // first the 5 s from the playhead (a play right after opening / an edit sounds native at once), on long projects
     // then 30 s ahead of it, then all. Unchanged 5 s chunks come from the previous mix (only edited ones are mixed).
@@ -178,6 +191,7 @@ class NativePreviewState {
     const take = (mix: { path: string; dur: number; until?: number }, all: boolean, ms: number) => {
       if (this.loadedFor !== key) return; // (the project changed meanwhile: its own mix comes)
       console.info(`[LeoPreview] sound ${all ? 'mixed' : 'part mixed'} in ${ms} ms (${mix.dur.toFixed(1)} s)`);
+      this.soundStarted = true;
       if (all) (this.mixMs = ms), (this.soundDone = true);
       this.pendingMix = mix;
       this.sendMix();
@@ -267,6 +281,19 @@ class NativePreviewState {
     if (this.plugin) void this.plugin.previewStop().catch(() => {});
   }
 
+  private parkTimer = 0;
+  /** what native was last loaded with (see ensure) */
+  private loadedSig = '';
+  private loadedAudio = '';
+  /** Paused, web preview showing: native puts its players at the playhead (hidden) so the next play only resumes. */
+  parkSoon(at: number) {
+    clearTimeout(this.parkTimer);
+    if (this.active || !this.ready) return;
+    this.parkTimer = window.setTimeout(() => {
+      if (!this.active && this.ready && !useEditor.getState().playing) void this.plugin?.previewPark({ at }).catch(() => {});
+    }, 150);
+  }
+
   seek(at: number) {
     if (!this.active || !this.plugin) return;
     this.t = at;
@@ -295,3 +322,9 @@ function pageColour(): string | undefined {
 
 export const nativePreview = new NativePreviewState();
 
+
+// paused moves of the playhead (and the stop at the end) park the native players there
+if (ON_ANDROID)
+  useEditor.subscribe((s, p) => {
+    if (!s.playing && (s.time !== p.time || p.playing)) nativePreview.parkSoon(s.time);
+  });

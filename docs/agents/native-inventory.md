@@ -42,7 +42,28 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, night (3) — **HAND-OVER (latest). Preview measured on the S22 (debug build, 720 p), no code change yet.**
+- 19 Dec — **HAND-OVER (latest). Part A fixes in (A1 + A2 + A3, his answers above), built and checked on the S22.**
+  (1) **Preview mix without PCM through the page** (`writeChunkedMix`): the old path wrote a whole-project scratch WAV
+  natively, read ALL of it back into the page (55 MB for a 286 s project with songs), then sent chunks back in
+  base64: a 2-chunk first pass took ~4 s, the whole mix 15 s. Now native mixes straight into the new live file (runs
+  of neighbouring chunks in one call) and chunks already in the previous file are kept (`kept`): «15 dic 12:00» first
+  part 0.9 s, whole 3.3 s (was 3.9 / 14.9 s); most projects 0.6–2.4 s. (2) **«Preparando tus clips» always checks**
+  (`prepOverlay.ts`): a project prepared before shows the cover only if not ready after 400 ms; ready = copies done +
+  first sound part (`nativePreview.soundStarted`); **cap 6.5 s + fast reveal ⇒ ≤ 8 s (his rule)**: opens measured
+  2–3.5 s warm, ≤ 7.8 s cold. (3) **Parking** (`NativePreview.park`, plugin `previewPark`, page `parkSoon` on paused
+  playhead moves / the stop at the end): play is a resume instead of a seek — starts 106–238 ms in every project (were
+  60–450 ms); at the end it parks at 0. (4) **No reload when native would get the same** (`ensure`: same args + same
+  clips / tracks / media files): a reload after open (media metadata written) dropped the mixed sound and the page
+  played it. (5) **A change of speed starts a new preview unit** (`NativeExportPlugin`, seq mode): a speed change inside
+  one sequence stalled 440–470 ms («11 dic 21:10» 0.44× → 1×), now 84 ms warm (221 ms on the very first play while the
+  light copies of the new units are made). Start logs per player (`start unit / overlay: state … at N ms`, `play:
+  resume / seek first`). Left: «18 dic 02:00» (3.7 s project) — a scripted replay after the end re-buffers ~1.5 s mid-play
+  (page seek while playing?), not looked into; Mejorar voz projects' mix still 5 s (Part B). **Part B started, not
+  built**: `VoiceFx.java` (decode → 48 kHz → RNNoise JNI → GTCRN on ORT Java cpu / xnnpack / nnapi → studio chain ported
+  1:1 from voiceEnhance.ts → `leo-vfx-*.f32` cached), `Rnnoise.java`, `cpp/rnnoise_jni.c`; waiting for his OK to
+  download rnnoise-0.2.tar.gz (xiph) for the C sources + model; then CMake target `leornnoise`, plugin method, JS
+  `nativeMixPieces` calling it (keep `leo-vfx-` files: `dropFxFiles` must skip them), compare vs the web output.
+- 18 Dec, night (3) — **HAND-OVER (superseded by the entry above). Preview measured on the S22 (debug build, 720 p), no code change yet.**
   `scripts/preview-check.mjs` now also prints the open wait (until `.prep-cover` is gone), fps per second (median /
   lowest, from the `LeoPreview` "frames in the last ~1 s" lines), cut first-frame times, transitions in view, battery
   °C, and `--heat 300` (one project, 10 s runs for 300 s + thermal status). Results, 15 projects × cold / warm:

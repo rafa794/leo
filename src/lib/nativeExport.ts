@@ -44,6 +44,7 @@ interface NativePlugin {
   previewPlay(o: { at: number }): Promise<void>;
   previewPause(): Promise<void>;
   previewSeek(o: { at: number }): Promise<void>;
+  previewPark(o: { at: number }): Promise<void>;
   previewStop(): Promise<void>;
   previewAudio(o: { path?: string; dur?: number; until?: number }): Promise<void>;
   mixFile(o: { path: string; bytes: number; fresh?: boolean; from?: string }): Promise<void>;
@@ -901,11 +902,16 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   const out: (Int16Array | null)[] = new Array(n).fill(null);
   const sigs: (string | null)[] = [];
   const todo: number[] = [];
+  const kept = new Set<number>(); // (already in the previous file, which the new one is copied from)
   for (let i = 0; i < n; i++) {
     const a = i * CHUNK, b = Math.min(dur, a + CHUNK);
     const sig = chunkSig(leaves, job.media, a, b);
     sigs.push(sig);
     if (!sig) continue;
+    if (liveFile && i < liveFile.sigs.length && liveFile.sigs[i] === sig && !(i === n - 1)) {
+      kept.add(i);
+      continue;
+    }
     const hit = cache.get(sig);
     if (hit) out[i] = hit;
     else if (!only || (b > only[0] && a < only[1])) todo.push(i);
@@ -913,34 +919,34 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   // (the playhead's stretch first, then onwards, then what lies before it)
   const first = only ? Math.floor(Math.max(0, only[0]) / CHUNK) : 0;
   todo.sort((x, y) => (x >= first ? x - first : n + x) - (y >= first ? y - first : n + y));
-  // native mix (phase 5 step 4): every chunk to do into one scratch WAV, read back once (JS mix if it can't)
-  let nat: Int16Array | null = null;
+  // a new file each time (a player must never see its file change), made from the previous one by a native copy
+  const from = liveFile?.path;
+  await Native!.mixFile({ path, bytes: total * 4, fresh: !from, from });
+  // native mix: straight into the new file, runs of neighbouring chunks in one call (no PCM through the page: a
+  // whole-project scratch WAV read back here made a 2-chunk first pass of a 286 s project take ~4 s, 18 Dec)
+  const natDone = new Set<number>();
   if (todo.length && localStorage.getItem('orion.nativeMix') !== '0') {
     try {
-      const scratch = 'leo-pchunks.wav';
-      let fresh = true;
+      const runs: number[][] = [];
       for (const i of todo) {
-        const a = i * CHUNK, b = Math.min(dur, a + CHUNK);
+        const r = runs[runs.length - 1];
+        if (r && r[r.length - 1] === i - 1) r.push(i);
+        else runs.push([i]);
+      }
+      for (const r of runs) {
+        const a = r[0] * CHUNK, b = Math.min(dur, (r[r.length - 1] + 1) * CHUNK);
         const pieces = await nativeMixPieces(job, a, b);
         if (typeof pieces === 'string') throw new Error(pieces);
-        await Native!.mixNative({ path: scratch, bytes: total * 4, from: a, to: b, fresh, pieces }).finally(() => dropFxFiles(pieces));
-        fresh = false;
+        await Native!.mixNative({ path, bytes: total * 4, from: a, to: b, fresh: false, pieces }).finally(() => dropFxFiles(pieces));
+        for (const i of r) natDone.add(i);
       }
-      const { Filesystem, Directory } = await import('@capacitor/filesystem');
-      const { uri } = await Filesystem.getUri({ path: scratch, directory: Directory.Cache });
-      nat = new Int16Array((await (await fetch(Capacitor.convertFileSrc(uri))).arrayBuffer()).slice(44));
     } catch (e) {
       noteEngine('preview sound', 'web', `native mix: ${e}`);
-      nat = null;
     }
   }
   for (const i of todo) {
+    if (natDone.has(i)) continue;
     const a = i * CHUNK, b = Math.min(dur, a + CHUNK);
-    if (nat) {
-      const off = Math.round(a * sr), len = Math.min(Math.ceil((b - a) * sr), total - off);
-      out[i] = nat.slice(off * 2, (off + len) * 2);
-      continue;
-    }
     const buf = await mixTimelineAudio(job, sr, 2, { from: a, to: b });
     const len = Math.min(Math.ceil((b - a) * sr), total - Math.round(a * sr));
     const pcm = new Int16Array(len * 2);
@@ -951,7 +957,7 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
     }
     out[i] = pcm;
   }
-  lastMixWhole = out.every((c, i) => c || !sigs[i]);
+  lastMixWhole = out.every((c, i) => c || natDone.has(i) || kept.has(i) || !sigs[i]);
   // keep this mix's chunks (and older ones while there is room: an undo brings them back)
   const fresh = new Map<string, Int16Array>();
   let bytes = 0;
@@ -961,16 +967,14 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
   for (const [k, c] of cache) if (!fresh.has(k) && bytes + c.byteLength < CHUNK_CAP) (fresh.set(k, c), (bytes += c.byteLength));
   cache.clear();
   for (const [k, c] of fresh) cache.set(k, c);
-  // the file is patched in place: only chunks that differ from what it holds are written
-  // a new file each time (a player must never see its file change), made from the previous one by a native copy;
-  // then only chunks that differ from what it holds are written
-  const from = liveFile?.path;
-  await Native!.mixFile({ path, bytes: total * 4, fresh: !from, from });
+  // then only chunks that differ from what the file holds are written (native ones are in it already)
   if (!liveFile) liveFile = { path, sigs: [], fresh: false };
   liveFile.path = path;
   liveFile.sigs.length = Math.min(liveFile.sigs.length, n - 1); // (the last chunk's length may have changed)
   let wrote = 0;
+  for (const i of natDone) liveFile.sigs[i] = sigs[i];
   for (let i = 0; i < n; i++) {
+    if (natDone.has(i)) continue;
     const want = out[i] ? sigs[i] : sigs[i] === null ? null : undefined; // (undefined: not mixed yet, keep what is there)
     if (want === undefined || (liveFile.sigs[i] ?? null) === want) continue;
     const off = Math.round(i * CHUNK * sr);
@@ -981,7 +985,7 @@ async function writeChunkedMix(job: ExportJob, path: string, dur: number, total:
     liveFile.sigs[i] = want;
     wrote++;
   }
-  console.info(`[LeoPreview] mix file: ${wrote} of ${n} chunks written`);
+  console.info(`[LeoPreview] mix file: ${natDone.size} chunks mixed natively, ${wrote} of ${n} written from the page`);
   return path;
 }
 

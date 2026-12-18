@@ -63,6 +63,13 @@ final class NativePreview {
          *  clock, so the timeline doesn't jump forward at every cut (the sound following it sped up) */
         double skew = 0;
 
+        /** start timing (A2, 18 Dec): what each player does in the first 3 s after play — who makes the start slow */
+        void startLog(String what) {
+            if (!playing || playAt <= 0) return;
+            long ms = (System.nanoTime() - playAt) / 1000000;
+            if (ms < 3000) Log.i(TAG, "start " + (view.isOpaque() ? "unit " + unit + (Lane.this == cur ? " (on screen)" : " (next)") : "overlay") + ": " + what + " at " + ms + " ms");
+        }
+
         Lane(boolean opaque) {
             view = new TextureView(plugin.getActivity());
             view.setOpaque(opaque);
@@ -126,7 +133,13 @@ final class NativePreview {
             }
             p.addListener(new Player.Listener() {
                 @Override
+                public void onIsPlayingChanged(boolean is) {
+                    startLog("running " + is);
+                }
+
+                @Override
                 public void onPlaybackStateChanged(int state) {
+                    startLog("state " + state);
                     if (state == Player.STATE_READY && seeking) {
                         seeking = false;
                         if (pendingSeek >= 0) {
@@ -575,7 +588,9 @@ final class NativePreview {
             takeWaiting.run();
         }
         scrub(false);
-        if (cur == null || cur.player == null || Math.abs(timeNow() - at) > 0.08) showAt(at, true);
+        boolean seek = cur == null || cur.player == null || Math.abs(timeNow() - at) > 0.08;
+        Log.i(TAG, "play: " + (seek ? "seek first" : "resume") + ", on screen " + (cur == null || cur.player == null ? "none" : "state " + cur.player.getPlaybackState() + " drawn " + cur.drawn) + ", " + overlays.size() + " overlay(s), sound " + (mix != null));
+        if (seek) showAt(at, true);
         else {
             cur.player.play();
             for (Lane o : overlays) if (o.player != null) o.player.play();
@@ -694,6 +709,22 @@ final class NativePreview {
         if (cur != null && cur.unit == u) cur.seekLocal(at - spans.get(u)[0]);
         else showAt(at, false);
         for (Lane o : overlays) o.seekLocal(at);
+    }
+
+    /**
+     * Paused with the web preview showing: the native players are put at the page's playhead now (hidden), so the next
+     * play only resumes (a play that had to seek first started 300-500 ms late, two players seeking at once with an
+     * overlay track; 18 Dec). At the end it goes to the start instead: a replay from an ended player re-buffered for
+     * ~1.5 s.
+     */
+    void park(double at) {
+        if (playing || units.isEmpty() || laneA == null || scrubbing) return;
+        if (at >= spans.get(units.size() - 1)[1] - 0.05) at = 0;
+        if (cur != null && cur.player != null && Math.abs(picTime() - at) < 0.02) return;
+        int u = unitAt(at);
+        if (cur != null && cur.player != null && cur.unit == u) cur.seekLocal(at - spans.get(u)[0]);
+        else showAt(at, false);
+        for (Lane o : overlays) if (o.player != null) o.seekLocal(at);
     }
 
     /** Leaves the native preview: players released, views removed. */

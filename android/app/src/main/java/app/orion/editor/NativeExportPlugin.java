@@ -922,6 +922,14 @@ public class NativeExportPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void previewPark(final PluginCall call) {
+        main.post(() -> {
+            NativePreview.get(this).park(call.getDouble("at", 0.0));
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void previewStop(final PluginCall call) {
         main.post(() -> {
             NativePreview.get(this).stop();
@@ -1431,11 +1439,16 @@ public class NativeExportPlugin extends Plugin {
                     StringBuilder runKey = new StringBuilder("run");
                     double a = -1, b = 0;
                     boolean runPhotos = false;
+                    double runSpeed = 1;
                     for (int i = r[0]; i <= r[1]; i++) {
                         boolean end = i == r[1];
                         boolean photo = !end && !subs.get(i).optString("image", "").isEmpty();
                         if (!end && pDur[i] < 0.005) continue;
-                        boolean joins = !end && !run.isEmpty() && (mode.equals("seq") || (mode.equals("photos") && photo && runPhotos));
+                        // (a change of speed inside one sequence stalled 440-470 ms on the S22 — «11 dic 21:10», 0.44× → 1×,
+                        // 18 Dec: the speed change reconfigures its pipeline — so a new speed starts a new unit, and the
+                        // two alternating players take that cut)
+                        double sp = end ? 1 : subs.get(i).optDouble("speed", 1);
+                        boolean joins = !end && !run.isEmpty() && (mode.equals("seq") && Math.abs(sp - runSpeed) < 1e-6 || (mode.equals("photos") && photo && runPhotos));
                         if (!joins && !run.isEmpty()) {
                             units.add(sdr(new Composition.Builder(new EditedMediaItemSequence.Builder(run).build()).build()));
                             spans.add(new double[] { a, b });
@@ -1451,6 +1464,7 @@ public class NativeExportPlugin extends Plugin {
                         nPieces++;
                         b = pT0[i] + pDur[i];
                         runPhotos = photo;
+                        runSpeed = sp;
                     }
                 }
             }
