@@ -54,8 +54,14 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   (REC…) missing for the first second or so when the project had no texts / stickers (the GPU didn't wait: `Overlays.start`
   `deco`); (3) exporting again **wrote over the earlier video and a cancel deleted it** → «name (2).mp4» (`free`); the web
   exporter's `platform.ts` save not checked; (4) HDR camera clips with an effect too bright while paused (`gl.ts` `VIA_2D`);
-  (5) a jump to another HDR clip while paused could keep the old frame (`player.ts` `seeked`). **Next (his order): Efectos IA
-  and Quitar fondo in video, native.**
+  (5) a jump to another HDR clip while paused could keep the old frame (`player.ts` `seeked`).
+  **NEXT: Quitar fondo in video native, then Efectos IA (D15 / H7). His answers (18 Dec)**: first Quitar fondo, Efectos IA
+  after it (they share the cutout); quality = fast while editing, better edges / hair when exporting; it must cut out
+  **people, animals and objects** (today: people only). Not started. Today: `src/ai/segmenter.ts` (MediaPipe in the
+  WebView) → `render.ts` (`removeBg` / `aiFx`) → `lib/aiEffects.ts` `drawAiFx`; one clip with either sends the WHOLE
+  export to the web exporter (`unsupported()` in `nativeExport.ts`) and the preview to the web. Order: measure today on
+  the S22 → research (official docs, open-source editors, free licences compatible with GPL-3.0) → propose the models
+  with numbers → build → same frame-by-frame check as above.
 - 18 Dec, evening — **HAND-OVER (superseded by the entry above). Silent stretches after an edit fixed (he found it: speed 0.5× → 1× on a
   «Mejorar voz · Potente» clip, first 10 s mute for good).** Cause: a late `mixClean` (main thread busy making players)
   deleted the next pass's mix file while it was being written; it was made again empty but for that pass, and the page
