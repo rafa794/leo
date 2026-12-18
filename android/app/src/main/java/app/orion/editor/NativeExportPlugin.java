@@ -967,8 +967,12 @@ public class NativeExportPlugin extends Plugin {
     @PluginMethod
     public void previewPause(final PluginCall call) {
         main.post(() -> {
-            NativePreview.get(this).pause();
-            call.resolve();
+            NativePreview np = NativePreview.get(this);
+            np.pause();
+            // (the time of the frame left on screen: the page draws the paused frame there, no jump)
+            JSObject r = new JSObject();
+            r.put("t", np.shownTime());
+            call.resolve(r);
         });
     }
 

@@ -275,6 +275,17 @@ class NativePreviewState {
     this.sendMix(); // (a mix that came while playing)
   }
 
+  /**
+   * Playing natively, then paused: native pauses and says the time of the frame it left on screen (null when it
+   * wasn't showing or didn't answer). The page then draws the paused frame there: its own clock was ~0.1 s behind the
+   * native picture, so the paused frame jumped back 3 frames (S22, 19 Dec).
+   */
+  async pauseShown(): Promise<number | null> {
+    if (!this.active || !this.plugin) return null;
+    const r = await this.plugin.previewPause().catch(() => null);
+    return typeof r?.t === 'number' && Number.isFinite(r.t) ? Math.max(0, r.t) : null;
+  }
+
   /** Called after the web preview drew a whole frame: the native surface may go behind it again. */
   webDrew() {
     if (!this.pendingHide) return;

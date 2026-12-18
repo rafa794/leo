@@ -46,7 +46,26 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   only (`saveFile` in platform.ts, `galleryDir()` in NativeExportPlugin, then a media scan), other files stay in
   Documentos/Leo (Android refuses them in DCIM). A folder in the phone's root would need «all files access»: not done.
   Notification text changed in Spanish: en / fr / pt keys to redo in the next translation pass.
-- 18 Dec, 23:50 — **HAND-OVER (latest). «Efectos IA» on video native (all 32) + the paused frame's matte. Tried ONLY on the
+- 19 Dec, 00:16 — **HAND-OVER (latest). Efectos IA on video tried on the S22: export, preview and pause; pause jump
+  fixed.** His person clip (1000302039, 1080p30), test projects made and deleted (scripts in `/tmp/s22fx`, copied from
+  session local_bad2828f…; `rec.mjs` = screen recording of play → pause, `ana.py` = what changes after the pause).
+  (1) **Times, 5 s with «Línea»**: web **62.5 s** (this time really web: no LeoRemoveBg lines) → native **12.6–12.9 s**.
+  The 32 effects (16 s, 32 pieces of 0.5 s) 47 s native; keyframed intensity 4.9 s; all native, no web reason logged.
+  NOTE: `orion.nativeCutout = '0'` set right before the app is killed is lost (WebView localStorage not yet written):
+  set it after the app opens (exp.mjs fixed); earlier "web" runs made that way were native.
+  (2) **Same look**: native export = source frame for frame; the WEB exporter is 1 frame ahead of the source
+  (old, not from this work). Aligned, web vs native differ on 2.5–6 % of the picture, all of it along the person's
+  outline (web cuts with MediaPipe, native with RVM); elsewhere 0.2–0.5 %. All 32 effects change the picture
+  (subtle ones — ghost, sparkle, bubbles, rays — 1–4 % with strong pixels).
+  (3) **Preview with «Línea»**: 31–34 pictures/s, longest gap 33 ms, moving 0.2–0.25 s after play.
+  (4) **Pause jumped back 3 frames** (~0.1 s; 45 % of the video box changed 0.6 s after pausing): the page drew the
+  paused frame at its own extrapolated clock, behind the native picture. Fix: `previewPause` answers `{t}` =
+  `NativePreview.shownTime()` (time of the last frame the main lane really showed); `player.pause()` keeps the native
+  picture until then, sets the playhead there, then `deactivate()`. After: paused frame = last playing frame, nothing
+  visible changes after the pause (max change 0.3 vs 13.2 before).
+  Still open: photos with an effect and effects on a compound go web; scrubbing uses the MediaPipe matte; EdgeTAM;
+  RVM in `public/licenses.json` (someone else's uncommitted change there — ask him); the web exporter's 1-frame lead.
+- 18 Dec, 23:50 — **HAND-OVER (superseded by the entry above). «Efectos IA» on video native (all 32) + the paused frame's matte. Tried ONLY on the
   emulator; the S22 is still to do** (he was out, without the phone).
   `AiFx.java` = `drawAiFx` on the GPU, fed by the matte of `RemoveBgPass` (one model run a frame, shared with removeBg):
   layer ≤ 960 px (one shader per effect) → last shader frame + layer + person. Ornaments (dots, fire, sparkle, hearts,

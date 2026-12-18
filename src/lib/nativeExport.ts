@@ -48,7 +48,7 @@ interface NativePlugin {
   previewLoad(o: PreviewArgs & { at: number }): Promise<{ duration: number }>;
   previewPlace(o: { x: number; y: number; w: number; h: number; bg?: string }): Promise<void>;
   previewPlay(o: { at: number }): Promise<void>;
-  previewPause(): Promise<void>;
+  previewPause(): Promise<{ t?: number }>;
   previewSeek(o: { at: number }): Promise<void>;
   previewPark(o: { at: number }): Promise<void>;
   voiceFx(o: { uri: string; mode: string; from: number; to: number; ep?: string }): Promise<{ pcm: string; ms: number }>;

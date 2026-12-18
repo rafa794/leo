@@ -776,6 +776,15 @@ final class NativePreview {
         return spans.get(cur.unit)[0] + cur.local() - cur.skew;
     }
 
+    /** The project time of the frame on screen now (the last one the main lane really showed), else picTime(). The
+     *  page draws the paused frame at this time: the clock it extrapolates was ~0.1 s behind the picture, so pausing
+     *  jumped back 3 frames on the S22 (19 Dec). */
+    double shownTime() {
+        long pts = lastPts;
+        if (cur == null || cur.unit < 0 || pts < 0) return picTime();
+        return spans.get(cur.unit)[0] + pts / 1e6 - cur.skew;
+    }
+
     /** While playing the clock runs on real time from the last play / seek (a player's position right after its
      *  early start at a cut is unreliable: following it made the timeline jump 30-170 ms at every cut and the sound
      *  following it speed up / slow down); it is moved to the picture only when they really part (a stall). */

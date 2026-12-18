@@ -361,11 +361,23 @@ class PreviewEngine {
 
   pause() {
     this.playToken++;
-    nativePreview.deactivate();
+    // native picture on screen: it stays up until native says which frame it left there, then the page draws that
+    // same frame (else the paused picture jumped back ~0.1 s)
+    const shown = nativePreview.active ? nativePreview.pauseShown() : null;
+    if (!shown) nativePreview.deactivate();
     useEditor.getState().setPlaying(false);
     this.elements.forEach((el) => el.pause());
     this.stopFxVoices();
     this.dirty = true;
+    if (shown) {
+      const token = this.playToken;
+      void shown.then((t) => {
+        if (token !== this.playToken || useEditor.getState().playing) return;
+        if (t !== null) useEditor.getState().setTime(t);
+        nativePreview.deactivate();
+        this.dirty = true;
+      });
+    }
     setTimeout(() => this.prepSound(), 300); // (ready for the next play)
   }
 
