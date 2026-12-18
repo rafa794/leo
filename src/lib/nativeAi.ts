@@ -90,6 +90,20 @@ export async function fetchGpuModel(id: string) {
 }
 
 /**
+ * Android: «Quitar fondo» on video clips runs natively (RemoveBgPass.java: RVM on the GPU inside the export) once its
+ * model is on the phone (7.5 MB, release ai-gpu-1, downloaded here the first time). false → web path (also desktop).
+ * `orion.nativeCutout = '0'` turns it off for tests.
+ */
+export async function videoCutoutReady(): Promise<boolean> {
+  if (!Native || localStorage.getItem('orion.nativeCutout') === '0') return false;
+  const files = ['rvm.ncnn.param', 'rvm.ncnn.bin'];
+  const has = () => Native!.hasGpu({ files }).then((r) => r.ok, () => false);
+  if (await has()) return true;
+  await Native.fetchGpu({ files, url: GPU_URL }).catch((e) => console.warn('[LeoNative] rvm download failed', e));
+  return has();
+}
+
+/**
  * Android: «Cámara lenta fluida» as one native job (decode, RIFE on the GPU, detail pass, encode: SmoothSlow.java,
  * docs/agents/native-engine.md "Cámara lenta fluida, all native"). null = not possible here (no Android, no file the
  * app can read, no GPU): the caller runs the web path. Throws AbortError when cancelled; other errors → web path too.

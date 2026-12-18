@@ -70,6 +70,14 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   `GH_TOKEN=$(gh auth token -u rafa794)` — the active gh account on this Mac is NOT his, never use it. To do: add RVM
   (GPL-3.0, PeterL1n/RobustVideoMatting) to `public/licenses.json` once that file's other uncommitted change is his.
   Next: step 1, RVM in `leogpu.cpp` with its state per clip.
+  **21:27 — step 1–3 code in, builds (release APK), NOT yet run on the S22** (wireless port changed, asked him):
+  `leogpu.cpp` rvmLoad / rvmNew / rvmRun / rvmFree (one net for the app, state per piece, mutex);
+  `RemoveBgPass.java` (GpuPass: small 288×512 draw → glReadPixels → RVM → matte texture → alpha; landscape turned for
+  the model; logs `LeoRemoveBg` ms a frame); `NativeExportPlugin` adds it right after the background capture (before
+  colour / crop, like render.ts) and asks the background pass for the holes; `nativeAi.ts videoCutoutReady()` (download
+  once, `orion.nativeCutout = '0'` off); `nativeExport.ts`: `stageForNative` sets `videoCutout`, `unsupported()` lets
+  removeBg through only then, Seg.removeBg; native preview still refuses removeBg (step 4). Not done: aiFx, guided edge
+  refine (matte is only bilinear-scaled), export progress label for the download.
 - 18 Dec, 18:00 — **HAND-OVER (superseded by the entry above). Quitar fondo in video: measured and researched, NO code yet; waiting for his answers.**
   Today on the S22, 5 s clip 1080p30 (web exporter vs the same clip without it, native): person 55.5 s vs 1.4 s, dog
   65.8 s vs 2.5 s, an Efecto IA (`outline`) 64.9 s. Preview (web): 1.5–2 new pictures/s (counted with a 16 px copy per

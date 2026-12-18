@@ -31,6 +31,10 @@ import { noteEngine } from './engineLog';
 import { stabAt } from './stabilize';
 import { echoPlan } from './frameEcho';
 import { prefs } from '../store/prefs';
+import { videoCutoutReady } from './nativeAi';
+
+/** «Quitar fondo» on video clips can go native (RVM on the phone, RemoveBgPass.java): set by stageForNative */
+let videoCutout = false;
 
 /**
  * Native export on Android (AndroidX Media3, see android/.../NativeExportPlugin.java and docs/agents/native-engine.md).
@@ -67,6 +71,8 @@ interface NativePlugin {
 }
 interface Seg {
   uri: string;
+  /** «Quitar fondo» (RVM on the GPU, RemoveBgPass.java) */
+  removeBg?: boolean;
   startMs: number;
   endMs: number;
   speed: number;
@@ -185,6 +191,8 @@ let previewing = false;
 export function nativePreviewArgs(job: ExportJob, width: number, height: number, fps = 30): PreviewArgs | string {
   if (!Native) return 'not on Android';
   if (job.settings.frame || job.settings.frameShape) return 'photo frame';
+  // (export only for now: RVM at ~90 ms a frame would stutter the player; the preview's lighter pass comes next)
+  if (job.clips.some((c) => isMediaClip(c) && c.removeBg)) return 'removeBg (preview not native yet)';
   previewing = true;
   let r: ReturnType<typeof nativeSegmentsWhy>;
   try {
@@ -219,6 +227,8 @@ export function nativeSegments(job: ExportJob, fps = 30, log = false): Plan | nu
 export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: number, label: string) => void, preview = false): Promise<ExportJob> {
   if (!Native) return job;
   await glAssetsReady(job.clips).catch(() => undefined); // the GL transitions' shaders (nativeTransitions.ts)
+  // «Quitar fondo» on a video: its model on the phone first (downloaded once), else the web exporter does it
+  if (job.clips.some((c) => isMediaClip(c) && c.removeBg)) videoCutout = await videoCutoutReady().catch(() => false);
   // (the preview has its own check, nativePreviewArgs: the export's — sound mix, texts… — doesn't apply to it, and it
   // kept videos made inside Leo, e.g. «Cámara lenta fluida» / combined clips, off the native preview)
   if (!preview && nativeSegments(job, fps)) return job;
@@ -286,7 +296,7 @@ const audioKey = (p: string) => p === 'volume';
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    c.aiFx || c.removeBg ||
+    c.aiFx || (c.removeBg && !videoCutout) ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
     Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && !audioKey(p)) ||
@@ -604,7 +614,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     ? { startMs: 0, endMs: Math.round((t1 - t0) * 1000), speed: 1, muted: true, image: photoMime(m), srcW: m.width, srcH: m.height }
     : { startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false };
   const seg: Seg = {
-    uri: m.sourceUri!, ...photo,
+    uri: m.sourceUri!, ...photo, removeBg: c.removeBg || undefined,
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
     ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), light: lightOf(at, fps), at: t0,

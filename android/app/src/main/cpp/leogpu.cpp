@@ -74,3 +74,73 @@ Java_app_orion_editor_NativeAiPlugin_gpuRun(JNIEnv *env, jclass, jlong h, jobjec
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_orion_editor_NativeAiPlugin_gpuFree(JNIEnv *, jclass, jlong h) { delete (Model *) h; }
+
+// ---- «Quitar fondo» in video (RemoveBgPass.java): RVM (Robust Video Matting, GPL-3.0), recurrent, people ----
+// One net for the whole app (its first load compiles the Vulkan pipelines, ~5 s on the S22); each clip piece keeps its
+// own memory (r1…r4), so pieces exporting in parallel don't mix. Fixed size 288×512 (w×h, portrait): the pass turns
+// landscape pictures for it. in0 = RGB 0…1, in1…in4 = states; out1 = alpha, out2…out5 = next states.
+#include <mutex>
+static std::mutex rvmLock;
+static ncnn::Net *rvmNet = nullptr;
+struct RvmState { ncnn::Mat r[4]; bool fresh = true; };
+static const int RVM_W = 288, RVM_H = 512;
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_app_orion_editor_RemoveBgPass_rvmLoad(JNIEnv *env, jclass, jstring param, jstring bin) {
+    std::lock_guard<std::mutex> g(rvmLock);
+    if (rvmNet) return true;
+    if (ncnn::get_gpu_count() == 0) return false;
+    auto *n = new ncnn::Net();
+    n->opt.use_vulkan_compute = true;
+    n->opt.use_fp16_packed = n->opt.use_fp16_storage = n->opt.use_fp16_arithmetic = true;
+    const char *p = env->GetStringUTFChars(param, nullptr);
+    const char *b = env->GetStringUTFChars(bin, nullptr);
+    bool ok = n->load_param(p) == 0 && n->load_model(b) == 0;
+    env->ReleaseStringUTFChars(param, p);
+    env->ReleaseStringUTFChars(bin, b);
+    if (!ok) { delete n; return false; }
+    rvmNet = n;
+    return true;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_app_orion_editor_RemoveBgPass_rvmNew(JNIEnv *, jclass) { return (jlong) new RvmState(); }
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_orion_editor_RemoveBgPass_rvmFree(JNIEnv *, jclass, jlong h) { delete (RvmState *) h; }
+
+/** rgba: direct buffer RVM_W×RVM_H×4 (rows top first); alpha: direct buffer RVM_W×RVM_H bytes. false on error. */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_app_orion_editor_RemoveBgPass_rvmRun(JNIEnv *env, jclass, jlong h, jobject rgba, jobject alpha) {
+    auto *s = (RvmState *) h;
+    auto *src = (const unsigned char *) env->GetDirectBufferAddress(rgba);
+    auto *dst = (unsigned char *) env->GetDirectBufferAddress(alpha);
+    if (!s || !src || !dst) return false;
+    std::lock_guard<std::mutex> g(rvmLock);
+    if (!rvmNet) return false;
+    if (s->fresh) {
+        const int ch[4] = {16, 20, 40, 64};
+        for (int i = 0; i < 4; i++) { s->r[i].create(RVM_W >> (i + 1), RVM_H >> (i + 1), ch[i]); s->r[i].fill(0.f); }
+        s->fresh = false;
+    }
+    ncnn::Mat in = ncnn::Mat::from_pixels(src, ncnn::Mat::PIXEL_RGBA2RGB, RVM_W, RVM_H);
+    const float norm[3] = {1 / 255.f, 1 / 255.f, 1 / 255.f};
+    in.substract_mean_normalize(nullptr, norm);
+    ncnn::Extractor ex = rvmNet->create_extractor();
+    ex.input("in0", in);
+    for (int i = 0; i < 4; i++) { char n[8]; snprintf(n, sizeof n, "in%d", i + 1); ex.input(n, s->r[i]); }
+    ncnn::Mat a;
+    if (ex.extract("out1", a) != 0 || a.w * a.h != RVM_W * RVM_H) return false;
+    for (int i = 0; i < 4; i++) {
+        char n[8]; snprintf(n, sizeof n, "out%d", i + 2);
+        ncnn::Mat r;
+        if (ex.extract(n, r) != 0) return false;
+        s->r[i] = r.clone();
+    }
+    const float *p = a.channel(0);
+    for (int i = 0; i < RVM_W * RVM_H; i++) {
+        float v = p[i] * 255.f + 0.5f;
+        dst[i] = (unsigned char) (v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+    return true;
+}

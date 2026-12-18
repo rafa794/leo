@@ -1281,8 +1281,15 @@ public class NativeExportPlugin extends Plugin {
             double blur = s.optDouble("blur", 0);
             // (an overlay video keeps its transparency: the compositor blends it over what is behind; holes and blurred
             // edges need the background pass, which also turns the alpha into the picture over black)
-            final NativeBackground bgFx = isOv ? null : NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op, maskKey || stab != null || am != null || blur > 0);
+            final boolean removeBg = s.optBoolean("removeBg");
+            final NativeBackground bgFx = isOv ? null : NativeBackground.of(bgJson, width, height, s.optBoolean("bgBlur"), op, maskKey || stab != null || am != null || blur > 0 || removeBg);
             if (bgFx != null && bgFx.capture() != null) video.add(bgFx.capture());
+            // «Quitar fondo»: RVM on the GPU, on the whole source picture before anything else (render.ts drawMedia cuts
+            // src.image before the crop and the colour)
+            if (removeBg) {
+                Log.i(TAG, "piece " + i + ": Quitar fondo (RVM, GPU)");
+                video.add(new RemoveBgPass());
+            }
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");
             int sh = s.optInt("shader", -1);
