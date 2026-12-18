@@ -7,6 +7,9 @@
  * Each project twice: cold (app just opened) and warm (paused and played again).
  *
  *   ANDROID_SERIAL=192.168.1.129:36993 node scripts/preview-check.mjs [--only "Proyecto 10 dic"] [--secs 10]
+ * Also prints: the open wait («Preparando tus clips» cover), frames per second while playing (median / lowest),
+ * whether the project has transitions, and the phone's battery temperature.
+ *   --heat 300   one project (--only) played for 300 s in 10 s runs, printing fps / temperature / thermal status
  */
 import { execSync } from 'node:child_process';
 import os from 'node:os';
@@ -17,6 +20,9 @@ const PORT = 9333;
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
 const ONLY = arg('--only');
 const SECS = Number(arg('--secs', 10));
+const HEAT = Number(arg('--heat', 0));
+const temp = () => Number(adb('shell dumpsys battery').match(/temperature: (\d+)/)?.[1]) / 10;
+const thermal = () => adb('shell dumpsys thermalservice').match(/Thermal Status: (\d)/)?.[1];
 const LIMIT = { startMs: 300, gapMs: 50, driftS: 0.033, jumps: 1 }; // (drift: under one frame at 30 fps)
 
 const sh = (c) => execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -92,6 +98,8 @@ function parseLog(txt) {
     gaps: n(/longest gap (\d+) ms, state/g).slice(1),
     cuts: n(/first frame (\d+) ms after/g),
     stuck: /picture not moving/.test(txt),
+    fps: n(/: (\d+) frames in the last ~1 s/g).slice(1),
+    skew: n(/unit change at \d+ ms, skew (-?\d+) ms/g),
   };
 }
 
@@ -112,7 +120,10 @@ function judge(page, log) {
   const sound = page.ns.length && page.ns.filter(Boolean).length / page.ns.length > 0.8 ? `native sound (mix ${page.mixMs} ms)` : 'page sound';
   const jumps = Math.max(0, ...page.jumps);
   if (jumps > LIMIT.jumps) fails.push(`${jumps} jumps`);
-  return { ok: !fails.length, fails, info: `start ${log.start ?? '-'} ms · gap ${gap} ms · drift p95 ${Math.round(p95 * 1000)} ms · jumps ${jumps} · ${sound}${pageP95 !== null ? ` · texts p95 ${pageP95} ms` : ''}` };
+  const fps = [...log.fps].sort((a, b) => a - b);
+  const fpsTxt = fps.length ? ` · fps med ${fps[fps.length >> 1]} min ${fps[0]}` : '';
+  const cutTxt = log.cuts.length ? ` · cuts ${log.cuts.join('/')} ms` : '';
+  return { ok: !fails.length, fails, fps, info: `start ${log.start ?? '-'} ms · gap ${gap} ms · drift p95 ${Math.round(p95 * 1000)} ms · jumps ${jumps} · ${sound}${fpsTxt}${cutTxt}${pageP95 !== null ? ` · texts p95 ${pageP95} ms` : ''}` };
 }
 
 async function measure(project, mode) {
@@ -120,8 +131,8 @@ async function measure(project, mode) {
   const page = await evalPage(RUN(SECS), (SECS + 15) * 1000);
   const log = parseLog(adb('logcat -d -s LeoPreview'));
   const r = judge(page, log);
-  console.log(`${r.ok ? 'OK  ' : 'FAIL'} ${project.padEnd(24)} ${mode.padEnd(5)} ${r.info}${r.fails.length ? '  ← ' + r.fails.join('; ') : ''}`);
-  return r.ok;
+  console.log(`${r.ok ? 'OK  ' : 'FAIL'} ${project.padEnd(24)} ${mode.padEnd(5)} ${r.info} · ${temp()} °C${r.fails.length ? '  ← ' + r.fails.join('; ') : ''}`);
+  return HEAT ? r : r.ok;
 }
 
 await coldStart();
@@ -137,8 +148,23 @@ for (const [i, name] of names.entries()) {
     await evalPage(`${PROBE}
       const card = [...document.querySelectorAll('.m-projects .m-project')].find((c) => c.innerText.split('\\n')[0] === ${JSON.stringify(name)});
       if (!card) throw new Error('project not in the list');
+      const t0 = performance.now();
       [...card.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim() === ${JSON.stringify(name)}).click();
-      await new Promise((r) => setTimeout(r, 3500));`);
+      await new Promise((r) => setTimeout(r, 800));
+      while (document.querySelector('.prep-cover') && performance.now() - t0 < 120000) await new Promise((r) => setTimeout(r, 50));
+      window.__openMs = Math.round(performance.now() - t0);
+      await new Promise((r) => setTimeout(r, 1500));`);
+    const info = await evalPage(`return { open: window.__openMs, trans: document.querySelectorAll('.joint.on').length }`).catch(() => ({}));
+    console.log(`     ${name.padEnd(24)} open ${info.open} ms (cover gone) · transitions in view ${info.trans} · ${temp()} °C`);
+    if (HEAT) {
+      const t0 = Date.now();
+      while (Date.now() - t0 < HEAT * 1000) {
+        const r = await measure(name, `${Math.round((Date.now() - t0) / 1000)}s`);
+        console.log(`       thermal status ${thermal()}`);
+        void r;
+      }
+      continue;
+    }
     bad += (await measure(name, 'cold')) ? 0 : 1;
     await sleep(1000);
     bad += (await measure(name, 'warm')) ? 0 : 1;

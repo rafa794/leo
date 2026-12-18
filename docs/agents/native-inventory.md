@@ -42,7 +42,24 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, night (2) — **HAND-OVER (latest).** (1) **«Preparando tus clips» DONE**, he likes it: blur animated every
+- 18 Dec, night (3) — **HAND-OVER (latest). Preview measured on the S22 (debug build, 720 p), no code change yet.**
+  `scripts/preview-check.mjs` now also prints the open wait (until `.prep-cover` is gone), fps per second (median /
+  lowest, from the `LeoPreview` "frames in the last ~1 s" lines), cut first-frame times, transitions in view, battery
+  °C, and `--heat 300` (one project, 10 s runs for 300 s + thermal status). Results, 15 projects × cold / warm:
+  (1) **steady state is fine**: 30–32 fps for 30 fps footage at 720 p (the 15 fps project is a 0.5× clip), sound vs
+  picture p95 10–35 ms, start 60–220 ms in most projects. (2) **heat is not a problem**: 5 min of a 4K source at 720 p,
+  31 fps all along, thermal status 0, AP 29 °C at the end (so no 540 / 360 A/B run). Frame gaps of 59 ms (one late
+  frame per second) showed in nearly every project only in the first pass (phone at 36–38 °C after many cold starts),
+  34 ms when cool; 3/27 heat runs had one 92–108 ms gap. (3) **start > 300 ms**: «14 dic 21:30» (3 units, 1 overlay
+  track, 1 transition, Mejorar voz) 339–453 ms every run; «11 dic 21:10» (speed clips, 26 media) 303–425 ms + a
+  167 ms gap; and intermittent **1.6–2.0 s starts** on a warm play (3 of ~40 runs: «18 dic 02:00», «15 dic 16:34»,
+  «9 dic 23:00»; «18 dic 02:00» fell to the web preview on that warm play). Cut first frames 50–80 ms (no freeze).
+  (4) **open wait**: first open after the sound cache is cold 15–27 s for projects with long songs (286 + 246 s) or a
+  big 89 s 2468×2160 file (mix 15–25 s), 3–7 s otherwise. (5) **bug**: when `orion.prepared` skips the cover, the
+  native mix still takes 3 s (warm) to 10 s (Mejorar voz: the page renders `decodeWithFx` + base64 to `leo-fx-*`):
+  playing in that time uses the page sound (waits, drift up to 1 s). Proposed fixes and Part B (Mejorar voz native)
+  questions sent to him; waiting for his answers. Raw outputs in the shared notes folder of this session family.
+- 18 Dec, night (2) — **HAND-OVER (superseded by the entry above).** (1) **«Preparando tus clips» DONE**, he likes it: blur animated every
   frame (rAF easing towards the % ticks), `blur(16→0 px, curve (1-v)^1.4) saturate(.45→1) brightness(.62→1)` on
   `#root`, a radial vignette that lifts with the %, and NO box: white text + % with a text shadow and a 2 px accent
   line under it, fading out at 100 %. CDP check on the S22: blur on at 42 ms, editor at 50–59 ms (no sharp frame
