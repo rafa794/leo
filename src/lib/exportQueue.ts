@@ -125,7 +125,7 @@ async function runNext() {
     );
     let result: ExportTask['result'];
     if ('saved' in out) {
-      // the native engine already wrote it to Documentos/Leo
+      // the native engine already wrote it to DCIM/Leo
       result = { url: '', size: out.saved.size, where: out.saved.where, uri: out.saved.uri, secs: (performance.now() - t0) / 1000 };
     } else {
       patch(task.id, { state: 'saving', progress: 1, label: 'Guardando…' });

@@ -282,7 +282,7 @@ public class NativeExportPlugin extends Plugin {
     }
 
     /**
-     * Moves the finished video to Documentos/Leo (as saveFile in src/lib/platform.ts does), natively: no round trip
+     * Moves the finished video to DCIM/Leo (as saveFile in src/lib/platform.ts does), natively: no round trip
      * of the whole file through the WebView as base64. Falls back to the app's own files (exports/) like saveFile.
      */
     /**
@@ -297,16 +297,26 @@ public class NativeExportPlugin extends Plugin {
         return f;
     }
 
-    /** Where a finished video goes: Documentos/Leo/name, or the app's own exports/ when Documents can't be written. */
+    /** DCIM/Leo: an album «Leo» in every gallery, no permission needed (Samsung's gallery doesn't look in Documents). */
+    private static File galleryDir() {
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Leo");
+    }
+
+    /** Tells the gallery about a finished video now (its length and thumbnail, not only its name). */
+    private void toGallery(File f) {
+        android.media.MediaScannerConnection.scanFile(getContext(), new String[] { f.getAbsolutePath() }, null, null);
+    }
+
+    /** Where a finished video goes: DCIM/Leo/name, or the app's own exports/ when that can't be written. */
     private Object[] destFor(String name) {
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Leo");
+        File dir = galleryDir();
         File dest = free(dir, name);
         try {
-            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no Documents");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no DCIM");
             new FileOutputStream(dest).close();
-            return new Object[] { dest, "Documentos/Leo" };
+            return new Object[] { dest, "la galería (DCIM/Leo)" };
         } catch (Throwable e) {
-            Log.w(TAG, "Documents not writable, keeping it in the app: " + e);
+            Log.w(TAG, "DCIM not writable, keeping it in the app: " + e);
             File d2 = new File(getContext().getFilesDir(), "exports");
             d2.mkdirs();
             return new Object[] { free(d2, name), "la app (usa Compartir para guardarlo)" };
@@ -318,14 +328,14 @@ public class NativeExportPlugin extends Plugin {
     }
 
     private JSObject saveVideo(String name, Writer w) throws Exception {
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Leo");
-        String where = "Documentos/Leo";
+        File dir = galleryDir();
+        String where = "la galería (DCIM/Leo)";
         File dest = free(dir, name);
         try {
-            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no Documents");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("no DCIM");
             w.write(dest);
         } catch (Throwable e) {
-            Log.w(TAG, "Documents not writable, keeping it in the app: " + e);
+            Log.w(TAG, "DCIM not writable, keeping it in the app: " + e);
             dest.delete();
             dir = new File(getContext().getFilesDir(), "exports");
             dir.mkdirs();
@@ -1687,6 +1697,7 @@ public class NativeExportPlugin extends Plugin {
                             else res2 = saveVideo(name, dest -> join(partFiles, partDur, dest)); // joined straight into Documentos/Leo
                             if (partFiles.length > 1 || name != null) for (File f : partFiles) f.delete();
                             res2.put("ms", done);
+                            if (res2.has("path")) toGallery(new File(res2.optString("path")));
                             Log.i(TAG, "DONE + saved at " + ms(t0) + " ms → " + res2.optString("path") + " " + res2.optLong("size"));
                             ExportService.end(getContext(), true);
                             call.resolve(res2);

@@ -37,7 +37,7 @@ export interface ExportOptions {
   quality: 'medium' | 'high' | 'very-high';
   /** a fixed video bitrate in bits/s (phone export settings); overrides `quality` for the video */
   bitrate?: number;
-  /** file name (with .mp4): the native Android engine then saves straight to Documentos/Leo and returns a SavedVideo */
+  /** file name (with .mp4): the native Android engine then saves straight to DCIM/Leo and returns a SavedVideo */
   saveName?: string;
 }
 

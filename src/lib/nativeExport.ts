@@ -1213,7 +1213,7 @@ export async function exportVideoNative(plan: Plan, job: ExportJob, opts: Export
   try {
     // (export is called first: Capacitor runs calls in order, so audioReady always arrives after it)
     // texts of the notification that shows the export while Leo is in the background (ExportService.java)
-    const notify = { title: t('Exportando tu vídeo'), done: t('Tu vídeo está listo'), doneText: t('Guardado en Documentos/Leo. Toca para abrir Leo.'), failed: t('No se pudo exportar el vídeo'), channel: t('Exportaciones') };
+    const notify = { title: t('Exportando tu vídeo'), done: t('Tu vídeo está listo'), doneText: t('Guardado en la galería (DCIM/Leo). Toca para abrir Leo.'), failed: t('No se pudo exportar el vídeo'), channel: t('Exportaciones') };
     const exporting = Native!.export({ notify, segments: segs, width: opts.width, height: opts.height, bitrate: opts.bitrate ?? Math.round(opts.width * opts.height * opts.fps * 0.1), fps: opts.fps, name: opts.saveName, jsT: Date.now(), audio, audioPending: !!audio, luts, shaders, bg: extras.bg, transitions: plan.trs.length ? plan.trs : undefined, layers: extras.layers.length ? extras.layers : undefined, ovSpans: ov?.spans, blendBase: ov?.blendBase, ovBlend, decoLayer: ov?.decoLayer, decoSpans: ov?.under.length ? ov.under : undefined });
     // texts / stickers: drawn now, while native exports (it waits for them only if it gets ahead)
     const drawing = ov

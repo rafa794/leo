@@ -42,6 +42,10 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 18 Dec, 22:25 — **Exports go to `DCIM/Leo`** (his yes; Samsung's gallery doesn't show Documents): videos and pictures
+  only (`saveFile` in platform.ts, `galleryDir()` in NativeExportPlugin, then a media scan), other files stay in
+  Documentos/Leo (Android refuses them in DCIM). A folder in the phone's root would need «all files access»: not done.
+  Notification text changed in Spanish: en / fr / pt keys to redo in the next translation pass.
 - 18 Dec, 22:15 — **HAND-OVER (latest). «Quitar fondo» in video native in export AND preview, tried on the S22.**
   5 s 1080p clip with a person, S22: **export 55.5 s → 10–11 s** (RVM 70–75 ms a frame; +4.6–9 s only the first time on
   a phone), **preview 1.5–3 → 25 pictures/s** (= the source's 24 fps), picture moving 0.14–0.2 s after play. 7 exports in

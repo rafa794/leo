@@ -32,7 +32,7 @@ Speed fixes already made in Retrato / makeup are in `makeup.md` ("Speed on phone
 5. Afterwards install a NORMAL build (step 1 without the flag). One app only: "Leo", never a separate dev app.
 
 Options: `--only home,photo,video`, `--skip photo.aifx,retrato` (id prefixes), `--export` (also times an export;
-the MP4 lands in Documents/Leo on the phone, ask first), `--save file.json`, `--write-budgets` (budgets = value ×
+the MP4 lands in DCIM/Leo on the phone, ask first), `--save file.json`, `--write-budgets` (budgets = value ×
 1.6 + margin; redraws/s: value × 0.5, a minimum), `--no-fail`, `--port 9335`.
 
 ## How the script measures (`scripts/perf.mjs`)

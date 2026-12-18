@@ -25,5 +25,5 @@ State only, no history (that's `git log`). Update your area's line when you fini
 - No proxies on phones (`proxiesOn()`): preview fluidity with 4K footage without proxies not measured.
 - Hundreds of tiny clips (11 Dec, see Performance line) and the makeup studio opening (see Makeup line).
 - Native export (the rest was tried on 18 Dec, see native-inventory.md): joins and sound of a > 5 min export listened to,
-  a real stabiliser analysis, Documentos/Leo not writable.
+  a real stabiliser analysis, DCIM/Leo not writable.
 - Native voice effects: a source > 10 min (60 s windows); Normal / Aislar / Quitar voz not listened to.

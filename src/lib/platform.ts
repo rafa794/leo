@@ -20,7 +20,8 @@ interface SavedFile {
 
 /**
  * Saves a file for the user: a normal download in the browser / Mac app,
- * or a file in Documentos/Leo on Android (written in pieces so big videos fit in memory).
+ * or a file on Android: videos and pictures in DCIM/Leo (the gallery's «Leo» album; Android only takes those two
+ * there), anything else in Documentos/Leo (written in pieces so big videos fit in memory).
  */
 export async function saveFile(blob: Blob, name: string): Promise<SavedFile> {
   if (!isNative) {
@@ -42,10 +43,11 @@ export async function saveFile(blob: Blob, name: string): Promise<SavedFile> {
     return (await Filesystem.getUri({ path, directory })).uri;
   };
   try {
-    const uri = await write(Directory.Documents, `Leo/${name}`);
-    return { where: 'Documentos/Leo', uri };
+    if (/\.(mp4|mov|webm|mkv|jpe?g|png|webp|gif|heic|avif)$/i.test(name))
+      return { where: 'la galería (DCIM/Leo)', uri: await write(Directory.ExternalStorage, `DCIM/Leo/${name}`) };
+    return { where: 'Documentos/Leo', uri: await write(Directory.Documents, `Leo/${name}`) };
   } catch {
-    // some phones don't let apps write to Documents: keep it in the app and offer "Compartir"
+    // some phones don't let apps write there: keep it in the app and offer "Compartir"
     const uri = await write(Directory.Data, `exports/${name}`);
     return { where: 'la app (usa Compartir para guardarlo)', uri };
   }
