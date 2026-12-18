@@ -19,6 +19,9 @@ import { stretchBuffer } from './timeStretch';
 import { prefs, usePrefs } from '../store/prefs';
 import { nativePreview } from './nativePreview';
 
+/** voice effects native makes itself on Android (VoiceFx.java) */
+const AI_FX_PAGE = new Set(['isolate', 'remove-voice', 'enhance', 'enhance-pro']);
+
 /** `offset` / `rate` are in the played buffer's seconds; `k` = its seconds per source second (1, or 1 / speed when
  * the sound was stretched to keep its pitch); `buffer` = the processed sound it was made from. */
 type FxVoice = { node: AudioBufferSourceNode; gain: GainNode; startCtx: number; offset: number; rate: number; k: number; buffer: AudioBuffer };
@@ -569,7 +572,10 @@ class PreviewEngine {
       if (leaf.fx !== 'none' && !leaf.muted && !leaf.hidden) {
         const m = media.find((x) => x.id === clip.mediaId);
         const srcEnd = leaf.src0 + (leaf.t1 - leaf.t0) * leaf.rate;
-        const entry = m?.hasAudio ? getPreviewFx(m, leaf.src0, srcEnd, leaf.fx) : undefined;
+        // (Android with the native voice effects: native renders them for its sound; the page doesn't start its own
+        // 30-60 s job for the few seconds it plays before native's mix arrives — the original sounds meanwhile)
+        const nativeFx = nativePreview.enabled() && AI_FX_PAGE.has(leaf.fx) && localStorage.getItem('orion.nativeVoice') !== '0';
+        const entry = m?.hasAudio && !nativeFx ? getPreviewFx(m, leaf.src0, srcEnd, leaf.fx) : undefined;
         if (entry?.status === 'ready' && entry.buffer) {
           fxActive = true;
           if (playing && active) {

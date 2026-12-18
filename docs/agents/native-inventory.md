@@ -42,7 +42,25 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 19 Dec — **HAND-OVER (latest). Part A fixes in (A1 + A2 + A3, his answers above), built and checked on the S22.**
+- 18 Dec, afternoon — **HAND-OVER (latest). Part B: voice effects native (F5), built; last build NOT yet tried on the S22.**
+  `VoiceFx.java` (plugin `voiceFx`): decode (`NativeMix.Source`) → 48 kHz → RNNoise 0.2 in C (`cpp/rnnoise/`, fetched
+  at the first build, SHA-256 pinned; `shim/os_support.h` because the release lacks it) → GTCRN on ORT Java (Potente)
+  → studio chain (port of voiceEnhance.ts) → `leo-vfx-*.f32` in the cache (400 MB, oldest out first), read by
+  `NativeMix`. Used by `nativeMixPieces` for isolate / remove-voice / enhance / enhance-pro; files ≤ 10 min whole, longer
+  in 60 s windows. The page's path stays as fallback (`orion.nativeVoice = '0'`, or native fails → engine log).
+  **S22, 76.8 s of sound, first time (native vs page)**: Normal 3.3 vs 27.7 s, Aislar 2.2 vs 29.5 s, Quitar 2.3 vs
+  30.9 s, Potente 9.6 s (page not timed here: its result was cached). **Sound vs the page** (RMS per 20 ms): Potente
+  p95 0.45 dB (worst 3.84); the other three are NOT equal (p95 13.6 / 23.8 / 8.9 dB): the page's wasm is a later
+  RNNoise commit (`70f1d256`) with another model. **His decision: keep the native one, don't match the page.** Not
+  listened to by ear yet. **GTCRN engines (his B3)**: cpu 4.9 s, xnnpack 5.0 s, NNAPI ~148 s for the whole process →
+  cpu; a real GPU path (ncnn + Vulkan) was not tried. 4 stretches in parallel: 6 → 4 s but p95 0.59 dB, dropped.
+  Debug: `__leoVoiceAB(eps, mode)`; `orion.voiceEp` picks the engine. **To do**: install the last build (page no longer
+  starts its own JS voice job on Android, `player.ts`; no stale file names, `nativeVoice`; cache limit), open «14 dic
+  21:30» with no `leo-vfx-*` (must be usable in ≤ 8 s: the first sound part waits for the whole 9.6 s render, so the
+  cover's cap ends first and the page plays the ORIGINAL voice until then), an export with Mejorar voz, sources > 10
+  min, listen by ear. RNNoise's BSD notice for the C build must be checked in `public/licenses.json` (someone
+  else's uncommitted change there). `native-engine.md` has an uncommitted change that isn't ours.
+- 18 Dec, midday — **HAND-OVER (superseded by the entry above). Part A fixes in (A1 + A2 + A3, his answers above), built and checked on the S22.**
   (1) **Preview mix without PCM through the page** (`writeChunkedMix`): the old path wrote a whole-project scratch WAV
   natively, read ALL of it back into the page (55 MB for a 286 s project with songs), then sent chunks back in
   base64: a 2-chunk first pass took ~4 s, the whole mix 15 s. Now native mixes straight into the new live file (runs

@@ -8,6 +8,7 @@ import type { BlendMode, Clip, MediaItem, TextClip, Track } from '../types';
 import { renderFrame, animState as clipAnim, type FrameSource } from './render';
 import { audibleLeaves, mixTimelineAudio } from './audioMix';
 import { decodeWithFx } from '../ai/voice';
+import { beginTask, endTask, updateTask } from './busy';
 import { colorPass, hexRgb, MASK_TYPES, needsColorPass } from './gl';
 import { animFrame, animsReady } from './animatedImage';
 import { avatarFrame, releaseAvatarSlot } from './avatars';
@@ -45,6 +46,7 @@ interface NativePlugin {
   previewPause(): Promise<void>;
   previewSeek(o: { at: number }): Promise<void>;
   previewPark(o: { at: number }): Promise<void>;
+  voiceFx(o: { uri: string; mode: string; from: number; to: number; ep?: string }): Promise<{ pcm: string; ms: number }>;
   previewStop(): Promise<void>;
   previewAudio(o: { path?: string; dur?: number; until?: number }): Promise<void>;
   mixFile(o: { path: string; bytes: number; fresh?: boolean; from?: string }): Promise<void>;
@@ -56,6 +58,7 @@ interface NativePlugin {
   renderClear(): Promise<void>;
   addListener(e: 'previewTime', f: (e: { t: number; playing: boolean; av?: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(e: 'previewEnded' | 'previewError', f: (e: { error?: string }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(e: 'voiceProgress', f: (e: { uri: string; mode: string; p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   audioReady(o: { ok: boolean }): Promise<void>;
   overlaysMore(o: { items?: OvPic[]; until?: number; done?: boolean }): Promise<void>;
   remove(o: { path: string }): Promise<void>;
@@ -1011,6 +1014,20 @@ async function nativeMixPieces(job: ExportJob, from: number, to: number): Promis
   for (const l of audibleLeaves(job).filter((x) => x.t1 > from && x.t0 < to)) {
     const m = job.media.find((x) => x.id === l.clip.mediaId)!;
     const env = l.envelopes.map((e) => wireEnvelope(e, l.t0, l.t1));
+    if (AI_FX.has(l.fx) && localStorage.getItem('orion.nativeVoice') !== '0') {
+      // «Aislar voz», «Quitar voz», «Mejorar voz»: all native (VoiceFx.java, 19 Dec), cached by native in `leo-vfx-*`;
+      // the whole file up to 10 min (Mejorar voz measures it all), else the 60 s windows around the piece
+      const a = Math.max(0, l.src0 + (Math.max(l.t0, from) - l.t0) * l.rate);
+      const b = Math.min(m.duration, l.src0 + (Math.min(l.t1, to) - l.t0) * l.rate);
+      const whole = m.duration <= 600;
+      const ra = whole ? 0 : Math.max(0, Math.floor(a / 60) * 60), rb = whole ? m.duration : Math.min(m.duration, Math.ceil(b / 60) * 60);
+      const uri = m.sourceUri ?? (await stageMedia(m));
+      const v = uri && rb > ra ? await nativeVoice(uri, l.fx, ra, rb).catch((e) => (noteEngine('voice', 'web', `native voice effect: ${e}`), null)) : null;
+      if (v) {
+        out.push({ pcm: v, pcmRate: 48000, pcmFrom: ra, t0: l.t0, t1: l.t1, src0: l.src0, rate: l.rate, changePitch: !!l.clip.changePitch, envelopes: env });
+        continue;
+      }
+    }
     if (l.fx !== 'none') {
       // voice effects / Mejorar voz stay in the page: their render goes to a file the native mix reads
       const a = Math.max(0, l.src0 + (Math.max(l.t0, from) - l.t0) * l.rate - 0.1);
@@ -1039,9 +1056,37 @@ async function nativeMixPieces(job: ExportJob, from: number, to: number): Promis
 }
 
 /** The voice-effect renders a native mix read (deleted once it is written). */
+const AI_FX = new Set(['isolate', 'remove-voice', 'enhance', 'enhance-pro']);
+const voiceJobs = new Map<string, Promise<string>>();
+/** A voice effect of [from, to) of a source, made natively (VoiceFx.java): its cache file. One job per range. */
+function nativeVoice(uri: string, mode: string, from: number, to: number): Promise<string> {
+  const key = `${uri}|${mode}|${from}|${to}`;
+  let job = voiceJobs.get(key);
+  if (!job) {
+    const id = `voice:${key}`;
+    job = (async () => {
+      let started = false;
+      const t = setTimeout(() => ((started = true), beginTask(id, mode === 'enhance-pro' ? 'Mejorando la voz (Potente)' : mode === 'enhance' ? 'Mejorando la voz' : 'Separando la voz')), 600);
+      const sub = await Native!.addListener('voiceProgress', (e) => e.uri === uri && e.mode === mode && started && updateTask(id, { progress: e.p }));
+      try {
+        return (await Native!.voiceFx({ uri, mode, from, to, ep: localStorage.getItem('orion.voiceEp') ?? 'cpu' })).pcm;
+      } finally {
+        clearTimeout(t);
+        void sub.remove();
+        if (started) endTask(id);
+      }
+    })();
+    // (only while it runs: native checks its cache file each time — a file trimmed from the cache is made again)
+    void job.finally(() => voiceJobs.delete(key)).catch(() => {});
+    voiceJobs.set(key, job);
+  }
+  return job;
+}
+
 async function dropFxFiles(pieces: NativeMixPiece[]) {
   const { Filesystem, Directory } = await import('@capacitor/filesystem');
-  for (const p of pieces) if (p.pcm) await Filesystem.deleteFile({ path: p.pcm, directory: Directory.Cache }).catch(() => {});
+  // (native voice effects stay: `leo-vfx-*` is native's cache)
+  for (const p of pieces) if (p.pcm && !p.pcm.startsWith('leo-vfx-')) await Filesystem.deleteFile({ path: p.pcm, directory: Directory.Cache }).catch(() => {});
 }
 
 async function writeMix(job: ExportJob, Fs: typeof import('@capacitor/filesystem'), path = 'leo-mix.wav', dur = Math.max(0.1, projectDuration(job.clips)), only?: [number, number]): Promise<string> {
@@ -1231,4 +1276,55 @@ if (Native)
       if (acc > best) { best = acc; lag = d; }
     }
     return { lag, pieces: pieces.length, worstDb: +worst.toFixed(2), worstAt: +worstAt.toFixed(2), windows: n, lenJs: a.length / 2, lenNat: b.length / 2, msJs: Math.round(msJs), msNat: Math.round(msNat), msNatWarm: Math.round(msNat2), nativeMs: nat.ms };
+  };
+
+/**
+ * Debug (CDP): a voice effect of the open project's first clip with one, made by the page (voice.worker.ts) and by
+ * native (VoiceFx.java), compared — worst / median RMS difference per 20 ms window (dB, windows above −50 dBFS), lag
+ * (samples) and the time native took with each GTCRN engine in `eps`.
+ */
+if (Native)
+  (globalThis as Record<string, unknown>).__leoVoiceAB = async (eps = ['cpu'], as?: string) => {
+    const { useEditor } = await import('../store/editor');
+    const s = useEditor.getState();
+    const clip = s.clips.find((c) => isMediaClip(c) && AI_FX.has((c as MediaClip).audioFx ?? 'none')) as MediaClip | undefined;
+    if (!clip) return { why: 'no clip with a voice effect' };
+    const m = s.media.find((x) => x.id === clip.mediaId)!;
+    const mode = (as ?? clip.audioFx!) as typeof clip.audioFx & string;
+    const uri = m.sourceUri ?? (await stageMedia(m));
+    if (!uri) return { why: 'no file' };
+    let t = performance.now();
+    const web = await decodeWithFx(m, 0, m.duration, mode);
+    const msWeb = Math.round(performance.now() - t);
+    const { Filesystem, Directory } = await import('@capacitor/filesystem');
+    const runs: Record<string, number> = {};
+    let pcm = '';
+    for (const ep of eps) {
+      if (pcm) await Filesystem.deleteFile({ path: pcm, directory: Directory.Cache }).catch(() => {});
+      t = performance.now();
+      pcm = (await Native!.voiceFx({ uri, mode, from: 0, to: m.duration, ep })).pcm;
+      runs[ep] = Math.round(performance.now() - t);
+    }
+    const { uri: f } = await Filesystem.getUri({ path: pcm, directory: Directory.Cache });
+    const nat = new Float32Array(await (await fetch(Capacitor.convertFileSrc(f))).arrayBuffer());
+    if (!web) return { why: 'web gave nothing', runs };
+    const W = web.getChannelData(0), n = Math.min(W.length, nat.length / 2);
+    const N = (i: number) => nat[i * 2];
+    // lag: the best of ±1500 samples on 2 s from the middle
+    let lag = 0, best = -Infinity;
+    const mid = Math.floor(n / 2), L = Math.min(96000, n - mid - 1600);
+    for (let d = -1500; d <= 1500; d += 1) {
+      let c = 0;
+      for (let i = 0; i < L; i += 4) c += W[mid + i] * N(mid + i + d);
+      if (c > best) (best = c), (lag = d);
+    }
+    const win = 960, diffs: number[] = [];
+    for (let i = 0; i + win <= n; i += win) {
+      let a = 0, b = 0;
+      for (let k = i; k < i + win; k++) (a += W[k] * W[k]), (b += N(k) * N(k));
+      const da = 10 * Math.log10(a / win + 1e-12), dbb = 10 * Math.log10(b / win + 1e-12);
+      if (Math.max(da, dbb) > -50) diffs.push(Math.abs(da - dbb));
+    }
+    diffs.sort((x, y) => x - y);
+    return { mode, secs: +m.duration.toFixed(1), msWeb, runs, lag, worstDb: +(diffs[diffs.length - 1] ?? 0).toFixed(2), p95Db: +(diffs[Math.floor(diffs.length * 0.95)] ?? 0).toFixed(2), medianDb: +(diffs[diffs.length >> 1] ?? 0).toFixed(2), lenWeb: W.length, lenNat: nat.length / 2 };
   };

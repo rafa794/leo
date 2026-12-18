@@ -481,6 +481,38 @@ public class NativeExportPlugin extends Plugin {
         }, "leo-mix").start();
     }
 
+    /** voice effects run one at a time (whole files in memory) */
+    private static final java.util.concurrent.ExecutorService VOICE = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /**
+     * Voice effect of a source range, all native (VoiceFx): {uri, mode: isolate | remove-voice | enhance | enhance-pro,
+     * from, to (source s), ep?: cpu | xnnpack | nnapi | nnapi16 (GTCRN)} → {pcm (cache file name: float32 stereo 48 kHz,
+     * its first frame = source second `from`), ms}. Emits `voiceProgress` {uri, mode, p}.
+     */
+    @PluginMethod
+    public void voiceFx(PluginCall call) {
+        VOICE.execute(() -> {
+            long t0 = System.nanoTime();
+            try {
+                String uri = call.getString("uri"), mode = call.getString("mode", "enhance");
+                String pcm = VoiceFx.run(getContext(), uri, mode, call.getDouble("from", 0.0), call.getDouble("to", 0.0), call.getString("ep", "cpu"), p -> {
+                    JSObject e = new JSObject();
+                    e.put("uri", uri);
+                    e.put("mode", mode);
+                    e.put("p", p);
+                    notifyListeners("voiceProgress", e);
+                });
+                JSObject r = new JSObject();
+                r.put("pcm", pcm);
+                r.put("ms", (System.nanoTime() - t0) / 1000000);
+                call.resolve(r);
+            } catch (Throwable e) {
+                Log.w(TAG, "voice effect failed", e);
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
     @PluginMethod
     public void mixWrite(PluginCall call) {
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(getContext().getCacheDir(), call.getString("path")), "rw")) {

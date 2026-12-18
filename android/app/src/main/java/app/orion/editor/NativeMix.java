@@ -264,6 +264,9 @@ final class NativeMix {
 
         int blockFrames() { return rate * BLOCK_S; }
 
+        /** names this source's cache files (uri + size) */
+        String key() { return key; }
+
         private int rate0 = -1;
         private long size0;
 
