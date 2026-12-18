@@ -82,6 +82,12 @@ dependencies {
     implementation "androidx.media3:media3-common:$media3"
     // native AI: same .onnx models on NNAPI / XNNPACK (docs/agents/native-engine.md, phase 1a)
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+    // MediaPipe Tasks (face mesh, segmenters, detectors), same 1.2.3 as the web package so results match
+    // (docs/agents/native-inventory.md, block 1). Its usage logging to Google (datatransport → CCT) is cut out: the
+    // datatransport libraries are excluded and replaced by do-nothing classes in com.google.android.datatransport.
+    implementation('com.google.mediapipe:tasks-vision:1.2.3') {
+        exclude group: 'com.google.android.datatransport'
+    }
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.json:json:20240303" // real org.json for MixGainTest (Android's is a stub in unit tests)
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

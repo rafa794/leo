@@ -37,6 +37,24 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguir cámara, MagicTouch, scrubbing matte) → 2 EdgeTAM (animals / objects) → 3 OpenCV native (stabiliser analysis,
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
+- **Block 1, MediaPipe native — his answers (19 Dec)**: engine = **official MediaPipe Tasks for Android**
+  (`com.google.mediapipe:tasks-vision`, Apache-2.0, same models → same results, GPU delegate); **photos first**
+  (Retrato / Maquillaje / Integrar = FaceLandmarker, MagicTouch = InteractiveSegmenter, Retrato hair / person masks =
+  ImageSegmenter selfie_multiclass), then video analyses (Iluminación 6 fps FaceLandmarker, Seguir cámara / Seguimiento
+  / Reencuadre = ObjectDetector + FaceDetector at 4–30 fps); **scrubbing matte = RVM** (already native, same as pause /
+  preview / export; he asked which is better and agreed). Today's uses: `ai/segmenter.ts` (ImageSegmenter, `cutout` for
+  render.ts, `portraitMasks`), `ai/detector.ts` (ObjectDetector efficientdet_lite0, FaceDetector blaze_face_short_range),
+  `ai/magicTouch.ts` (InteractiveSegmenter), `lib/faceRetouch.ts` (FaceLandmarker face_landmarker.task, numFaces 5,
+  `detectFaces` / `detectLandmarks`); callers RetouchDialog, integrate.ts, relight.ts, cameraFollow.ts, tracker.ts,
+  videoTools.ts, CutoutDialog / EraseDialog / cutout.ts.
+  **Step 1 done (19 Dec): MediaPipe Tasks 1.2.3 in the app** (`app/build.gradle`), **its usage logging to Google cut
+  out**: tasks-core always builds `TasksStatsProtoLogger` → `RemoteLoggingClient` → datatransport / CCT (log source
+  `COREML_ON_DEVICE_SOLUTIONS`), not optional, not caught. The 3 datatransport artifacts are excluded and 8 do-nothing
+  classes with the same names live in `android/app/src/main/java/com/google/android/datatransport/` (only the
+  signatures RemoteLoggingClient uses; checked with javap). If another library ever needs real datatransport, the
+  build's duplicate-class check fails: then patch MediaPipe's factory instead. APK 353.6 → 424.6 MB (all 4 ABIs:
+  `libmediapipe_tasks_jni.so` arm64 16 MB, v7a 11, x86 23, x86_64 20); the web's `mediapipe-wasm` (29 MB in assets)
+  can go from the Android build once nothing uses it there.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.
