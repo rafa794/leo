@@ -180,13 +180,8 @@ Numbers (emulator = software codecs, only comparable with itself; big run-to-run
   volume + fade, text, sticker, 2 colour cubes, crop + flip + opacity **150 s** (+14 %). The JS mix ran concurrently
   and took 108 s there (WebView starved by Media3) — didn't delay the end, but watch it on the phone.
 - Short 8.5 s version: 8.7–9.4 s with every feature above; first % at ~1.2–1.7 s after the tap.
-- **Not done yet** (still web): transitions, overlay video tracks / picture-in-picture, effects / AI effects / masks / chroma, animations on main-track clips, images on the main track.
-  Transitions / overlay video need multi-sequence compositing — measure first,
-- **Not done yet** (still web): overlay video tracks / picture-in-picture, non-black or blurred
-  background, effects / AI effects / masks / chroma, animations on main-track clips, images on the main track.
-  Idea for colour background + true opacity: a last custom GlEffect `mix(bg, c, alpha)` if Presentation leaves alpha 0
-  outside the picture (check first). Transitions / overlay video need multi-sequence compositing — measure first,
-  multi-sequence was slow here.
+- (13 Dec list of what was still web is out of date: transitions, overlay videos, background, effects, masks, chroma and
+  main-track animations went native on 14–15 Dec. What is still web: «All the native branches together» below.)
 - **Not tried on a real phone yet** and no CapCut number for the 4K project (the emulator was wiped to fix its storage;
   CapCut was reinstalled from its pulled APKs but asks to accept its terms again).
 
@@ -502,6 +497,30 @@ main-track blends. **One unsupported thing = the whole project on the web export
 - Not run on a device: mask / chroma, overlay video with opacity / animation, coloured background after this merge, GL
   transitions. Still web: Efectos IA, remove background, stabilizer, «Desenfoque de movimiento», photos on the main track, text
   below an overlay video, blended stickers over an overlay video, transitions next to a compound.
+
+### Overlay video tracks / picture-in-picture (14 Dec, emulator; merged in `beaf434`)
+Video / compound clips on other tracks (transform + keyframes, crop, flip, colour, opacity) export natively instead of
+falling back to the web exporter. Branch `claude/native-overlay-video-77fda6` (`2c11a86`), then reworked into «parts».
+- Media3 1.8 facts: the compositor draws **sequence 0 in front** and sequence 0 also **leads** (its frames set the
+  output). A leading sequence that switches gap → video made the export 3.3× slower (82 s vs 25 s for 8 s), so sequence 0
+  is an always-hidden 16×16 transparent picture, then the overlay tracks, then the main track last.
+- Overlay pieces use the main pieces' effect chain (outside the picture stays transparent); opacity = `AlphaScale`.
+- An `OverlayEffect` (texts) on the picture input or as the `Composition`'s own effect made Media3 draw the **main video
+  inside the overlay's place**; on video inputs it works, so each text is drawn by the front-most video shown.
+- Checked on the emulator against Leo's web exporter (rotated / scaled / keyframed overlay, opacity 0.8, text on top,
+  part edge inside the overlay): overlay frames PSNR 35–36 dB. Time, 8 s project + 4 s overlay: 19 s → 37 s (≈2×, with
+  the forced JS mix; emulator only).
+- Seen, not fixed (texts path): the first text export after the app starts drew a two-line text on one line.
+
+### To try on the S22 (overlay videos — nothing of this has run on a phone yet)
+- [ ] A project with one picture-in-picture clip (moved, scaled, turned): exports natively (logcat: no
+      `[native export] not eligible`), the overlay sits where the preview shows it.
+- [ ] Overlay with **opacity** < 100 % and with **keyframes** (moving / zooming): same as the preview.
+- [ ] A **text / caption over** the overlay video: the text stays in front.
+- [ ] **Two overlay tracks** at once, and a **compound** clip as overlay; an overlay with **speed** ≠ 1×.
+- [ ] Overlay crossing a **transition** on the main track.
+- [ ] Time: the same project with and without the overlay (emulator said ≈2×; the phone's hardware decoders may differ).
+- [ ] The first export with a text right after opening Leo: is the text wrapped like the preview?
 
 ## How to add anything to the native engine (his rule, 15 Dec 2026: one way of doing things)
 
