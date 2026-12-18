@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { beginTask, endTask } from './busy';
 
 /**
  * Native AI on Android (docs/agents/native-engine.md, phase 1a). The AI workers (Quitar fondo, Borrar, Ampliar,
@@ -13,6 +14,7 @@ type Feed = { name: string; type: string; dims: number[]; data: string; q?: stri
 interface NativeAiApi {
   has(o: { key: string }): Promise<{ ok: boolean }>;
   hasGpu(o: { files: string[] }): Promise<{ ok: boolean }>;
+  loadCutout(): Promise<{ ok: boolean }>;
   fetchGpu(o: { files: string[]; url: string }): Promise<void>;
   put(o: { key: string; data: string; first: boolean; last: boolean }): Promise<void>;
   open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
@@ -90,17 +92,43 @@ export async function fetchGpuModel(id: string) {
 }
 
 /**
- * Android: «Quitar fondo» on video clips runs natively (RemoveBgPass.java: RVM on the GPU inside the export) once its
+ * Android: «Quitar fondo» on video clips runs natively (RemoveBgPass.java: RVM on the GPU, export and preview) once its
  * model is on the phone (7.5 MB, release ai-gpu-1, downloaded here the first time). false → web path (also desktop).
  * `orion.nativeCutout = '0'` turns it off for tests.
  */
-export async function videoCutoutReady(): Promise<boolean> {
-  if (!Native || localStorage.getItem('orion.nativeCutout') === '0') return false;
+let cutoutReady: Promise<boolean> | null = null;
+export function videoCutoutReady(): Promise<boolean> {
+  if (!Native || localStorage.getItem('orion.nativeCutout') === '0') return Promise.resolve(false);
+  // (loaded once for the app; a failure is tried again the next time)
+  return (cutoutReady ??= loadVideoCutout(Native).then((ok) => {
+    if (!ok) cutoutReady = null;
+    return ok;
+  }));
+}
+
+async function loadVideoCutout(native: NativeAiApi): Promise<boolean> {
   const files = ['rvm.ncnn.param', 'rvm.ncnn.bin'];
-  const has = () => Native!.hasGpu({ files }).then((r) => r.ok, () => false);
-  if (await has()) return true;
-  await Native.fetchGpu({ files, url: GPU_URL }).catch((e) => console.warn('[LeoNative] rvm download failed', e));
-  return has();
+  const has = () => native.hasGpu({ files }).then((r) => r.ok, () => false);
+  const here = await has();
+  return new Promise<boolean>((done) => {
+    const finish = (ok: boolean) => {
+      clearTimeout(card);
+      endTask('cutout-model');
+      done(ok);
+    };
+    // a card only when it takes a while (the download, or the first load on this phone: ~5 s, later ~0.4 s); cancelled
+    // → the web path this time, what was started still ends for the next one
+    const card = setTimeout(
+      () => beginTask('cutout-model', here ? 'Preparando Quitar fondo' : 'Descargando Quitar fondo (solo la primera vez)', () => finish(false), true),
+      here ? 1200 : 0,
+    );
+    void (async () => {
+      if (!here) await native.fetchGpu({ files, url: GPU_URL });
+      return (await has()) && (await native.loadCutout()).ok;
+    })()
+      .catch((e) => (console.warn('[LeoNative] Quitar fondo not ready', e), false))
+      .then(finish);
+  });
 }
 
 /**

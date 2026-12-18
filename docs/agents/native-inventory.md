@@ -42,7 +42,28 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
-- 18 Dec, 18:25 — **HAND-OVER (latest). Candidates measured on the S22 (GPU, fp16, ncnn), still NO app code.**
+- 18 Dec, 22:15 — **HAND-OVER (latest). «Quitar fondo» in video native in export AND preview, tried on the S22.**
+  5 s 1080p clip with a person, S22: **export 55.5 s → 10–11 s** (RVM 70–75 ms a frame; +4.6–9 s only the first time on
+  a phone), **preview 1.5–3 → 25 pictures/s** (= the source's 24 fps), picture moving 0.14–0.2 s after play. 7 exports in
+  one go fine, also after a cancel. Landscape with a person: right. Edges (curls, shoulders, straps) are sharp against the
+  source → **no guided refine pass needed** (step 2 closed). A still photo with removeBg goes to the web exporter (4 s).
+  How: `RemoveBgPass(preview)`: long side 512 (export) / 320 (preview), sides in multiples of 32, **landscape is no
+  longer turned** (the net is fully convolutional; the param has no fixed sizes); a first frame or a jump (> 0.4 s) runs
+  three times on a clean state; the preview reuses the matte when the last run was < 60 ms ago (every 2nd frame).
+  `leogpu.cpp` keeps the compiled Vulkan pipelines (`files/rvm-<fingerprint>.pipelines`): load 7.6 s → 0.2–0.4 s.
+  `videoCutoutReady()` downloads AND loads it (`NativeAi.loadCutout`) before the preview gets its project, with a card
+  (busy.ts «cutout-model»): loading inside the player's GPU thread made Media3 time out («Error processing video frames»).
+  **Hang**: with the first build, the second export in one session stopped for ever at 20 % in 2 of 3 tries (after 90 s
+  the web exporter took over: "it went back and is slow"). Since every RVM call runs on one long-lived thread
+  (`leo-rvm`) 7 of 7 worked. The cause (a run from a new thread after the old one ended) is a guess, not proven:
+  if it comes back, look at MODNet / MediaPipe using the GPU at the same time.
+  **Still open**: (1) **paused, the page draws the frame with the old MediaPipe matte** (`ai/segmenter.ts cutout`, holes in
+  neck / backpack), so the picture changes on pause: ask native for the RVM matte of the paused frame and redraw when it
+  comes; same for the model note in `MediaInspector.tsx` (it still downloads MediaPipe). (2) opening a project with
+  Quitar fondo right after a phone system update waits ~9 s once (pipelines compiled again). (3) Efectos IA as shaders
+  on this matte, EdgeTAM for animals / objects (RVM finds no dogs, nor people far away as on a football pitch),
+  RVM in `public/licenses.json` (ask him: that file has someone else's change).
+- 18 Dec, 18:25 — **HAND-OVER (superseded by the entry above). Candidates measured on the S22 (GPU, fp16, ncnn), still NO app code.**
   Work folder (temporary, copy what matters): `/private/tmp/claude-501/s/399276864884/scratchpad/` — `w/` EdgeTAM
   (`mkmatt.py` builds the memory attention by hand; `b2` / `b2.cpp` = multi-input phone bench, usage in its header;
   phone copies in `/data/local/tmp/et`), `rvm/` (RVM at 512×288 portrait, `cmp.py` quality / flicker).

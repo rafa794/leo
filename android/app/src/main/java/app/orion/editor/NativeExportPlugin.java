@@ -1288,7 +1288,7 @@ public class NativeExportPlugin extends Plugin {
             // src.image before the crop and the colour)
             if (removeBg) {
                 Log.i(TAG, "piece " + i + ": Quitar fondo (RVM, GPU)");
-                video.add(new RemoveBgPass());
+                video.add(new RemoveBgPass(preview));
             }
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");

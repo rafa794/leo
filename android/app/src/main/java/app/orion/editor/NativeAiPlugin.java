@@ -176,6 +176,16 @@ public class NativeAiPlugin extends Plugin {
         });
     }
 
+    /** Loads RVM («Quitar fondo» on video) off the players' GPU thread: {ok}. The first time on a phone takes seconds. */
+    @PluginMethod
+    public void loadCutout(PluginCall call) {
+        new Thread(() -> {
+            JSObject r = new JSObject();
+            r.put("ok", RemoveBgPass.ready(getContext()));
+            call.resolve(r);
+        }, "leo-rvm-load").start();
+    }
+
     /** {files: [names]} → {ok}: every file of a GPU model is on the phone and the GPU isn't marked broken */
     @PluginMethod
     public void hasGpu(PluginCall call) {

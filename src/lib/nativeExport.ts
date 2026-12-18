@@ -191,8 +191,6 @@ let previewing = false;
 export function nativePreviewArgs(job: ExportJob, width: number, height: number, fps = 30): PreviewArgs | string {
   if (!Native) return 'not on Android';
   if (job.settings.frame || job.settings.frameShape) return 'photo frame';
-  // (export only for now: RVM at ~90 ms a frame would stutter the player; the preview's lighter pass comes next)
-  if (job.clips.some((c) => isMediaClip(c) && c.removeBg)) return 'removeBg (preview not native yet)';
   previewing = true;
   let r: ReturnType<typeof nativeSegmentsWhy>;
   try {
