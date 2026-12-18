@@ -27,3 +27,7 @@ State only, no history (that's `git log`). Update your area's line when you fini
 - Native export (the rest was tried on 18 Dec, see native-inventory.md): joins and sound of a > 5 min export listened to,
   a real stabiliser analysis, DCIM/Leo not writable.
 - Native voice effects: a source > 10 min (60 s windows); Normal / Aislar / Quitar voz not listened to.
+- Quitar fondo / Efectos IA in video (19 Dec): a landscape clip WITH an effect, cancel during such an export, the first
+  RVM download + load on a phone that never had it (card «cutout-model», ≤ 8 s rule), opening right after a system
+  update (~9 s once, pipelines compiled again), a long clip (> 1 min) with an effect, two clips with different effects
+  next to each other / with a transition, and the paused-frame hold after a jump (seek while paused).

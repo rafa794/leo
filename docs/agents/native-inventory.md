@@ -861,6 +861,7 @@ Legend
 | Subtitles | `src/lib/nativeWhisper.ts:50` `nativeTranscribe`; `NativeWhisperPlugin.java:198` `run` | whisper.cpp Vulkan (CPU without Vulkan) | 76.8 s project ≈ 25 s; CapCut ≈ 12–13 s (`status.md`) |
 | Cámara lenta fluida | `src/lib/smoothSlow.ts:369` `makeSmooth` → `nativeAi.ts:103` `smoothNative` → `NativeAiPlugin.java:594` → `SmoothSlow.java` + `cpp/smooth.cpp` | MediaCodec + RIFE ncnn GPU + CPU worker | 1.4 s clip: Mayor velocidad 5.0 s / Mejor calidad 6.8 s; CapCut ≈ 2 s (`native-engine.md` «faster») |
 | Gallery | `GalleryPlugin.java:68` `list`, `:137` `thumb`; `src/mobile/GalleryPicker.tsx:176` | MediaStore | not measured |
+| Quitar fondo + Efectos IA on video (people) | `nativeAi.ts` `videoCutoutReady`, `nativeExport.ts` (`removeBg`, `aiFxOf`), `lib/pausedMatte.ts`; `RemoveBgPass.java`, `AiFx.java`, `cpp/leogpu.cpp` (RVM) | RVM ncnn Vulkan GPU inside the export / preview (no frames over the bridge), 32 effects as GL passes + android.graphics ornaments | 5 s clip: Quitar fondo 55.5 → 10–11 s, «Línea» 62.5 → 12.6–12.9 s; preview 25–34 pictures/s; pause = same frame (18–19 Dec). Still web: photos with an effect, effect on a compound, scrubbing matte, animals / objects |
 
 Everything else on Android runs inside the WebView: the whole **preview**, timeline, gestures, every panel, photo /
 Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pictures**.
