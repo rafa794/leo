@@ -59,6 +59,11 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   Person: same area (24 %), flicker RVM 0.36 % vs MODNet 0.56 % of the picture per frame. Dog: RVM nothing (right:
   people only), MODNet 7 % in flickering bits (3.7 %). → RVM for people. Note: Python ncnn on the Mac gives a wrong
   MODNet (0.016 vs 0.24 mean); the phone GPU one was checked before — compare with ONNX Runtime on the Mac.
+  **His answer 18:27: people → RVM.** EdgeTAM: he asked why so slow on the GPU (explained: ~35 G operations a frame,
+  self-attention over 4096 points; the authors' 16 fps is on Apple's Neural Engine). He asked for the best option →
+  plan told to him: (1) build Quitar fondo native with RVM (people) + Efectos IA on top, (2) then EdgeTAM at half size
+  (32×32 tokens, RoPE rebuilt) + track every 2nd frame with the edge refined in between, shown to him with numbers
+  before it goes in the app.
 - 18 Dec, 18:00 — **HAND-OVER (superseded by the entry above). Quitar fondo in video: measured and researched, NO code yet; waiting for his answers.**
   Today on the S22, 5 s clip 1080p30 (web exporter vs the same clip without it, native): person 55.5 s vs 1.4 s, dog
   65.8 s vs 2.5 s, an Efecto IA (`outline`) 64.9 s. Preview (web): 1.5–2 new pictures/s (counted with a 16 px copy per
