@@ -853,14 +853,14 @@ public class NativeAiPlugin extends Plugin {
         EraseVideo.Plan p = new EraseVideo.Plan();
         p.crop = ints(o.getJSONArray("crop"));
         int a = p.crop[2] * p.crop[3];
-        p.small = unzip(o.getString("small"), p.crop[4] * p.crop[4]);
+        p.small = unzip(o.getString("small"), p.crop[4] == 0 ? a : p.crop[4] * p.crop[4]);
         p.soft = unzip(o.getString("soft"), a);
         p.ring = unzip(o.getString("ring"), a);
         return p;
     }
 
     /**
-     * {uri, url, w, h, a, b, box: [x, y, w, h], same, steady, moving: {crop: [x, y, w, h, side], small, soft, ring}, cpu} →
+     * {uri, url, w, h, a, b, box: [x, y, w, h], same, steady, moving: {crop: [x, y, w, h, side], small, soft, ring}, real: the same for the real background (its side 0, small = the hole at the crop's size), cpu} →
      * {path, ms, modelMs, filled, reused, side, gpu}: a new MP4 of seconds a…b with the painted area filled. The GPU, else the
      * processor. "eraseProgress" {p}; holdErase {on} while the user plays; cancelErase → rejects "cancelled".
      */
@@ -872,7 +872,7 @@ public class NativeAiPlugin extends Plugin {
             File out = new File(getContext().getCacheDir(), "leo-erase-" + System.currentTimeMillis() + ".mp4");
             boolean gpu = !Boolean.TRUE.equals(call.getBoolean("cpu", false)) && gpuLib && !gpuBroken(ERASE);
             try {
-                EraseVideo.Plan steady = erasePlan(call.getObject("steady")), moving = erasePlan(call.getObject("moving"));
+                EraseVideo.Plan steady = erasePlan(call.getObject("steady")), moving = erasePlan(call.getObject("moving")), real = call.getObject("real") == null ? null : erasePlan(call.getObject("real"));
                 EraseVideo.Stats st = null;
                 while (st == null) {
                     try {
@@ -881,7 +881,7 @@ public class NativeAiPlugin extends Plugin {
                         gpu = eraseReady(call.getString("url", ""), !gpu);
                         final long[] last = { 0 };
                         st = EraseVideo.run(getContext(), call.getString("uri"), call.getInt("w"), call.getInt("h"), call.getDouble("a"), call.getDouble("b"),
-                            ints(call.getArray("box")), call.getDouble("same").floatValue(), steady, moving, out, c, (p) -> {
+                            ints(call.getArray("box")), call.getDouble("same").floatValue(), steady, moving, real, out, c, (p) -> {
                                 if (System.currentTimeMillis() - last[0] < 200) return;
                                 last[0] = System.currentTimeMillis();
                                 JSObject o = new JSObject();
@@ -897,7 +897,7 @@ public class NativeAiPlugin extends Plugin {
                         gpu = false;
                     }
                 }
-                android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "%d filled (%.0f ms each at %d), %d reused, %.0f ms, gpu %b", st.filled, st.modelMs / Math.max(1, st.filled), st.side, st.reused, st.ms, gpu));
+                android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "%d filled (%.0f ms each at %d), %d reused, real background %b, %.0f ms, gpu %b", st.filled, st.modelMs / Math.max(1, st.filled), st.side, st.reused, st.real, st.ms, gpu));
                 JSObject r = new JSObject();
                 r.put("path", out.getAbsolutePath());
                 r.put("ms", st.ms);
@@ -905,6 +905,7 @@ public class NativeAiPlugin extends Plugin {
                 r.put("filled", st.filled);
                 r.put("reused", st.reused);
                 r.put("side", st.side);
+                r.put("real", st.real);
                 r.put("gpu", gpu);
                 call.resolve(r);
             } catch (Throwable e) {

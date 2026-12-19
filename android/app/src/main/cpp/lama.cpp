@@ -150,38 +150,80 @@ JF(jfloat, change)(JNIEnv *, jclass, jlong h, jint k) {
 }
 JF(void, filled)(JNIEnv *, jclass, jlong h) { auto *j = (Job *) h; std::swap(j->last, j->now); }
 
-/** LaMa on picture k → fill i. 0 = fine */
-JF(jint, run)(JNIEnv *, jclass, jlong h, jint k, jint i) {
-    auto *j = (Job *) h; if (!lama) return -1;
-    const int w = j->cw, hh = j->ch, n = j->n; const size_t a = (size_t) w * hh; const Frame &f = j->f[k];
-    std::vector<float> src(a * 3), big(a * 3);
-    for (int y = 0; y < hh; y++) for (int x = 0; x < w; x++) { float c[3]; j->rgb(f, j->cx + x, j->cy + y, c); for (int q = 0; q < 3; q++) src[q * a + y * w + x] = c[q]; }
+/** LaMa on a picture of w x h (planar RGB 0…255, src) with the hole small (n x n) → all of it redrawn, its size (big). 0 = fine */
+static int paint(const std::vector<float> &src, int w, int hh, const std::vector<u8> &small, int n, std::vector<float> &big) {
+    if (!lama) return -1;
+    const size_t a = (size_t) w * hh; big.resize(a * 3);
     ncnn::Mat in(n, n, 3), hole(n, n, 1), out; Taps dx = taps(w, n), dy = taps(hh, n), ux = taps(n, w), uy = taps(n, hh);
-    for (int q = 0; q < 3; q++) { float *d = in.channel(q); resize(&src[q * a], w, hh, d, n, n, dx, dy); for (int p = 0; p < n * n; p++) d[p] = j->small[p] ? 0.f : d[p] / 255; }
-    for (int p = 0; p < n * n; p++) ((float *) hole.channel(0))[p] = j->small[p] ? 1.f : 0.f;
+    for (int q = 0; q < 3; q++) { float *d = in.channel(q); resize(&src[q * a], w, hh, d, n, n, dx, dy); for (int p = 0; p < n * n; p++) d[p] = small[p] ? 0.f : d[p] / 255; }
+    for (int p = 0; p < n * n; p++) ((float *) hole.channel(0))[p] = small[p] ? 1.f : 0.f;
     { ncnn::Extractor e = lama->net.create_extractor(); if (e.input("in0", in) || e.input("in1", hole)) return -2; int r = e.extract("out0", out); if (r || out.w != n || out.h != n || out.c != 3) return r ? r : -3; }
     if (!lama->saved && lama->cache) { std::string t = lama->file + ".tmp"; if (lama->cache->save_cache(t.c_str()) == 0) rename(t.c_str(), lama->file.c_str()); lama->saved = true; }
     for (int q = 0; q < 3; q++) {
         float *o = out.channel(q);
-        for (int p = 0; p < n * n; p++) { if (!(o[p] >= -1 && o[p] <= 2)) return -4; if (!j->small[p]) o[p] = ((const float *) in.channel(q))[p]; o[p] *= 255; }
+        for (int p = 0; p < n * n; p++) { if (!(o[p] >= -1 && o[p] <= 2)) return -4; if (!small[p]) o[p] = ((const float *) in.channel(q))[p]; o[p] *= 255; }
         resize(o, n, n, &big[q * a], w, hh, ux, uy);
     }
-    // the photo's own grain, measured round the hole, on a fill made on a smaller copy
-    float sd = 0;
-    if (w / (float) n > 1.3f) {
-        double s = 0, s2 = 0; int c = 0; auto L = [&](int p) { return src[p] * 0.299f + src[a + p] * 0.587f + src[2 * a + p] * 0.114f; };
-        for (int y = 1; y < hh - 1; y++) for (int x = 1; x < w - 1; x++) { int p = y * w + x; if (!j->ring[p]) continue; float v = L(p) - (L(p - 1) + L(p + 1) + L(p - w) + L(p + w)) / 4; s += v; s2 += v * v; c++; }
-        if (c >= 50) sd = (float) std::min(14.0, sqrt(std::max(0.0, s2 / c - (s / c) * (s / c))));
-        if (sd < 0.6f) sd = 0;
-    }
-    unsigned seed = 12345; auto rnd = [&] { return (float) ((seed = (seed * 1103515245u + 12345u) & 0x7fffffff) / 2147483647.0); };
+    return 0;
+}
+/** The picture's own fine grain, measured round the hole (ring), for a fill made on a smaller copy; 0 = none to speak of */
+static float grain(const std::vector<float> &src, int w, int hh, const std::vector<u8> &ring) {
+    const size_t a = (size_t) w * hh; double s = 0, s2 = 0; int c = 0; auto L = [&](int p) { return src[p] * 0.299f + src[a + p] * 0.587f + src[2 * a + p] * 0.114f; };
+    for (int y = 1; y < hh - 1; y++) for (int x = 1; x < w - 1; x++) { int p = y * w + x; if (!ring[p]) continue; float v = L(p) - (L(p - 1) + L(p + 1) + L(p - w) + L(p + w)) / 4; s += v; s2 += v * v; c++; }
+    float sd = c < 50 ? 0 : (float) std::min(14.0, sqrt(std::max(0.0, s2 / c - (s / c) * (s / c))));
+    return sd < 0.6f ? 0 : sd;
+}
+struct Noise { unsigned seed = 12345; float one() { return (float) ((seed = (seed * 1103515245u + 12345u) & 0x7fffffff) / 2147483647.0); } float operator()(float sd) { return sd ? (one() + one() + one() - 1.5f) * sd * 0.9f : 0; } };
+
+/** LaMa on picture k → fill i. 0 = fine */
+JF(jint, run)(JNIEnv *, jclass, jlong h, jint k, jint i) {
+    auto *j = (Job *) h;
+    const int w = j->cw, hh = j->ch; const size_t a = (size_t) w * hh; const Frame &f = j->f[k];
+    std::vector<float> src(a * 3), big;
+    for (int y = 0; y < hh; y++) for (int x = 0; x < w; x++) { float c[3]; j->rgb(f, j->cx + x, j->cy + y, c); for (int q = 0; q < 3; q++) src[q * a + y * w + x] = c[q]; }
+    if (int r = paint(src, w, hh, j->small, j->n, big)) return r;
+    const float sd = w / (float) j->n > 1.3f ? grain(src, w, hh, j->ring) : 0; Noise noise;
     Fill &o = j->fill[i]; o.y.resize(a); o.u.resize(a); o.v.resize(a);
     for (size_t p = 0; p < a; p++) {
         if (!j->soft[p]) continue;
-        float g = sd ? (rnd() + rnd() + rnd() - 1.5f) * sd * 0.9f : 0, c[3] = {big[p] + g, big[a + p] + g, big[2 * a + p] + g};
+        float g = noise(sd), c[3] = {big[p] + g, big[a + p] + g, big[2 * a + p] + g};
         for (float &v : c) v = std::min(255.f, std::max(0.f, v));
         j->yuv(c, o.y[p], o.u[p], o.v[p]);
     }
+    return 0;
+}
+
+// ---- for RealBackground (realbg.cpp, another library): the crop as plain RGB in buffers ----
+/** the crop of the real-background way: soft only */
+JF(void, region)(JNIEnv *env, jclass, jlong h, jintArray crop, jbyteArray soft) {
+    auto *j = (Job *) h; jint c[4]; env->GetIntArrayRegion(crop, 0, 4, c); j->cx = c[0]; j->cy = c[1]; j->cw = c[2]; j->ch = c[3]; j->soft = bytes(env, soft);
+}
+JF(void, regionOut)(JNIEnv *env, jclass, jlong h, jint k, jobject rgb) {
+    auto *j = (Job *) h; auto *d = (u8 *) env->GetDirectBufferAddress(rgb);
+    for (int y = 0; y < j->ch; y++) for (int x = 0; x < j->cw; x++, d += 3) { float c[3]; j->rgb(j->f[k], j->cx + x, j->cy + y, c); d[0] = cl(c[0]); d[1] = cl(c[1]); d[2] = cl(c[2]); }
+}
+JF(void, regionIn)(JNIEnv *env, jclass, jlong h, jint i, jobject rgb) {
+    auto *j = (Job *) h; auto *d = (const u8 *) env->GetDirectBufferAddress(rgb); size_t a = (size_t) j->cw * j->ch; Fill &o = j->fill[i]; o.y.resize(a); o.u.resize(a); o.v.resize(a);
+    for (size_t p = 0; p < a; p++, d += 3) if (j->soft[p]) { float c[3] = {(float) d[0], (float) d[1], (float) d[2]}; j->yuv(c, o.y[p], o.u[p], o.v[p]); }
+}
+/** LaMa draws the hole (255) of an RGB picture w x h in place, looking at what's close round it, at side n */
+JF(jint, draw)(JNIEnv *env, jclass, jobject rgb, jobject hole, jint w, jint h, jint n) {
+    auto *d = (u8 *) env->GetDirectBufferAddress(rgb); auto *m = (const u8 *) env->GetDirectBufferAddress(hole);
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (m[y * w + x]) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
+    if (x1 < 0) return 0;
+    const int side = std::max(512, (int) (1.8 * std::max(x1 - x0 + 1, y1 - y0 + 1))), cw = std::min<int>(w, side), ch = std::min<int>(h, side);
+    const int cx = std::max(0, std::min(w - cw, (x0 + x1 + 1 - cw) / 2)), cy = std::max(0, std::min(h - ch, (y0 + y1 + 1 - ch) / 2)); const size_t a = (size_t) cw * ch;
+    std::vector<float> src(a * 3), big; std::vector<u8> small(n * n, 0), near(a, 0), part(a);
+    for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) {
+        size_t p = (size_t) y * cw + x, q = (size_t) (cy + y) * w + cx + x; for (int c = 0; c < 3; c++) src[c * a + p] = d[q * 3 + c];
+        if (m[q]) { part[p] = 255; small[(size_t) (y * n / ch) * n + x * n / cw] = 255; }
+    }
+    if (cw < n || ch < n) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (part[(size_t) (y * ch / n) * cw + x * cw / n]) small[y * n + x] = 255; // (going up: no gaps)
+    for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) if (part[(size_t) y * cw + x]) for (int v : {-10, 0, 10}) for (int u : {-10, 0, 10}) { int X = x + u, Y = y + v; if (X >= 0 && Y >= 0 && X < cw && Y < ch && !part[(size_t) Y * cw + X]) near[(size_t) Y * cw + X] = 1; }
+    if (int r = paint(src, cw, ch, small, n, big)) return r;
+    const float sd = cw / (float) n > 1.3f ? grain(src, cw, ch, near) : 0; Noise noise;
+    for (size_t p = 0; p < a; p++) if (part[p]) { float g = noise(sd); size_t q = (cy + p / cw) * w + cx + p % cw; for (int c = 0; c < 3; c++) d[q * 3 + c] = cl(big[c * a + p] + g); }
     return 0;
 }
 

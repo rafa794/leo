@@ -64,7 +64,10 @@
 .mt-hint { position: relative; }
 /* a kind's tracks pulled up over the preview (the preview keeps its size, it is just covered) */
 .mt-wrap.up { position: fixed; left: 0; right: 0; z-index: 25; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .55); }
-.mt-grip { flex: none; height: 14px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
+/* the grip sits right under the play button: a tall hit area (also a few px up over the gap) marked tappable (see
+   tapTarget), or Android's touch adjustment hands near-misses to the button */
+.mt-grip { flex: none; height: 22px; margin-bottom: -6px; position: relative; z-index: 5; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
+.mt-grip::before { content: ''; position: absolute; inset: -8px 0 0; }
 .mt-grip span { width: 38px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; }
 .mt-hint i { position: absolute; top: 0; height: 100%; border-radius: 2px; background: var(--video); opacity: .8; }
 .mt-hint.audio i { background: var(--audio); }
@@ -152,7 +155,7 @@
 .m-sheet-body::-webkit-scrollbar, .m-sheet-body *::-webkit-scrollbar { display: none; } /* no visible scrollbars on the phone */
 .m-sheet-body * { scrollbar-width: none; }
 /* grip to resize any panel (drag far down = close) */
-.m-sheet-grip { flex: none; height: 18px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
+.m-sheet-grip { flex: none; height: 26px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
 .m-sheet-grip span { width: 38px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; }
 .m-app .m-sheet .m-sheet-grip + .m-sheet-head { padding-top: 0; }
 .m-sheet-body .panel { border: none; background: transparent; height: 100%; }

@@ -27,7 +27,7 @@ interface NativeAiApi {
   addListener(ev: 'objectMasks', cb: (e: { key: string; rev: number; data: string }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'objectProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   warmErase(o: { url: string }): Promise<{ gpu: boolean }>;
-  eraseVideo(o: EraseArgs & { uri: string; url: string; cpu?: boolean }): Promise<{ path: string; ms: number; modelMs: number; filled: number; reused: number; side: number; gpu: boolean }>;
+  eraseVideo(o: EraseArgs & { uri: string; url: string; cpu?: boolean }): Promise<{ path: string; ms: number; modelMs: number; filled: number; reused: number; side: number; real: boolean; gpu: boolean }>;
   cancelErase(): Promise<void>;
   holdErase(o: { on: boolean }): Promise<void>;
   freeErase(): Promise<void>;
@@ -224,7 +224,7 @@ export async function smoothNative(uri: string | undefined, a: number, b: number
 
 /** Where LaMa looks (x, y, w, h, the model's side) and its masks (zlib, base64): `erasePlan` in objectRemoval.ts */
 export interface ErasePlan { crop: number[]; small: string; soft: string; ring: string }
-export interface EraseArgs { w: number; h: number; a: number; b: number; box: number[]; same: number; steady: ErasePlan; moving: ErasePlan }
+export interface EraseArgs { w: number; h: number; a: number; b: number; box: number[]; same: number; steady: ErasePlan; moving: ErasePlan; real?: ErasePlan }
 const eraseOff = () => !Native || localStorage.getItem('orion.eraseNative') === '0';
 
 /** Android: «Borrar en vídeo» can be one native job here. Loads its model now (→ true once it's on the GPU). */
@@ -234,7 +234,7 @@ export const freeEraseNative = () => void (Native && Native.freeErase().catch(()
 /**
  * Android: «Borrar en vídeo» as one native job (decode, LaMa on the GPU, encode: EraseVideo.java). null = not possible (noted in
  * the engine log): the caller runs the web path. Throws AbortError when cancelled. The job waits while the user plays.
- * `orion.eraseNative = '0'` turns it off, `orion.eraseCpu = '1'` = the processor, both for tests.
+ * `orion.eraseNative = '0'` turns it off, `orion.eraseReal = '0'` = no real background, `orion.eraseCpu = '1'` = the processor, both for tests.
  */
 export async function nativeErase(m: MediaItem, o: EraseArgs, onProgress: (p: number) => void, signal: AbortSignal) {
   if (eraseOff()) return null;
@@ -250,7 +250,7 @@ export async function nativeErase(m: MediaItem, o: EraseArgs, onProgress: (p: nu
     if (signal.aborted) throw new Error('cancelled');
     const uri = m.sourceUri ?? (await (await import('./nativeExport')).stageMedia(m));
     if (!uri) throw new Error('no file for native');
-    const r = await N.eraseVideo({ uri, url: GPU_URL, cpu: localStorage.getItem('orion.eraseCpu') === '1', ...o });
+    const r = await N.eraseVideo({ uri, url: GPU_URL, cpu: localStorage.getItem('orion.eraseCpu') === '1', ...o, real: localStorage.getItem('orion.eraseReal') === '0' ? undefined : o.real });
     if (!r.gpu) noteEngine('ai:erase', 'cpu', 'LaMa not on the GPU');
     try {
       return { ...r, blob: await (await fetch(Capacitor.convertFileSrc(`file://${r.path}`))).blob() };

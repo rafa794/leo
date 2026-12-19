@@ -22,7 +22,7 @@ import Range from '../components/Range';
 import { armBack } from '../lib/backButton';
 import { useLayout, type LeftTab } from '../store/layout';
 import { player } from '../lib/player';
-import { followPointer } from '../lib/pointer';
+import { followPointer, tapTarget } from '../lib/pointer';
 import { importFiles } from '../lib/importFiles';
 import { newProject, openProject } from '../lib/project';
 import { freezeFrame, reverseClip } from '../lib/clipTools';
@@ -583,9 +583,9 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           onOpen={async (id) => {
             await openProject(id);
             setHome(false);
-            // big videos (not copied inside the project) come back from the gallery, still within this tap
-            const n = await relinkFromGallery();
-            if (n) useEditor.getState().setStatus(n === 1 ? 'Vídeo recuperado' : `${n} vídeos recuperados`);
+            // big videos (not copied inside the project) come back from the gallery, still within this tap (quietly:
+            // no notice); the ones deleted from the phone leave the project
+            await relinkFromGallery();
           }}
         />
         <input ref={fileInput} type="file" multiple accept="video/*,image/*,audio/*" hidden onChange={(e) => void onFiles(Array.from(e.target.files ?? []))} />
@@ -759,7 +759,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             return { height: `${Math.max(min, Math.min(max, h))}px`, maxHeight: 'none' };
           })()}
         >
-          <div className="m-sheet-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={(e) => startSheetResize(e, dock)}>
+          <div className="m-sheet-grip" ref={tapTarget} title="Arrastra para cambiar el tamaño del panel" onPointerDown={(e) => startSheetResize(e, dock)}>
             <span />
           </div>
           <div className="m-sheet-head" hidden={sheet.kind === 'text' && sel?.type === 'text' && !sel.style.shape}>

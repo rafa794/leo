@@ -15,7 +15,7 @@ export const useLinkSheet = create<{ open: boolean }>(() => ({ open: false }));
 import { AudioWaveform, Check, Music, Paperclip, PenLine, Plus, Type, Volume2, VolumeX } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { player } from '../lib/player';
-import { followPointer } from '../lib/pointer';
+import { followPointer, tapTarget } from '../lib/pointer';
 import { formatTime } from '../lib/util';
 import { isMediaClip, type Clip, type KeyClip, type MediaClip, type Track } from '../types';
 import { buzz } from '../components/Preview';
@@ -673,7 +673,7 @@ export default function MobileTimeline({ onAdd, onAddAudio, onAddText, onNatural
       style={upOn && up ? { height: up.h, bottom: up.bottom } : undefined}
     >
       {open && (
-        <div className="mt-grip" title="Arrastra arriba para ver más pistas" onPointerDown={startUp}>
+        <div className="mt-grip" ref={tapTarget} title="Arrastra arriba para ver más pistas" onPointerDown={startUp}>
           <span />
         </div>
       )}

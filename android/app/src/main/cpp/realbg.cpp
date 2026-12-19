@@ -1,0 +1,231 @@
+// «Borrar en vídeo» with a moving camera (EraseVideo.java): what a logo hides in one picture is usually seen in another, so
+// the REAL background is copied from there; LaMa only fills what is never seen. Classic way, no model (Granados et al.,
+// "Background Inpainting for Videos with Dynamic Objects and a Free-Moving Camera", ECCV 2012; the idea only, our code):
+// 1. every picture: follow corners round the hole → how the camera moves (a plane's perspective change between pictures);
+// 2. one picture in `step` is a key: its hole is filled from the other keys, nearest first, lined up by that motion plus a
+//    soft field for what one plane doesn't explain, colours brought together at the edges; the rest is for LaMa, once, and
+//    later keys copy it, so it stays the same thing;
+// 3. every picture takes its hole from the keys before and after it, fading from one to the other: no flicker.
+// All coordinates are those of the region (the hole and what's round it) as shown; `f` = the scale the motion is looked at.
+#include <jni.h>
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
+#include <opencv2/video/tracking.hpp>
+#include <vector>
+#include <algorithm>
+#include <cmath>
+
+using cv::Mat; using cv::Point2f; typedef cv::Matx33d H33;
+namespace {
+struct View { Mat rgb, g; std::vector<Point2f> pts; }; // region in colour, small grey, corners in the small one
+
+/** q ≈ h(p), least squares on the pairs idx, sizes brought to ~1 first */
+bool fitH(const std::vector<Point2f> &p, const std::vector<Point2f> &q, const std::vector<int> &idx, double s, H33 &h) {
+    Mat a((int) idx.size() * 2, 8, CV_64F), b((int) idx.size() * 2, 1, CV_64F), x;
+    for (int i = 0; i < (int) idx.size(); i++) {
+        double X = p[idx[i]].x / s, Y = p[idx[i]].y / s, U = q[idx[i]].x / s, V = q[idx[i]].y / s;
+        double r[2][8] = {{X, Y, 1, 0, 0, 0, -U * X, -U * Y}, {0, 0, 0, X, Y, 1, -V * X, -V * Y}};
+        for (int k = 0; k < 8; k++) { a.at<double>(2 * i, k) = r[0][k]; a.at<double>(2 * i + 1, k) = r[1][k]; }
+        b.at<double>(2 * i) = U; b.at<double>(2 * i + 1) = V;
+    }
+    if (idx.size() < 4) return false;
+    if (idx.size() == 4 ? !cv::solve(a, b, x, cv::DECOMP_LU) : !cv::solve(a.t() * a, a.t() * b, x, cv::DECOMP_CHOLESKY)) return false;
+    const double *d = x.ptr<double>();
+    h = H33(d[0], d[1], d[2] * s, d[3], d[4], d[5] * s, d[6] / s, d[7] / s, 1);
+    return std::isfinite(d[0]) && std::fabs(cv::determinant(h)) > 1e-3;
+}
+inline Point2f go(const H33 &h, Point2f p) { double w = h(2, 0) * p.x + h(2, 1) * p.y + h(2, 2); if (std::fabs(w) < 1e-9) w = 1e-9; return Point2f((float) ((h(0, 0) * p.x + h(0, 1) * p.y + h(0, 2)) / w), (float) ((h(1, 0) * p.x + h(1, 1) * p.y + h(1, 2)) / w)); }
+std::vector<int> fits(const std::vector<Point2f> &p, const std::vector<Point2f> &q, const H33 &h, float t) {
+    std::vector<int> o; for (int i = 0; i < (int) p.size(); i++) { Point2f d = go(h, p[i]) - q[i]; if (d.dot(d) < t * t) o.push_back(i); } return o;
+}
+bool ransacH(const std::vector<Point2f> &p, const std::vector<Point2f> &q, double s, H33 &h) {
+    if (p.size() < 12) return false;
+    cv::RNG r(7); std::vector<int> best;
+    for (int i = 0; i < 200; i++) {
+        std::vector<int> k(4); for (int &x : k) x = r.uniform(0, (int) p.size());
+        H33 c; if (!fitH(p, q, k, s, c)) continue;
+        auto in = fits(p, q, c, 1.5f); if (in.size() > best.size()) { best = in; if (best.size() > p.size() * 0.95) break; }
+    }
+    if (best.size() < 10) return false;
+    for (int i = 0; i < 2; i++) { if (!fitH(p, q, best, s, h)) return false; best = fits(p, q, h, 1.5f); if (best.size() < 10) return false; }
+    return true;
+}
+
+struct Bg {
+    int W, H, w, h, step; double f;   // region, small copy, a key every `step` pictures
+    cv::Rect b;                       // where pixels are needed: the hole and its soft edge
+    Mat hole, keepS, seenOk;          // region: 255 = to fill; small: 255 = trust; region: 255 = real pixels
+    std::vector<Point2f> ring;        // points just round the hole (small copy)
+    std::vector<H33> T;               // picture 0 → picture t (small copy)
+    Mat prevG; std::vector<Point2f> prevP;
+    std::vector<View> keys; std::vector<Mat> done, todo; std::vector<char> model;  // model: LaMa drew a part of it
+    static constexpr int REACH = 96;
+
+    void corners(const Mat &g, std::vector<Point2f> &p) const { cv::goodFeaturesToTrack(g, p, 300, 0.005, 7, keepS); }
+    Mat small(const Mat &rgb) const { Mat g, s; cv::cvtColor(rgb, g, cv::COLOR_RGB2GRAY); if (f < 1) cv::resize(g, s, cv::Size(w, h), 0, 0, cv::INTER_AREA); else s = g; return s; }
+    bool trusted(Point2f p) const { int x = cvRound(p.x), y = cvRound(p.y); return x >= 0 && y >= 0 && x < w && y < h && keepS.at<uchar>(y, x); }
+
+    static void follow(const Mat &a, const Mat &b, const std::vector<Point2f> &p, std::vector<Point2f> &q, std::vector<char> &ok) {
+        std::vector<uchar> s, s2; std::vector<float> e; std::vector<Point2f> r; ok.assign(p.size(), 0); if (p.empty()) return;
+        const cv::Size W(21, 21); const cv::TermCriteria c(3, 20, 0.02);
+        std::vector<Mat> A, B; cv::buildOpticalFlowPyramid(a, A, W, 3); cv::buildOpticalFlowPyramid(b, B, W, 3);
+        cv::calcOpticalFlowPyrLK(A, B, p, q, s, e, W, 3, c); cv::calcOpticalFlowPyrLK(B, A, q, r, s2, e, W, 3, c);
+        for (size_t i = 0; i < p.size(); i++) { Point2f d = r[i] - p[i]; ok[i] = s[i] && s2[i] && d.dot(d) < 1; }
+    }
+
+    void add(const Mat &rgb) {
+        const int t = (int) T.size(); Mat g = small(rgb); std::vector<Point2f> p; corners(g, p);
+        if (!t) T.push_back(H33::eye());
+        else {
+            std::vector<Point2f> q, a, b2; std::vector<char> ok; follow(prevG, g, prevP, q, ok);
+            for (size_t i = 0; i < q.size(); i++) if (ok[i] && trusted(q[i])) { a.push_back(prevP[i]); b2.push_back(q[i]); }
+            H33 m; T.push_back((ransacH(a, b2, w, m) ? m : H33::eye()) * T.back());
+        }
+        prevG = g; prevP = p;
+        if (t % step == 0) { View k; k.rgb = rgb.clone(); k.g = g; k.pts = p; keys.push_back(k); }
+    }
+    int key(int t) const { return t / step; }
+
+    /** Where the pixels of `b` of a picture at time t (grey g, corners p) are in the view s (time ts). → how alike the surroundings are (−1 = no) */
+    double place(const Mat &g, const std::vector<Point2f> &p, int t, const Mat &sg, int ts, bool sWhole, Mat &map) const {
+        const H33 m = T[ts] * T[t].inv();
+        Mat x(h, w, CV_32FC2), warped, seen;
+        for (int y = 0; y < h; y++) { Point2f *r = x.ptr<Point2f>(y); for (int i = 0; i < w; i++) r[i] = go(m, Point2f((float) i, (float) y)); }
+        cv::remap(sg, warped, x, Mat(), cv::INTER_LINEAR); cv::remap(sWhole ? Mat(h, w, CV_8U, cv::Scalar(255)) : keepS, seen, x, Mat(), cv::INTER_NEAREST);
+        std::vector<Point2f> q, at, d; std::vector<char> ok; follow(g, warped, p, q, ok);
+        for (size_t i = 0; i < q.size(); i++) { int a = cvRound(q[i].x), c = cvRound(q[i].y); if (ok[i] && a >= 0 && c >= 0 && a < w && c < h && seen.at<uchar>(c, a)) { at.push_back(p[i]); d.push_back(q[i] - p[i]); } }
+        if (d.size() < 15) return -1;
+        auto mid = [](std::vector<float> v) { std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()); return v[v.size() / 2]; };
+        std::vector<float> vx, vy, vr; for (auto &e : d) { vx.push_back(e.x); vy.push_back(e.y); }
+        Point2f c(mid(vx), mid(vy)); for (auto &e : d) vr.push_back((float) cv::norm(e - c));
+        const float lim = std::max((float) (3 * f), 3 * mid(vr)); size_t n = 0;
+        for (size_t i = 0; i < d.size(); i++) if (vr[i] < lim) { at[n] = at[i]; d[n++] = d[i]; }
+        at.resize(n); d.resize(n); if (n < 12) return -1;
+        const float two = (float) (2 * 70 * f * 70 * f);
+        auto field = [&](Point2f o) { float s = 1e-6f; Point2f v(0, 0); for (size_t i = 0; i < n; i++) { Point2f e = at[i] - o; float k = std::exp(-e.dot(e) / two) + 1e-6f; s += k; v += d[i] * k; } return v * (1 / s); };
+        // alike? (correlation round the hole)
+        double sa = 0, sb = 0, aa = 0, bb = 0, ab = 0; int cnt = 0;
+        for (size_t i = 0; i < ring.size(); i++) {
+            Point2f o = ring[i], z = o + field(o); int X = (int) z.x, Y = (int) z.y; if (z.x < 1 || z.y < 1 || X >= w - 2 || Y >= h - 2 || !seen.at<uchar>(Y, X)) continue;
+            auto soft = [](const Mat &im, int x0, int y0) { int v = 0; for (int j = -1; j < 2; j++) { const uchar *r = im.ptr<uchar>(y0 + j); v += r[x0 - 1] + r[x0] + r[x0 + 1]; } return v / 9.0; };
+            double u = soft(g, (int) o.x, (int) o.y), v = soft(warped, cvRound(z.x), cvRound(z.y)); sa += u; sb += v; aa += u * u; bb += v * v; ab += u * v; cnt++;
+        }
+        if (cnt < 30) return -1;
+        const double va = aa / cnt - sa / cnt * sa / cnt, vb = bb / cnt - sb / cnt * sb / cnt;
+        // (a plain wall or sky has nothing to compare: the same brightness is enough)
+        const double alike = va < 9 && vb < 9 ? (std::fabs(sa - sb) / cnt < 12 ? 1 : 0) : (ab / cnt - sa / cnt * sb / cnt) / std::sqrt(std::max(1e-6, va * vb));
+        // the exact place of each pixel, the soft field every 16
+        const int G = 16, gw = b.width / G + 2, gh = b.height / G + 2; std::vector<Point2f> fl((size_t) gw * gh);
+        for (int y = 0; y < gh; y++) for (int i = 0; i < gw; i++) fl[y * gw + i] = field(Point2f((float) ((b.x + i * G + .5) * f - .5), (float) ((b.y + y * G + .5) * f - .5)));
+        map.create(b.height, b.width, CV_32FC2);
+        for (int y = 0; y < b.height; y++) {
+            Point2f *r = map.ptr<Point2f>(y); const int j = y / G; const float v = (y % G) / (float) G;
+            for (int i = 0; i < b.width; i++) {
+                const int k = i / G; const float u = (i % G) / (float) G; const Point2f *F = &fl[(size_t) j * gw + k];
+                Point2f e = (F[0] * (1 - u) + F[1] * u) * (1 - v) + (F[gw] * (1 - u) + F[gw + 1] * u) * v;
+                Point2f z = go(m, Point2f((float) ((b.x + i + .5) * f - .5), (float) ((b.y + y + .5) * f - .5)) + e);
+                r[i] = Point2f((float) ((z.x + .5) / f - .5), (float) ((z.y + .5) / f - .5));
+            }
+        }
+        return alike;
+    }
+
+    /** v (float, 3 channels) known where `known`: carried softly into the rest (averages of ever bigger squares, then smoothed) */
+    static void spread(Mat &v, const Mat &known) {
+        std::vector<Mat> V, K; Mat k0; known.convertTo(k0, CV_32F, 1 / 255.0);
+        const int s = 4; Mat a(v.rows, v.cols, CV_32FC3), sv, sk;
+        for (int y = 0; y < v.rows; y++) for (int x = 0; x < v.cols; x++) a.at<cv::Vec3f>(y, x) = v.at<cv::Vec3f>(y, x) * k0.at<float>(y, x);
+        cv::resize(a, sv, cv::Size((v.cols + s - 1) / s, (v.rows + s - 1) / s), 0, 0, cv::INTER_AREA); cv::resize(k0, sk, sv.size(), 0, 0, cv::INTER_AREA);
+        V.push_back(sv); K.push_back(sk);
+        while (std::min(V.back().cols, V.back().rows) > 1) { Mat x, y; cv::Size z((V.back().cols + 1) / 2, (V.back().rows + 1) / 2); cv::resize(V.back(), x, z, 0, 0, cv::INTER_AREA); cv::resize(K.back(), y, z, 0, 0, cv::INTER_AREA); V.push_back(x); K.push_back(y); }
+        Mat r;
+        for (int i = (int) V.size() - 1; i >= 0; i--) {
+            Mat up; if (!r.empty()) cv::resize(r, up, V[i].size(), 0, 0, cv::INTER_LINEAR);
+            Mat o(V[i].size(), CV_32FC3); Mat un(V[i].size(), CV_8U);
+            for (int y = 0; y < o.rows; y++) for (int x = 0; x < o.cols; x++) {
+                float k = K[i].at<float>(y, x); bool ok = k > 0.02f; un.at<uchar>(y, x) = !ok;
+                o.at<cv::Vec3f>(y, x) = ok ? V[i].at<cv::Vec3f>(y, x) * (1 / k) : up.empty() ? cv::Vec3f(0, 0, 0) : up.at<cv::Vec3f>(y, x);
+            }
+            for (int n = 0; n < 6; n++) { Mat z; cv::blur(o, z, cv::Size(3, 3)); z.copyTo(o, un); }
+            r = o;
+        }
+        Mat full; cv::resize(r, full, v.size(), 0, 0, cv::INTER_LINEAR); full.copyTo(v);
+    }
+
+    /** puts view `src`, seen through map, into out (b's size) where `want`; → what it covered */
+    void lay(const Mat &src, const Mat &okay, const Mat &map, Mat &out, Mat &want) const {
+        Mat got, ok; cv::remap(src, got, map, Mat(), cv::INTER_CUBIC, cv::BORDER_REPLICATE); cv::remap(okay, ok, map, Mat(), cv::INTER_NEAREST, cv::BORDER_CONSTANT, 0);
+        Mat put = ok & want; if (cv::countNonZero(put) < 60) return;
+        Mat known = ok & ~want, df; got.convertTo(got, CV_32FC3); cv::subtract(out, got, df); spread(df, known);
+        Mat n = got + df; n.copyTo(out, put); want &= ~put;
+    }
+
+    /** key i from the real pixels of the others (any order, several at once) */
+    void real(int i) {
+        Mat out, want = hole(b).clone(); keys[i].rgb(b).convertTo(out, CV_32FC3);
+        for (int d = 1; d * step <= REACH; d++) for (int s : {i - d, i + d}) {
+            if (s < 0 || s >= (int) keys.size() || cv::countNonZero(want) < 30) continue;
+            Mat map; if (place(keys[i].g, keys[i].pts, i * step, keys[s].g, s * step, false, map) >= 0.8) lay(keys[s].rgb, seenOk, map, out, want);
+        }
+        done[i] = keys[i].rgb.clone(); Mat o; out.convertTo(o, CV_8UC3); o.copyTo(done[i](b)); todo[i] = want;
+    }
+    /** then, in order, from what LaMa already drew in others. → how many pixels are left for it */
+    int rest(int i) {
+        Mat &want = todo[i]; if (cv::countNonZero(want) < 30) { patch(i); return 0; }
+        std::vector<int> c; for (int s = 0; s < i; s++) if ((i - s) * step <= REACH) c.push_back(s);
+        std::sort(c.begin(), c.end(), [&](int x, int y) { return model[x] != model[y] ? model[x] > model[y] : x > y; });
+        Mat out; done[i](b).convertTo(out, CV_32FC3); Mat all(H, W, CV_8U, cv::Scalar(255));
+        for (int s : c) { if (cv::countNonZero(want) < 30) break; Mat map; if (place(keys[i].g, keys[i].pts, i * step, gs(s), s * step, true, map) >= 0.8) lay(done[s], all, map, out, want); }
+        Mat o; out.convertTo(o, CV_8UC3); o.copyTo(done[i](b));
+        int n = cv::countNonZero(want); if (n < 30) { patch(i); return 0; }
+        cv::dilate(want, want, Mat::ones(5, 5, CV_8U)); want &= hole(b); return n;
+    }
+    /** the few loose pixels */
+    void patch(int i) { if (!cv::countNonZero(todo[i])) return; Mat v; done[i](b).convertTo(v, CV_32FC3); Mat u; v.copyTo(u); spread(u, ~todo[i]); Mat o; u.convertTo(o, CV_8UC3); o.copyTo(done[i](b), todo[i]); }
+    std::vector<Mat> doneG; const Mat &gs(int s) { if (doneG[s].empty()) doneG[s] = small(done[s]); return doneG[s]; }
+
+    /** picture t (region) → what goes in its hole, in rgb. false: the keys don't fit here */
+    bool frame(int t, Mat &rgb) const {
+        const int a = key(t), z = std::min(a + 1, (int) keys.size() - 1); if (t == a * step) { done[a](b).copyTo(rgb(b)); return true; }
+        Mat g = small(rgb); std::vector<Point2f> p; corners(g, p);
+        Mat sum(b.height, b.width, CV_32FC3, cv::Scalar::all(0)), here, known = ~hole(b); float ws = 0; rgb(b).convertTo(here, CV_32FC3);
+        for (int i = 0; i < (z == a ? 1 : 2); i++) {
+            const int s = i ? z : a; const float k = z == a ? 1 : i ? (t - a * step) / (float) step : 1 - (t - a * step) / (float) step;
+            Mat map, got, df; if (place(g, p, t, doneG[s], s * step, true, map) < 0.6) continue;
+            cv::remap(done[s], got, map, Mat(), cv::INTER_CUBIC, cv::BORDER_REPLICATE); got.convertTo(got, CV_32FC3); cv::subtract(here, got, df); spread(df, known); sum += (got + df) * k; ws += k;
+        }
+        if (ws <= 0) return false;
+        Mat o; sum.convertTo(o, CV_8UC3, 1 / ws); o.copyTo(rgb(b)); return true;
+    }
+};
+Mat wrap(JNIEnv *e, jobject b, const Bg *j, int type) { return Mat(j->H, j->W, type, e->GetDirectBufferAddress(b)); }
+void fail(JNIEnv *e, const char *w) { e->ThrowNew(e->FindClass("java/lang/RuntimeException"), w); }
+}
+
+#define FN(r, n) extern "C" JNIEXPORT r JNICALL Java_app_orion_editor_RealBackground_##n
+#define BEGIN try {
+#define END(r) } catch (const std::exception &e) { fail(env, e.what()); return r; }
+
+/** hole, soft: the region's size (255 = to fill; > 0 = changed pixels) */
+FN(jlong, open)(JNIEnv *env, jclass, jint w, jint h, jint step, jbyteArray hole, jbyteArray soft) {
+    BEGIN cv::setNumThreads(1); auto *j = new Bg; j->W = w; j->H = h; j->step = step; j->f = std::min(1.0, 640.0 / std::max(w, h)); j->w = std::max(2, (int) std::lround(w * j->f)); j->h = std::max(2, (int) std::lround(h * j->f));
+        j->hole.create(h, w, CV_8U); Mat s(h, w, CV_8U); env->GetByteArrayRegion(hole, 0, w * h, (jbyte *) j->hole.data); env->GetByteArrayRegion(soft, 0, w * h, (jbyte *) s.data);
+        cv::Rect e = cv::boundingRect(Mat(s > 0)); j->b = cv::Rect(e.x - 12, e.y - 12, e.width + 24, e.height + 24) & cv::Rect(0, 0, w, h); Mat wide, sm; cv::dilate(j->hole, wide, Mat::ones(13, 13, CV_8U)); cv::resize(wide, sm, cv::Size(j->w, j->h), 0, 0, cv::INTER_AREA); j->keepS = sm == 0;
+        cv::dilate(j->hole, wide, Mat::ones(7, 7, CV_8U)); j->seenOk = wide == 0; j->seenOk.row(0).setTo(0); j->seenOk.row(h - 1).setTo(0); j->seenOk.col(0).setTo(0); j->seenOk.col(w - 1).setTo(0);
+        Mat r1; int k = std::max(3, (int) (30 * j->f)); cv::dilate(sm, r1, Mat::ones(2 * k + 1, 2 * k + 1, CV_8U)); r1 &= j->keepS; for (int y = 1; y < j->h - 1; y += 2) for (int x = 1; x < j->w - 1; x += 2) if (r1.at<uchar>(y, x)) j->ring.push_back(Point2f((float) x, (float) y));
+        return (jlong) j; END(0)
+}
+FN(void, close)(JNIEnv *, jclass, jlong h) { delete (Bg *) h; }
+/** the next picture's region (first pass, in order) */
+FN(void, add)(JNIEnv *env, jclass, jlong h, jobject rgb) { auto *j = (Bg *) h; BEGIN j->add(wrap(env, rgb, j, CV_8UC3)); END() }
+/** → how many keys */
+FN(jint, keys)(JNIEnv *, jclass, jlong h) { auto *j = (Bg *) h; size_t n = j->keys.size(); j->done.resize(n); j->todo.resize(n); j->doneG.resize(n); j->model.assign(n, 0); return (jint) n; }
+FN(void, real)(JNIEnv *env, jclass, jlong h, jint i) { BEGIN ((Bg *) h)->real(i); END() }
+/** → share of the hole still empty; then rgb = key i so far and hole = what LaMa must draw */
+FN(jfloat, rest)(JNIEnv *env, jclass, jlong h, jint i, jobject rgb, jobject hole) {
+    auto *j = (Bg *) h; BEGIN int n = j->rest(i); if (n) { j->done[i].copyTo(wrap(env, rgb, j, CV_8UC3)); Mat m = wrap(env, hole, j, CV_8U); m.setTo(0); j->todo[i].copyTo(m(j->b)); } else j->gs(i); return n / (float) std::max(1, cv::countNonZero(j->hole)); END(0)
+}
+/** rgb: key i with LaMa's part drawn */
+FN(void, drawn)(JNIEnv *env, jclass, jlong h, jint i, jobject rgb) { auto *j = (Bg *) h; BEGIN wrap(env, rgb, j, CV_8UC3).copyTo(j->done[i]); j->model[i] = 1; j->doneG[i].release(); j->gs(i); END() }
+/** second pass (several at once): picture t's region, its hole filled in place. false = the keys don't fit this picture */
+FN(jboolean, frame)(JNIEnv *env, jclass, jlong h, jint t, jobject rgb) { auto *j = (Bg *) h; BEGIN Mat m = wrap(env, rgb, j, CV_8UC3); return j->frame(t, m); END(false) }

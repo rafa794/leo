@@ -24,6 +24,13 @@ export function followPointer(move: (ev: PointerEvent) => void, end?: (ev: Point
   return stop;
 }
 
+const noop = () => {};
+/**
+ * Ref for a drag-only handle (panel / timeline grips): gives it a native click listener so Android's touch adjustment
+ * counts it as tappable. React's listeners live on the root, so without this a near-miss snaps to a nearby button.
+ */
+export const tapTarget = (el: HTMLElement | null) => el?.addEventListener('click', noop);
+
 /** Where a pointer is over `el`, as 0…1 of its width / height (clamped to the element). */
 export function unitPos(el: Element, ev: Pt) {
   const r = el.getBoundingClientRect();

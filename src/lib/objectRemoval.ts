@@ -158,22 +158,33 @@ function modelMask(m: Uint8Array, w: number, h: number, S: number) {
   return dilateMask(sm, S, S, 2);
 }
 
+/** The area where a moving background is followed: the box and about as much again on every side. */
+function around(b: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number) {
+  const m = Math.round(Math.max(b.x1 - b.x0, b.y1 - b.y0) * 1.1 + 60);
+  const x = Math.max(0, b.x0 - m);
+  const y = Math.max(0, b.y0 - m);
+  return { x, y, w: Math.min(w, b.x1 + m) - x, h: Math.min(h, b.y1 + m) - y };
+}
+
 /** How soft the fill's edge is. */
 const featherOf = (box: { x0: number; y0: number; x1: number; y1: number }) => Math.max(2, Math.round(growBy(box) * 0.6));
+
+const zip = async (b: Uint8Array) => toB64(new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()));
 
 /**
  * Android («Borrar en vídeo» as a native job): what eraseOnCanvas works out from the mask, once for all the pictures. `quick`: the
  * plan for moving videos, a closer crop and a smaller model (S22: 0.2 s a picture instead of 0.7).
+ * `real`: where the real background is looked for, the hole and a wide area round it (side 0: nothing is resized).
  */
-async function erasePlan(mask0: Uint8Array, w: number, h: number, quick: boolean): Promise<ErasePlan> {
+async function erasePlan(mask0: Uint8Array, w: number, h: number, how: 'steady' | 'quick' | 'real'): Promise<ErasePlan> {
   const box0 = maskBox(mask0, w, h)!;
   const mask = dilateMask(mask0, w, h, growBy(box0));
-  const c = cropAround(maskBox(mask, w, h)!, w, h, 512, quick ? 1.8 : 3);
-  const S = quick ? fillSide(Math.max(c.w, c.h)) : STILL_SIDE;
+  const box = maskBox(mask, w, h)!;
+  const c = how === 'real' ? around(box, w, h) : cropAround(box, w, h, 512, how === 'quick' ? 1.8 : 3);
+  const S = how === 'real' ? 0 : how === 'quick' ? fillSide(Math.max(c.w, c.h)) : STILL_SIDE;
   const m = cropMask(mask, w, c);
   const ring = dilateMask(m, c.w, c.h, 10).map((v, i) => (m[i] ? 0 : v));
-  const zip = async (b: Uint8Array) => toB64(new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()));
-  return { crop: [c.x, c.y, c.w, c.h, S], small: await zip(modelMask(m, c.w, c.h, S)), soft: await zip(softMask(m, c.w, c.h, featherOf(box0))), ring: await zip(ring) };
+  return { crop: [c.x, c.y, c.w, c.h, S], small: await zip(S ? modelMask(m, c.w, c.h, S) : m), soft: await zip(softMask(m, c.w, c.h, featherOf(box0))), ring: await zip(ring) };
 }
 
 /** The area a fill can touch (grown + feather), and the box around it whose changes decide if a frame needs a new fill. */
@@ -416,16 +427,16 @@ async function eraseNative(media: MediaItem, mask: Uint8Array, maskW: number, ma
   const t = w && h ? touched(scaleMask(mask, maskW, maskH, w, h), w, h) : null;
   if (!w || !h || !t) return null;
   const m = scaleMask(mask, maskW, maskH, w, h);
-  const [steady, moving] = await Promise.all([erasePlan(m, w, h, false), erasePlan(m, w, h, true)]);
+  const [steady, moving, real] = await Promise.all([erasePlan(m, w, h, 'steady'), erasePlan(m, w, h, 'quick'), erasePlan(m, w, h, 'real')]);
   try {
-    return await nativeErase(media, { w, h, a, b, box: [t.box.x, t.box.y, t.box.w, t.box.h], same: REUSE_THRESHOLD, steady, moving }, onProgress, signal);
+    return await nativeErase(media, { w, h, a, b, box: [t.box.x, t.box.y, t.box.w, t.box.h], same: REUSE_THRESHOLD, steady, moving, real }, onProgress, signal);
   } finally {
     freeEraseNative();
   }
 }
 
 /** The new video becomes media of the project and the clip switches to it (one undo step). */
-async function finishErase(clipId: string, media: MediaItem, video: Blob, a: number, ran: number, reused: number) {
+async function finishErase(clipId: string, media: MediaItem, video: Blob, a: number, ran: number, reused: number, real = false) {
   const item = await importFile(new File([video], `${media.name.replace(/\.[^.]+$/, '')} (sin objetos).mp4`, { type: 'video/mp4' }));
   item.generated = true;
   const st = useEditor.getState();
@@ -436,7 +447,7 @@ async function finishErase(clipId: string, media: MediaItem, video: Blob, a: num
   if (!cur) return;
   st.checkpoint();
   st.updateClip(cur.id, { mediaId: item.id, trimStart: 0, keyframes: shiftKeys(cur.keyframes, a), stab: undefined, reversedFrom: undefined }, false);
-  st.setStatus(`Objeto borrado del vídeo (IA en ${ran} fotogramas, ${reused} reutilizados)`);
+  st.setStatus(real ? `Objeto borrado del vídeo con el fondo real (IA en ${ran} fotogramas)` : `Objeto borrado del vídeo (IA en ${ran} fotogramas, ${reused} reutilizados)`);
 }
 
 /**
@@ -471,7 +482,7 @@ export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: numb
   try {
     const native = isNative ? await eraseNative(media, mask, maskW, maskH, a, b, step, job.ctrl.signal) : null;
     if (native) {
-      await finishErase(clipId, media, native.blob, a, native.filled, native.reused);
+      await finishErase(clipId, media, native.blob, a, native.filled, native.reused, native.real);
       return;
     }
     if (!videoEraseAllowed(b - a, isNative)) throw new Error('En este móvil solo se puede borrar en clips cortos: córtalo primero');
@@ -547,6 +558,8 @@ export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: numb
     conversion.onProgress = step;
     job.ctrl.signal.addEventListener('abort', () => void conversion.cancel());
     await conversion.execute();
+    // (a video it can't decode gives a file with the sound alone: the clip stays as it was)
+    if (!ran && !reused) throw new Error('Este vídeo no se puede procesar en este dispositivo');
     await finishErase(clipId, media, new Blob([(output.target as BufferTarget).buffer!]), a, ran, reused);
   } catch (e) {
     if (!job.ctrl.signal.aborted) useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo borrar');

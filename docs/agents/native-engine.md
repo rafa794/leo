@@ -74,9 +74,16 @@ frame → parts done → saved) and `adb shell dumpsys media.metrics` (per-codec
   (read per export; defaults are the values shown).
 - **Variance**: same config 11.2–15.7 s depending on memory pressure (`kswapd` at 100 %, 7 GB used) and the first run
   after installing. Compare Leo and CapCut back to back.
-- **Open**: leaving the app freezes the export (Android freezes background apps) → step 3 foreground service.
-  Still to try: dynamic piece scheduling (a queue instead of static halves), a part order where earlier parts finish
-  first (spill copied while later parts run), dropping to 30 fps without an extra GL copy.
+- Leaving the app froze the export → fixed 15 Dec by `ExportService.java` (phase 3, see `native-inventory.md`).
+
+### To try on the S22 (13 Dec speed work — the timings above were measured there, these were not)
+- [ ] **Cancel** a native export halfway (✕ then «Cancelar»): the task shows «Cancelada» at once, no half file left in
+      Documentos/Leo, and the next export starts (before 13 Dec the native call never answered a cancel; never tested).
+- [ ] **Leave Leo** during a native export (Home): it finishes in the background with the «Tu vídeo está listo»
+      notification (emulator only so far; Samsung battery limits may stop it).
+- [ ] The **2-part export + live assembler** with a project of 1 piece, of 20+ pieces and a long one (> 5 min): plays
+      without a jump at the join, sound continuous (only the 9-piece football project was checked).
+- [ ] Documentos/Leo not writable (rare phones): the video lands in the app and «Compartir» works (never seen).
 
 ## Features in the native engine (13 Dec, Mac emulator `Medium_Phone_API_35`)
 
