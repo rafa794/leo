@@ -47,6 +47,22 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   `ai/magicTouch.ts` (InteractiveSegmenter), `lib/faceRetouch.ts` (FaceLandmarker face_landmarker.task, numFaces 5,
   `detectFaces` / `detectLandmarks`); callers RetouchDialog, integrate.ts, relight.ts, cameraFollow.ts, tracker.ts,
   videoTools.ts, CutoutDialog / EraseDialog / cutout.ts.
+  **Step 1 done (19 Dec): MediaPipe Tasks 1.2.3 in the app** (`app/build.gradle`), **its usage logging to Google cut
+  out**: tasks-core always builds `TasksStatsProtoLogger` → `RemoteLoggingClient` → datatransport / CCT (log source
+  `COREML_ON_DEVICE_SOLUTIONS`), not optional, not caught. The 3 datatransport artifacts are excluded and 8 do-nothing
+  classes with the same names live in `android/app/src/main/java/com/google/android/datatransport/` (only the
+  signatures RemoteLoggingClient uses; checked with javap). If another library ever needs real datatransport, the
+  build's duplicate-class check fails: then patch MediaPipe's factory instead. APK 353.6 → 424.6 MB (all 4 ABIs:
+  `libmediapipe_tasks_jni.so` arm64 16 MB); the web's `mediapipe-wasm` (29 MB in assets) can leave the Android build
+  once nothing uses it there.
+  **Step 2 (19 Dec, S22): FaceLandmarker native** (`NativeVisionPlugin.java` `faceLandmarks`, `lib/nativeVision.ts`,
+  hooked in `faceRetouch.ts runDetect`; model downloaded once to files/mediapipe/; debug hook `window.__orionFaces`
+  with `orion.debug = 1`; test script `/tmp/s22fx/faces3.mjs`, run with `lim.sh`). Same result: frontal portrait
+  1067×1600, 478 points, mean 0.44 px / max 1.1 px apart on a 516 px face. **Not faster for photos**: native 4.1 s
+  first (3.5 s GPU warm-up), then 133–151 ms (model 56–81 ms + JPEG over the bridge); web 2.3 s first, then 63–68 ms.
+  → **off by default** (`orion.nativeVision = '1'` turns it on); asked him whether to keep photos on the web and do the
+  video analyses as one native job (decode + detect natively, nothing over the bridge). The engine-log line
+  "UnknownHostException storage.googleapis.com" came from a first try while the phone had no DNS.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.
