@@ -100,38 +100,49 @@ export async function analyzeRelight(clipId: string) {
   jobs.set(clipId, job);
   emit();
   try {
-    const [{ detectLandmarks }, track] = await Promise.all([import('./faceRetouch'), openInput(media.file).getPrimaryVideoTrack()]);
-    if (!track) throw new Error('El archivo no tiene vídeo');
     const W = WIDTH;
-    const H = Math.max(2, Math.round((W * track.displayHeight) / track.displayWidth));
     const dt = 1 / SAMPLE_FPS;
     const n = Math.max(2, Math.floor((to - from) / dt) + 1);
     const times = Array.from({ length: n }, (_, k) => Math.min(to, from + k * dt));
-    const sink = new CanvasSink(track, { width: W, height: H, fit: 'fill', poolSize: 1 });
-    const samples: FaceShape[][] = [];
-    let k = 0;
-    for await (const frame of sink.canvasesAtTimestamps(times)) {
-      if (job.cancelled) break;
-      await whenFree();
-      const shapes: FaceShape[] = [];
-      if (frame) {
-        const lms = await detectLandmarks(frame.canvas as HTMLCanvasElement);
-        for (const l of lms) {
-          const f = faceFromNormalized(l, W, H);
-          const fr = faceFrame(f);
-          // the same ellipse as the photo «Luz de cara» (portraitLight.ts), in units of the frame width
-          shapes.push([
-            fr.center.x / W,
-            (fr.center.y + fr.down.y * fr.h * 0.05) / W,
-            (fr.w * 0.56) / W,
-            (fr.h * 0.62) / W,
-            Math.atan2(-fr.down.x, fr.down.y),
-          ]);
-        }
+    // the same ellipse as the photo «Luz de cara» (portraitLight.ts), in units of the frame width
+    const shapesOf = (lms: { x: number; y: number }[][], H: number): FaceShape[] =>
+      lms.map((l) => {
+        const fr = faceFrame(faceFromNormalized(l as Parameters<typeof faceFromNormalized>[0], W, H));
+        return [fr.center.x / W, (fr.center.y + fr.down.y * fr.h * 0.05) / W, (fr.w * 0.56) / W, (fr.h * 0.62) / W, Math.atan2(-fr.down.x, fr.down.y)];
+      });
+    let samples: FaceShape[][] | null = null;
+    let H = 0;
+    // Android: one native job (decode + face mesh on the GPU, only the points come back: lib/nativeVision.ts)
+    if (media.sourceUri && media.width && media.height) {
+      H = Math.max(2, Math.round((W * media.height) / media.width));
+      const { nativeFaceTrack } = await import('./nativeVision');
+      const { FACE_MODEL_URL } = await import('./faceRetouch');
+      const t0 = performance.now();
+      const got = await nativeFaceTrack(
+        { uri: media.sourceUri, from, to, fps: SAMPLE_FPS, width: W, height: H, modelUrl: FACE_MODEL_URL },
+        (p) => ((job.progress = p), emit()),
+        () => job.cancelled,
+      ).catch((e) => (String(e).includes('cancelled') ? 'cancelled' : null));
+      if (got === 'cancelled') return;
+      if (got) {
+        console.info(`[relight] native analysis: ${got.length} frames in ${Math.round(performance.now() - t0)} ms`);
+        samples = got.map((faces) => shapesOf(faces, H));
       }
-      samples.push(shapes);
-      job.progress = ++k / n;
-      if (k % 3 === 0) emit();
+    }
+    if (!samples) {
+      const [{ detectLandmarks }, track] = await Promise.all([import('./faceRetouch'), openInput(media.file).getPrimaryVideoTrack()]);
+      if (!track) throw new Error('El archivo no tiene vídeo');
+      H = Math.max(2, Math.round((W * track.displayHeight) / track.displayWidth));
+      const sink = new CanvasSink(track, { width: W, height: H, fit: 'fill', poolSize: 1 });
+      samples = [];
+      let k = 0;
+      for await (const frame of sink.canvasesAtTimestamps(times)) {
+        if (job.cancelled) break;
+        await whenFree();
+        samples.push(frame ? shapesOf(await detectLandmarks(frame.canvas as HTMLCanvasElement), H) : []);
+        job.progress = ++k / n;
+        if (k % 3 === 0) emit();
+      }
     }
     if (job.cancelled) return;
     const data = buildTrack(samples, from, dt, W / H);

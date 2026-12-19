@@ -67,7 +67,7 @@ export { scaleFace } from './faceMesh';
 // ───────────────────────────── detection ─────────────────────────────
 
 /** Pinned (versioned) model path: the cached copy is keyed by this URL. */
-const FACE_MODEL_URL =
+export const FACE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 export const isFaceModelCached = () => hasModel(FACE_MODEL_URL);
 

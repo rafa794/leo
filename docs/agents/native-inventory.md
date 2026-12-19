@@ -63,6 +63,19 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   → **off by default** (`orion.nativeVision = '1'` turns it on); asked him whether to keep photos on the web and do the
   video analyses as one native job (decode + detect natively, nothing over the bridge). The engine-log line
   "UnknownHostException storage.googleapis.com" came from a first try while the phone had no DNS.
+  **His decision (19 Dec, after "why must anything cross?")**: video analyses become ONE native job each (decode with
+  MediaCodec + MediaPipe in Java, only numbers go back to the page): Iluminación first, then Seguir cámara /
+  Seguimiento / Reencuadre. Photos: native reads the gallery file itself when the picture is untouched (else the
+  page's pixels); the whole photo editor native = block 6.
+  **Step 3 (19 Dec, S22): Iluminación analysis = one native job** (`NativeVisionPlugin.faceTrack`: `sampleFrames` =
+  MediaCodec decode going forward, only the sampled frames turned to a 480-wide ARGB picture straight from the YUV
+  planes, rotation applied; face mesh on the GPU; only the points go back; `relight.ts analyzeRelight` builds the same
+  track from them; web path when the media has no gallery uri or native fails). His clip «Proyecto 18 dic 02:00»
+  (1000304648, 3.5 s, 23 frames at 6 fps): same track (mean 0.005 of the frame width apart); web 3.8 s → native 5.4 s
+  the first time (≈ 3 s GPU warm-up of the face model), **1.6 s after** (decode ~0.9 s, model 27 ms a frame).
+  MediaMetadataRetriever was 500–600 ms a frame (by time or by index): don't use it for this. Next: warm the face
+  model when the Iluminación panel opens; then Seguir cámara / Seguimiento / Reencuadre (ObjectDetector +
+  FaceDetector) the same way. Test: `/tmp/s22fx/relight18.mjs` (+ `gen18.js`, `clean2.mjs`, `lim.sh`).
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.

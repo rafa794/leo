@@ -10,8 +10,11 @@ import { noteEngine } from './engineLog';
  */
 interface NativeVisionApi {
   faceLandmarks(o: { image: string; url: string }): Promise<{ faces: number[][]; gpu: boolean; ms: number }>;
+  faceTrack(o: { uri: string; from: number; to: number; fps: number; width: number; height: number; url: string }): Promise<{ samples: number[][][]; gpu: boolean; ms: number }>;
+  cancelFaceTrack(): Promise<void>;
   release(): Promise<void>;
   addListener(ev: 'visionProgress', cb: (e: { name: string; loaded: number; total: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(ev: 'faceTrackProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<NativeVisionApi>('NativeVision') : null;
@@ -67,6 +70,40 @@ export async function nativeFaceLandmarks(img: Pic, modelUrl: string, onProgress
   }
 }
 
+/**
+ * A video analysis as ONE native job (Iluminación): native decodes the gallery file at `fps` between `from` and `to`
+ * (source seconds) at width × height and runs the face mesh, only the points come back: per time, per face, the
+ * normalised [x, y, …] of every landmark. On by default (nothing crosses the bridge but numbers; `orion.nativeVision
+ * = '0'` turns it off); null → the caller runs the web path. Throws 'cancelled' when `cancelled()` became true.
+ */
+export async function nativeFaceTrack(
+  o: { uri: string; from: number; to: number; fps: number; width: number; height: number; modelUrl: string },
+  onProgress: (p: number) => void,
+  cancelled: () => boolean,
+): Promise<{ x: number; y: number; z: number; visibility: number }[][][] | null> {
+  if (!Native || localStorage.getItem('orion.nativeVision') === '0' || broken.has('track') || !o.uri.startsWith('content://')) return null;
+  const sub = await Native.addListener('faceTrackProgress', (e) => onProgress(e.p));
+  const watch = setInterval(() => cancelled() && void Native!.cancelFaceTrack().catch(() => {}), 300);
+  try {
+    const r = await Native.faceTrack({ uri: o.uri, from: o.from, to: o.to, fps: o.fps, width: o.width, height: o.height, url: o.modelUrl });
+    if (!r.gpu) noteEngine('ai:face-track', 'cpu', 'MediaPipe GPU delegate unavailable on this phone');
+    return r.samples.map((faces) =>
+      faces.map((f) => {
+        const out: { x: number; y: number; z: number; visibility: number }[] = [];
+        for (let i = 0; i + 1 < f.length; i += 2) out.push({ x: f[i], y: f[i + 1], z: 0, visibility: 0 });
+        return out;
+      }),
+    );
+  } catch (e) {
+    if (cancelled() || /cancelled/.test(String(e))) throw new Error('cancelled');
+    broken.add('track');
+    noteEngine('ai:face-track', 'web', `native face track failed: ${String(e)}`);
+    return null;
+  } finally {
+    clearInterval(watch);
+    void sub.remove();
+  }
+}
+
 /** Lets go of the native models (photo tools closed). */
 export const releaseNativeVision = () => (Native ? Native.release().catch(() => {}) : Promise.resolve());
-

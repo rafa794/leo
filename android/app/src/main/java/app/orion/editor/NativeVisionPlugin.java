@@ -159,6 +159,169 @@ public class NativeVisionPlugin extends Plugin {
         });
     }
 
+    private volatile boolean trackCancelled;
+
+    interface FrameSink { void frame(int k, Bitmap bmp) throws Exception; }
+
+    /**
+     * Decodes `uri` going forward with the hardware decoder (like SmoothSlow) and hands, for each time of `times`
+     * (seconds, increasing), the first frame at or after it as a small w × h picture, turned as shown: only those frames
+     * are converted (nearest pixel straight from the YUV planes, never a full-size bitmap). MediaMetadataRetriever was
+     * ~500 ms a picture on the S22.
+     */
+    private void sampleFrames(String uri, double[] times, int w, int h, FrameSink sink) throws Exception {
+        SmoothSlow.Probe pr = SmoothSlow.probe(getContext(), uri);
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        android.media.MediaCodec dec = null;
+        try {
+            ex.setDataSource(getContext(), android.net.Uri.parse(uri), null);
+            ex.selectTrack(pr.track);
+            ex.seekTo(Math.round(times[0] * 1e6), android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            android.media.MediaFormat df = pr.fmt;
+            df.setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+            dec = android.media.MediaCodec.createDecoderByType(df.getString(android.media.MediaFormat.KEY_MIME));
+            dec.configure(df, null, null, 0);
+            dec.start();
+            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+            long lastUs = Math.round(times[times.length - 1] * 1e6);
+            boolean inDone = false;
+            int k = 0;
+            int[] px = new int[w * h];
+            while (k < times.length) {
+                if (trackCancelled) throw new Exception("cancelled");
+                if (!inDone) {
+                    int ii = dec.dequeueInputBuffer(5000);
+                    if (ii >= 0) {
+                        int n = ex.readSampleData(dec.getInputBuffer(ii), 0);
+                        long pt = ex.getSampleTime();
+                        if (n < 0 || pt > lastUs + 1_000_000) {
+                            dec.queueInputBuffer(ii, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inDone = true;
+                        } else {
+                            dec.queueInputBuffer(ii, 0, n, pt, 0);
+                            ex.advance();
+                        }
+                    }
+                }
+                int oi = dec.dequeueOutputBuffer(info, 5000);
+                if (oi < 0) continue;
+                boolean eos = (info.flags & android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                // (half a frame early counts: the frame shown at that time)
+                if (info.size > 0 && info.presentationTimeUs >= Math.round(times[k] * 1e6) - 16_000) {
+                    android.media.Image im = dec.getOutputImage(oi);
+                    Bitmap bmp = im == null ? null : small(im, pr.rot, w, h, px);
+                    while (k < times.length && info.presentationTimeUs >= Math.round(times[k] * 1e6) - 16_000) sink.frame(k++, bmp);
+                }
+                dec.releaseOutputBuffer(oi, false);
+                if (eos) break;
+            }
+            while (k < times.length) sink.frame(k++, null);
+        } finally {
+            if (dec != null) try { dec.stop(); dec.release(); } catch (Exception ignored) {}
+            ex.release();
+        }
+    }
+
+    /** A YUV_420_888 frame → w × h ARGB, turned by `rot`, nearest pixel (BT.709 for HD, 601 below). */
+    private static Bitmap small(android.media.Image im, int rot, int w, int h, int[] px) {
+        android.media.Image.Plane[] p = im.getPlanes();
+        android.graphics.Rect cr = im.getCropRect();
+        java.nio.ByteBuffer Y = p[0].getBuffer(), U = p[1].getBuffer(), V = p[2].getBuffer();
+        int ys = p[0].getRowStride(), us = p[1].getRowStride(), up = p[1].getPixelStride();
+        int sw = cr.width(), sh = cr.height();
+        boolean hd = Math.max(sw, sh) >= 1280;
+        double rv = hd ? 1.5748 : 1.402, gu = hd ? 0.1873 : 0.344, gv = hd ? 0.4681 : 0.714, bu = hd ? 1.8556 : 1.772;
+        for (int oy = 0; oy < h; oy++) {
+            for (int ox = 0; ox < w; ox++) {
+                // output pixel → shown picture (0…1) → source pixel, undoing the rotation
+                double u = (ox + 0.5) / w, v = (oy + 0.5) / h, sx, sy;
+                switch (rot) {
+                    case 90: sx = v; sy = 1 - u; break;
+                    case 180: sx = 1 - u; sy = 1 - v; break;
+                    case 270: sx = 1 - v; sy = u; break;
+                    default: sx = u; sy = v;
+                }
+                int x = cr.left + Math.min(sw - 1, (int) (sx * sw)), y = cr.top + Math.min(sh - 1, (int) (sy * sh));
+                double Yv = (Y.get(y * ys + x) & 0xff) - 16;
+                int ci = (y / 2) * us + (x / 2) * up;
+                double Uv = (U.get(ci) & 0xff) - 128, Vv = (V.get(ci) & 0xff) - 128;
+                double yy = 1.164 * Yv;
+                int r = (int) (yy + rv * Vv), g = (int) (yy - gu * Uv - gv * Vv), b = (int) (yy + bu * Uv);
+                r = r < 0 ? 0 : Math.min(255, r);
+                g = g < 0 ? 0 : Math.min(255, g);
+                b = b < 0 ? 0 : Math.min(255, b);
+                px[oy * w + ox] = 0xff000000 | (r << 16) | (g << 8) | b;
+            }
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    /**
+     * One native job for a video analysis (Iluminación): {uri, from, to, fps, width, height, url} → decodes the source
+     * at those times (MediaMetadataRetriever, picture turned as shown, width × height) and runs the face mesh on each,
+     * nothing over the bridge but the result: {samples: [[[x, y, x, y, …] per face] per time], ms, gpu}. Progress as
+     * "faceTrackProgress" {p}; cancelFaceTrack stops it (rejects "cancelled").
+     */
+    @PluginMethod
+    public void faceTrack(PluginCall call) {
+        final String uri = call.getString("uri", ""), url = call.getString("url", "");
+        final double from = call.getDouble("from", 0.0), to = call.getDouble("to", 0.0), fps = call.getDouble("fps", 6.0);
+        final int w = call.getInt("width", 480), h = call.getInt("height", 270);
+        trackCancelled = false;
+        worker.execute(() -> {
+            try {
+                ensureFaces(url);
+                long t0 = System.currentTimeMillis();
+                final long[] modelMs = { 0 };
+                int n = Math.max(2, (int) Math.floor((to - from) * fps) + 1);
+                double[] times = new double[n];
+                for (int k = 0; k < n; k++) times[k] = Math.min(to, from + k / fps);
+                final JSArray[] found = new JSArray[n];
+                sampleFrames(uri, times, w, h, (k, bmp) -> {
+                    JSArray f = new JSArray();
+                    if (bmp != null) {
+                        long a = System.currentTimeMillis();
+                        FaceLandmarkerResult r = faces.detect(new BitmapImageBuilder(bmp).build());
+                        modelMs[0] += System.currentTimeMillis() - a;
+                        for (List<NormalizedLandmark> face : r.faceLandmarks()) {
+                            if (face.size() < 468) continue;
+                            JSArray pts = new JSArray();
+                            for (NormalizedLandmark q : face) {
+                                pts.put(Math.round(q.x() * 1e5) / 1e5);
+                                pts.put(Math.round(q.y() * 1e5) / 1e5);
+                            }
+                            f.put(pts);
+                        }
+                    }
+                    found[k] = f;
+                    if (k % 3 == 0 || k == n - 1) {
+                        JSObject o = new JSObject();
+                        o.put("p", (k + 1) / (double) n);
+                        notifyListeners("faceTrackProgress", o);
+                    }
+                });
+                JSArray samples = new JSArray();
+                for (JSArray f : found) samples.put(f == null ? new JSArray() : f);
+                long ms = System.currentTimeMillis() - t0;
+                Log.i(TAG, "face track " + n + " frames " + w + "x" + h + " in " + ms + " ms (model " + modelMs[0] + "), gpu " + facesGpu);
+                JSObject o = new JSObject();
+                o.put("samples", samples);
+                o.put("ms", ms);
+                o.put("gpu", facesGpu);
+                call.resolve(o);
+            } catch (Throwable e) {
+                Log.w(TAG, "face track failed: " + e);
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelFaceTrack(PluginCall call) {
+        trackCancelled = true;
+        call.resolve();
+    }
+
     /** Lets go of the models (the page calls it when the photo tools close). */
     @PluginMethod
     public void release(PluginCall call) {
