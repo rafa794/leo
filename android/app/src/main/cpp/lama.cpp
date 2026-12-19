@@ -27,6 +27,11 @@ struct Job {
     std::vector<u8> last, now;        // its samples: last filled picture, this one
     int cx = 0, cy = 0, cw = 0, ch = 0, n = 0; // crop and the model's side
     std::vector<u8> small, soft, ring;
+    int sx0 = 0, sx1 = 0, sy0 = 0, sy1 = 0; // where soft is not 0 (…1: just past it)
+    void softBox() {
+        sx0 = cw; sy0 = ch; sx1 = sy1 = 0;
+        for (int y = 0, p = 0; y < ch; y++) for (int x = 0; x < cw; x++, p++) if (soft[p]) { sx0 = std::min(sx0, x); sx1 = std::max(sx1, x + 1); sy0 = std::min(sy0, y); sy1 = y + 1; }
+    }
     std::vector<Frame> f; std::vector<Fill> fill;
 
     // shown pixel -> decoded pixel
@@ -125,7 +130,9 @@ JF(jboolean, plan)(JNIEnv *env, jclass, jlong h, jintArray crop, jbyteArray smal
     j->cx = c[0]; j->cy = c[1]; j->cw = c[2]; j->ch = c[3]; j->n = c[4];
     j->small = bytes(env, small); j->soft = bytes(env, soft); j->ring = bytes(env, ring);
     size_t a = (size_t) j->cw * j->ch;
-    return c[0] >= 0 && c[1] >= 0 && c[0] + c[2] <= j->dw && c[1] + c[3] <= j->dh && j->n % 8 == 0 && j->small.size() == (size_t) j->n * j->n && j->soft.size() == a && j->ring.size() == a;
+    const bool ok = c[0] >= 0 && c[1] >= 0 && c[0] + c[2] <= j->dw && c[1] + c[3] <= j->dh && j->n % 8 == 0 && j->small.size() == (size_t) j->n * j->n && j->soft.size() == a && j->ring.size() == a;
+    if (ok) j->softBox();
+    return ok;
 }
 
 /** geo: y row, uv row, uv pixel, left, top. → copied to place k */
@@ -196,7 +203,7 @@ JF(jint, run)(JNIEnv *, jclass, jlong h, jint k, jint i) {
 // ---- for RealBackground (realbg.cpp, another library): the crop as plain RGB in buffers ----
 /** the crop of the real-background way: soft only */
 JF(void, region)(JNIEnv *env, jclass, jlong h, jintArray crop, jbyteArray soft) {
-    auto *j = (Job *) h; jint c[4]; env->GetIntArrayRegion(crop, 0, 4, c); j->cx = c[0]; j->cy = c[1]; j->cw = c[2]; j->ch = c[3]; j->soft = bytes(env, soft);
+    auto *j = (Job *) h; jint c[4]; env->GetIntArrayRegion(crop, 0, 4, c); j->cx = c[0]; j->cy = c[1]; j->cw = c[2]; j->ch = c[3]; j->soft = bytes(env, soft); j->softBox();
 }
 JF(void, regionOut)(JNIEnv *env, jclass, jlong h, jint k, jobject rgb) {
     auto *j = (Job *) h; auto *d = (u8 *) env->GetDirectBufferAddress(rgb);
@@ -205,6 +212,14 @@ JF(void, regionOut)(JNIEnv *env, jclass, jlong h, jint k, jobject rgb) {
 JF(void, regionIn)(JNIEnv *env, jclass, jlong h, jint i, jobject rgb) {
     auto *j = (Job *) h; auto *d = (const u8 *) env->GetDirectBufferAddress(rgb); size_t a = (size_t) j->cw * j->ch; Fill &o = j->fill[i]; o.y.resize(a); o.u.resize(a); o.v.resize(a);
     for (size_t p = 0; p < a; p++, d += 3) if (j->soft[p]) { float c[3] = {(float) d[0], (float) d[1], (float) d[2]}; j->yuv(c, o.y[p], o.u[p], o.v[p]); }
+}
+// ---- and when it works on the GPU (bggpu.h): where picture k is, how its colours are, and the filled box back ----
+JF(void, planes)(JNIEnv *env, jclass, jlong h, jint k, jlongArray o) { auto &f = ((Job *) h)->f[k]; jlong a[2] = {(jlong) f.y.data(), (jlong) f.uv.data()}; env->SetLongArrayRegion(o, 0, 2, a); }
+JF(void, colours)(JNIEnv *env, jclass, jlong h, jfloatArray o) { auto *j = (Job *) h; jfloat a[5] = {j->kr, j->kb, j->y0, j->ys, j->cs}; env->SetFloatArrayRegion(o, 0, 5, a); }
+/** yuv: 4 bytes a pixel of box (x, y, w, h in the crop) */
+JF(void, boxIn)(JNIEnv *env, jclass, jlong h, jint i, jobject yuv, jintArray box) {
+    auto *j = (Job *) h; auto *d = (const u8 *) env->GetDirectBufferAddress(yuv); jint b[4]; env->GetIntArrayRegion(box, 0, 4, b); size_t a = (size_t) j->cw * j->ch; Fill &o = j->fill[i]; o.y.resize(a); o.u.resize(a); o.v.resize(a);
+    for (int y = 0; y < b[3]; y++) { size_t p = (size_t) (b[1] + y) * j->cw + b[0]; for (int x = 0; x < b[2]; x++, p++, d += 4) { o.y[p] = d[0]; o.u[p] = d[1]; o.v[p] = d[2]; } }
 }
 /** LaMa draws the hole (255) of an RGB picture w x h in place, looking at what's close round it, at side n */
 JF(jint, draw)(JNIEnv *env, jclass, jobject rgb, jobject hole, jint w, jint h, jint n) {
@@ -234,11 +249,11 @@ JF(void, put)(JNIEnv *env, jclass, jlong h, jint k, jint i, jobject y, jobject u
         const Fill &o = j->fill[i];
         // chroma: the mean of the four pixels that share it
         std::vector<float> acc; int x0 = W, y0 = j->H, x1 = -1, y1 = -1;
-        for (int p = 0, q = 0; q < j->ch; q++) for (int x = 0; x < j->cw; x++, p++) if (j->soft[p]) { int a, b; j->at(j->cx + x, j->cy + q, a, b); x0 = std::min(x0, a); x1 = std::max(x1, a); y0 = std::min(y0, b); y1 = std::max(y1, b); }
+        for (int q = j->sy0; q < j->sy1; q++) for (int x = j->sx0, p = q * j->cw + x; x < j->sx1; x++, p++) if (j->soft[p]) { int a, b; j->at(j->cx + x, j->cy + q, a, b); x0 = std::min(x0, a); x1 = std::max(x1, a); y0 = std::min(y0, b); y1 = std::max(y1, b); }
         x0 /= 2; y0 /= 2; x1 /= 2; y1 /= 2; const int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
         if (cw > 0 && ch > 0) {
             acc.assign((size_t) cw * ch * 3, 0.f);
-            for (int p = 0, q = 0; q < j->ch; q++) for (int x = 0; x < j->cw; x++, p++) {
+            for (int q = j->sy0; q < j->sy1; q++) for (int x = j->sx0, p = q * j->cw + x; x < j->sx1; x++, p++) {
                 if (!j->soft[p]) continue;
                 int a, b; j->at(j->cx + x, j->cy + q, a, b); float s = j->soft[p] / 255.f;
                 u8 &Y = f.y[(size_t) b * W + a]; Y = cl(Y + (o.y[p] - Y) * s);
@@ -253,5 +268,7 @@ JF(void, put)(JNIEnv *env, jclass, jlong h, jint k, jint i, jobject y, jobject u
     }
     auto *Y = (u8 *) env->GetDirectBufferAddress(y), *U = (u8 *) env->GetDirectBufferAddress(u), *V = (u8 *) env->GetDirectBufferAddress(v);
     for (int r = 0; r < j->H; r++) memcpy(Y + (size_t) r * g[0], &f.y[(size_t) r * W], W);
+    // (NV12, what the phones' encoders take: whole rows at once)
+    if (g[2] == 2 && V == U + 1) { for (int r = 0; r < j->H / 2; r++) { const u8 *s = &f.uv[(size_t) r * W]; memcpy(U + (size_t) r * g[1], s, W - 1); V[(size_t) r * g[1] + W - 2] = s[W - 1]; } return; }
     for (int r = 0; r < j->H / 2; r++) { const u8 *s = &f.uv[(size_t) r * W]; u8 *a = U + (size_t) r * g[1], *b = V + (size_t) r * g[1]; for (int x = 0; x < W / 2; x++) { a[x * g[2]] = s[2 * x]; b[x * g[2]] = s[2 * x + 1]; } }
 }

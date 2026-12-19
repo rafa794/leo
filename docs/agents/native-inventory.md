@@ -39,7 +39,7 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
   **Where it stands (19 Dec, late night): blocks 1 to 4 done, `lama_fft` uploaded to `ai-gpu-1`; «real background» for Borrar en
   vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) WORKS on the S22 (19 Dec, 19:40, see
-  «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). Open: the job crawls while Leo is in the
+  «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
   background (see «Where it stands»). NEXT = block 5.**
 - **Block 4, Borrar en vídeo — DONE (19 Dec).** `eraseInVideo` (`objectRemoval.ts`: makes the masks, `erasePlan`) → `nativeErase`
   (`nativeAi.ts`: bridge, cancel, hold while playing, web fall-back noted as `ai:erase`) → `EraseVideo.java` (decode, encode, sound
@@ -210,6 +210,20 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 19 Dec, 21:00 (later session) — **Real background: all the picture work on the GPU** (`cpp/bggpu.h`, GLES 3.1). The decoder's
+  YUV goes up and only the filled box comes back, as YUV. One GL context on one thread (`gl` in EraseVideo.job) for the whole
+  job: gpuOpen → gpuLink (grey copy, corners, LK; keys kept as textures) → gpuReal → rest / drawn → gpuFrame / gpuRead (3
+  pictures on the way). The last pass reuses the corners of the camera pass; medians, the soft field, the map, the cubic
+  remap and `spread()` are shaders, no reads in between (for a picture, both keys are mixed first and spread once: it's linear).
+  Keys: views that can't show anything new of the hole (by the camera's move) are left out: ~370 → 215 views laid.
+  S22, same 6.2 s clip, Leo in front: **native job 9.6–10.4 → 5.7–6.7 s** (camera 1.3–1.9, keys 1.6 → 1.05, LaMa ~0.9, last
+  pass 4.9 → ~2 s = the decoder + encoder); in the page 15–20 → 10–13 s with the model's load (2–4 s). HDR clip: 14.5 s
+  in all (job 5.7 + 1.9 to make it SDR). Same picture: PSNR 51 dB whole, 44.7 dB in the hole (41 on the HDR clip), 3 frames looked at.
+  **Fall-back**: any GL failure throws "gpu" and the whole job runs again on the processor (`orion.cvCpu = '1'` forces it, 16.8 s
+  native on the S22). It happened for real while testing (shader errors) and the video came out fine. The emulator's
+  GLES can't run the GPU way: it always falls back, so shaders are only testable on a phone (log tags LeoErase, LeoVision).
+  Measuring: Android KILLS Leo (LOW_MEMORY) or slows it ×2 when it isn't in front; check `mCurrentFocus`. NOT tried: turned /
+  landscape clips, a big hole, long clips, other phones. Open: the foreground service for the background (only if he asks).
 - 19 Dec, 21:15 — **Real background: the camera pass on the GPU** (his rule: GPU wherever it can, processor only as fall-back).
   realbg.cpp uses the stabiliser's `GpuCorners` (cvgpu.h) on link's thread, one picture ahead (link(t) starts t's corners,
   reads t − 1's, finishes the move t − 2 → t − 1, starts t − 1 → t; `linkEnd` finishes the last). Any GPU failure throws

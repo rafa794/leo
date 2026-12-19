@@ -77,6 +77,8 @@ struct GpuCorners {
         const char *p = t.c_str();
         GLuint sh = glCreateShader(GL_COMPUTE_SHADER), pr = glCreateProgram();
         glShaderSource(sh, 1, &p, nullptr); glCompileShader(sh);
+        GLint built = 0; glGetShaderiv(sh, GL_COMPILE_STATUS, &built);
+        if (!built) { char b[600] = ""; glGetShaderInfoLog(sh, 600, nullptr, b); __android_log_print(ANDROID_LOG_WARN, "LeoVision", "compute shader: %s", b); }
         glAttachShader(pr, sh); glLinkProgram(pr); glDeleteShader(sh);
         GLint good = 0;
         glGetProgramiv(pr, GL_LINK_STATUS, &good);
@@ -100,7 +102,7 @@ struct GpuCorners {
         s = eglCreatePbufferSurface(d, cfg, pa);
         if (c == EGL_NO_CONTEXT || !eglMakeCurrent(d, s, s, c)) return false;
         GLint a = 0, b = 0; glGetIntegerv(GL_MAJOR_VERSION, &a); glGetIntegerv(GL_MINOR_VERSION, &b);
-        if (a * 10 + b < 31) return false;
+        if (a * 10 + b < 31) { __android_log_print(ANDROID_LOG_WARN, "LeoVision", "only GLES %d.%d", a, b); return false; }
         prog[0] = make("layout(binding=0) uniform sampler2D s; layout(rgba16f,binding=0) writeonly uniform image2D o;\n"
             "ivec2 z; float g(ivec2 p){p=abs(p); p=min(p,2*(z-1)-p); return texelFetch(s,p,0).r;}\n"
             "void main(){z=textureSize(s,0); ivec2 p=ivec2(gl_GlobalInvocationID.xy); if(any(greaterThanEqual(p,z)))return;\n"
@@ -131,12 +133,19 @@ struct GpuCorners {
     }
     /** Starts on a picture (slot 0 / 1: one can be under way while the other is read). */
     void start(int k, const cv::Mat &g) {
-        const int slot = k & 1;
         src = pics[k % 3];
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint) g.step);
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, src);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RED, GL_UNSIGNED_BYTE, g.data);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         glGenerateMipmap(GL_TEXTURE_2D);
+        start(k);
+    }
+    /** The same with picture k already in pics[k % 3], mipmaps too (bggpu.h). */
+    void start(int k) {
+        const int slot = k & 1;
+        src = pics[k % 3];
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, src);
         const GLuint zero = 0;
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, buf[slot]); glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, 4, &zero);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buf[slot]);

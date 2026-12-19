@@ -37,6 +37,9 @@ final class EraseVideo {
     private static native void region(long j, int[] crop, byte[] soft);
     private static native void regionOut(long j, int k, ByteBuffer rgb);
     private static native void regionIn(long j, int fill, ByteBuffer rgb);
+    private static native void planes(long j, int k, long[] yuv);
+    private static native void colours(long j, float[] c);
+    private static native void boxIn(long j, int fill, ByteBuffer yuv, int[] box);
     private static native int draw(ByteBuffer rgb, ByteBuffer hole, int w, int h, int side);
     private static native void put(long j, int k, int fill, ByteBuffer y, ByteBuffer u, ByteBuffer v, int[] geo);
 
@@ -57,7 +60,7 @@ final class EraseVideo {
 
     /** model 0 = not loaded, 1 = processor, 2 = GPU. Only touched on RemoveBgPass.RVM's thread. */
     private static int model = 0;
-    /** camera of the real background on the GPU (false: `orion.cvCpu`, like the stabiliser) */
+    /** the real background's picture work on the GPU (false: `orion.cvCpu`, like the stabiliser) */
     static volatile boolean gpuCv = true;
     /** (timings for the log, ns) */
     private static final java.util.concurrent.atomic.AtomicLongArray NS = new java.util.concurrent.atomic.AtomicLongArray(9);
@@ -94,9 +97,17 @@ final class EraseVideo {
         }
     }
 
-    /** the job on `uri` (a…b, its probe pr); the sound from src (sa…sb) */
+    /** the job on `uri` (a…b, its probe pr); the sound from src (sa…sb). The GPU failing in the real background → all of it on the processor */
     private static Stats job(Context ctx, String uri, SmoothSlow.Probe pr, String src, double sa, double sb, int w, int h, double a, double b, int[] box, float same,
                              Plan steady, Plan moving, Plan real, File out, CvTrack.Control c, CvTrack.Progress pg) throws Exception {
+        if (gpuCv && real != null) try { return job(ctx, uri, pr, src, sa, sb, w, h, a, b, box, same, steady, moving, real, out, c, pg, true); } catch (Exception x) {
+            if (c.cancel.get() || !"gpu".equals(x.getMessage())) throw x;
+            android.util.Log.w("LeoErase", "real background: the GPU failed, again on the processor");
+        }
+        return job(ctx, uri, pr, src, sa, sb, w, h, a, b, box, same, steady, moving, real, out, c, pg, false);
+    }
+    private static Stats job(Context ctx, String uri, SmoothSlow.Probe pr, String src, double sa, double sb, int w, int h, double a, double b, int[] box, float same,
+                             Plan steady, Plan moving, Plan real, File out, CvTrack.Control c, CvTrack.Progress pg, final boolean gpu) throws Exception {
         long t0 = System.nanoTime();
         Stats st = new Stats();
         final long saUs = Math.round(sa * 1e6), sbUs = Math.round(sb * 1e6);
@@ -107,7 +118,8 @@ final class EraseVideo {
         final MediaFormat[] look = { null };
         final ArrayDeque<Shot> line = new ArrayDeque<>();
         final long[] bg = { 0 };
-        final ExecutorService pool = Executors.newFixedThreadPool(6);
+        final ExecutorService pool = Executors.newFixedThreadPool(6), gl = Executors.newSingleThreadExecutor(); // (gl: the real background's GPU context)
+        final int[] hb = new int[4]; // the box of the region it gives back
         MediaExtractor aex = new MediaExtractor();
         MediaCodec enc = null;
         MediaMuxer mux = null;
@@ -137,10 +149,10 @@ final class EraseVideo {
             st.side = p.crop[4];
             if (quick && real != null && CvTrack.LIB) {
                 try {
-                    background(ctx, uri, pr, aUs, bUs, c, look, j, real, bg, pool, st, pg);
+                    background(ctx, uri, pr, aUs, bUs, c, look, j, real, bg, gpu ? null : pool, gl, hb, size, st, pg);
                     st.real = true;
                 } catch (Exception x) {
-                    if (c.cancel.get()) throw x;
+                    if (c.cancel.get() || "gpu".equals(x.getMessage())) throw x;
                     android.util.Log.w("LeoErase", "no real background, every picture drawn: " + x);
                     st.filled = 0;
                 }
@@ -175,6 +187,7 @@ final class EraseVideo {
             if (st.real) whole.put(real.small);
             final int[] at = { 0, -1 }; // next picture's place, the last fill
             final ArrayDeque<Future<Integer>> jobs = new ArrayDeque<>();
+            final ArrayDeque<Runnable> reads = new ArrayDeque<>(); // (GPU: pictures started, read two later; only on gl)
             final long tf = ns();
             frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
                 final long q0 = ns();
@@ -187,6 +200,45 @@ final class EraseVideo {
                 if (st.real) {
                     final int n1 = at[0] - 1;
                     s.fill = n1 % (LINE + 2);
+                    if (gpu) {
+                        final java.util.concurrent.CompletableFuture<Integer> got = new java.util.concurrent.CompletableFuture<>();
+                        s.job = got;
+                        gl.execute(() -> {
+                            try {
+                                long z = ns();
+                                long[] yuv = new long[2];
+                                planes(j, s.k, yuv);
+                                RealBackground.gpuFrame(bg[0], n1, yuv[0], yuv[1]);
+                                NS.addAndGet(7, ns() - z);
+                            } catch (Throwable x) { got.completeExceptionally(x); return; }
+                            reads.add(() -> {
+                                try {
+                                    long z = ns();
+                                    ByteBuffer o = spare.isEmpty() ? ByteBuffer.allocateDirect(hb[2] * hb[3] * 4) : spare.poll();
+                                    boolean fits = RealBackground.gpuRead(bg[0], n1, o);
+                                    NS.addAndGet(7, ns() - z);
+                                    z = ns();
+                                    if (fits) boxIn(j, s.fill, o, hb);
+                                    NS.addAndGet(8, ns() - z);
+                                    spare.add(o);
+                                    if (fits) { got.complete(0); return; }
+                                    pool.execute(() -> {
+                                        try {
+                                            ByteBuffer rgb = ByteBuffer.allocateDirect(rw * rh * 3);
+                                            regionOut(j, s.k, rgb);
+                                            wait(drawing(rgb, whole, rw, rh, 256, c, st));
+                                            regionIn(j, s.fill, rgb);
+                                            got.complete(0);
+                                        } catch (Throwable x) { got.completeExceptionally(x); }
+                                    });
+                                } catch (Throwable x) { got.completeExceptionally(x); }
+                            });
+                            if (reads.size() > 2) reads.poll().run();
+                        });
+                        line.add(s);
+                        pg.at(Math.min(0.97, p0 + (1 - p0) * t / (b - a)));
+                        return true;
+                    }
                     s.job = pool.submit(() -> {
                         ByteBuffer buf;
                         synchronized (spare) { buf = spare.poll(); }
@@ -237,6 +289,7 @@ final class EraseVideo {
                 return true;
                 } finally { NS.addAndGet(4, ns() - q0); }
             });
+            gl.execute(() -> { while (!reads.isEmpty()) reads.poll().run(); });
             while (!line.isEmpty()) write(j, e, line.poll(), st);
             e.finish();
             NS.set(3, ns() - tf);
@@ -250,6 +303,9 @@ final class EraseVideo {
         } finally {
             // (nothing may still be working on the pictures when they go)
             final long j = job[0];
+            gl.execute(() -> { if (bg[0] != 0) RealBackground.gpuClose(bg[0]); });
+            gl.shutdown();
+            gl.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS);
             pool.shutdown();
             pool.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS);
             if (bg[0] != 0) RealBackground.close(bg[0]);
@@ -273,77 +329,90 @@ final class EraseVideo {
     }
     private static int wait1(Future<Integer> f) throws Exception { wait(f); return 0; }
 
-    /** The camera's way through the clip, and the keys with their holes filled: from the others where seen, by LaMa the rest. */
+    /** The camera's way through the clip, and the keys with their holes filled: from the others where seen, by LaMa the rest.
+     *  pool null = the GPU's way (realbg.cpp's gpu… functions, all on gl; box: the part of the region it gives back); otherwise the processor's */
     private static void background(Context ctx, String uri, SmoothSlow.Probe pr, long aUs, long bUs, CvTrack.Control c, MediaFormat[] look, long j, Plan p, long[] bg,
-                                   ExecutorService pool, Stats st, CvTrack.Progress pg) throws Exception {
+                                   ExecutorService pool, ExecutorService gl, int[] box, int[] size, Stats st, CvTrack.Progress pg) throws Exception {
+        final boolean gpu = pool == null;
         final int w = p.crop[2], h = p.crop[3];
         double fps = pr.fmt.containsKey(MediaFormat.KEY_FRAME_RATE) ? pr.fmt.getNumber(MediaFormat.KEY_FRAME_RATE).doubleValue() : 30, span = (bUs - aUs) / 1e6;
         // (two copies of the region a key: at most ~250 MB)
         final int step = Math.max(8, (int) Math.ceil(span * fps * w * h * 6 / 250e6));
         region(j, p.crop, p.soft);
         long t0 = System.nanoTime();
-        // each picture's corners on the pool (several at once), the camera's moves in order on `one` (the GPU's thread);
-        // the GPU failing → the whole pass again on the processor
-        for (boolean gpu = gpuCv; ; gpu = false) {
-            if (bg[0] != 0) RealBackground.close(bg[0]);
-            bg[0] = RealBackground.open(w, h, step, p.small, p.soft, gpu);
-            final ExecutorService one = Executors.newSingleThreadExecutor();
-            final ArrayDeque<Future<?>> todo = new ArrayDeque<>();
-            final ByteBuffer[] buf = new ByteBuffer[FLY];
-            final int[] n = { 0 };
-            boolean ended = false;
-            try {
-                frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
-                    final long q0 = ns();
-                    if (todo.size() == FLY) wait0(todo.poll());
-                    final int i = n[0]++, k = i % FLY;
+        bg[0] = RealBackground.open(w, h, step, p.small, p.soft);
+        if (gpu) {
+            float[] col = new float[5];
+            colours(j, col);
+            int[] b = on(gl, () -> RealBackground.gpuOpen(bg[0], new int[] { size[0], size[1], pr.rot, p.crop[0], p.crop[1] }, col));
+            System.arraycopy(b, 0, box, 0, 4);
+        }
+        // processor: each picture's corners on the pool (several at once), the camera's moves in order on gl
+        final ArrayDeque<Future<?>> todo = new ArrayDeque<>();
+        final ByteBuffer[] buf = new ByteBuffer[FLY];
+        final int[] n = { 0 };
+        try {
+            frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
+                final long q0 = ns();
+                if (todo.size() == FLY) wait0(todo.poll());
+                final int i = n[0]++, k = i % FLY;
+                take(j, k, im);
+                if (gpu) {
+                    todo.add(gl.submit(() -> {
+                        long z = ns();
+                        long[] yuv = new long[2];
+                        planes(j, k, yuv);
+                        RealBackground.gpuLink(bg[0], i, yuv[0], yuv[1]);
+                        NS.addAndGet(2, ns() - z);
+                    }));
+                } else {
                     if (buf[k] == null) buf[k] = ByteBuffer.allocateDirect(w * h * 3);
-                    take(j, k, im);
                     final Future<?> ready = pool.submit(() -> {
                         long z = ns();
                         regionOut(j, k, buf[k]);
                         RealBackground.prep(bg[0], i, buf[k]);
                         NS.addAndGet(2, ns() - z);
                     });
-                    todo.add(one.submit(() -> { ready.get(); RealBackground.link(bg[0], i); return null; }));
-                    pg.at(0.25 * t / span);
-                    NS.addAndGet(1, ns() - q0);
-                    return true;
-                });
-                while (!todo.isEmpty()) wait0(todo.poll());
-                ended = true;
-                wait0(one.submit(() -> RealBackground.linkEnd(bg[0], true)));
-                break;
-            } catch (Exception x) {
-                if (!gpu || c.cancel.get()) throw x;
-                android.util.Log.w("LeoErase", "camera on the GPU failed, again on the processor: " + x);
-                while (!todo.isEmpty()) try { todo.poll().get(); } catch (Exception ignored) {}
-            } finally {
-                if (!ended) try { one.submit(() -> RealBackground.linkEnd(bg[0], false)).get(); } catch (Exception ignored) {}
-                one.shutdown();
-                one.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
-            }
+                    todo.add(gl.submit(() -> { ready.get(); RealBackground.link(bg[0], i); return null; }));
+                }
+                pg.at(0.25 * t / span);
+                NS.addAndGet(1, ns() - q0);
+                return true;
+            });
+            while (!todo.isEmpty()) wait0(todo.poll());
+        } finally {
+            while (!todo.isEmpty()) try { todo.poll().get(); } catch (Exception ignored) {}
         }
+        if (gpu) on(gl, () -> { RealBackground.gpuLinkEnd(bg[0]); return 0; });
         long t1 = System.nanoTime();
-        final int keys = RealBackground.keys(bg[0]);
-        java.util.List<Future<?>> all = new java.util.ArrayList<>();
-        for (int i = 0; i < keys; i++) { final int k = i; all.add(pool.submit(() -> { if (!c.cancel.get()) RealBackground.real(bg[0], k); })); }
-        for (int i = 0; i < keys; i++) { all.get(i).get(); pg.at(0.25 + 0.15 * (i + 1) / keys); }
+        final int keys;
+        if (gpu) keys = on(gl, () -> RealBackground.gpuReal(bg[0]));
+        else {
+            keys = RealBackground.keys(bg[0]);
+            java.util.List<Future<?>> all = new java.util.ArrayList<>();
+            for (int i = 0; i < keys; i++) { final int k = i; all.add(pool.submit(() -> { if (!c.cancel.get()) RealBackground.real(bg[0], k); })); }
+            for (int i = 0; i < keys; i++) { all.get(i).get(); pg.at(0.25 + 0.15 * (i + 1) / keys); }
+        }
+        pg.at(0.4);
         long t2 = System.nanoTime();
         ByteBuffer rgb = ByteBuffer.allocateDirect(w * h * 3), hole = ByteBuffer.allocateDirect(w * h);
         StringBuilder left = new StringBuilder();
         for (int i = 0; i < keys; i++) {
             c.check();
-            float r = RealBackground.rest(bg[0], i, rgb, hole);
+            final int k = i;
+            float r = on(gl, () -> RealBackground.rest(bg[0], k, rgb, hole));
             left.append(' ').append(Math.round(r * 100));
             if (r > 0) {
                 wait(drawing(rgb, hole, w, h, STILL, c, st));
-                RealBackground.drawn(bg[0], i, rgb);
+                on(gl, () -> { RealBackground.drawn(bg[0], k, rgb); return 0; });
             }
             pg.at(0.4 + 0.1 * (i + 1) / keys);
         }
         st.side = STILL;
-        android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "real background: %dx%d, a key every %d; camera (%s) %d ms, keys %d ms, drawn %d ms; %% never seen:%s", w, h, step, RealBackground.linkGpu(bg[0]) ? "GPU" : "processor", (t1 - t0) / 1000000, (t2 - t1) / 1000000, (System.nanoTime() - t2) / 1000000, left));
+        android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "real background (%s): %dx%d, a key every %d; camera %d ms, keys %d ms, drawn %d ms; %% never seen:%s", gpu ? "GPU" : "processor", w, h, step, (t1 - t0) / 1000000, (t2 - t1) / 1000000, (System.nanoTime() - t2) / 1000000, left));
+    }
+    private static <T> T on(ExecutorService x, java.util.concurrent.Callable<T> f) throws Exception {
+        try { return x.submit(f).get(); } catch (java.util.concurrent.ExecutionException e) { throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e; }
     }
 
     private static void write(long j, SmoothSlow.Enc e, Shot s, Stats st) throws Exception {
