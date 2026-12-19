@@ -4,6 +4,7 @@ import { srcTime } from './keyframes';
 import { beginTask, endTask, updateTask } from './busy';
 import { followCamera, pickSubject, thinKeys, type Subject } from './reframeMath';
 import type { Clip, KeyTracks, MediaClip } from '../types';
+import { nativeTrack } from './nativeCv';
 import type { Box } from './tracker';
 
 /**
@@ -125,8 +126,13 @@ export async function followSubject(clipId: string, o: FollowOptions): Promise<v
         nativeDone = true;
       }
     }
+    // Recuadro, Android: one native job too (lib/nativeCv.ts)
+    const b = o.box!;
+    const start = box ? [b.x * w, b.y * h, b.w * w, b.h * h] : [];
+    const tracked = box && c.type === 'video' ? await nativeTrack(job, { w, h, fps, from: 0, to: c.duration, at: o.boxAt ?? 0, box: start, scale: o.keepSize }, (p) => prog(0.95 * p), abort.signal) : null;
+    if (tracked) times.push(...tracked.times);
     if (!nativeDone && !box) det = o.mode === 'face' ? await import('../ai/detector').then((m) => m.ensureFaceDetector()) : await import('../ai/detector').then((m) => m.ensureDetector());
-    if (!nativeDone) await renderFrames(
+    if (!nativeDone && !tracked) await renderFrames(
       job,
       { width: w, height: h, fps, from: 0, to: c.type === 'image' ? 0.5 : c.duration },
       (canvas, t, i, total) => {
@@ -154,11 +160,10 @@ export async function followSubject(clipId: string, o: FollowOptions): Promise<v
     );
     if (abort.signal.aborted || !times.length) return;
     if (box) {
-      const b = o.box!;
       const anchor = Math.max(0, Math.min(times.length - 1, Math.round((o.boxAt ?? 0) * fps)));
       const id = nextId++;
-      worker ??= new Worker(new URL('../ai/stabilize.worker.ts', import.meta.url), { type: 'module' });
-      const boxes = await new Promise<Float32Array>((resolve, reject) => {
+      if (!tracked) worker ??= new Worker(new URL('../ai/stabilize.worker.ts', import.meta.url), { type: 'module' });
+      const boxes = tracked?.boxes ?? await new Promise<Float32Array>((resolve, reject) => {
         const onMsg = (e: MessageEvent) => {
           const m = e.data;
           if (m.id !== id) return;
@@ -172,7 +177,7 @@ export async function followSubject(clipId: string, o: FollowOptions): Promise<v
           worker?.postMessage({ type: 'cancel', id });
           reject(new DOMException('Cancelado', 'AbortError'));
         });
-        worker!.postMessage({ type: 'track', id, frames, w, h, anchor, box: [b.x * w, b.y * h, b.w * w, b.h * h], scale: o.keepSize }, frames);
+        worker!.postMessage({ type: 'track', id, frames, w, h, anchor, box: start, scale: o.keepSize }, frames);
       });
       for (let i = 0; i < times.length; i++) pts.push(boxes[i * 5 + 4] > 0 || i === anchor ? { x: boxes[i * 5] / w, y: boxes[i * 5 + 1] / h, size: Math.max(0.02, boxes[i * 5 + 3] / h) } : null);
     }
@@ -198,7 +203,7 @@ export async function followSubject(clipId: string, o: FollowOptions): Promise<v
     });
     useEditor.getState().setStatus('Seguimiento de cámara listo: la cámara sigue al sujeto');
   } catch (e) {
-    if ((e as DOMException)?.name === 'AbortError') return;
+    if ((e as DOMException)?.name === 'AbortError' || abort.signal.aborted) return;
     throw e;
   } finally {
     running.delete(clipId);

@@ -5,6 +5,7 @@ import { srcTime, valueAt } from './keyframes';
 import { beginTask, endTask, updateTask } from './busy';
 import type { Clip, Key, KeyClip, KeyTracks, MediaClip, TextClip, TrackInfo } from '../types';
 import { detect, ensureDetector, fuse, type Detection } from '../ai/detector';
+import { nativeTrack } from './nativeCv';
 import { isMediaClip } from '../types';
 
 /**
@@ -85,6 +86,55 @@ export function cancelTracking(clipId: string) {
   worker?.postMessage({ type: 'cancel', id: r.id });
 }
 
+/** The page's way (computers, web): frames drawn by renderFrames, followed by the OpenCV worker. Same result as nativeTrack. */
+async function webTrack(job: ExportJob, q: { w: number; h: number; fps: number; from: number; to: number; at: number; box: number[]; scale: boolean; every?: number }, onProgress: (p: number) => void, id: number, signal: AbortSignal) {
+  const { w, h } = q;
+  // AI: people / objects found in the frames keep the box on the one you chose (it may not be available offline)
+  const detector = q.every ? await ensureDetector().catch(() => null) : null;
+  const dets: (Detection[] | undefined)[] = [];
+  // 1. the frames, small and grey
+  const frames: ArrayBuffer[] = [];
+  const times: number[] = [];
+  await renderFrames(
+    job,
+    { width: w, height: h, fps: q.fps, from: q.from, to: q.to },
+    (canvas, t, i, total) => {
+      const px = canvas.getContext('2d')!.getImageData(0, 0, w, h).data;
+      const g = new Uint8Array(w * h);
+      for (let k = 0, j = 0; k < g.length; k++, j += 4) g[k] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+      frames.push(g.buffer);
+      times.push(t);
+      if (detector && i % q.every! === 0) {
+        try {
+          dets[i] = detect(detector, canvas);
+        } catch {
+          /* this frame without */
+        }
+      }
+      onProgress((0.5 * (i + 1)) / total);
+    },
+    signal,
+  );
+  if (!frames.length) return null;
+  const anchor = Math.max(0, Math.min(frames.length - 1, Math.round((q.at - q.from) * q.fps)));
+  // 2. follow it
+  worker ??= new Worker(new URL('../ai/stabilize.worker.ts', import.meta.url), { type: 'module' }); // the OpenCV worker
+  const boxes = await new Promise<Float32Array>((resolve, reject) => {
+    const onMsg = (e: MessageEvent) => {
+      const m = e.data;
+      if (m.id !== id) return;
+      if (m.type === 'progress') return onProgress(0.5 + m.p * 0.5);
+      worker!.removeEventListener('message', onMsg);
+      if (m.type === 'done') resolve(m.boxes);
+      else reject(new Error(m.error));
+    };
+    worker!.addEventListener('message', onMsg);
+    signal.addEventListener('abort', () => reject(new DOMException('Cancelado', 'AbortError')));
+    worker!.postMessage({ type: 'track', id, frames, w, h, anchor, box: q.box, scale: q.scale }, frames);
+  });
+  return { times, anchor, boxes, dets: detector ? dets : null };
+}
+
 /** Follow the object in `box` (canvas fractions, at timeline second `at`) with clip `clipId`. */
 export async function trackObject(clipId: string, box: Box, at: number, followScale: boolean, useAI = true): Promise<void> {
   const st = useEditor.getState();
@@ -112,58 +162,20 @@ export async function trackObject(clipId: string, box: Box, at: number, followSc
   beginTask(taskId, 'Siguiendo un objeto', () => cancelTracking(clipId), false, true);
   setJob(clipId, 0);
   try {
-    // AI: people / objects found in the frames keep the box on the one you chose (it may not be available offline)
-    const detector = useAI ? await ensureDetector().catch(() => null) : null;
-    const dets: (Detection[] | undefined)[] = [];
     const every = long ? 2 : 3; // detection on every few frames (in between, the corrections are blended)
-    // 1. the frames, small and grey
-    const frames: ArrayBuffer[] = [];
-    const times: number[] = [];
-    await renderFrames(
-      job,
-      { width: w, height: h, fps, from, to },
-      (canvas, t, i, total) => {
-        const px = canvas.getContext('2d')!.getImageData(0, 0, w, h).data;
-        const g = new Uint8Array(w * h);
-        for (let k = 0, j = 0; k < g.length; k++, j += 4) g[k] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
-        frames.push(g.buffer);
-        times.push(t);
-        if (detector && i % every === 0) {
-          try {
-            dets[i] = detect(detector, canvas);
-          } catch {
-            /* this frame without */
-          }
-        }
-        const p = (0.5 * (i + 1)) / total;
-        setJob(clipId, p);
-        updateTask(taskId, { progress: p });
-      },
-      abort.signal,
-    );
-    if (!frames.length) return;
-    const anchor = Math.max(0, Math.min(frames.length - 1, Math.round((at - from) * fps)));
-    // 2. follow it
-    worker ??= new Worker(new URL('../ai/stabilize.worker.ts', import.meta.url), { type: 'module' }); // the OpenCV worker
-    let boxes = await new Promise<Float32Array>((resolve, reject) => {
-      const onMsg = (e: MessageEvent) => {
-        const m = e.data;
-        if (m.id !== id) return;
-        if (m.type === 'progress') {
-          setJob(clipId, 0.5 + m.p * 0.5);
-          updateTask(taskId, { progress: 0.5 + m.p * 0.5 });
-          return;
-        }
-        worker!.removeEventListener('message', onMsg);
-        if (m.type === 'done') resolve(m.boxes);
-        else reject(new Error(m.error === 'cancelled' ? 'cancelled' : m.error));
-      };
-      worker!.addEventListener('message', onMsg);
-      abort.signal.addEventListener('abort', () => reject(new DOMException('Cancelado', 'AbortError')));
-      worker!.postMessage({ type: 'track', id, frames, w, h, anchor, box: [box.x * w, box.y * h, box.w * w, box.h * h], scale: followScale }, frames);
-    });
+    const show = (p: number) => {
+      setJob(clipId, p);
+      updateTask(taskId, { progress: p });
+    };
+    const start = [box.x * w, box.y * h, box.w * w, box.h * h];
+    // Android: one native job (lib/nativeCv.ts); null → here
+    const nat = await nativeTrack(job, { w, h, fps, from, to, at, box: start, scale: followScale, every: useAI ? every : undefined }, show, abort.signal);
+    const r = nat ?? (await webTrack(job, { w, h, fps, from, to, at, box: start, scale: followScale, every: useAI ? every : undefined }, show, id, abort.signal));
+    if (!r) return;
+    const { times, anchor, dets } = r;
+    let boxes = r.boxes;
     // the AI keeps it on the person / thing you chose (the point tracker alone drifts when they turn around)
-    const fused = detector ? fuse(boxes, dets, anchor, followScale) : null;
+    const fused = dets ? fuse(boxes, dets, anchor, followScale) : null;
     if (fused) boxes = fused;
     // 3. the path → keyframes (keeping where the clip sits relative to the object when the box was drawn)
     const cur = useEditor.getState().clips.find((c) => c.id === clipId);

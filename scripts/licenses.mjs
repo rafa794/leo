@@ -131,6 +131,7 @@ const resources = [
   { name: 'RIFE v4 (hzwer, Megvii) — «Cámara lenta fluida»', license: 'MIT', url: 'https://github.com/hzwer/Practical-RIFE', note: 'Exportado a ONNX por FuryTMP/RIFE_fp32 con el instante como entrada (walterlow/RIFE_fp32_timestep, MIT); se descarga la primera vez (~22 MB).' },
   { name: 'MI-GAN (Picsart AI Research) — borrar objetos', license: 'MIT', url: 'https://github.com/Picsart-AI-Research/MI-GAN', note: 'Modelo migan_512_places2 convertido a ONNX con el script oficial; viene con la app (public/models/migan).' },
   { name: 'OpenCV — estabilizador', license: 'Apache-2.0', url: 'https://opencv.org' },
+  { name: 'opencv-mobile (nihui) — estabilizador y seguimiento en Android', license: 'Apache-2.0', url: 'https://github.com/nihui/opencv-mobile', note: 'OpenCV 4.14 reducido, dentro de la app.' },
   { name: 'Fluent Emoji (Microsoft) — stickers', license: 'MIT', url: 'https://github.com/microsoft/fluentui-emoji', text: existsSync(fluent) ? readFileSync(fluent, 'utf8').trim() : '' },
   ...fontCredits(),
   { name: 'Noto Animated Emoji (Google) — stickers animados', license: 'CC-BY-4.0', url: 'https://googlefonts.github.io/noto-emoji-animation/', note: 'Se descargan la primera vez que usas cada uno. Si los usas, menciona «Noto Emoji de Google» en la descripción de tu vídeo.' },

@@ -399,19 +399,7 @@ public class NativeVisionPlugin extends Plugin {
                         long a = System.currentTimeMillis();
                         List<com.google.mediapipe.tasks.components.containers.Detection> found = kind.equals("faces") ? faceBoxes.detect(img).detections() : objects.detect(img).detections();
                         modelMs[0] += System.currentTimeMillis() - a;
-                        for (com.google.mediapipe.tasks.components.containers.Detection x : found) {
-                            android.graphics.RectF b = x.boundingBox();
-                            if (b == null) continue;
-                            String cat = kind.equals("faces") ? "face" : x.categories().isEmpty() ? "" : x.categories().get(0).categoryName();
-                            if (cat.isEmpty()) continue;
-                            float score = x.categories().isEmpty() ? 1f : x.categories().get(0).score();
-                            d.put(cat);
-                            d.put((double) score);
-                            d.put((double) b.centerX());
-                            d.put((double) b.centerY());
-                            d.put((double) b.width());
-                            d.put((double) b.height());
-                        }
+                        putDetections(found, kind.equals("faces"), d);
                     }
                     out[k] = d;
                     if (k % 3 == 0 || k == n - 1) {
@@ -433,6 +421,158 @@ public class NativeVisionPlugin extends Plugin {
                 call.reject(String.valueOf(e.getMessage()));
             }
         });
+    }
+
+    /** [cat, score, cx, cy, w, h, …] (pixels), like src/ai/detector.ts */
+    private static void putDetections(List<com.google.mediapipe.tasks.components.containers.Detection> found, boolean isFace, JSArray d) throws org.json.JSONException {
+        for (com.google.mediapipe.tasks.components.containers.Detection x : found) {
+            android.graphics.RectF b = x.boundingBox();
+            if (b == null) continue;
+            String cat = isFace ? "face" : x.categories().isEmpty() ? "" : x.categories().get(0).categoryName();
+            if (cat.isEmpty()) continue;
+            d.put(cat);
+            d.put((double) (x.categories().isEmpty() ? 1f : x.categories().get(0).score()));
+            d.put((double) b.centerX());
+            d.put((double) b.centerY());
+            d.put((double) b.width());
+            d.put((double) b.height());
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Integer, CvTrack.Control> cvJobs = new java.util.concurrent.ConcurrentHashMap<>();
+    private final ExecutorService cvWorker = Executors.newSingleThreadExecutor();
+
+    private CvTrack.Progress cvProgress(int id) {
+        final long[] last = { 0 };
+        return (p) -> {
+            long now = System.currentTimeMillis();
+            if (now - last[0] < 200) return;
+            last[0] = now;
+            JSObject o = new JSObject();
+            o.put("id", id);
+            o.put("p", p);
+            notifyListeners("cvProgress", o);
+        };
+    }
+
+    private static String b64(float[] f) {
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(f.length * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.asFloatBuffer().put(f);
+        return Base64.encodeToString(b.array(), Base64.NO_WRAP);
+    }
+
+    private static float[] floats(String s) {
+        java.nio.FloatBuffer b = java.nio.ByteBuffer.wrap(Base64.decode(s, Base64.DEFAULT)).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+        float[] f = new float[b.remaining()];
+        b.get(f);
+        return f;
+    }
+
+    /** Estabilizador: {id, uri, from, to} → {dt, n, aspect, motion: base64 floats (n × dx, dy, turn, log zoom; NaN = not measured), ms} */
+    @PluginMethod
+    public void cvStabilize(PluginCall call) {
+        final int id = call.getInt("id", 0);
+        final CvTrack.Control c = new CvTrack.Control();
+        cvJobs.put(id, c);
+        cvWorker.execute(() -> {
+            try {
+                if (!CvTrack.LIB) throw new Exception("no OpenCV library");
+                c.check();
+                long t0 = System.currentTimeMillis();
+                CvTrack.Stab s = CvTrack.stabilize(getContext(), call.getString("uri", ""), call.getDouble("from", 0.0), call.getDouble("to", 0.0), c, cvProgress(id));
+                long ms = System.currentTimeMillis() - t0;
+                Log.i(TAG, "stabilize " + s.n + " frames " + s.w + "x" + s.h + " in " + ms + " ms, not measured " + s.missed);
+                JSObject o = new JSObject();
+                o.put("dt", s.dt);
+                o.put("n", s.n);
+                o.put("aspect", s.aspect);
+                o.put("motion", b64(s.motion));
+                o.put("ms", ms);
+                call.resolve(o);
+            } catch (Throwable e) {
+                Log.w(TAG, "stabilize failed: " + e);
+                call.reject(c.cancel.get() ? "cancelled" : String.valueOf(e));
+            } finally {
+                cvJobs.remove(id);
+            }
+        });
+    }
+
+    /**
+     * Seguimiento / «Seguir cámara» Recuadro: {id, w, h, n, anchor, box: [cx, cy, w, h] (pixels), scale, every, url?, parts:
+     * [{uri, first, times: [source seconds], m: base64 floats (6 a picture: shown picture 0…1 → pixels), crop: [l, t, r, b]}]}
+     * → {boxes: base64 floats (n × cx, cy, w, h, confidence), dets?: {picture: [cat, score, cx, cy, w, h, …]}, ms}. With `url` (the object
+     * detector) every `every`th picture is also looked at for people and things. cvCancel / cvHold {id}.
+     */
+    @PluginMethod
+    public void cvTrack(PluginCall call) {
+        final int id = call.getInt("id", 0);
+        final CvTrack.Control c = new CvTrack.Control();
+        cvJobs.put(id, c);
+        // (with the detector: on the detectors' own thread)
+        final String url = call.getString("url", "");
+        (url.isEmpty() ? cvWorker : worker).execute(() -> {
+            try {
+                if (!CvTrack.LIB) throw new Exception("no OpenCV library");
+                c.check();
+                long t0 = System.currentTimeMillis();
+                boolean ai = !url.isEmpty();
+                if (ai) try { ensureDetector("objects", url); } catch (Throwable e) { Log.w(TAG, "track without the detector: " + e); ai = false; }
+                final int n = call.getInt("n", 0), w = call.getInt("w", 320), h = call.getInt("h", 180);
+                JSArray pj = call.getArray("parts"), bj = call.getArray("box");
+                CvTrack.Part[] parts = new CvTrack.Part[pj.length()];
+                for (int i = 0; i < parts.length; i++) {
+                    org.json.JSONObject o = pj.getJSONObject(i);
+                    CvTrack.Part p = parts[i] = new CvTrack.Part();
+                    p.uri = o.getString("uri");
+                    p.first = o.getInt("first");
+                    org.json.JSONArray tj = o.getJSONArray("times"), cj = o.getJSONArray("crop");
+                    p.times = new double[tj.length()];
+                    for (int k = 0; k < p.times.length; k++) p.times[k] = tj.getDouble(k);
+                    p.m = floats(o.getString("m"));
+                    p.crop = new float[4];
+                    for (int k = 0; k < 4; k++) p.crop[k] = (float) cj.getDouble(k);
+                }
+                float[] box = new float[4];
+                for (int k = 0; k < 4; k++) box[k] = (float) bj.getDouble(k);
+                final JSObject dets = new JSObject();
+                final long[] aiMs = { 0 };
+                float[] r = CvTrack.track(getContext(), parts, n, w, h, call.getInt("anchor", 0), box, Boolean.TRUE.equals(call.getBoolean("scale", false)), call.getInt("every", 3),
+                    !ai ? null : (k, bmp) -> {
+                        long a = System.currentTimeMillis();
+                        JSArray d = new JSArray();
+                        putDetections(objects.detect(new BitmapImageBuilder(bmp).build()).detections(), false, d);
+                        dets.put(String.valueOf(k), d);
+                        aiMs[0] += System.currentTimeMillis() - a;
+                    }, c, cvProgress(id));
+                long ms = System.currentTimeMillis() - t0;
+                Log.i(TAG, "track " + n + " frames " + w + "x" + h + ", " + parts.length + " parts, in " + ms + " ms (detector " + aiMs[0] + ")");
+                JSObject o = new JSObject();
+                o.put("boxes", b64(r));
+                if (ai) o.put("dets", dets);
+                o.put("ms", ms);
+                call.resolve(o);
+            } catch (Throwable e) {
+                Log.w(TAG, "track failed: " + e);
+                call.reject(c.cancel.get() ? "cancelled" : String.valueOf(e));
+            } finally {
+                cvJobs.remove(id);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cvCancel(PluginCall call) {
+        CvTrack.Control c = cvJobs.get(call.getInt("id", 0));
+        if (c != null) c.cancel.set(true);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void cvHold(PluginCall call) {
+        CvTrack.Control c = cvJobs.get(call.getInt("id", 0));
+        if (c != null) c.hold.set(Boolean.TRUE.equals(call.getBoolean("on", false)));
+        call.resolve();
     }
 
     /**

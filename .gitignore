@@ -29,3 +29,4 @@ perf*.log
 
 tests/app/media/
 android/app/ncnn/
+android/app/opencv/

@@ -37,11 +37,36 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguir cámara, MagicTouch, scrubbing matte) → 2 animals / objects (EfficientTAM, see below) → 3 OpenCV native (stabiliser analysis,
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
-  **Where it stands (19 Dec, evening): blocks 1 and 2 done; NEXT = block 3 (OpenCV), not started.** Today's web code:
-  `src/ai/stabilize.worker.ts` (OpenCV.js worker), used by `src/lib/stabilize.ts` (analysis), `src/lib/tracker.ts`
-  (Seguimiento) and `src/lib/cameraFollow.ts` (Recuadro). Native pieces to reuse: `NativeVisionPlugin.decode` (forward
-  decoder), `GpuPass.origin` for anything timed in the preview, the job pattern of `objectTrack.ts` / `trackObject`
-  (hold while playing, cancel). To weigh with numbers first: «Seguimiento» / «Recuadro» could use block 2's tracker.
+  **Where it stands (19 Dec, night): blocks 1, 2 and 3 done; NEXT = block 4 (Borrar en vídeo as one native job), not
+  started.** Open question for Rafa from block 3: processor or a try on the GPU (below).
+- **Block 3, OpenCV native — DONE (19 Dec).** Estabilizador analysis, Seguimiento and Seguir cámara «Recuadro».
+  `lib/nativeCv.ts` (bridge, hold while playing, cancel, web fall-back noted as `ai:stabilize` / `ai:track`) →
+  `NativeVisionPlugin` `cvStabilize` / `cvTrack` / `cvCancel` / `cvHold` → `CvTrack.java` (decoder, jobs) → `cpp/leocv.cpp` (sums; keep
+  alike with `ai/stabilize.worker.ts` and `ai/tracking.ts`, which computers and the web still use).
+  **Runs on the PROCESSOR** (decoding on the video chip, the object detector on the GPU): his rule is GPU first, so this is
+  an exception he was told about on 19 Dec, not yet confirmed. A GPU version was NOT tried: the candidate is the corner search
+  (the biggest step, it goes over the whole picture); following ~400 loose points is small work for a GPU.
+  **S22, dog clip 4.9 s 1080×1920, web → native**: Estabilizador 19–31 s → 2.3–3.0 s; Recuadro 3.8–5.3 → 1.3–1.7 s;
+  Seguimiento without the detector 6–7.3 → 1.4–1.7 s, with it 12–17 → 3.8–5.0 s (the detector is most of it). The page never
+  stalled for long either way (worst 0.3 s; web with the detector 1.8 s).
+  **Same result**: stabiliser path at most 8.6 px off on 1080×1920; Recuadro ≤ 3 % of the picture; Seguimiento ≤ 2.2 %; with
+  the detector ≤ 6 % on a clear case, but up to 23 % on a doubtful one (half the dog in the box, score 0.45): the detector
+  accepts it in one engine and not in the other. Checked by numbers, not by eye.
+  **Own threads, not OpenCV's**: inside one picture its threads lose more than they win on big + little cores (corners 1
+  thread 16 ms, 4 → 29, 8 → 57). `setNumThreads(1)` and several pictures at once: 6.3 → 2.3–3.0 s.
+  **Decoder**: `CvTrack.decode` gives the picture SHOWN at a time (last one before it), like the page;
+  `NativeVisionPlugin.decode` gives the first one after it.
+  **What Seguimiento sees**: JS sends where each picture lands (`placeOf`, the same steps as `drawMedia`: keep alike). Web path,
+  noted: compounds, photos, gaps, overlays over the video, cut-outs, masks, blends, AI effects, project frame.
+  **EfficientTAM for it: no (his choice)**: ~250 ms a picture = ~37 s for 5 s.
+  **Library**: opencv-mobile v38 4.14.0 (nihui, Apache-2.0), his yes: `opencv-mobile-4.14.0-android.zip` from its GitHub release,
+  sha256 `2169b7cf…bbc9f`, `sdk/` unpacked into `android/app/opencv/` (not in git, like ncnn). 4.5 MB in the APK. Built
+  with a newer NDK: `__hash_memory` in leocv.cpp fills the gap until ours goes up.
+  **Seen, not changed (web too)**: with the detector, drawing the box on a part of something moves the text towards the
+  middle of the whole thing (`fuse` in `ai/detector.ts` corrects the tapped picture as well).
+- **One APK per processor (his decision, 19 Dec)**: builds are arm64 only (425 → 167 MB); `-Pabi=armeabi-v7a` (124 MB, builds, not
+  run anywhere), `x86_64`, `x86`, or several with commas. The `.aab` has all four. **Pending for the next release**: offer the others
+  (32 bit phones, x86, emulator) as options on the website, and `release.mjs` only makes the arm64 one.
 - **Block 2, cutting out animals / objects — DONE (19 Dec), on Android and computers.** «Quitar fondo» on a video: Persona
   (as before) / Animal u objeto (tap it). How it works:
   `lib/objectTrack.ts` (job: card, cancel; native or worker) → `lib/objectMask.ts` (the one store of masks: look-up by source

@@ -21,6 +21,7 @@ interface Job {
   clipId: string;
   progress: number;
   error?: string;
+  abort: AbortController;
 }
 let worker: Worker | null = null;
 let nextId = 1;
@@ -66,11 +67,15 @@ export async function analyzeClip(clipId: string) {
   if (jobs.has(clipId)) return;
   const from = Math.max(0, clip.trimStart - 1);
   const to = Math.min(media.duration, clip.trimStart + clip.duration * clip.speed + 1);
-  const job: Job = { id: nextId++, clipId, progress: 0 };
+  const job: Job = { id: nextId++, clipId, progress: 0, abort: new AbortController() };
   jobs.set(clipId, job);
   emit();
   try {
-    const done = await new Promise<Done>((resolve, reject) => {
+    // Android: one native job (lib/nativeCv.ts); null → the worker
+    const { nativeStabilize } = await import('./nativeCv');
+    const native = await nativeStabilize(media, from, to, (p) => ((job.progress = p), emit()), job.abort.signal);
+    if (job.abort.signal.aborted) throw new Error('cancelled');
+    const done = native ?? await new Promise<Done>((resolve, reject) => {
       let last = performance.now();
       // a decoder that stops answering (some phones / emulators) shouldn't hang forever
       const watchdog = setInterval(() => {
@@ -106,8 +111,9 @@ export async function analyzeClip(clipId: string) {
     jobs.delete(clipId);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    if (msg === 'cancelled') jobs.delete(clipId);
-    else job.error = msg;
+    // (after a cancel the clip may already have a new analysis: that one stays)
+    if (msg !== 'cancelled') job.error = msg;
+    else if (jobs.get(clipId) === job) jobs.delete(clipId);
   } finally {
     resolvers.delete(job.id);
     emit();
@@ -141,7 +147,8 @@ function fillGaps(m: Float32Array): Float32Array {
 export function cancelAnalysis(clipId: string) {
   const j = jobs.get(clipId);
   if (!j) return;
-  getWorker().postMessage({ type: 'cancel', id: j.id });
+  j.abort.abort();
+  worker?.postMessage({ type: 'cancel', id: j.id });
   jobs.delete(clipId);
   emit();
 }
