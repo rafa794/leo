@@ -38,8 +38,9 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
   **Where it stands (19 Dec, late night): blocks 1 to 4 done, `lama_fft` uploaded to `ai-gpu-1`; «real background» for Borrar en
-  vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) built and installed, NOT tried yet
-  (S22: clip with a moving camera, the end message says «…con el fondo real»). NEXT = that test, then block 5.**
+  vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) WORKS on the S22 (19 Dec, 19:40, see
+  «Where it stands»). Found: **HDR / 10-bit clips (S22 with HDR10+ on) are refused by the native job** (`deep()` in EraseVideo.java)
+  and fall to the slow web path. NEXT = his choice: 10-bit support for Borrar en vídeo, or block 5.**
 - **Block 4, Borrar en vídeo — DONE (19 Dec).** `eraseInVideo` (`objectRemoval.ts`: makes the masks, `erasePlan`) → `nativeErase`
   (`nativeAi.ts`: bridge, cancel, hold while playing, web fall-back noted as `ai:erase`) → `EraseVideo.java` (decode, encode, sound
   copied) → `cpp/lama.cpp` (LaMa + the sums on the pictures). **GPU: LaMa. Processor: cutting out, change check and
@@ -209,6 +210,13 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 19 Dec, 19:40 — **«Fondo real» tried on the S22** (driven over CDP, no hands): 6.2 s 1080×1920 30 fps pan in a karting
+  hall (his HDR clip turned SDR H.264 on the Mac), 280×100 box at mid-left. **41 s in all** = model load 5.3 s + native job
+  30.5 s (camera 8.8 s, keys 3.5 s, drawn 2.7 s, LaMa once 1.9 s at 512, rest decode / encode) + ~5 s masks / finish. Area
+  792×888, a key every 8 frames, 37 % never seen on the first key only → 1 LaMa fill, 185 frames real background. Before
+  (LaMa on every moved frame) this clip would take ~40 min. Looks clean on 4 frames (no smudge; the karts / tyres behind
+  are rebuilt). The original HDR10 HEVC clip: refused natively («HDR or 10 bit video»), the web fall-back runs instead.
+  Output re-encoded at ~0.35 bit/pixel (≈22 Mbps at 1080p30), key every 1 s.
 - 18 Dec, 22:25 — **Exports go to `DCIM/Leo`** (his yes; Samsung's gallery doesn't show Documents): videos and pictures
   only (`saveFile` in platform.ts, `galleryDir()` in NativeExportPlugin, then a media scan), other files stay in
   Documentos/Leo (Android refuses them in DCIM). A folder in the phone's root would need «all files access»: not done.
