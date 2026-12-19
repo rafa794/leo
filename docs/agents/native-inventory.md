@@ -34,9 +34,34 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   checks wait for the end (status.md list). The emulator's GPU is translated and its decoders are software: its frame
   rates mean nothing.
 - **Block order (19 Dec, his yes)**: 1 MediaPipe native (Retrato, Maquillaje, Iluminación analysis, Reencuadre /
-  Seguir cámara, MagicTouch, scrubbing matte) → 2 EdgeTAM (animals / objects) → 3 OpenCV native (stabiliser analysis,
+  Seguir cámara, MagicTouch, scrubbing matte) → 2 animals / objects (EfficientTAM, see below) → 3 OpenCV native (stabiliser analysis,
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
+- **Block 2, cutting out animals / objects — where it stands (19 Dec): the model runs right on the S22; NOT in the app yet.**
+  There was no web path to port: EdgeTAM was never in Leo (only bench tests on 18 Dec). Today «Quitar fondo» on an animal
+  = RVM = nothing is kept. So this is a **new feature**.
+  **His answers**: «Quitar fondo» gets two modes, **Persona** (as now) / **Animal u objeto** (tap it, Leo follows it);
+  worked out **once per clip in the background** (card, cancel), saved, then preview, dragging, pause and export all read
+  the same masks; **Android and computer, not the web** (the web says so).
+  **Model: EfficientTAM-Ti 512** (Apache-2.0, yformer/EfficientTAM; ONNX egordm/efficienttam-ti-512), not EdgeTAM: made for
+  512 px, same or better masks on his dog and backpack clips, ~3× less work. Memory fixed to first + last 2 pictures,
+  pointers first + last 3: same result. Tried and dropped (lose quality): windows of 16, pooled memory, tracking every
+  4th picture. In-between pictures made by averaging masks only match 92 % on a fast dog.
+  **S22, ms a picture**: first ncnn graphs 930 on the GPU, ~380 on the processor (cold; 674 in a long run) → now **~260 on
+  the GPU in a run of 60** (190 cold), so ~39 s for 5 s at 30 fps, ~20 s following every 2nd picture. Masks against the original model: dog 96 %
+  overlap (worst picture 78 %), backpack 98 %. First load on a phone 8–11 s (shaders compiled), then 1.4 s.
+  **What made the GPU slow (useful for every transformer)**: this ncnn has no Vulkan `MatMul` (it runs on the processor
+  with copies); `InnerProduct` is ~10× slower than the same thing as a 1×1 `Convolution` (216 → 22 ms); `Permute` between
+  layers. Solved with two own layers, `LeoAtt` (attention, windows) and `LeoLN`. Traps: a `MemoryData` read through
+  `Permute` gave wrong numbers from the second run on (cause not found; tables are stored turned instead); half-precision
+  sums drift and lose half the dog after ~25 pictures → `use_fp16_arithmetic = false`, same speed; push constants must be
+  called `parameter`, and ncnn adds the local-size line itself; `ncnn::resize_bilinear` crashed, own one used.
+  **Files**: `android/app/src/main/cpp/etam.h` (tracker, not called by anything yet), `leoatt.h` (the two layers),
+  `scripts/etam/mk.py` (makes the graphs). Model files (48 MB), bench `et.cpp`, pictures: shared notes folder of session
+  `local_b4ee3464…`, `efficienttam/` (`model/` is what the app must download).
+  **To do**: upload the model to the release `ai-gpu-1` (NEEDS HIS YES) → native job (decode, `EtamTrack.step`, save 128×128
+  masks per clip) → `RemoveBgPass`, `pausedMatte.ts` and the web canvas read them → the two modes in «Quitar fondo» →
+  computer (ONNX Runtime; not measured) → emulator, S22, credits in licenses. Open: every picture or every 2nd.
 - **Block 1, MediaPipe native — his answers (19 Dec)**: engine = **official MediaPipe Tasks for Android**
   (`com.google.mediapipe:tasks-vision`, Apache-2.0, same models → same results, GPU delegate); **photos first**
   (Retrato / Maquillaje / Integrar = FaceLandmarker, MagicTouch = InteractiveSegmenter, Retrato hair / person masks =

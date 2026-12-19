@@ -64,6 +64,13 @@ short index: one table row per area file; add a row only for a new area file.
   «Done but NOT measured on the S22» list in `status.md`. Block order and where it stands: the Hand-over in
   `docs/agents/native-inventory.md`. **Write every decision and finding in the docs as you go** (AGENTS.md for rules,
   the area file / hand-over for the rest).
+- **«Native» means «as fluid as possible» (his rule, 19 Dec 2026).** The goal is fluidity, not native for its own sake: if
+  the WebView is faster for something (photos, for example), it stays in the WebView; when he asks for native and you
+  know the web path is faster, tell him with numbers and decide together. Measure the web ↔ native hand-over too: two
+  parts can each be fast and the copy between them slow. **Fluidity comes before quality**: 1080p that feels instant
+  beats 4K that lags (he notes it in makeup: painting, lashes / brows loading the processor).
+- **The web version may be limited (his rule, 19 Dec 2026)**: don't ship slow features there. What is known to be very
+  slow without a GPU is switched off on the web, with a short note that the computer or Android version does it better.
 - He watches his Claude quota: suggest moving to a fresh conversation (or start one) with a short hand-over of
   where things stand **when a task is finished, or once the context passes ~150k tokens**, whichever comes first.
 - Read as little as possible: only the code the change needs (grep + small line ranges, never whole files), and keep
