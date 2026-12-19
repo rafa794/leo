@@ -225,6 +225,9 @@ General
 - **Phone tests over adb**: a `localStorage` change made right before the app is force-stopped is lost (the WebView
   writes it later): set it, wait ~4 s, then restart. Don't use MediaMetadataRetriever to sample video frames (≈ 0.5 s
   a frame on the S22): decode forward with MediaCodec (`NativeVisionPlugin.sampleFrames`, `SmoothSlow`).
+- **ncnn on the S22's GPU**: `MatMul` runs on the processor, `InnerProduct` is ~10× slower than a 1×1 `Convolution`, and
+  half-precision sums drift; use the layers in `cpp/leoatt.h` (native-inventory.md, block 2). Always put a time limit on
+  phone commands.
 - **WebCodecs on emulators / some phones can hang**: imports and exports use timeouts with `<video>` fallbacks
   (`withTimeout`). Don't remove them.
 - Grid layouts with a wide scrollable child need `grid-template-columns: minmax(0, 1fr)` / `min-width: 0`, or the
