@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PHONE_MAX_SECONDS, regionChange, REUSE_THRESHOLD, videoEraseAllowed } from '../../src/lib/videoErase';
+import { PHONE_GPU_MAX_SECONDS, PHONE_MAX_SECONDS, regionChange, REUSE_THRESHOLD, videoEraseAllowed } from '../../src/lib/videoErase';
 
 const px = (n: number, v: number) => new Uint8ClampedArray(n * 4).fill(v);
 
@@ -23,5 +23,7 @@ describe('videoErase', () => {
     expect(videoEraseAllowed(60, false)).toBe(true);
     expect(videoEraseAllowed(PHONE_MAX_SECONDS, true)).toBe(true);
     expect(videoEraseAllowed(PHONE_MAX_SECONDS + 1, true)).toBe(false);
+    expect(videoEraseAllowed(PHONE_MAX_SECONDS + 1, true, true)).toBe(true); // on the GPU
+    expect(videoEraseAllowed(PHONE_GPU_MAX_SECONDS + 1, true, true)).toBe(false);
   });
 });

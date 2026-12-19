@@ -802,6 +802,138 @@ public class NativeAiPlugin extends Plugin {
         call.resolve();
     }
 
+    // ---- «Borrar en vídeo» as one native job (EraseVideo.java + cpp/lama.cpp) ----
+    private final ExecutorService eraseEx = Executors.newSingleThreadExecutor();
+    private volatile CvTrack.Control erasing = new CvTrack.Control();
+    private static final String ERASE = "lama_fft";
+
+    /** The model in memory (2–5 s; the download the first time, 97 MB). → on the GPU? */
+    private boolean eraseReady(String url, boolean cpu) throws Exception {
+        File param = gpuFile(ERASE + ".ncnn.param", url), bin = gpuFile(ERASE + ".ncnn.bin", url);
+        boolean gpu = !cpu && gpuLib && !gpuBroken(ERASE) && gpuName() != null;
+        EraseVideo.ready(param, bin, new File(getContext().getCacheDir(), ERASE + ".cache"), gpu);
+        return gpu;
+    }
+
+    /** {url}: loads the model while he paints. */
+    @PluginMethod
+    public void warmErase(PluginCall call) {
+        eraseEx.execute(() -> {
+            try {
+                boolean gpu = gpuLib && !gpuBroken(ERASE);
+                if (gpu) gpuBusy(ERASE);
+                JSObject r = new JSObject();
+                r.put("gpu", eraseReady(call.getString("url", ""), false));
+                gpuBusy(null);
+                call.resolve(r);
+            } catch (Throwable e) {
+                gpuBusy(null);
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    /** base64 of zlib data → `n` bytes */
+    private static byte[] unzip(String s, int n) throws Exception {
+        java.util.zip.Inflater z = new java.util.zip.Inflater();
+        z.setInput(Base64.decode(s, Base64.DEFAULT));
+        byte[] b = new byte[n];
+        int at = 0;
+        for (int k; at < n && (k = z.inflate(b, at, n - at)) > 0; ) at += k;
+        z.end();
+        if (at != n) throw new Exception("bad mask");
+        return b;
+    }
+    private static int[] ints(JSONArray a) throws Exception {
+        int[] r = new int[a.length()];
+        for (int i = 0; i < r.length; i++) r[i] = a.getInt(i);
+        return r;
+    }
+    private static EraseVideo.Plan erasePlan(JSONObject o) throws Exception {
+        EraseVideo.Plan p = new EraseVideo.Plan();
+        p.crop = ints(o.getJSONArray("crop"));
+        int a = p.crop[2] * p.crop[3];
+        p.small = unzip(o.getString("small"), p.crop[4] * p.crop[4]);
+        p.soft = unzip(o.getString("soft"), a);
+        p.ring = unzip(o.getString("ring"), a);
+        return p;
+    }
+
+    /**
+     * {uri, url, w, h, a, b, box: [x, y, w, h], same, steady, moving: {crop: [x, y, w, h, side], small, soft, ring}, cpu} →
+     * {path, ms, modelMs, filled, reused, side, gpu}: a new MP4 of seconds a…b with the painted area filled. The GPU, else the
+     * processor. "eraseProgress" {p}; holdErase {on} while the user plays; cancelErase → rejects "cancelled".
+     */
+    @PluginMethod
+    public void eraseVideo(PluginCall call) {
+        final CvTrack.Control c = new CvTrack.Control();
+        erasing = c;
+        eraseEx.execute(() -> {
+            File out = new File(getContext().getCacheDir(), "leo-erase-" + System.currentTimeMillis() + ".mp4");
+            boolean gpu = !Boolean.TRUE.equals(call.getBoolean("cpu", false)) && gpuLib && !gpuBroken(ERASE);
+            try {
+                EraseVideo.Plan steady = erasePlan(call.getObject("steady")), moving = erasePlan(call.getObject("moving"));
+                EraseVideo.Stats st = null;
+                while (st == null) {
+                    try {
+                        c.check();
+                        if (gpu) gpuBusy(ERASE);
+                        gpu = eraseReady(call.getString("url", ""), !gpu);
+                        final long[] last = { 0 };
+                        st = EraseVideo.run(getContext(), call.getString("uri"), call.getInt("w"), call.getInt("h"), call.getDouble("a"), call.getDouble("b"),
+                            ints(call.getArray("box")), call.getDouble("same").floatValue(), steady, moving, out, c, (p) -> {
+                                if (System.currentTimeMillis() - last[0] < 200) return;
+                                last[0] = System.currentTimeMillis();
+                                JSObject o = new JSObject();
+                                o.put("p", p);
+                                notifyListeners("eraseProgress", o);
+                            });
+                        if (gpu) gpuOk(ERASE);
+                    } catch (Throwable e) {
+                        gpuBusy(null);
+                        // (what the GPU can't do, maybe the processor; what isn't the model's fault, the page's way)
+                        if (!gpu || c.cancel.get() || !String.valueOf(e).contains("model")) throw e;
+                        android.util.Log.w("LeoErase", "failed on the GPU, again on the processor: " + e);
+                        gpu = false;
+                    }
+                }
+                android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "%d filled (%.0f ms each at %d), %d reused, %.0f ms, gpu %b", st.filled, st.modelMs / Math.max(1, st.filled), st.side, st.reused, st.ms, gpu));
+                JSObject r = new JSObject();
+                r.put("path", out.getAbsolutePath());
+                r.put("ms", st.ms);
+                r.put("modelMs", st.modelMs);
+                r.put("filled", st.filled);
+                r.put("reused", st.reused);
+                r.put("side", st.side);
+                r.put("gpu", gpu);
+                call.resolve(r);
+            } catch (Throwable e) {
+                out.delete();
+                android.util.Log.w("LeoErase", "erase failed: " + e);
+                call.reject(c.cancel.get() ? "cancelled" : String.valueOf(e));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelErase(PluginCall call) {
+        erasing.cancel.set(true);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void holdErase(PluginCall call) {
+        erasing.hold.set(Boolean.TRUE.equals(call.getBoolean("on", false)));
+        call.resolve();
+    }
+
+    /** No tool open any more: the model's memory back. */
+    @PluginMethod
+    public void freeErase(PluginCall call) {
+        eraseEx.execute(EraseVideo::free);
+        call.resolve();
+    }
+
     @PluginMethod
     public void removeFile(PluginCall call) {
         String p = call.getString("path", "");

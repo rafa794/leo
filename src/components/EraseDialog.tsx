@@ -22,7 +22,8 @@ import {
 } from "../lib/objectRemoval";
 import { useToolMemory } from '../lib/toolMemory';
 import { isNative } from '../lib/platform';
-import { PHONE_MAX_SECONDS, videoEraseAllowed } from '../lib/videoErase';
+import { warmEraseNative } from '../lib/nativeAi';
+import { PHONE_GPU_MAX_SECONDS, PHONE_MAX_SECONDS, videoEraseAllowed } from '../lib/videoErase';
 
 /** What the dialog does: AI erase, or (photos) clone stamp / mosaic / blur painted by hand. */
 type EraseMode = "erase" | "clone" | "mosaic" | "blur";
@@ -106,6 +107,8 @@ function EraseEditor({
     MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const isVideo = media?.kind === "video";
+  // phones: «Borrar en vídeo» runs on the GPU (true until it turns out it can't)
+  const [gpu, setGpu] = useState(true);
   const [phase, setPhase] = useState<"pick" | "work">(
     isVideo || mode0 !== "erase" ? "work" : "pick",
   );
@@ -160,7 +163,8 @@ function EraseEditor({
   useEffect(() => {
     if (!clip || !media) return;
     let alive = true;
-    void warmupEraser("fast").catch(() => {});
+    if (isVideo && isNative) void warmEraseNative().then((ok) => alive && setGpu(ok));
+    else void warmupEraser("fast").catch(() => {});
     sourceFrame(clip, media, useEditor.getState().time)
       .then((c) => {
         if (!alive) return;
@@ -800,7 +804,7 @@ function EraseEditor({
 
   if (!clip || !media) return null;
   const frames = isVideo ? Math.round(clip.duration * clip.speed * 30) : 1;
-  const videoOk = !isVideo || videoEraseAllowed(clip.duration * clip.speed, isNative);
+  const videoOk = !isVideo || videoEraseAllowed(clip.duration * clip.speed, isNative, gpu);
   const hint =
     phase !== "work"
       ? null
@@ -962,9 +966,11 @@ function EraseEditor({
           {isVideo && !job && (
             <p className="hint" data-testid="erase-video-hint">
               {!videoOk
-                ? `En el móvil, Borrar en vídeo solo funciona con clips de hasta ${PHONE_MAX_SECONDS} s (cada fotograma tarda varios segundos). Corta el clip y vuelve a intentarlo.`
+                ? `En el móvil, Borrar en vídeo solo funciona con clips de hasta ${gpu ? PHONE_GPU_MAX_SECONDS : PHONE_MAX_SECONDS} s. Corta el clip y vuelve a intentarlo.`
                 : isNative
-                  ? `Se borra la misma zona en los ${frames} fotogramas, en segundo plano. En el móvil es lento (puede tardar minutos) y va mejor con objetos pequeños y quietos y la cámara quieta.`
+                  ? gpu
+                    ? `Se borra la misma zona en los ${frames} fotogramas, en segundo plano. Con la cámara quieta tarda unos segundos; si se mueve, bastante más. Va mejor con objetos pequeños y quietos.`
+                    : `Se borra la misma zona en los ${frames} fotogramas, en segundo plano. En el móvil es lento (puede tardar minutos) y va mejor con objetos pequeños y quietos y la cámara quieta.`
                   : `Se borra la misma zona en los ${frames} fotogramas del clip, en segundo plano. Va mejor con objetos pequeños y quietos (logos, marcas de agua) y la cámara quieta.`}
             </p>
           )}

@@ -139,7 +139,7 @@ public:
     }
     int heads = 1, win = 0; ncnn::Pipeline *a = nullptr, *b = nullptr, *c = nullptr;
 };
-DEFINE_LAYER_CREATOR(Norm)
-DEFINE_LAYER_CREATOR(Att)
+static DEFINE_LAYER_CREATOR(Norm)
+static DEFINE_LAYER_CREATOR(Att)
 static void add(ncnn::Net &n) { n.register_custom_layer("LeoLN", Norm_layer_creator); n.register_custom_layer("LeoAtt", Att_layer_creator); }
 }

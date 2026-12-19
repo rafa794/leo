@@ -37,8 +37,30 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguir cámara, MagicTouch, scrubbing matte) → 2 animals / objects (EfficientTAM, see below) → 3 OpenCV native (stabiliser analysis,
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
-  **Where it stands (19 Dec, night): blocks 1, 2 and 3 done; NEXT = block 4 (Borrar en vídeo as one native job), not
-  started.**
+  **Where it stands (19 Dec, night): blocks 1 to 4 done (block 4's model still has to be uploaded, see below); NEXT = block 5,
+  or first «real background» for Borrar en vídeo if he says yes.**
+- **Block 4, Borrar en vídeo — DONE (19 Dec).** `eraseInVideo` (`objectRemoval.ts`: makes the masks, `erasePlan`) → `nativeErase`
+  (`nativeAi.ts`: bridge, cancel, hold while playing, web fall-back noted as `ai:erase`) → `EraseVideo.java` (decode, encode, sound
+  copied) → `cpp/lama.cpp` (LaMa + the sums on the pictures). **GPU: LaMa. Processor: cutting out, change check and
+  blending of the painted area only.** Decoding / encoding on the video chip. The picture stays YUV and unturned; only pixels under the painted area change.
+  **S22, 4.8 s 1080×1920, a 280×100 logo, web → native**: still camera (1 fill, 143 reused) 25 s → 5.0 s (+ loading the model, 2–7 s,
+  done while he paints); moving camera (142 fills) ~17 s a fill, 11 fills took 192 s with one 84 s page freeze, so ~40 min
+  (worked out, not run) → **33 s**, longest page stall 0.36 s (but ~140 gaps of 50–110 ms: the GPU is busy).
+  **How LaMa got on the GPU**: pnnx had turned its Fourier parts into ~3000 little layers (out of memory). `scripts/lama/mk.py` builds a
+  small graph with two layers of our own (`cpp/leofft.h`, GPU + processor). A fill at 512: ONNX on the processor 9.5–11 s, ncnn
+  processor 3.3–5.7 s, **GPU 0.69 s**; 384 0.38 s; 256 0.17–0.23 s. Fill against the ONNX one: mean 2.7 / 255 on grass, the hardest;
+  with half precision sums 8 and no faster, so full sums. Only `winograd43`: ncnn prepares three kinds, load 5–8 → 2–4 s.
+  **Two plans**: a first pass counts the pictures that need a fill; ≤ 10 → 512 as photos; more → a closer crop at 256 (384 for big
+  areas). Proposed to him with pictures (he asked what we suggest); he hasn't judged it on the phone yet.
+  **Same result?** Still clip by eye the same; inside the fill mean 8.7 / 255 from the web one (grain, video compression), outside 2.3
+  (native is closer to the original: 1.2 against 2.4).
+  **Not native → page**: HDR / 10 bit, sound that can't be copied. `orion.eraseNative = '0'`, `orion.eraseCpu = '1'` for tests.
+  **PENDING, needs his yes**: upload `lama_fft.ncnn.param` / `.bin` (97 MB, made by mk.py) to the GitHub release `ai-gpu-1`. Only his S22
+  has them now (put there by adb); any other phone falls back to the page.
+  **Next idea, his question (the fill looks blurry)**: moving camera → take the REAL background from other pictures (OpenCV alignment)
+  and LaMa only for what is never seen. Tried on the Mac with the dog clip: one picture 97 % found, mean error to the truth 30 → 14, but 76 %
+  and 29 % in two others (the prototype is crude: hard seams, no blending). Stable Diffusion inpainting only makes sense for
+  photos / still camera; not tried. LaMa on the GPU for photos too (Borrar «Alta», Expandir: 10 s → ~0.7 s) is a small step now.
 - **Block 3, OpenCV native — DONE (19 Dec).** Estabilizador analysis, Seguimiento and Seguir cámara «Recuadro».
   `lib/nativeCv.ts` (bridge, hold while playing, cancel, web fall-back noted as `ai:stabilize` / `ai:track`) →
   `NativeVisionPlugin` `cvStabilize` / `cvTrack` / `cvCancel` / `cvHold` → `CvTrack.java` (decoder, jobs) → `cpp/leocv.cpp` (sums; keep
@@ -1115,7 +1137,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 | H1 | Subtítulos | `src/ai/captions.ts:114` `transcribe` → `nativeTranscribe`, web fallback `:129` `transcribeWeb` (`whisper.worker.ts`, transformers.js) | nGPU whisper.cpp | ~25 s / 76.8 s; CapCut 12–13 s | slower than CapCut | done; GPU has little left (`effects-ai.md`) | — · P4 |
 | H2 | Quitar fondo (photo) | `src/lib/cutout.ts:47` `autoMask`, `cutout.worker.ts` via `createSessionLazy` | nGPU (MODNet / ISNet ncnn) | 0.5 s / 1.3 s | — | done | — |
 | H3 | Borrar (MI-GAN / LaMa), Expandir | `src/lib/objectRemoval.ts:143` `eraseOnCanvas`, `inpaint.worker.ts`; `src/lib/aiExpand.ts:157` | nGPU MI-GAN, nCPU LaMa | MI-GAN 1.2 s, LaMa 14.7 s | LaMa slow | LaMa GPU ran out of memory; try tiles ≤ 256 or fp16 | M · med · P3 |
-| H4 | Borrar en vídeo | `objectRemoval.ts:376` `eraseInVideo`; `src/lib/videoErase.ts:9` `PHONE_MAX_SECONDS` | per frame: decode in WebView + native model over the bridge | not measured | probably slow (bridge per frame) | one native job like `SmoothSlow` (decode → model → encode) | L · med · P3 |
+| H4 | Borrar en vídeo | `objectRemoval.ts:376` `eraseInVideo`; `src/lib/videoErase.ts:9` `PHONE_MAX_SECONDS` | native job, LaMa on the GPU (block 4) | 5 s still, 33 s moving (4.8 s clip) | — | done 19 Dec | — |
 | H5 | Ampliar | `src/lib/aiUpscale.ts:164` `upscaleCanvas`, `upscale.worker.ts` | nGPU | 2.2–2.5 s | — | done | — |
 | H6 | Cámara lenta fluida | see §0 | nGPU + nCPU | 5.0 / 6.8 s vs CapCut 2 s | slower than CapCut | NEON / GPU detail pass (`native-engine.md` next steps) | M · med · P3 |
 | H7 | MediaPipe: segmenter (Efectos IA, video quitar fondo), face landmarker (Retrato, Maquillaje, Iluminación analysis), object / face detector (Reencuadre, Seguir cámara), MagicTouch | `src/ai/segmenter.ts:42`, `src/lib/faceRetouch.ts:89` `createLandmarker`, `src/ai/detector.ts:32` / `:145`, `src/ai/magicTouch.ts:14` | `WASM` + WebGL delegate in the WebView (**not native**) | Retrato open 610 ms; Efectos IA tile 0.8–2.7 s | per-frame video work stays in the WebView | MediaPipe Tasks **Android** (Apache 2.0, same `.tflite` models, GPU delegate) behind one bridge; per-frame video work inside native jobs | L · med · P2 |
@@ -1195,7 +1217,7 @@ One reason anywhere = the whole project goes slow. Current reasons (`nativeExpor
 - Whether `settings.texture` (D17) and colour keyframes are lost or sent to the web exporter.
 - Whether E2 / E3 tiles share E1's problem.
 - Where the music preview time goes (host vs WebView) (G3); whether music is re-downloaded per project (G5).
-- Cost of «Borrar en vídeo», Traducir vídeo, estabilizador, tracker on the S22.
+- Cost of Traducir vídeo, estabilizador, tracker on the S22.
 - Mask / chroma, coloured background, GL transitions, overlay video with opacity: never run on a device after the merge.
 - Media3 `CompositionPlayer` maturity in 1.8.0 for multi-sequence + custom effects (not tried in this repo).
 

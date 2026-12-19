@@ -148,7 +148,7 @@ final class SmoothSlow {
                 if (aex.getTrackFormat(i).getString(MediaFormat.KEY_MIME, "").startsWith("audio/")) { atrack = i; break; }
             mux = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
-            Enc e = new Enc(enc, mux, sm, W, H, aex, atrack, aUs, bUs, cancel, st);
+            Enc e = new Enc(enc, mux, W, H, aex, atrack, aUs, bUs, cancel);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inDone = false, outDone = false, havePrev = false, started = false;
             double prevT = 0, span = b - a, lastP = -1;
@@ -196,7 +196,7 @@ final class SmoothSlow {
                         if (next) idx++;
                         else if (idx < 0) idx = 0;
                         // the ring slot is free once the pair that used it is written
-                        while (!pend.isEmpty() && idx - pend.peek().n >= RING) emit(e, pend.poll(), factor, st);
+                        while (!pend.isEmpty() && idx - pend.peek().n >= RING) emit(e, sm, pend.poll(), factor, st);
                         long q0 = System.nanoTime();
                         smPush(sm, idx % RING, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride(),
                                 cr.width(), cr.height(), cr.left, cr.top, pr.rot, pr.step, bt709);
@@ -227,8 +227,8 @@ final class SmoothSlow {
                 dec.releaseOutputBuffer(oi, false);
                 if (eos) outDone = true;
             }
-            while (!pend.isEmpty()) emit(e, pend.poll(), factor, st);
-            if (havePrev) { e.putReal(idx % RING, prevT); st.real++; } // the last real frame
+            while (!pend.isEmpty()) emit(e, sm, pend.poll(), factor, st);
+            if (havePrev) { real(e, sm, idx % RING, prevT, st); st.real++; } // the last real frame
             e.finish();
             mux.stop();
             st.totalMs = (System.nanoTime() - t0) / 1e6;
@@ -244,51 +244,63 @@ final class SmoothSlow {
     }
 
     /** A pair, in order: its first real frame, then the invented ones (a cut: the nearer real frame instead). */
-    private static void emit(Enc e, Pend p, int factor, Stats st) throws Exception {
+    private static void emit(Enc e, long sm, Pend p, int factor, Stats st) throws Exception {
         final int A = p.n % RING, B = (p.n + 1) % RING;
-        e.putReal(A, p.t);
+        real(e, sm, A, p.t, st);
         st.real++;
         if (p.job == -2) return;
         for (int i = 1; i < factor; i++) {
             double tt = p.t + i * p.gap / factor;
-            if (p.job < 0) e.putReal((float) i / factor < 0.5 ? A : B, tt);
-            else { e.putInv(p.job, i - 1, tt); st.invented++; }
+            if (p.job < 0) real(e, sm, (float) i / factor < 0.5 ? A : B, tt, st);
+            else {
+                final int k = i - 1;
+                long q0 = System.nanoTime();
+                e.put(tt, (im) -> {
+                    Image.Plane[] q = im.getPlanes();
+                    int r = smWriteInv(sm, p.job, k, q[0].getBuffer(), q[1].getBuffer(), q[2].getBuffer(), q[0].getRowStride(), q[1].getRowStride(), q[1].getPixelStride());
+                    if (r != 0) throw new Exception("model run " + r);
+                });
+                st.putMs += (System.nanoTime() - q0) / 1e6;
+                st.invented++;
+            }
         }
-        if (p.job >= 0) smDone(e.sm, p.job);
+        if (p.job >= 0) smDone(sm, p.job);
     }
 
-    /** The encoder + muxer: frames go in as `which` slot of smooth.cpp at a time (seconds from a). */
-    private static final class Enc {
+    /** A real frame (ring `slot`) at t. */
+    private static void real(Enc e, long sm, int slot, double t, Stats st) throws Exception {
+        long q0 = System.nanoTime();
+        e.put(t, (im) -> {
+            Image.Plane[] p = im.getPlanes();
+            smWriteReal(sm, slot, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride());
+        });
+        st.putMs += (System.nanoTime() - q0) / 1e6;
+    }
+
+    /** Puts a picture's pixels into the encoder's buffer. */
+    interface Picture { void into(Image im) throws Exception; }
+
+    /** The encoder + muxer, with the sound of a…b copied as it is (also for EraseVideo.java). Times in seconds from a. */
+    static final class Enc {
         final MediaCodec enc;
         final MediaMuxer mux;
-        final long sm, aUs, bUs;
+        final long aUs, bUs;
         final int W, H, atrack;
         final MediaExtractor aex;
         final AtomicBoolean cancel;
-        final Stats st;
         final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         int vt = -1;
+        boolean soundLost;
         long last = -1;
 
-        Enc(MediaCodec enc, MediaMuxer mux, long sm, int W, int H, MediaExtractor aex, int atrack, long aUs, long bUs, AtomicBoolean cancel, Stats st) {
-            this.st = st;
-            this.enc = enc; this.mux = mux; this.sm = sm; this.W = W; this.H = H; this.aex = aex; this.atrack = atrack;
+        Enc(MediaCodec enc, MediaMuxer mux, int W, int H, MediaExtractor aex, int atrack, long aUs, long bUs, AtomicBoolean cancel) {
+            this.enc = enc; this.mux = mux; this.W = W; this.H = H; this.aex = aex; this.atrack = atrack;
             this.aUs = aUs; this.bUs = bUs; this.cancel = cancel;
         }
 
-        void putReal(int slot, double t) throws Exception { put(slot, -1, 0, t); }
-
-        void putInv(int job, int k, double t) throws Exception { put(0, job, k, t); }
-
-        /** a real frame (ring `slot`) or moment `k` of model job `job` */
-        private void put(int slot, int job, int k, double t) throws Exception {
+        void put(double t, Picture pic) throws Exception {
             long pts = Math.round(t * 1e6);
             if (pts <= last) return; // never two frames at the same moment
-            long q0 = System.nanoTime();
-            try { put1(slot, job, k, pts); } finally { st.putMs += (System.nanoTime() - q0) / 1e6; }
-        }
-
-        private void put1(int slot, int job, int k, long pts) throws Exception {
             int ii;
             while ((ii = enc.dequeueInputBuffer(5000)) < 0) {
                 drain(false);
@@ -296,12 +308,7 @@ final class SmoothSlow {
             }
             Image im = enc.getInputImage(ii);
             if (im == null) throw new Exception("encoder has no picture input");
-            Image.Plane[] p = im.getPlanes();
-            if (job < 0) smWriteReal(sm, slot, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride());
-            else {
-                int r = smWriteInv(sm, job, k, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride());
-                if (r != 0) throw new Exception("model run " + r);
-            }
+            pic.into(im);
             enc.queueInputBuffer(ii, 0, W * H * 3 / 2, pts, 0);
             last = pts;
             drain(false);
@@ -337,6 +344,7 @@ final class SmoothSlow {
                     at = mux.addTrack(aex.getTrackFormat(atrack));
                 } catch (Throwable e) {
                     android.util.Log.w("LeoSmooth", "sound not copied: " + e);
+                    soundLost = true;
                 }
             }
             mux.start();

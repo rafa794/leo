@@ -6,7 +6,8 @@ import { syncTasks } from './busy';
 import { onToolRelease } from './toolMemory';
 import { canvasBlob } from './canvas';
 import { isNative } from './platform';
-import { regionChange, REUSE_THRESHOLD, videoEraseAllowed } from './videoErase';
+import { fillSide, regionChange, REUSE_THRESHOLD, STILL_SIDE, videoEraseAllowed } from './videoErase';
+import { freeEraseNative, nativeErase, toB64, type ErasePlan } from './nativeAi';
 
 /**
  * "Borrar objetos": the user paints what to remove on a frame of the clip; an inpainting model (src/ai/inpaint.worker.ts)
@@ -139,6 +140,54 @@ function dilateMask(mask: Uint8Array, w: number, h: number, r: number): Uint8Arr
 const growBy = (box: { x0: number; y0: number; x1: number; y1: number }) =>
   Math.round(Math.min(36, Math.max(4, Math.max(box.x1 - box.x0, box.y1 - box.y0) * 0.04))); // big objects: their edge / shadow too
 
+/** The mask inside a crop. */
+function cropMask(mask: Uint8Array, w: number, c: { x: number; y: number; w: number; h: number }) {
+  const m = new Uint8Array(c.w * c.h);
+  for (let y = 0; y < c.h; y++) m.set(mask.subarray((c.y + y) * w + c.x, (c.y + y) * w + c.x + c.w), y * c.w);
+  return m;
+}
+
+/** A crop's mask at the model's size (S × S). */
+function modelMask(m: Uint8Array, w: number, h: number, S: number) {
+  const sm = new Uint8Array(S * S);
+  for (let y = 0; y < S; y++) {
+    const sy = Math.min(h - 1, Math.floor(((y + 0.5) * h) / S));
+    for (let x = 0; x < S; x++) sm[y * S + x] = m[sy * w + Math.min(w - 1, Math.floor(((x + 0.5) * w) / S))];
+  }
+  // nearest-neighbour shrinking can drop thin strokes: grow by one pixel at 512
+  return dilateMask(sm, S, S, 2);
+}
+
+/** How soft the fill's edge is. */
+const featherOf = (box: { x0: number; y0: number; x1: number; y1: number }) => Math.max(2, Math.round(growBy(box) * 0.6));
+
+/**
+ * Android («Borrar en vídeo» as a native job): what eraseOnCanvas works out from the mask, once for all the pictures. `quick`: the
+ * plan for moving videos, a closer crop and a smaller model (S22: 0.2 s a picture instead of 0.7).
+ */
+async function erasePlan(mask0: Uint8Array, w: number, h: number, quick: boolean): Promise<ErasePlan> {
+  const box0 = maskBox(mask0, w, h)!;
+  const mask = dilateMask(mask0, w, h, growBy(box0));
+  const c = cropAround(maskBox(mask, w, h)!, w, h, 512, quick ? 1.8 : 3);
+  const S = quick ? fillSide(Math.max(c.w, c.h)) : STILL_SIDE;
+  const m = cropMask(mask, w, c);
+  const ring = dilateMask(m, c.w, c.h, 10).map((v, i) => (m[i] ? 0 : v));
+  const zip = async (b: Uint8Array) => toB64(new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()));
+  return { crop: [c.x, c.y, c.w, c.h, S], small: await zip(modelMask(m, c.w, c.h, S)), soft: await zip(softMask(m, c.w, c.h, featherOf(box0))), ring: await zip(ring) };
+}
+
+/** The area a fill can touch (grown + feather), and the box around it whose changes decide if a frame needs a new fill. */
+function touched(mask: Uint8Array, w: number, h: number) {
+  const b0 = maskBox(mask, w, h);
+  if (!b0) return null;
+  const g = dilateMask(mask, w, h, growBy(b0) * 2 + 4);
+  const bb = maskBox(g, w, h)!;
+  const m = Math.round(growBy(b0) * 2 + 8);
+  const x = Math.max(0, bb.x0 - m);
+  const y = Math.max(0, bb.y0 - m);
+  return { g, box: { x, y, w: Math.min(w, bb.x1 + m + 1) - x, h: Math.min(h, bb.y1 + m + 1) - y } };
+}
+
 /** Fills the painted area of a canvas (in place). `mask` is the canvas size, 255 = erase. */
 export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, mask0: Uint8Array, quality: EraseQuality = 'fast', progress?: (p: number) => void) {
   const w = canvas.width;
@@ -151,8 +200,7 @@ export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   const c = cropAround(box, w, h, 512, model === 'lama' ? 3 : 2.5);
   const img = ctx.getImageData(c.x, c.y, c.w, c.h);
-  const m = new Uint8Array(c.w * c.h);
-  for (let y = 0; y < c.h; y++) m.set(mask.subarray((c.y + y) * w + c.x, (c.y + y) * w + c.x + c.w), y * c.w);
+  const m = cropMask(mask, w, c);
 
   // the model's picture of the crop (LaMa only takes 512 × 512: the crop is resized there and back)
   let filled: ImageData;
@@ -164,13 +212,7 @@ export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
     const crop = new OffscreenCanvas(c.w, c.h);
     crop.getContext('2d')!.putImageData(img, 0, 0);
     sctx.drawImage(crop, 0, 0, S, S);
-    const sm = new Uint8Array(S * S);
-    for (let y = 0; y < S; y++) {
-      const sy = Math.min(c.h - 1, Math.floor(((y + 0.5) * c.h) / S));
-      for (let x = 0; x < S; x++) sm[y * S + x] = m[sy * c.w + Math.min(c.w - 1, Math.floor(((x + 0.5) * c.w) / S))];
-    }
-    // nearest-neighbour shrinking can drop thin strokes: grow by one pixel at 512
-    const sm2 = dilateMask(sm, S, S, 2);
+    const sm2 = modelMask(m, c.w, c.h, S);
     const px = sctx.getImageData(0, 0, S, S);
     const out = await call({ model, width: S, height: S, rgba: px.data, mask: sm2 }, [px.data.buffer, sm2.buffer], progress);
     if (!out) return;
@@ -189,8 +231,7 @@ export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
   }
 
   // blend back with a soft edge: inside the (grown) area the model's pixels, fading to the original over a few px
-  const feather = Math.max(2, Math.round(growBy(box0) * 0.6));
-  const soft = softMask(m, c.w, c.h, feather);
+  const soft = softMask(m, c.w, c.h, featherOf(box0));
   const o = img.data;
   const f = filled.data;
   for (let i = 0; i < soft.length; i++) {
@@ -368,17 +409,48 @@ export async function replacePicture(clipId: string, media: MediaItem, canvas: H
   s.setStatus(status);
   return item;
 }
+/** Android: the whole job native (EraseVideo.java), or null → the page does it. */
+async function eraseNative(media: MediaItem, mask: Uint8Array, maskW: number, maskH: number, a: number, b: number, onProgress: (p: number) => void, signal: AbortSignal) {
+  const w = media.width;
+  const h = media.height;
+  const t = w && h ? touched(scaleMask(mask, maskW, maskH, w, h), w, h) : null;
+  if (!w || !h || !t) return null;
+  const m = scaleMask(mask, maskW, maskH, w, h);
+  const [steady, moving] = await Promise.all([erasePlan(m, w, h, false), erasePlan(m, w, h, true)]);
+  try {
+    return await nativeErase(media, { w, h, a, b, box: [t.box.x, t.box.y, t.box.w, t.box.h], same: REUSE_THRESHOLD, steady, moving }, onProgress, signal);
+  } finally {
+    freeEraseNative();
+  }
+}
+
+/** The new video becomes media of the project and the clip switches to it (one undo step). */
+async function finishErase(clipId: string, media: MediaItem, video: Blob, a: number, ran: number, reused: number) {
+  const item = await importFile(new File([video], `${media.name.replace(/\.[^.]+$/, '')} (sin objetos).mp4`, { type: 'video/mp4' }));
+  item.generated = true;
+  const st = useEditor.getState();
+  st.addMedia(item);
+  loadWaveform(item).then((wf) => wf && useEditor.getState().updateMedia(item.id, { waveform: wf }));
+  loadThumbnails(item).then((t) => t?.length && useEditor.getState().updateMedia(item.id, { thumbnails: t }));
+  const cur = find(clipId);
+  if (!cur) return;
+  st.checkpoint();
+  st.updateClip(cur.id, { mediaId: item.id, trimStart: 0, keyframes: shiftKeys(cur.keyframes, a), stab: undefined, reversedFrom: undefined }, false);
+  st.setStatus(`Objeto borrado del vídeo (IA en ${ran} fotogramas, ${reused} reutilizados)`);
+}
+
 /**
  * Video: repaints the area on every frame of the part of the video the clip uses (sound copied as is), then switches
  * the clip to the new file. LaMa on frames that change; frames that barely change around the area reuse the last fill
- * (`regionChange`), so a logo on a steady shot costs a few model runs, not one per frame. Phones: short clips only.
+ * (`regionChange`), so a logo on a steady shot costs a few model runs, not one per frame. Android: one native job (`eraseNative`);
+ * the page's way only for short clips there.
  */
 export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: number, maskH: number) {
   const st0 = useEditor.getState();
   const clip = find(clipId);
   const media = clip && st0.media.find((m) => m.id === clip.mediaId);
   if (!clip || !media || media.kind !== 'video' || jobs.has(clipId)) return;
-  if (!videoEraseAllowed(clip.duration * clip.speed, isNative)) {
+  if (!videoEraseAllowed(clip.duration * clip.speed, isNative, true)) {
     st0.setStatus('En el móvil solo se puede borrar en clips cortos: córtalo primero');
     return;
   }
@@ -389,14 +461,25 @@ export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: numb
   const quality: EraseQuality = 'high';
   let ran = 0;
   let reused = 0;
+  const a = clip.trimStart;
+  const b = Math.min(media.duration, clip.trimStart + clip.duration * clip.speed);
+  const step = (p: number) => {
+    job.progress = p;
+    job.label = `Borrando… ${Math.round(p * 100)} %`;
+    emit();
+  };
   try {
+    const native = isNative ? await eraseNative(media, mask, maskW, maskH, a, b, step, job.ctrl.signal) : null;
+    if (native) {
+      await finishErase(clipId, media, native.blob, a, native.filled, native.reused);
+      return;
+    }
+    if (!videoEraseAllowed(b - a, isNative)) throw new Error('En este móvil solo se puede borrar en clips cortos: córtalo primero');
     // «Cancelar» while LaMa is still loading must end the job at once (the model keeps loading for next time)
     await Promise.race([
       warmupEraser(quality),
       new Promise((_, rej) => job.ctrl.signal.addEventListener('abort', () => rej(new DOMException('Cancelado', 'AbortError')), { once: true })),
     ]);
-    const a = clip.trimStart;
-    const b = Math.min(media.duration, clip.trimStart + clip.duration * clip.speed);
     const input = openInput(media.file);
     const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
     let canvas: OffscreenCanvas | null = null;
@@ -420,15 +503,10 @@ export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: numb
           if (!canvas || canvas.width !== w || canvas.height !== h) {
             canvas = new OffscreenCanvas(w, h);
             scaled = scaleMask(mask, maskW, maskH, w, h);
-            const b0 = maskBox(scaled, w, h);
-            if (b0) {
-              // the area the fill can touch (grown + feather) and a margin around it, as a box + mask
-              const g = dilateMask(scaled, w, h, growBy(b0) * 2 + 4);
-              const bb = maskBox(g, w, h)!;
-              const m = Math.round(growBy(b0) * 2 + 8);
-              box = { x: Math.max(0, bb.x0 - m), y: Math.max(0, bb.y0 - m), w: 0, h: 0 };
-              box.w = Math.min(w, bb.x1 + m + 1) - box.x;
-              box.h = Math.min(h, bb.y1 + m + 1) - box.y;
+            const t = touched(scaled, w, h);
+            if (t) {
+              const { g } = t;
+              box = t.box;
               region = new Uint8Array(box.w * box.h);
               paste = new Uint8Array(box.w * box.h);
               for (let y = 0; y < box.h; y++)
@@ -466,26 +544,10 @@ export async function eraseInVideo(clipId: string, mask: Uint8Array, maskW: numb
       },
     });
     if (!conversion.isValid) throw new Error('Este vídeo no se puede procesar en este dispositivo');
-    conversion.onProgress = (p) => {
-      job.progress = p;
-      job.label = `Borrando… ${Math.round(p * 100)} %`;
-      emit();
-    };
+    conversion.onProgress = step;
     job.ctrl.signal.addEventListener('abort', () => void conversion.cancel());
     await conversion.execute();
-    const buf = (output.target as BufferTarget).buffer!;
-    const item = await importFile(new File([buf], `${media.name.replace(/\.[^.]+$/, '')} (sin objetos).mp4`, { type: 'video/mp4' }));
-    item.generated = true;
-    const st = useEditor.getState();
-    st.addMedia(item);
-    loadWaveform(item).then((wf) => wf && useEditor.getState().updateMedia(item.id, { waveform: wf }));
-    loadThumbnails(item).then((t) => t?.length && useEditor.getState().updateMedia(item.id, { thumbnails: t }));
-    const cur = find(clipId);
-    if (cur) {
-      st.checkpoint();
-      st.updateClip(cur.id, { mediaId: item.id, trimStart: 0, keyframes: shiftKeys(cur.keyframes, a), stab: undefined, reversedFrom: undefined }, false);
-      st.setStatus(`Objeto borrado del vídeo (IA en ${ran} fotogramas, ${reused} reutilizados)`);
-    }
+    await finishErase(clipId, media, new Blob([(output.target as BufferTarget).buffer!]), a, ran, reused);
   } catch (e) {
     if (!job.ctrl.signal.aborted) useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo borrar');
   } finally {
@@ -508,6 +570,7 @@ export function scaleMask(mask: Uint8Array, w: number, h: number, W: number, H: 
 // no tool open and nothing running: LaMa's memory back (it loads again from the cache next time)
 onToolRelease(() => {
   if (waiting.size || jobs.size) return;
+  if (isNative) freeEraseNative();
   worker?.terminate();
   worker = null;
 });

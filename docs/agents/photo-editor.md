@@ -10,10 +10,9 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   `REUSE_THRESHOLD` in `lib/videoErase.ts`, compared to that filled frame, so slow drift still triggers a new run)
   get the previous fill pasted over the grown area: a logo on a steady shot costs a handful of LaMa runs instead of
   one per frame. Meant for small, mostly static things (logos, watermarks); a moving object would need tracking (not
-  done). **Phones** (`isNative`): only clips ≤ `PHONE_MAX_SECONDS` (8 s) of footage, with a warning in the dialog;
-  longer clips disable «Eliminar». Reason: LaMa is a few seconds per frame on a laptop CPU and several times that
-  on a phone; worst case (every frame changes) 8 s × 30 fps = 240 runs. Per-frame time on the S22 was **not**
-  measured yet — measure and adjust the limit (or hide it) if it's too slow. The painted mask is grown (`dilateMask`/`growBy`) and the result blended back with a soft edge
+  done). **Android: one native job on the GPU** (`nativeErase` → `EraseVideo.java` + `cpp/lama.cpp`; numbers and how in
+  native-inventory.md, block 4), clips up to `PHONE_GPU_MAX_SECONDS` (30 s); the masks are still made by the page (`erasePlan`).
+  Without a usable GPU or without the model: `PHONE_MAX_SECONDS` (8 s), as each filled frame takes 10–17 s the old way. The painted mask is grown (`dilateMask`/`growBy`) and the result blended back with a soft edge
   (`softMask`): strokes never cover an object's edge / shadow, and a hard seam looked like a smudge. "Selección
   inteligente" = tap an object (MediaPipe Interactive Segmenter "MagicTouch", legacy API). The same dialog
   (`EraseDialog`, modes) also does Clonar / Mosaico / Desenfoque by hand on photos (baked into a new picture).
