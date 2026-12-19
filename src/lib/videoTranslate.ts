@@ -80,7 +80,9 @@ export async function translateVideo(o: TranslateOptions): Promise<boolean> {
   try {
     const whisper = TRANSLATE_LANGS.find((l) => l.id === o.from)!.whisper;
     // whole sentences translate much better than 4-word pieces
-    const items = await generateCaptions({ model: o.model, language: whisper, maxWords: 14 }, (p) =>
+    // not the dubs made before: the original speaks, not its translation
+    const dubs = st.media.filter((m) => m.generated && m.name.startsWith('Doblaje ')).map((m) => m.id);
+    const items = await generateCaptions({ model: o.model, language: whisper, maxWords: 14, skip: dubs }, (p) =>
       set(p.stage === 'download' ? 'Descargando Whisper (solo la primera vez)' : 'Escuchando el vídeo', ((p.stage === 'transcribe' ? 0.1 + (p.progress / 100) * 0.9 : (p.progress / 100) * 0.1)) * 0.4),
     );
     if (cancelled) return false;

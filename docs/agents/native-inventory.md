@@ -59,7 +59,10 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     layout). ML Kit: not open source. Pt comes out partly European («mostrar-vos»); Opus had a pt_br switch.
     The whole job (`translateVideo`, what the button calls) on 47 s of synthetic speech: 19.2 s to English, 16.7 s to Portuguese, nearly
     all of it Whisper listening. Cancel: 20 ms while translating, 4.5 s while Whisper listens (nothing is added). Not tried: a tap
-    on the real button, the dub, real recordings. **Idea**: keep what Whisper heard, so a second language doesn't listen again.
+    on the real button, real recordings, the dub by ear. **What Whisper
+    heard is kept** (`src/ai/heard.ts`, in memory, all platforms; found by the sound's loudness print, so an edit listens again and a
+    dub's «Bajar original» doesn't): second language on the S22 17 → 0.8 s, also after a dub, whose voice is no longer listened to.
+    Dub of those 15 lines 17 s with Whisper's part already kept.
   - **Buscar música con IA**: CLAP text model on ONNX Runtime (`nativeSessionFrom`: the native side downloads it). S22: each search 236 →
     28 ms, same numbers; opening 0.5 s; model downloaded once more (125 MB).
   - **Texto a voz**: 0.48 s a phrase on the S22, ~0.36 the model (already native) and ~0.12 the phonemizer: left in the page, his decision.

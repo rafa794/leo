@@ -17,7 +17,7 @@ State only, no history (that's `git log`). Update your area's line when you fini
 
 ## Done but NOT measured on the S22 (his list, add to it; remove an item once measured)
 
-- Block 5 (19 Dec): Traducir vídeo tapped from its real button, with «Doblar» and a real recording; Expandir with LaMa on the GPU.
+- Block 5 (19 Dec): Traducir vídeo tapped from its real button, a real recording, the dub by ear; Expandir with LaMa on the GPU.
 - Web exporter (12 Dec, «Exportar · móvil» session): audio mixed in parallel with the video and the event-driven
   decoder wait — kept, but their effect on export time was never measured on its own (only the whole export).
 - Web exporter: frames decoded at ≤1.25× the export size (`createPuller` cap) — no S22 numbers for 4K sources.

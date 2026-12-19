@@ -1,6 +1,7 @@
 import { mixTimelineAudio } from '../lib/audioMix';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
-import type { TextClip } from '../types';
+import type { MediaClip, TextClip } from '../types';
+import { recall, remember, soundPrint } from './heard';
 import { cancelNativeWhisper, closeNativeWhisper, dropWebWhisperCache, hasNativeWhisper, nativeTranscribe } from '../lib/nativeWhisper';
 
 export const WHISPER_MODELS = [
@@ -141,14 +142,15 @@ function transcribeWeb(audio: Float32Array, opts: { model: string; language: str
 }
 
 export async function generateCaptions(
-  opts: { model: string; language: string; maxWords: number; /** 'main' = only the main track's sound (not music / extra audio) */ source?: 'all' | 'main' },
+  opts: { model: string; language: string; maxWords: number; /** 'main' = only the main track's sound (not music / extra audio) */ source?: 'all' | 'main'; /** sounds not to listen to (media ids) */ skip?: string[] },
   onProgress: (p: CaptionProgress) => void,
   /** Android: the captions so far while it runs (they can go on the timeline before the end) */
   onPartial?: (items: { start: number; end: number; text: string }[]) => void,
 ) {
   const s = useEditor.getState();
-  const total = projectDuration(s.clips);
-  const heard = opts.source === 'main' ? s.clips.filter((c) => c.trackId === MAIN_TRACK) : s.clips;
+  const heard = s.clips.filter((c) => (opts.source !== 'main' || c.trackId === MAIN_TRACK) && !opts.skip?.includes((c as MediaClip).mediaId));
+  const total = projectDuration(heard);
+  const key = `${resolveWhisperModel(opts.model)}|${opts.language}`;
   const out: { start: number; end: number; text: string }[] = [];
   for (let from = 0; from < total; from += WINDOW) {
     const to = Math.min(total, from + WINDOW);
@@ -158,12 +160,15 @@ export async function generateCaptions(
     const mix = await mixTimelineAudio({ clips: heard, tracks: s.tracks, media: s.media }, 16000, 1, { from, to });
     const audio = mix.getChannelData(0).slice();
     const toItems = (chunks: Chunk[]) => splitIntoCaptions(chunks, opts.maxWords, to - from).map((c) => ({ start: c.start + from, end: c.end + from, text: c.text }));
-    const chunks = await transcribe(
+    const print = soundPrint(audio); // (before: the worker takes the sound away)
+    const before = recall<Chunk[]>(key, print); // heard already (another language, captions made before)
+    const chunks = before ?? await transcribe(
       audio,
       opts,
       (p) => onProgress({ ...p, part, seconds: to - from }),
       onPartial && ((so) => !cancelled && onPartial([...out, ...toItems(so)])),
     );
+    if (!before && !cancelled) remember(key, print, chunks);
     out.push(...toItems(chunks));
   }
   if (usedNative) {
