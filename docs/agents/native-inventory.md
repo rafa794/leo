@@ -59,7 +59,8 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   **Files**: `android/app/src/main/cpp/etam.h` (tracker, not called by anything yet), `leoatt.h` (the two layers),
   `scripts/etam/mk.py` (makes the graphs). Model files (48 MB), bench `et.cpp`, pictures: shared notes folder of session
   `local_b4ee3464…`, `efficienttam/` (`model/` is what the app must download).
-  **To do**: upload the model to the release `ai-gpu-1` (NEEDS HIS YES) → native job (decode, `EtamTrack.step`, save 128×128
+  **Model uploaded** (19 Dec, his yes) to the release `ai-gpu-1`: 13 files `etam_*` (48 MB), downloaded back and identical.
+  **To do**: native job (decode, `EtamTrack.step`, save 128×128
   masks per clip) → `RemoveBgPass`, `pausedMatte.ts` and the web canvas read them → the two modes in «Quitar fondo» →
   computer (ONNX Runtime; not measured) → emulator, S22, credits in licenses. Open: every picture or every 2nd.
 - **Block 1, MediaPipe native — his answers (19 Dec)**: engine = **official MediaPipe Tasks for Android**
