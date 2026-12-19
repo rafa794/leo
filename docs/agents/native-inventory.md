@@ -37,6 +37,11 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguir cámara, MagicTouch, scrubbing matte) → 2 animals / objects (EfficientTAM, see below) → 3 OpenCV native (stabiliser analysis,
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
+  **Where it stands (19 Dec, evening): blocks 1 and 2 done; NEXT = block 3 (OpenCV), not started.** Today's web code:
+  `src/ai/stabilize.worker.ts` (OpenCV.js worker), used by `src/lib/stabilize.ts` (analysis), `src/lib/tracker.ts`
+  (Seguimiento) and `src/lib/cameraFollow.ts` (Recuadro). Native pieces to reuse: `NativeVisionPlugin.decode` (forward
+  decoder), `GpuPass.origin` for anything timed in the preview, the job pattern of `objectTrack.ts` / `trackObject`
+  (hold while playing, cancel). To weigh with numbers first: «Seguimiento» / «Recuadro» could use block 2's tracker.
 - **Block 2, cutting out animals / objects — DONE (19 Dec), on Android and computers.** «Quitar fondo» on a video: Persona
   (as before) / Animal u objeto (tap it). How it works:
   `lib/objectTrack.ts` (job: card, cancel; native or worker) → `lib/objectMask.ts` (the one store of masks: look-up by source
