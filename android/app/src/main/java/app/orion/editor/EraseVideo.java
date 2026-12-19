@@ -76,9 +76,28 @@ final class EraseVideo {
 
     static Stats run(Context ctx, String uri, int w, int h, double a, double b, int[] box, float same, Plan steady, Plan moving, Plan real,
                      File out, CvTrack.Control c, CvTrack.Progress pg) throws Exception {
+        SmoothSlow.Probe p0 = SmoothSlow.probe(ctx, uri);
+        if (!deep(p0.fmt)) return job(ctx, uri, p0, uri, a, b, w, h, a, b, box, same, steady, moving, real, out, c, pg);
+        // HDR / 10 bit (camera clips with HDR10+ on): the pictures become ordinary first, as the export does (Media3's
+        // OpenGL tone map), so the result looks like the exported video; the job reads that copy from 0, the sound from the clip
+        File sdr = new File(out.getPath() + ".sdr.mp4");
+        try {
+            long q = System.nanoTime();
+            toSdr(ctx, uri, Math.round(a * 1e6), Math.round(b * 1e6), sdr, c, (p) -> pg.at(0.15 * p));
+            android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "HDR made ordinary: %d ms, %d KB", (System.nanoTime() - q) / 1000000, sdr.length() / 1024));
+            String u = Uri.fromFile(sdr).toString();
+            return job(ctx, u, SmoothSlow.probe(ctx, u), uri, a, b, w, h, 0, b - a, box, same, steady, moving, real, out, c, (p) -> pg.at(0.15 + 0.85 * p));
+        } finally {
+            sdr.delete();
+        }
+    }
+
+    /** the job on `uri` (a…b, its probe pr); the sound from src (sa…sb) */
+    private static Stats job(Context ctx, String uri, SmoothSlow.Probe pr, String src, double sa, double sb, int w, int h, double a, double b, int[] box, float same,
+                             Plan steady, Plan moving, Plan real, File out, CvTrack.Control c, CvTrack.Progress pg) throws Exception {
         long t0 = System.nanoTime();
         Stats st = new Stats();
-        SmoothSlow.Probe pr = SmoothSlow.probe(ctx, uri);
+        final long saUs = Math.round(sa * 1e6), sbUs = Math.round(sb * 1e6);
         boolean turn = pr.rot == 90 || pr.rot == 270;
         final long aUs = Math.round(a * 1e6), bUs = Math.round(b * 1e6);
         final long[] job = { 0 };
@@ -141,12 +160,12 @@ final class EraseVideo {
             enc.configure(ef, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             enc.start();
             int atrack = -1;
-            aex.setDataSource(ctx, Uri.parse(uri), null);
+            aex.setDataSource(ctx, Uri.parse(src), null);
             for (int i = 0; i < aex.getTrackCount(); i++)
                 if (aex.getTrackFormat(i).getString(MediaFormat.KEY_MIME, "").startsWith("audio/")) { atrack = i; break; }
             mux = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             mux.setOrientationHint(pr.rot);
-            SmoothSlow.Enc e = new SmoothSlow.Enc(enc, mux, W, H, aex, atrack, aUs, bUs, c.cancel);
+            SmoothSlow.Enc e = new SmoothSlow.Enc(enc, mux, W, H, aex, atrack, saUs, sbUs, c.cancel);
 
             final int rw = st.real ? real.crop[2] : 1, rh = st.real ? real.crop[3] : 1;
             final ArrayDeque<ByteBuffer> spare = new ArrayDeque<>();
@@ -341,6 +360,41 @@ final class EraseVideo {
         int s = f.containsKey(MediaFormat.KEY_COLOR_STANDARD) ? f.getInteger(MediaFormat.KEY_COLOR_STANDARD) : 0;
         return s != MediaFormat.COLOR_STANDARD_BT601_NTSC && s != MediaFormat.COLOR_STANDARD_BT601_PAL && !(s == 0 && Math.max(w, h) < 1280);
     }
+    /** a…b of an HDR video as an ordinary (SDR) H.264 file, full size, with Media3 like the export; no sound. Blocks. */
+    private static void toSdr(Context ctx, String uri, long aUs, long bUs, File out, CvTrack.Control c, CvTrack.Progress pg) throws Exception {
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final Exception[] err = { null };
+        final androidx.media3.transformer.Transformer[] tr = { null };
+        main.post(() -> {
+            try {
+                androidx.media3.common.MediaItem.ClippingConfiguration cut = new androidx.media3.common.MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionUs(aUs).setEndPositionUs(bUs).build();
+                androidx.media3.transformer.EditedMediaItem item = new androidx.media3.transformer.EditedMediaItem.Builder(
+                    new androidx.media3.common.MediaItem.Builder().setUri(Uri.parse(uri)).setClippingConfiguration(cut).build()).setRemoveAudio(true).build();
+                tr[0] = new androidx.media3.transformer.Transformer.Builder(ctx)
+                    .setVideoMimeType(androidx.media3.common.MimeTypes.VIDEO_H264)
+                    .setEncoderFactory(new androidx.media3.transformer.DefaultEncoderFactory.Builder(ctx)
+                        // (high: this copy is encoded once more by the job)
+                        .setRequestedVideoEncoderSettings(new androidx.media3.transformer.VideoEncoderSettings.Builder().setBitrate(40_000_000).build())
+                        .setEnableFallback(true).build())
+                    .addListener(new androidx.media3.transformer.Transformer.Listener() {
+                        @Override public void onCompleted(androidx.media3.transformer.Composition x, androidx.media3.transformer.ExportResult r) { done.countDown(); }
+                        @Override public void onError(androidx.media3.transformer.Composition x, androidx.media3.transformer.ExportResult r, androidx.media3.transformer.ExportException e) { err[0] = e; done.countDown(); }
+                    })
+                    .build();
+                tr[0].start(new androidx.media3.transformer.Composition.Builder(new androidx.media3.transformer.EditedMediaItemSequence.Builder(item).build())
+                    .setHdrMode(androidx.media3.transformer.Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build(), out.getPath());
+            } catch (Exception x) { err[0] = x; done.countDown(); }
+        });
+        final androidx.media3.transformer.ProgressHolder ph = new androidx.media3.transformer.ProgressHolder();
+        while (!done.await(200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            if (c.cancel.get()) { main.post(() -> { if (tr[0] != null) tr[0].cancel(); }); throw new Exception("cancelled"); }
+            main.post(() -> { if (tr[0] != null && tr[0].getProgress(ph) == androidx.media3.transformer.Transformer.PROGRESS_STATE_AVAILABLE) pg.at(ph.progress / 100.0); });
+        }
+        if (err[0] != null) throw err[0];
+    }
+
     private static boolean deep(MediaFormat f) {
         int t = f.containsKey(MediaFormat.KEY_COLOR_TRANSFER) ? f.getInteger(MediaFormat.KEY_COLOR_TRANSFER) : 0, p = f.containsKey(MediaFormat.KEY_PROFILE) ? f.getInteger(MediaFormat.KEY_PROFILE) : 0;
         return t == MediaFormat.COLOR_TRANSFER_HLG || t == MediaFormat.COLOR_TRANSFER_ST2084 || (MediaFormat.MIMETYPE_VIDEO_HEVC.equals(f.getString(MediaFormat.KEY_MIME))

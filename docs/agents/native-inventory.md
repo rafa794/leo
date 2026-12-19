@@ -39,8 +39,8 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
   **Where it stands (19 Dec, late night): blocks 1 to 4 done, `lama_fft` uploaded to `ai-gpu-1`; «real background» for Borrar en
   vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) WORKS on the S22 (19 Dec, 19:40, see
-  «Where it stands»). Found: **HDR / 10-bit clips (S22 with HDR10+ on) are refused by the native job** (`deep()` in EraseVideo.java)
-  and fall to the slow web path. NEXT = his choice: 10-bit support for Borrar en vídeo, or block 5.**
+  «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). Open: the job crawls while Leo is in the
+  background (see «Where it stands»). NEXT = block 5.**
 - **Block 4, Borrar en vídeo — DONE (19 Dec).** `eraseInVideo` (`objectRemoval.ts`: makes the masks, `erasePlan`) → `nativeErase`
   (`nativeAi.ts`: bridge, cancel, hold while playing, web fall-back noted as `ai:erase`) → `EraseVideo.java` (decode, encode, sound
   copied) → `cpp/lama.cpp` (LaMa + the sums on the pictures). **GPU: LaMa. Processor: cutting out, change check and
@@ -210,6 +210,20 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 19 Dec, 20:30 — **Borrar en vídeo, real background: 33 → 20 s; HDR clips native.** Same 6.2 s pan on the S22, measured with
+  the phase timings now in the log (`times ms: …` line, `eraseTimes` / `nativeTimes` in the page). (1) The camera pass was
+  one thread (OpenCV's `add`: corners + pyramids + LK + RANSAC, ~30 ms a picture): now `prep(t)` (grey copy, corners,
+  pyramid; any thread, a ring of 8 in realbg.cpp) runs on the job's pool and `link(t)` (LK on the ready pyramids + RANSAC)
+  in order on one thread, at most FLY = 6 pictures on the way: camera 6.2 → 3.2 s. (2) Pool 4 → 6 threads: last pass
+  7.0 → 4.8 s (`frame()` ≈ 80 ms a picture of CPU, mostly `place()`: the soft field's Gaussian sums over every corner;
+  next thing to speed up if needed). `spread()` vectorised (no measurable change). Native job 19 → 12.4 s; in the page
+  20 s from the call, of which ~5 s model load (done while he paints in real use) → **~15 s for him**. Same picture as
+  before (4 frames compared). (3) **HDR / 10 bit**: `EraseVideo.run` first makes a…b ordinary with Media3 Transformer
+  (`HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL`, like the export, 40 Mbps H.264, no sound), then the job reads that copy;
+  sound from the original. His 6.2 s HDR10+ HEVC clip: +2.9 s, 24 s in all (3 s of that was staging a fetched file, not in
+  real use), colours like the export. The erased clip becomes SDR: nothing lost, every export is SDR anyway.
+  **Found: with Leo in the background the native job crawls** (encoder `put` waits: 600 s instead of 13 s while he was in
+  another app). Not fixed: a foreground service (like the export's) during the job would be the fix.
 - 19 Dec, 19:40 — **«Fondo real» tried on the S22** (driven over CDP, no hands): 6.2 s 1080×1920 30 fps pan in a karting
   hall (his HDR clip turned SDR H.264 on the Mac), 280×100 box at mid-left. **41 s in all** = model load 5.3 s + native job
   30.5 s (camera 8.8 s, keys 3.5 s, drawn 2.7 s, LaMa once 1.9 s at 512, rest decode / encode) + ~5 s masks / finish. Area
