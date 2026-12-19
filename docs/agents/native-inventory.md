@@ -47,14 +47,6 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   `ai/magicTouch.ts` (InteractiveSegmenter), `lib/faceRetouch.ts` (FaceLandmarker face_landmarker.task, numFaces 5,
   `detectFaces` / `detectLandmarks`); callers RetouchDialog, integrate.ts, relight.ts, cameraFollow.ts, tracker.ts,
   videoTools.ts, CutoutDialog / EraseDialog / cutout.ts.
-  **Step 1 done (19 Dec): MediaPipe Tasks 1.2.3 in the app** (`app/build.gradle`), **its usage logging to Google cut
-  out**: tasks-core always builds `TasksStatsProtoLogger` → `RemoteLoggingClient` → datatransport / CCT (log source
-  `COREML_ON_DEVICE_SOLUTIONS`), not optional, not caught. The 3 datatransport artifacts are excluded and 8 do-nothing
-  classes with the same names live in `android/app/src/main/java/com/google/android/datatransport/` (only the
-  signatures RemoteLoggingClient uses; checked with javap). If another library ever needs real datatransport, the
-  build's duplicate-class check fails: then patch MediaPipe's factory instead. APK 353.6 → 424.6 MB (all 4 ABIs:
-  `libmediapipe_tasks_jni.so` arm64 16 MB, v7a 11, x86 23, x86_64 20); the web's `mediapipe-wasm` (29 MB in assets)
-  can go from the Android build once nothing uses it there.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.

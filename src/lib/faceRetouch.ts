@@ -137,6 +137,10 @@ function crop(img: Img, sx: number, sy: number, sw: number, sh: number, dw: numb
 
 /** Runs the landmarker; if the GPU delegate loaded but can't run here, goes on with the CPU from then on. */
 async function runDetect(input: HTMLCanvasElement | HTMLImageElement | ImageBitmap, onProgress?: Progress) {
+  // Android: MediaPipe Tasks for Android on the phone's GPU, same model and options (lib/nativeVision.ts); null → web
+  const { nativeFaceLandmarks } = await import('./nativeVision');
+  const native = await nativeFaceLandmarks(input, FACE_MODEL_URL, onProgress);
+  if (native) return native;
   const det = await loadFaceDetector(onProgress);
   try {
     return det.lm.detect(input).faceLandmarks;
