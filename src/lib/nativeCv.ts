@@ -17,7 +17,7 @@ import { flattenLeaves } from './timeline';
  * The jobs wait while the user plays or drags.
  */
 interface NativeCvApi {
-  cvStabilize(o: { id: number; uri: string; from: number; to: number }): Promise<{ dt: number; n: number; aspect: number; motion: string; ms: number }>;
+  cvStabilize(o: { id: number; uri: string; from: number; to: number; cpu?: boolean }): Promise<{ dt: number; n: number; aspect: number; motion: string; gpu: boolean; ms: number }>;
   cvTrack(o: { id: number; w: number; h: number; n: number; anchor: number; box: number[]; scale: boolean; every: number; url?: string; parts: Part[] }): Promise<{ boxes: string; dets?: Record<string, (string | number)[]>; ms: number }>;
   cvCancel(o: { id: number }): Promise<void>;
   cvHold(o: { id: number; on: boolean }): Promise<void>;
@@ -68,7 +68,8 @@ export async function nativeStabilize(m: MediaItem, from: number, to: number, on
   return job('ai:stabilize', async (id) => {
     const uri = await uriOf(m);
     if (!uri) throw new Error('no file for native');
-    const r = await Native!.cvStabilize({ id, uri, from, to });
+    const r = await Native!.cvStabilize({ id, uri, from, to, cpu: localStorage.getItem('orion.cvCpu') === '1' }); // (`orion.cvCpu`: the processor, for tests)
+    if (!r.gpu) noteEngine('ai:stabilize', 'cpu', 'no GPU compute (GLES 3.1), or it failed half way');
     return { t0: from, dt: r.dt, n: r.n, aspect: r.aspect, motion: toFloats(r.motion) };
   }, onProgress, signal);
 }

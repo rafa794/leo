@@ -24,7 +24,8 @@ final class CvTrack {
         LIB = ok;
     }
 
-    private static native long stabOpen(int w, int h, int n);
+    private static native long stabOpen(int w, int h, int n, boolean gpu);
+    private static native boolean stabOnGpu(long h);
     private static native void stabClose(long h);
     private static native void stabFrame(long h, int k, ByteBuffer y, ByteBuffer u, ByteBuffer v, int[] geo);
     private static native float[] stabEnd(long h);
@@ -128,10 +129,10 @@ final class CvTrack {
         return new int[] { p[0].getRowStride(), p[1].getRowStride(), p[0].getPixelStride(), p[1].getPixelStride(), c.left, c.top, c.width(), c.height(), rot };
     }
 
-    static final class Stab { double dt, aspect; int n, w, h, missed; float[] motion; }
+    static final class Stab { double dt, aspect; int n, w, h, missed; boolean gpu; float[] motion; }
 
     /** The camera motion between samples (at most 30 a second) from `from` to `to`, source seconds. NaN = not measured. */
-    static Stab stabilize(Context ctx, String uri, double from, double to, Control c, Progress pg) throws Exception {
+    static Stab stabilize(Context ctx, String uri, double from, double to, boolean gpu, Control c, Progress pg) throws Exception {
         SmoothSlow.Probe pr = SmoothSlow.probe(ctx, uri);
         boolean turn = pr.rot == 90 || pr.rot == 270;
         int w = pr.fmt.getInteger(MediaFormat.KEY_WIDTH), h = pr.fmt.getInteger(MediaFormat.KEY_HEIGHT);
@@ -146,7 +147,7 @@ final class CvTrack {
         double[] times = new double[s.n];
         // (a quarter frame in, so rounding never lands on the previous frame)
         for (int k = 0; k < s.n; k++) times[k] = from + k * s.dt + 0.25 / fps;
-        long st = stabOpen(s.w, s.h, s.n);
+        long st = stabOpen(s.w, s.h, s.n, gpu);
         try {
             decode(ctx, pr, uri, times, c, (k, im, rot) -> {
                 Image.Plane[] p = im.getPlanes();
@@ -154,6 +155,7 @@ final class CvTrack {
                 pg.at((k + 1) / (double) s.n);
             });
             s.motion = stabEnd(st);
+            s.gpu = stabOnGpu(st);
             for (int k = 0; k < s.n; k++) if (Float.isNaN(s.motion[k * 4])) s.missed++;
         } finally {
             stabClose(st);

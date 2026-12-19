@@ -468,7 +468,7 @@ public class NativeVisionPlugin extends Plugin {
         return f;
     }
 
-    /** Estabilizador: {id, uri, from, to} → {dt, n, aspect, motion: base64 floats (n × dx, dy, turn, log zoom; NaN = not measured), ms} */
+    /** Estabilizador: {id, uri, from, to, cpu?} → {dt, n, aspect, motion: base64 floats (n × dx, dy, turn, log zoom; NaN = not measured), ms} */
     @PluginMethod
     public void cvStabilize(PluginCall call) {
         final int id = call.getInt("id", 0);
@@ -479,14 +479,15 @@ public class NativeVisionPlugin extends Plugin {
                 if (!CvTrack.LIB) throw new Exception("no OpenCV library");
                 c.check();
                 long t0 = System.currentTimeMillis();
-                CvTrack.Stab s = CvTrack.stabilize(getContext(), call.getString("uri", ""), call.getDouble("from", 0.0), call.getDouble("to", 0.0), c, cvProgress(id));
+                CvTrack.Stab s = CvTrack.stabilize(getContext(), call.getString("uri", ""), call.getDouble("from", 0.0), call.getDouble("to", 0.0), !Boolean.TRUE.equals(call.getBoolean("cpu", false)), c, cvProgress(id));
                 long ms = System.currentTimeMillis() - t0;
-                Log.i(TAG, "stabilize " + s.n + " frames " + s.w + "x" + s.h + " in " + ms + " ms, not measured " + s.missed);
+                Log.i(TAG, "stabilize " + s.n + " frames " + s.w + "x" + s.h + " in " + ms + " ms, gpu " + s.gpu + ", not measured " + s.missed);
                 JSObject o = new JSObject();
                 o.put("dt", s.dt);
                 o.put("n", s.n);
                 o.put("aspect", s.aspect);
                 o.put("motion", b64(s.motion));
+                o.put("gpu", s.gpu);
                 o.put("ms", ms);
                 call.resolve(o);
             } catch (Throwable e) {

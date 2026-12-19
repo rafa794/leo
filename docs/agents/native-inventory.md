@@ -38,18 +38,22 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
   **Where it stands (19 Dec, night): blocks 1, 2 and 3 done; NEXT = block 4 (Borrar en vídeo as one native job), not
-  started.** Open question for Rafa from block 3: processor or a try on the GPU (below).
+  started.**
 - **Block 3, OpenCV native — DONE (19 Dec).** Estabilizador analysis, Seguimiento and Seguir cámara «Recuadro».
   `lib/nativeCv.ts` (bridge, hold while playing, cancel, web fall-back noted as `ai:stabilize` / `ai:track`) →
   `NativeVisionPlugin` `cvStabilize` / `cvTrack` / `cvCancel` / `cvHold` → `CvTrack.java` (decoder, jobs) → `cpp/leocv.cpp` (sums; keep
   alike with `ai/stabilize.worker.ts` and `ai/tracking.ts`, which computers and the web still use).
-  **Runs on the PROCESSOR** (decoding on the video chip, the object detector on the GPU): his rule is GPU first, so this is
-  an exception he was told about on 19 Dec, not yet confirmed. A GPU version was NOT tried: the candidate is the corner search
-  (the biggest step, it goes over the whole picture); following ~400 loose points is small work for a GPU.
-  **S22, dog clip 4.9 s 1080×1920, web → native**: Estabilizador 19–31 s → 2.3–3.0 s; Recuadro 3.8–5.3 → 1.3–1.7 s;
+  **The stabiliser runs on the GPU** (`cpp/cvgpu.h`, GLES 3.1 compute: corners and following them; only the final fit is on the
+  processor), tried at his request after a processor version. S22, same build, same clip, taking turns: **GPU 1.3–1.6 s, processor
+  2.4–3.5 s**; just reading the video is 1.2 s. Moving only the corners gave 2.5 s; all of it, waiting for the GPU between
+  pictures, 2.4 s; with the GPU on its own thread while the next picture is read, 1.5 s. Path at most 15 px of 1920 from the
+  processor's. No GLES 3.1 or a failure half way → the processor, noted as `ai:stabilize`; `orion.cvCpu = '1'` forces it.
+  **Seguimiento and Recuadro follow on the processor** (decoding on the video chip, the object detector on the GPU): small
+  pictures, few points, each picture needs the one before. Not tried on the GPU.
+  **S22, dog clip 4.9 s 1080×1920, web → native**: Estabilizador 19–31 s → 1.3–1.6 s; Recuadro 3.8–5.3 → 1.3–1.7 s;
   Seguimiento without the detector 6–7.3 → 1.4–1.7 s, with it 12–17 → 3.8–5.0 s (the detector is most of it). The page never
   stalled for long either way (worst 0.3 s; web with the detector 1.8 s).
-  **Same result**: stabiliser path at most 8.6 px off on 1080×1920; Recuadro ≤ 3 % of the picture; Seguimiento ≤ 2.2 %; with
+  **Same result**: stabiliser path (processor version) at most 8.6 px off on 1080×1920; Recuadro ≤ 3 % of the picture; Seguimiento ≤ 2.2 %; with
   the detector ≤ 6 % on a clear case, but up to 23 % on a doubtful one (half the dog in the box, score 0.45): the detector
   accepts it in one engine and not in the other. Checked by numbers, not by eye.
   **Own threads, not OpenCV's**: inside one picture its threads lose more than they win on big + little cores (corners 1

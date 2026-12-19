@@ -14,6 +14,7 @@
 #include <opencv2/core/core.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
 #include <opencv2/video/tracking.hpp>
+#include "cvgpu.h"
 
 // opencv-mobile v38 was built with a newer NDK, whose C++ library has this hash of its own; NDK 29's doesn't (link error).
 // Any hash will do: it is only used inside OpenCV. Remove it when the NDK goes up and the linker finds it twice.
@@ -161,23 +162,36 @@ static bool ransacSim(const std::vector<Point2f> &p, const std::vector<Point2f> 
     return true;
 }
 
-struct Shot { Mat g; std::vector<Mat> pyr; };
+struct Shot { Mat g; std::vector<Mat> pyr; std::shared_ptr<GpuCorners::Raw> raw; std::vector<Point2f> pts; std::vector<cv::Vec4f> there; };
 static const cv::Size WIN(21, 21);
 
 /** From picture a to b; out: dx, dy (fraction of the picture, round its centre), turn (rad), log zoom. Not measured: untouched. */
 static void motionOf(const Shot &a, const Shot &b, float *out) {
-    std::vector<Point2f> c0, c1, back, p, q;
-    cv::goodFeaturesToTrack(a.g, c0, 400, 0.005, 12, cv::noArray(), 3, false, 0.04);
-    if (c0.size() < 8) return;
-    std::vector<unsigned char> st, st2;
-    std::vector<float> err;
-    const cv::TermCriteria crit(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 30, 0.01);
-    cv::calcOpticalFlowPyrLK(a.pyr, b.pyr, c0, c1, st, err, WIN, 3, crit);
-    cv::calcOpticalFlowPyrLK(b.pyr, a.pyr, c1, back, st2, err, WIN, 3, crit);
-    for (size_t k = 0; k < c0.size(); k++) {
-        if (!st[k] || !st2[k] || std::hypot(back[k].x - c0[k].x, back[k].y - c0[k].y) > 0.5) continue;
-        p.push_back(c0[k]);
-        q.push_back(c1[k]);
+    std::vector<Point2f> p, q;
+    if (!a.there.empty()) { // worked out on the GPU
+        for (size_t k = 0; k < a.there.size(); k++) {
+            const auto &t = a.there[k];
+            if (t[3] < 1 || !(t[2] <= 0.5f)) continue;
+            p.push_back(a.pts[k]);
+            q.emplace_back(t[0], t[1]);
+        }
+    } else {
+        std::vector<Point2f> c0 = a.pts, c1, back;
+        if (c0.empty()) { if (a.raw) c0 = GpuCorners::pick(*a.raw, a.g.cols, a.g.rows, 400, 0.005, 12); else cv::goodFeaturesToTrack(a.g, c0, 400, 0.005, 12, cv::noArray(), 3, false, 0.04); }
+        if (c0.size() < 8) return;
+        std::vector<Mat> pa = a.pyr, pb = b.pyr;
+        if (pa.empty()) cv::buildOpticalFlowPyramid(a.g, pa, WIN, 3);
+        if (pb.empty()) cv::buildOpticalFlowPyramid(b.g, pb, WIN, 3);
+        std::vector<unsigned char> st, st2;
+        std::vector<float> err;
+        const cv::TermCriteria crit(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 30, 0.01);
+        cv::calcOpticalFlowPyrLK(pa, pb, c0, c1, st, err, WIN, 3, crit);
+        cv::calcOpticalFlowPyrLK(pb, pa, c1, back, st2, err, WIN, 3, crit);
+        for (size_t k = 0; k < c0.size(); k++) {
+            if (!st[k] || !st2[k] || std::hypot(back[k].x - c0[k].x, back[k].y - c0[k].y) > 0.5) continue;
+            p.push_back(c0[k]);
+            q.push_back(c1[k]);
+        }
     }
     Sim m;
     int n;
@@ -201,7 +215,7 @@ struct Stab {
     bool end = false;
     std::vector<std::thread> crew;
 
-    Stab(int w, int h, int n) : W(w), H(h), motion((size_t) n * 4, NAN) {
+    Stab(int w, int h, int n, bool useGpu) : W(w), H(h), motion((size_t) n * 4, NAN) {
         std::fill(motion.begin(), motion.begin() + 4, 0.f);
         for (int i = 0; i < 4; i++) crew.emplace_back([this] {
             for (;;) {
@@ -217,8 +231,80 @@ struct Stab {
                 try { motionOf(*s.a, *s.b, &motion[(size_t) s.k * 4]); } catch (...) {} // (a step not measured)
             }
         });
+        if (useGpu) gpuThread = std::thread([this] { gpuRun(); });
+    }
+    // GPU (cvgpu.h): its own thread, so it works on a picture while the next one is being read; the crew only fits the motion.
+    // A phone that can't, or a failure half way: the crew does it all.
+    std::unique_ptr<GpuCorners> gpu;
+    std::thread gpuThread;
+    std::deque<std::pair<int, Mat>> fresh;
+    std::condition_variable freshMore, freshRoom;
+    bool freshEnd = false;
+    std::atomic<bool> onGpu{false};
+    int fed = 0;
+    void gpuRun() {
+        gpu = std::make_unique<GpuCorners>();
+        onGpu = gpu->open(W, H);
+        __android_log_print(ANDROID_LOG_INFO, "LeoVision", "camera motion on the %s", onGpu ? "GPU" : "processor (no GLES 3.1 compute)");
+        for (;;) {
+            std::pair<int, Mat> f;
+            {
+                std::unique_lock<std::mutex> l(mx);
+                freshMore.wait(l, [&] { return freshEnd || !fresh.empty(); });
+                if (fresh.empty()) break;
+                f = std::move(fresh.front());
+                fresh.pop_front();
+            }
+            freshRoom.notify_one();
+            addGpu(f.first, f.second);
+        }
+        take();
+        gpu->close();
+    }
+    void push(const std::shared_ptr<Shot> &a, const std::shared_ptr<Shot> &b, int k) {
+        std::unique_lock<std::mutex> l(mx);
+        room.wait(l, [&] { return todo.size() < 8; });
+        todo.push_back({a, b, k});
+        l.unlock();
+        more.notify_one();
+    }
+    void addGpu(int k, const Mat &g) {
+        auto now = std::make_shared<Shot>();
+        now->g = g;
+        if (!gpu->ok) { if (prev && k > 0) push(prev, now, k); prev = now; return; }
+        gpu->start(fed, g);
+        if (prev && k > 0) {
+            auto raw = std::make_shared<GpuCorners::Raw>();
+            bool ok = gpu->read((fed - 1) & 1, *raw);
+            if (ok) prev->pts = GpuCorners::pick(*raw, W, H, 400, 0.005, 12);
+            take(); // the step before this one, now done
+            if (ok && prev->pts.size() >= 8) {
+                gpu->follow(fed, prev->pts);
+                busyA = prev; busyB = now; busyK = k; busyF = fed;
+            } else push(prev, now, k);
+            if (!ok) { __android_log_print(ANDROID_LOG_WARN, "LeoVision", "gpu corners failed, the processor goes on"); gpu->ok = false; onGpu = false; }
+        }
+        fed++;
+        prev = now;
+    }
+    std::shared_ptr<Shot> busyA, busyB; // the step being followed on the GPU
+    int busyK = 0, busyF = 0;
+    void take() {
+        if (!busyA) return;
+        std::vector<cv::Vec4f> o(busyA->pts.size());
+        if (gpu->followed(busyF, o)) busyA->there.swap(o); // (else the processor does it)
+        push(busyA, busyB, busyK);
+        busyA = busyB = nullptr;
     }
     void add(int k, const Mat &g) {
+        if (gpuThread.joinable()) {
+            std::unique_lock<std::mutex> l(mx);
+            freshRoom.wait(l, [&] { return fresh.size() < 4; });
+            fresh.emplace_back(k, g);
+            l.unlock();
+            freshMore.notify_one();
+            return;
+        }
         auto now = std::make_shared<Shot>();
         now->g = g;
         cv::buildOpticalFlowPyramid(g, now->pyr, WIN, 3);
@@ -232,6 +318,11 @@ struct Stab {
         prev = now;
     }
     void finish(bool drop) {
+        if (gpuThread.joinable()) {
+            { std::lock_guard<std::mutex> l(mx); freshEnd = true; if (drop) fresh.clear(); }
+            freshMore.notify_all();
+            gpuThread.join();
+        }
         { std::lock_guard<std::mutex> l(mx); end = true; if (drop) todo.clear(); }
         more.notify_all();
         for (auto &t : crew) t.join();
@@ -346,7 +437,8 @@ struct Tracker {
 static void fail(JNIEnv *env, const char *what) { env->ThrowNew(env->FindClass("java/lang/RuntimeException"), what); }
 
 extern "C" {
-JNIEXPORT jlong FN(stabOpen)(JNIEnv *, jclass, jint w, jint h, jint n) { oneThread(); return (jlong) new Stab(w, h, n); }
+JNIEXPORT jlong FN(stabOpen)(JNIEnv *, jclass, jint w, jint h, jint n, jboolean gpu) { oneThread(); return (jlong) new Stab(w, h, n, gpu); }
+JNIEXPORT jboolean FN(stabOnGpu)(JNIEnv *, jclass, jlong h) { return ((Stab *) h)->onGpu; }
 JNIEXPORT void FN(stabClose)(JNIEnv *, jclass, jlong h) { delete (Stab *) h; }
 /** Picture k. geo: row strides (Y, UV), pixel strides (Y, UV), left, top, w, h, rotation. */
 JNIEXPORT void FN(stabFrame)(JNIEnv *env, jclass, jlong h, jint k, jobject y, jobject u, jobject v, jintArray geo) {
