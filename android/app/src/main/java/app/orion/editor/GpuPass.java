@@ -35,6 +35,14 @@ abstract class GpuPass extends BaseGlShaderProgram {
     /** Sets this frame's uniforms. `s` = seconds since the piece's first frame (effects may not see times from 0). */
     abstract void uniforms(double s, long timeUs) throws Exception;
 
+    /**
+     * The native preview: where this piece starts (µs) in the times it gets, which count from the start of its unit or
+     * overlay track. The first frame seen can be a later one (a project opened with the playhead mid-clip), so "first
+     * seen = start" shifted everything keyframed. null = the export: first seen (it always starts at the start).
+     * Filled in by NativeExportPlugin once the units are put together.
+     */
+    long[] origin;
+
     /** The output size for an input size (same by default). */
     Size size(int inW, int inH) {
         return new Size(inW, inH);
@@ -66,7 +74,7 @@ abstract class GpuPass extends BaseGlShaderProgram {
             input = tex;
             p.use();
             texture("uTex", tex, 0);
-            uniforms((t - base) / 1e6, t);
+            uniforms(origin != null ? Math.max(0, t - origin[0]) / 1e6 : (t - base) / 1e6, t);
             draw(p);
         } catch (Exception e) {
             throw VideoFrameProcessingException.from(e, t);

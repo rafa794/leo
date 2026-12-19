@@ -52,9 +52,11 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   **Times, clip of 4.9 s at 30 fps**: S22 ~250 ms a picture → usable 21–23 s after the tap, finished at ~44 s (first time
   ever + 12 s: 48 MB and shaders); export 1.5 s; dragging 12 ms a picture. Mac M2 Pro: WebGPU 72 ms a picture, usable at
   ~10 s, done at ~16 s; processor 365 ms (4 threads). Masks ~1.4 KB a picture. The job waits while he plays or drags.
-  **Traps found**: in the preview a pass's times count from the piece's start, but the first picture seen can be a later one
-  (project opened mid-clip), so «first picture = 0» is wrong there (`RemoveBgPass` uses the time itself; `GpuPass`,
-  `Samples`, `NativeShader` still do it the old way: keyframes / effects may be shifted in that case, NOT checked);
+  **Traps found**: in the preview the times a pass gets count from the start of its UNIT (several same-speed clips can share
+  one) or of its overlay track, and the first picture seen can be a later one (project opened mid-clip). "First seen =
+  start" shifted every keyframe, animated mask / opacity and timed effect there (seen on the S22, fixed 19 Dec:
+  `GpuPass.origin`, filled in by `NativeExportPlugin` when the units are made; null = export). A new timed pass must use it.
+  Checked on the S22: main clip, overlay, 2nd clip of a unit, opacity; NOT a clip next to a transition;
   a paused `<video>` can show the neighbouring frame (mediaTime of requestVideoFrameCallback tells which).
   **Not checked**: the processor path on a phone, clips of minutes, HDR / 10 bit video, «Solo esa parte» and a tap on a
   plain object on the phone (same rule as the computer, which is tested: `tests/app/object-cut.spec.ts`), Windows.

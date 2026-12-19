@@ -29,7 +29,11 @@ final class NativeShader implements GlEffect {
     /** seconds of the piece already played where this part of it starts (for `dyn`, see lightSpec in nativeExport.ts) */
     private final double off;
 
-    NativeShader(JSONObject spec, double t0, double off) {
+    private final long[] origin;
+
+    /** origin: see GpuPass.origin */
+    NativeShader(JSONObject spec, double t0, double off, long[] origin) {
+        this.origin = origin;
         this.spec = spec;
         this.t0 = t0;
         this.off = off;
@@ -38,7 +42,9 @@ final class NativeShader implements GlEffect {
     @Override
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
         try {
-            return new Program(spec, t0, off);
+            Program p = new Program(spec, t0, off);
+            p.origin = origin;
+            return p;
         } catch (JSONException e) {
             throw new VideoFrameProcessingException(e);
         }
@@ -48,6 +54,7 @@ final class NativeShader implements GlEffect {
         private final int prog, vbo, lutTex, toneTex, uT, uSize, aP;
         private final double t0, speed;
         private long base = Long.MIN_VALUE;
+        long[] origin;
         private int w, h;
         private static final int DYN = 30; // 4 faces × (fA 4 + fB 3) + nFaces + faceAmt
         private float[] dyn;
@@ -169,6 +176,7 @@ final class NativeShader implements GlEffect {
         @Override
         public void drawFrame(int inputTexId, long presentationTimeUs) throws VideoFrameProcessingException {
             if (base == Long.MIN_VALUE || presentationTimeUs < base) base = presentationTimeUs;
+            if (origin != null) base = Math.min(origin[0], presentationTimeUs);
             GLES30.glUseProgram(prog);
             GLES30.glDisable(GLES30.GL_BLEND);
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1);

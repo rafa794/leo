@@ -139,6 +139,8 @@ public class NativeExportPlugin extends Plugin {
         final int stride, n;
         final double fps, off;
         long base = Long.MIN_VALUE;
+        /** see GpuPass.origin */
+        long[] origin;
 
         Samples(JSONArray keys, int stride, double fps, double off) throws Exception {
             k = new double[keys.length()];
@@ -151,6 +153,7 @@ public class NativeExportPlugin extends Plugin {
 
         synchronized double[] at(long t) {
             if (base == Long.MIN_VALUE || t < base) base = t;
+            if (origin != null) base = Math.min(origin[0], t);
             double f = Math.max(0, ((t - base) / 1e6 + off) * fps); // off: where this part of a cut piece starts
             int i = Math.min(n - 2, (int) Math.floor(f));
             double a = Math.min(1, f - i);
@@ -1208,6 +1211,8 @@ public class NativeExportPlugin extends Plugin {
         all.addAll(ovSubs);
         final List<EditedMediaItem> ovItems = new ArrayList<>();
         // (native preview: where each main piece plays in the output, s)
+        // (native preview: where each piece starts in its own player's times, µs; known once the units are made, below)
+        final long[][] origins = preview ? new long[all.size()][1] : null;
         final double[] pT0 = new double[subs.size()], pDur = new double[subs.size()];
         final double[] ovCost = new double[parts.size()];
         // the preview's videos (main track, transitions, overlay tracks) from their light copies, when all of them are ready (`debug.leo.tune copies=0`: never)
@@ -1234,6 +1239,7 @@ public class NativeExportPlugin extends Plugin {
             final boolean isOv = i >= subs.size();
             if (s.has("at")) outAt = s.getDouble("at") + s.optDouble("off", 0);
             final boolean side = s.optBoolean("side");
+            final long[] origin = preview ? origins[i] : null;
             String uri = s.getString("uri");
             final boolean empty = uri.isEmpty(); // nothing on the main track (the project goes on with texts / overlay videos)
             // a photo: shown for the piece's length, repeated at the output frame rate (no decoder, no source fps)
@@ -1282,6 +1288,7 @@ public class NativeExportPlugin extends Plugin {
             JSONArray keys = s.optJSONArray("keys");
             int keyN = s.optInt("keyN", 4);
             Samples smp = keys != null && keys.length() >= 2 * keyN ? new Samples(keys, keyN, s.optDouble("keyFps", 30), s.optDouble("off", 0)) : null;
+            if (smp != null) smp.origin = origin;
             final boolean fades = smp != null && keyN >= 8;
             final double op = fades ? 1 : s.optDouble("opacity", 1); // animated: the samples already have it
             JSONObject keyJ = s.optJSONObject("key"), maskJ = s.optJSONObject("mask");
@@ -1289,9 +1296,11 @@ public class NativeExportPlugin extends Plugin {
             // «Estabilizador»: [u, v, a, k] per output frame (stabAt in src/lib/stabilize.ts)
             JSONArray stabJ = s.optJSONArray("stab");
             Samples stab = stabJ != null && stabJ.length() >= 8 ? new Samples(stabJ, 4, s.optDouble("stabFps", 30), s.optDouble("off", 0)) : null;
+            if (stab != null) stab.origin = origin;
             // blurred / wipe / iris Animaciones: [blur, l, t, r, b, iris] per output frame (`am` in nativeExport.ts)
             JSONArray amJ = s.optJSONArray("am");
             Samples am = amJ != null && amJ.length() >= 12 ? new Samples(amJ, 6, s.optDouble("keyFps", 30), s.optDouble("off", 0)) : null;
+            if (am != null) am.origin = origin;
             double blur = s.optDouble("blur", 0);
             // (an overlay video keeps its transparency: the compositor blends it over what is behind; holes and blurred
             // edges need the background pass, which also turns the alpha into the picture over black)
@@ -1306,7 +1315,9 @@ public class NativeExportPlugin extends Plugin {
                 Log.i(TAG, "piece " + i + ":" + (removeBg ? " Quitar fondo" : "") + (aiFx != null ? " Efecto IA " + aiFx.optString("id") : "") + (s.has("obj") ? " (object masks)" : " (RVM, GPU)"));
                 // «Animal u objeto»: masks made before (ObjectTrack.java), of source times
                 final ObjectTrack.Masks obj = s.has("obj") ? new ObjectTrack.Masks(ObjectTrack.file(getContext(), s.getString("obj"))) : null;
-                video.add(new RemoveBgPass(preview, aiFx, removeBg, s.optDouble("off", 0), obj, startMs / 1000.0, speed));
+                RemoveBgPass rb = new RemoveBgPass(preview, aiFx, removeBg, s.optDouble("off", 0), obj, startMs / 1000.0, speed);
+                rb.origin = origin;
+                video.add(rb);
             }
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");
@@ -1325,8 +1336,8 @@ public class NativeExportPlugin extends Plugin {
                     double k = Math.min(1, Math.min(width / cw, height / ch) * Math.max(0.05, s.optDouble("scale", 1)));
                     if (k < 0.98) video.add(Presentation.createForWidthAndHeight(Math.max(2, (int) Math.round(wh[0] * k) & ~1), Math.max(2, (int) Math.round(wh[1] * k) & ~1), Presentation.LAYOUT_SCALE_TO_FIT));
                 }
-                if (light != null) video.add(new NativeShader(light, 0, s.optDouble("off", 0)));
-                if (sh >= 0) video.add(new NativeShader(shaders.getJSONObject(sh), s.optDouble("fxT0", 0) + s.optDouble("off", 0), 0));
+                if (light != null) video.add(new NativeShader(light, 0, s.optDouble("off", 0), origin));
+                if (sh >= 0) video.add(new NativeShader(shaders.getJSONObject(sh), s.optDouble("fxT0", 0) + s.optDouble("off", 0), 0, origin));
             }
             if (crop != null) video.add(new Crop((float) (-1 + 2 * crop.optDouble("l")), (float) (1 - 2 * crop.optDouble("r")), (float) (-1 + 2 * crop.optDouble("b")), (float) (1 - 2 * crop.optDouble("t"))));
             if (stab != null) {
@@ -1359,7 +1370,11 @@ public class NativeExportPlugin extends Plugin {
             boolean isSmall = false;
             if (maskKey || (lut >= 0 && tune("lut", "1").equals("1"))) {
                 if (small != null) { video.add(small); isSmall = true; }
-                if (maskKey) video.add(maskKeyEffect(s, keyJ, maskJ, lut >= 0 ? cubes.get(lut) : null, crop));
+                if (maskKey) {
+                    MaskKeyEffect mk = maskKeyEffect(s, keyJ, maskJ, lut >= 0 ? cubes.get(lut) : null, crop);
+                    mk.origin = origin;
+                    video.add(mk);
+                }
                 else video.add(luts.get(lut));
             }
             // «Desenfoque de movimiento»: blended with this piece's earlier frames, coloured, before it is placed (frameEcho.ts)
@@ -1501,6 +1516,9 @@ public class NativeExportPlugin extends Plugin {
                     int[] it = trItems[r[1]];
                     StringBuilder k = new StringBuilder("tr|" + trGlsl[r[1]].hashCode() + "|" + trDur[r[1]]);
                     for (int q : it) if (q >= 0) k.append('|').append(renderKey(subs.get(q)));
+                    // (the piece before / after the transition's: second in its sequence)
+                    for (int[] q : new int[][] { { it[0], it[3] }, { it[2], it[1] } })
+                        if (q[0] >= 0 && q[1] >= 0) origins[q[1]][0] = Math.round((subs.get(q[0]).getLong("endMs") - subs.get(q[0]).getLong("startMs")) * 1000 / subs.get(q[0]).optDouble("speed", 1));
                     keys.add(k.toString());
                     nPieces += 2;
                 } else {
@@ -1539,6 +1557,7 @@ public class NativeExportPlugin extends Plugin {
                         if (end) break;
                         if (a < 0) a = pT0[i];
                         run.add(items.get(i));
+                        origins[i][0] = Math.round((pT0[i] - a) * 1e6);
                         runKey.append('|').append(renderKey(subs.get(i)));
                         nPieces++;
                         b = pT0[i] + pDur[i];
@@ -1561,6 +1580,7 @@ public class NativeExportPlugin extends Plugin {
                     double a0 = partAt[o.optInt("ovG")] + o.getDouble("ovT0"), a1 = partAt[o.optInt("ovG")] + o.getDouble("ovT1");
                     if (a0 - cur > 0.001) gap(sb, a0 - cur, outFps, new int[] { width, height });
                     sb.addItem(ovItems.get(k));
+                    origins[subs.size() + k][0] = Math.round(a0 * 1e6);
                     cur = a1;
                     any = true;
                 }

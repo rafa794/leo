@@ -19,6 +19,8 @@ import java.nio.ByteOrder;
 final class MaskKeyEffect implements GlEffect {
     // [x, y, w, h, rotation, feather 0..1, round 0..1, keySim, keySoft]
     static final int N = 9;
+    /** see GpuPass.origin */
+    long[] origin;
     final int[][][] cube; // c[r][g][b] = ARGB, or null
     final float[] crop; // l, t, w, h (fractions of the source picture)
     final boolean flipX, flipY;
@@ -82,7 +84,9 @@ final class MaskKeyEffect implements GlEffect {
 
     @Override
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
-        return new Program();
+        Program p = new Program();
+        p.origin = origin;
+        return p;
     }
 
     private final class Program extends GpuPass {

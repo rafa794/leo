@@ -39,6 +39,8 @@ final class RemoveBgPass implements GlEffect {
     /** «Animal u objeto»: its masks (ObjectTrack.java) instead of the model, the piece's first source second and its speed */
     private final ObjectTrack.Masks masks;
     private final double start, speed;
+    /** see GpuPass.origin */
+    long[] origin;
 
     /**
      * preview: a smaller picture for the model, so playing keeps up. aiFx: the clip's «Efecto IA» (see AiFx) or null;
@@ -180,7 +182,7 @@ final class RemoveBgPass implements GlEffect {
         } catch (Exception e) {
             throw VideoFrameProcessingException.from(e);
         }
-        return new GpuPass(fx == null ? FS : fx.fragment()) {
+        GpuPass pass = new GpuPass(fx == null ? FS : fx.fragment()) {
             final long state = masks == null ? rvmNew() : 0;
             double sec;
             int mw, mh;
@@ -192,9 +194,7 @@ final class RemoveBgPass implements GlEffect {
 
             @Override
             void uniforms(double s, long t) throws Exception {
-                // (the preview's times are counted from the piece's start; loaded in the middle of a piece, the first picture
-                // seen isn't its first. The export always starts at the start, at any time)
-                sec = preview ? t / 1e6 : s;
+                sec = s;
                 matte(t);
                 if (fx != null) {
                     long t0 = System.nanoTime();
@@ -319,6 +319,8 @@ final class RemoveBgPass implements GlEffect {
                 if (state != 0) RVM.execute(() -> rvmFree(state));
             }
         };
+        pass.origin = origin;
+        return pass;
     }
 }
 
