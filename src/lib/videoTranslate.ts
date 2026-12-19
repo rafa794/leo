@@ -5,12 +5,12 @@
  * lowered. No voice cloning, no servers. Runs as a background job (lib/busy.ts) with progress and cancel.
  */
 import { cancelTranscribe, generateCaptions } from '../ai/captions';
-import { dubSpeed, FIREFOX_URL, firefoxRoute, translationRoute, TRANSLATE_LANGS, type Lang } from '../ai/translateRoute';
+import { FIREFOX_URL, firefoxRoute, translationRoute, TRANSLATE_LANGS, type Lang } from '../ai/translateRoute';
 import { useEditor } from '../store/editor';
 import { beginTask, endTask, updateTask } from './busy';
 import { importFiles } from './importFiles';
-import { stopTranslateNative, translateNative } from './nativeAi';
-import { synthesize, wav, type Voice } from './tts';
+import { stopSpeakNative, stopTranslateNative, translateNative } from './nativeAi';
+import { synthesizeLines, wav, type Voice } from './tts';
 import type { MediaClip, TextStyle, TextClip } from '../types';
 
 let worker: Worker | null = null;
@@ -68,6 +68,7 @@ export async function translateVideo(o: TranslateOptions): Promise<boolean> {
     cancelled = true;
     cancelTranscribe();
     stopTranslateNative();
+    stopSpeakNative();
     worker?.terminate();
     worker = null;
     rejectCurrent?.(new Error('cancelled'));
@@ -78,6 +79,7 @@ export async function translateVideo(o: TranslateOptions): Promise<boolean> {
   const set = (label: string, p: number) => updateTask(task, { label, progress: Math.max(0, Math.min(1, p)) });
   const st = useEditor.getState();
   try {
+    if (o.voice) void synthesizeLines([], o.voice, 'translate', () => {}, () => cancelled).catch(() => {}); // the voice gets ready while Whisper listens
     const whisper = TRANSLATE_LANGS.find((l) => l.id === o.from)!.whisper;
     // whole sentences translate much better than 4-word pieces
     // not the dubs made before: the original speaks, not its translation
@@ -103,18 +105,18 @@ export async function translateVideo(o: TranslateOptions): Promise<boolean> {
     useEditor.getState().addCaptions(lines, o.style, o.animation);
 
     if (o.voice) {
-      let sr = 22050;
-      const parts: { at: number; pcm: Float32Array }[] = [];
-      for (let i = 0; i < lines.length; i++) {
-        if (cancelled) return false;
-        set('Doblando la voz', tEnd + (i / lines.length) * (1 - tEnd));
-        const slot = (lines[i + 1]?.start ?? Infinity) - lines[i].start;
-        let r = await synthesize(lines[i].text, o.voice, 1, 'translate');
-        sr = r.sampleRate;
-        const speed = dubSpeed(r.pcm.length / sr, slot);
-        if (speed > 1) r = await synthesize(lines[i].text, o.voice, speed, 'translate');
-        parts.push({ at: lines[i].start, pcm: r.pcm });
-      }
+      const dub = (p: number) => set('Doblando la voz', tEnd + p * (1 - tEnd));
+      dub(0);
+      const said = await synthesizeLines(
+        lines.map((l, i) => ({ text: l.text, slot: i + 1 < lines.length ? Math.max(0.01, lines[i + 1].start - l.start) : 0 })),
+        o.voice,
+        'translate',
+        dub,
+        () => cancelled,
+      );
+      if (!said) return false;
+      const sr = said[0].sampleRate;
+      const parts = said.map((r, i) => ({ at: lines[i].start, pcm: r.pcm }));
       const len = Math.max(...parts.map((p) => Math.round(p.at * sr) + p.pcm.length));
       const out = new Float32Array(len);
       for (const p of parts) {
@@ -130,7 +132,14 @@ export async function translateVideo(o: TranslateOptions): Promise<boolean> {
         const before = new Set(ed.clips.map((c) => c.id));
         ed.updateMedia(mediaId, { generated: true });
         ed.addMediaClips([mediaId], { start: 0 });
-        if (o.duck < 1) {
+        // a new dub takes the place of the one before (same undo step); the original was turned down then
+        const old = useEditor.getState().clips.filter((c) => dubs.includes((c as MediaClip).mediaId));
+        if (old.length)
+          useEditor.setState((s2) => {
+            const clips = s2.clips.filter((c) => !old.includes(c));
+            return { clips, tracks: s2.tracks.filter((t) => !old.some((c) => c.trackId === t.id) || clips.some((c) => c.trackId === t.id)) };
+          });
+        if (o.duck < 1 && !old.length) {
           const s2 = useEditor.getState();
           for (const c of s2.clips)
             if (before.has(c.id) && (c.type === 'video' || c.type === 'audio') && !s2.media.find((m) => m.id === (c as MediaClip).mediaId)?.generated)

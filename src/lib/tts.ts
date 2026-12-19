@@ -3,6 +3,9 @@ import { useEditor } from '../store/editor';
 import { importFiles } from './importFiles';
 import { beginTask, endTask, updateTask } from './busy';
 import type { TextClip } from '../types';
+import { dubSpeed } from '../ai/translateRoute';
+import { speakNative, voiceHereNative, voiceNative } from './nativeAi';
+import { noteEngine } from './engineLog';
 
 /**
  * "Texto a voz": a bank of free Piper voices (Open Home Foundation / rhasspy, https://huggingface.co/rhasspy/piper-voices).
@@ -91,6 +94,7 @@ let nextId = 1;
 
 /** Has this voice been downloaded already (it works offline)? */
 export async function voiceDownloaded(v: Voice) {
+  if (await voiceHereNative(v.model)) return true;
   try {
     const c = await caches.open('orion-voices-v1');
     return !!(await c.match(modelUrl(v)));
@@ -99,8 +103,60 @@ export async function voiceDownloaded(v: Voice) {
   }
 }
 
+type Sound = { pcm: Float32Array; sampleRate: number };
 /** Text → sound (mono PCM) with this voice; `key` tracks its progress in useTts. */
-export function synthesize(text: string, v: Voice, speed: number, key: string): Promise<{ pcm: Float32Array; sampleRate: number }> {
+export const synthesize = async (text: string, v: Voice, speed: number, key: string): Promise<Sound> =>
+  (await speakHere([{ text, slot: 0 }], v, speed, key))?.[0] ?? synthesizeWeb(text, v, speed, key);
+
+/** A dub: each line read by the voice, up to 1.5× faster when it doesn't fit in its `slot` (seconds, 0 = any length). null = stopped. */
+export async function synthesizeLines(lines: { text: string; slot: number }[], v: Voice, key: string, on: (p: number) => void, stopped: () => boolean): Promise<Sound[] | null> {
+  const here = await speakHere(lines, v, 1, key, on, stopped);
+  if (here || stopped()) return stopped() ? null : here;
+  const out: Sound[] = [];
+  for (const l of lines) {
+    if (stopped()) return null;
+    on(out.length / lines.length);
+    let r = await synthesizeWeb(l.text, v, 1, key);
+    const speed = dubSpeed(r.pcm.length / r.sampleRate, l.slot);
+    if (speed > 1) r = await synthesizeWeb(l.text, v, speed, key);
+    out.push(r);
+  }
+  return out;
+}
+
+/** Android: the phonemes in the worker, the sound natively with its heavy half on the GPU. null = not possible: the web way. */
+async function speakHere(lines: { text: string; slot: number }[], v: Voice, speed: number, key: string, on?: (p: number) => void, stopped?: () => boolean): Promise<Sound[] | null> {
+  if (!voiceNative()) return null;
+  try {
+    const n = await ask<{ lines: number[][][]; rate: number; scales: number[] }>({ type: 'numbers', texts: lines.map((l) => l.text), url: modelUrl(v) }, key);
+    if (stopped?.()) return null;
+    const set = (stage: 'download' | 'speak', p: number) => useTts.setState((st) => ({ busy: { ...st.busy, [key]: { stage, p } } }));
+    const r = await speakNative(
+      { key: v.model, url: modelUrl(v), lines: n.lines.map((pieces, i) => ({ pieces, slot: lines[i].slot })), scales: n.scales, speaker: v.speaker ?? 0, speed, most: 1.5, rate: n.rate },
+      (p, fetching) => (set(fetching ? 'download' : 'speak', p), fetching || on?.(p)),
+    );
+    useTts.setState((st) => ({ ready: st.ready.includes(v.model) ? st.ready : [...st.ready, v.model] }));
+    return r.map((pcm) => ({ pcm, sampleRate: n.rate }));
+  } catch (e) {
+    if (!stopped?.()) noteEngine('ai:voice', 'web', `native failed: ${String(e)}`);
+    return null;
+  } finally {
+    useTts.setState((st) => {
+      const busy = { ...st.busy };
+      delete busy[key];
+      return { busy };
+    });
+  }
+}
+
+const synthesizeWeb = (text: string, v: Voice, speed: number, key: string): Promise<Sound> =>
+  ask<Sound>({ type: 'speak', text, url: modelUrl(v), speaker: v.speaker ?? 0, speed }, key).then((r) => {
+    useTts.setState((st) => ({ ready: st.ready.includes(v.model) ? st.ready : [...st.ready, v.model] }));
+    return { pcm: r.pcm, sampleRate: r.sampleRate };
+  });
+
+/** One question to the worker and its answer. */
+function ask<T>(msg: Record<string, unknown>, key: string): Promise<T> {
   worker ??= new Worker(new URL('../ai/tts.worker.ts', import.meta.url), { type: 'module' });
   const id = nextId++;
   const set = (s: { stage: 'download' | 'speak'; p: number } | null) =>
@@ -118,13 +174,11 @@ export function synthesize(text: string, v: Voice, speed: number, key: string): 
       if (m.type === 'progress') return set({ stage: m.stage, p: m.p });
       worker!.removeEventListener('message', on);
       set(null);
-      if (m.type === 'done') {
-        useTts.setState((st) => ({ ready: st.ready.includes(v.model) ? st.ready : [...st.ready, v.model] }));
-        resolve({ pcm: m.pcm, sampleRate: m.sampleRate });
-      } else reject(new Error(m.error));
+      if (m.type === 'done') resolve(m as T);
+      else reject(new Error(m.error));
     };
     worker!.addEventListener('message', on);
-    worker!.postMessage({ type: 'speak', id, text, url: modelUrl(v), speaker: v.speaker ?? 0, speed });
+    worker!.postMessage({ ...msg, id });
   });
 }
 

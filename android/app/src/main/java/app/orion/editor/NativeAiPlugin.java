@@ -829,6 +829,103 @@ public class NativeAiPlugin extends Plugin {
         call.resolve();
     }
 
+    // ---- «Texto a voz» and the dub (Voice.java): always this one thread; the voice goes from memory after a minute unused ----
+    private final java.util.concurrent.ScheduledExecutorService voiceEx = Executors.newSingleThreadScheduledExecutor();
+    private volatile java.util.concurrent.atomic.AtomicBoolean voiceStop = new java.util.concurrent.atomic.AtomicBoolean();
+    private Voice voice;
+    private String voiceKey = "";
+    private long voiceUsed = 0;
+    private File voiceDir(String key) { return new File(getContext().getFilesDir(), "voices/" + key.replaceAll("[^A-Za-z0-9_.-]", "_")); }
+    private void dropVoice() { if (voice != null) voice.close(); voice = null; voiceKey = ""; }
+
+    @PluginMethod
+    public void hasVoice(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("ok", Voice.here(voiceDir(call.getString("key", ""))));
+        call.resolve(r);
+    }
+
+    /**
+     * {key, url, lines: [{pieces: [[ids]], slot}], scales, speaker, speed, most, rate, cpu, half} → {path, samples: [per
+     * line], gpu, ms, openMs, frontMs, soundMs}. "voiceProgress" {p, fetching}. Rejects when stopped.
+     */
+    @PluginMethod
+    public void speak(PluginCall call) {
+        final java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        voiceStop = stop;
+        voiceEx.execute(() -> {
+            File out = null;
+            try {
+                File dir = voiceDir(call.getString("key", ""));
+                if (!Voice.here(dir)) {
+                    dir.mkdirs();
+                    File whole = new File(dir, "voice.onnx");
+                    if (!whole.exists()) fetch(whole, call.getString("url", ""), "voice", (p) -> voiceAt(p, true));
+                    if (stop.get()) throw new Exception("cancelled");
+                    try { Voice.cut(whole, dir); } finally { whole.delete(); }
+                }
+                long t0 = System.nanoTime();
+                boolean gpu = !call.getBoolean("cpu", false) && gpuLib && !gpuBroken("voice") && gpuName() != null, half = call.getBoolean("half", false);
+                // without a GPU the page's way (the whole voice on ONNX Runtime) is much faster than ncnn on the processor
+                if (!gpu && !call.getBoolean("cpu", false)) throw new Exception("no gpu");
+                String key = dir.getName() + gpu + half;
+                if (voice == null || !voiceKey.equals(key)) {
+                    dropVoice();
+                    if (gpu) gpuBusy("voice");
+                    File cache = new File(getContext().getCacheDir(), "voice" + half + ".cache");
+                    voice = new Voice(dir, cache, gpu, half);
+                    voiceKey = key;
+                }
+                long t1 = System.nanoTime();
+                JSONArray in = call.getArray("lines"), sc = call.getArray("scales");
+                java.util.List<Voice.Line> lines = new java.util.ArrayList<>();
+                for (int i = 0; i < in.length(); i++) {
+                    JSONArray ps = in.getJSONObject(i).getJSONArray("pieces");
+                    Voice.Line l = new Voice.Line();
+                    l.slot = in.getJSONObject(i).optDouble("slot", 0);
+                    l.pieces = new long[ps.length()][];
+                    for (int k = 0; k < l.pieces.length; k++) {
+                        JSONArray a = ps.getJSONArray(k);
+                        l.pieces[k] = new long[a.length()];
+                        for (int j = 0; j < a.length(); j++) l.pieces[k][j] = a.getLong(j);
+                    }
+                    lines.add(l);
+                }
+                float[] scales = new float[3];
+                for (int i = 0; i < 3; i++) scales[i] = (float) sc.getDouble(i);
+                out = File.createTempFile("voice", ".pcm", getContext().getCacheDir());
+                if (voice.gpu) gpuBusy("voice");
+                int[] n = voice.speak(lines, scales, call.getDouble("speed", 1.0), call.getDouble("most", 1.5), call.getInt("speaker", 0), call.getInt("rate", 22050), out, stop, (p) -> voiceAt((float) p, false));
+                if (voice.gpu) gpuOk("voice");
+                JSONArray samples = new JSONArray();
+                for (int x : n) samples.put(x);
+                JSObject r = new JSObject();
+                r.put("path", out.getPath());
+                r.put("samples", samples);
+                r.put("gpu", voice.gpu);
+                r.put("openMs", (t1 - t0) / 1e6);
+                r.put("ms", (System.nanoTime() - t1) / 1e6);
+                r.put("frontMs", voice.frontMs);
+                r.put("soundMs", voice.soundMs);
+                call.resolve(r);
+            } catch (Throwable e) {
+                gpuBusy(null);
+                if (out != null) out.delete();
+                call.reject(String.valueOf(e));
+            }
+            voiceUsed = System.nanoTime();
+            voiceEx.schedule(() -> { if (System.nanoTime() - voiceUsed >= 59_000_000_000L) dropVoice(); }, 60, java.util.concurrent.TimeUnit.SECONDS);
+        });
+    }
+    private void voiceAt(float p, boolean fetching) {
+        JSObject e = new JSObject();
+        e.put("p", p);
+        e.put("fetching", fetching);
+        notifyListeners("voiceProgress", e);
+    }
+    @PluginMethod
+    public void stopSpeak(PluginCall call) { voiceStop.set(true); call.resolve(); }
+
     // ---- «Traducir vídeo» (Words.java) ----
     private final ExecutorService wordsEx = Executors.newSingleThreadExecutor();
     private volatile int wordsJob = 0;

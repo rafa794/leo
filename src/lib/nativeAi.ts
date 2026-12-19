@@ -27,6 +27,10 @@ interface NativeAiApi {
   translate(o: { steps: { model: string; vocab: string }[]; url: string; lines: string[] }): Promise<{ lines: string[]; ms: number }>;
   stopTranslate(): Promise<void>;
   addListener(ev: 'wordsProgress', cb: (e: { p: number; fetching: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+  hasVoice(o: { key: string }): Promise<{ ok: boolean }>;
+  speak(o: VoiceArgs & { cpu: boolean; half: boolean }): Promise<{ path: string; samples: number[]; gpu: boolean; ms: number; openMs: number; frontMs: number; soundMs: number }>;
+  stopSpeak(): Promise<void>;
+  addListener(ev: 'voiceProgress', cb: (e: { p: number; fetching: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'gpuFetch', cb: (e: { name: string; p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'objectMasks', cb: (e: { key: string; rev: number; data: string }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'objectProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
@@ -320,6 +324,32 @@ export async function translateNative(steps: { model: string; vocab: string }[],
   } catch (e) {
     if (!String(e).includes('cancelled')) noteEngine('ai:translate', 'web', `native failed: ${String(e)}`);
     return null;
+  } finally {
+    void sub.remove();
+  }
+}
+
+/** «Texto a voz» (Voice.java): lines already as phoneme numbers; slot = the seconds a line has (0 = any), most = how much faster it may go */
+export interface VoiceArgs { key: string; url: string; lines: { pieces: number[][]; slot: number }[]; scales: number[]; speaker: number; speed: number; most: number; rate: number }
+export const voiceNative = () => !!Native && localStorage.getItem('orion.voiceNative') !== '0';
+export const voiceHereNative = async (key: string) => voiceNative() && (await Native!.hasVoice({ key }).catch(() => ({ ok: false }))).ok;
+export const stopSpeakNative = () => void Native?.stopSpeak().catch(() => {});
+/** Android: every line's sound, its heavy half on the GPU. Throws when it can't or when stopped (stopSpeakNative). `orion.voiceCpu = '1'`: processor, for tests. */
+export async function speakNative(o: VoiceArgs, on: (p: number, fetching: boolean) => void): Promise<Float32Array[]> {
+  const N = Native!;
+  const sub = await N.addListener('voiceProgress', (e) => on(e.p, e.fetching));
+  try {
+    const t = performance.now();
+    const r = await N.speak({ ...o, cpu: localStorage.getItem('orion.voiceCpu') === '1', half: localStorage.getItem('orion.voiceHalf') === '1' });
+    try {
+      const all = new Int16Array(await (await fetch(Capacitor.convertFileSrc(`file://${r.path}`))).arrayBuffer());
+      const ep = r.gpu ? 'gpu' : 'cpu';
+      nativeAiLog.push({ name: 'voz', ep, op: 'open', ms: r.openMs, total: 0 }, { name: 'voz', ep, op: 'front', ms: r.frontMs, total: 0 }, { name: 'voz', ep, op: 'sound', ms: r.soundMs, total: 0 }, { name: 'voz', ep, op: 'run', ms: r.ms, total: performance.now() - t });
+      let at = 0;
+      return r.samples.map((n) => Float32Array.from(all.subarray(at, (at += n)), (v) => v / 32768));
+    } finally {
+      void N.removeFile({ path: r.path });
+    }
   } finally {
     void sub.remove();
   }

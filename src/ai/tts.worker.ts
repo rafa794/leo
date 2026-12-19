@@ -137,6 +137,42 @@ function pieces(text: string): string[] {
   return out.filter((p) => /[\p{L}\p{N}]/u.test(p));
 }
 
+/** Several texts at once: starting the phonemizer is nearly all its time. */
+async function phonemeIdsMany(texts: string[], espeakVoice: string): Promise<number[][]> {
+  if (!texts.length) return [];
+  const urls = await phonemizerFiles();
+  const got: number[][] = [];
+  const m = await createPiperPhonemize({
+    print: (line: string) => {
+      try {
+        got.push(JSON.parse(line).phoneme_ids as number[]);
+      } catch {
+        /* not a result line */
+      }
+    },
+    printErr: () => {},
+    locateFile: (u: string) => (u.endsWith('.wasm') ? urls.wasm : u.endsWith('.data') ? urls.data : u),
+  });
+  try {
+    m.callMain(['-l', espeakVoice, '--input', JSON.stringify(texts.map((text) => ({ text }))), '--espeak_data', '/espeak-ng-data']);
+  } catch {
+    /* it ends by throwing */
+  }
+  if (got.length === texts.length && got.every((g) => g?.length)) return got;
+  return Promise.all(texts.map((t) => phonemeIds(t, espeakVoice)));
+}
+
+/** Android: the texts as numbers and the voice's settings; the sound is made natively (Voice.java) */
+async function numbers(id: number, texts: string[], url: string) {
+  const progress: Progress = (l, t) => postMessage({ type: 'progress', id, stage: 'download', p: t ? l / t : 0 });
+  const [config] = await Promise.all([cached(`${url}.json`).then((b) => b.text()).then((t) => JSON.parse(t) as VoiceConfig), phonemizerFiles(progress)]);
+  const cut = texts.map(pieces);
+  const ids = await phonemeIdsMany(cut.flat(), config.espeak.voice);
+  let at = 0;
+  const c = config.inference;
+  return { lines: cut.map((p) => ids.slice(at, (at += p.length))), rate: config.audio.sample_rate, scales: [c.noise_scale, c.length_scale, c.noise_w] };
+}
+
 async function speak(id: number, text: string, url: string, speaker: number, speed: number) {
   const progress: Progress = (l, t) => postMessage({ type: 'progress', id, stage: 'download', p: t ? l / t : 0 });
   const [{ session, config }] = await Promise.all([voice(url, progress), phonemizerFiles(progress)]);
@@ -168,6 +204,12 @@ async function speak(id: number, text: string, url: string, speaker: number, spe
 
 self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
+  if (m.type === 'numbers') {
+    return void numbers(m.id, m.texts, m.url).then(
+      (r) => postMessage({ type: 'done', id: m.id, ...r }),
+      (err) => postMessage({ type: 'error', id: m.id, error: String(err) }),
+    );
+  }
   if (m.type !== 'speak') return;
   try {
     const { pcm, sampleRate } = await speak(m.id, m.text, m.url, m.speaker ?? 0, m.speed ?? 1);

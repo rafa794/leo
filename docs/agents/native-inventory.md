@@ -62,10 +62,19 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     on the real button, real recordings, the dub by ear. **What Whisper
     heard is kept** (`src/ai/heard.ts`, in memory, all platforms; found by the sound's loudness print, so an edit listens again and a
     dub's «Bajar original» doesn't): second language on the S22 17 → 0.8 s, also after a dub, whose voice is no longer listened to.
-    Dub of those 15 lines 17 s with Whisper's part already kept.
+    47 s of speech from a cold start: captions 22 s, with dub 25.6 s: what is left is Whisper.
   - **Buscar música con IA**: CLAP text model on ONNX Runtime (`nativeSessionFrom`: the native side downloads it). S22: each search 236 →
     28 ms, same numbers; opening 0.5 s; model downloaded once more (125 MB).
-  - **Texto a voz**: 0.48 s a phrase on the S22, ~0.36 the model (already native) and ~0.12 the phonemizer: left in the page, his decision.
+  - **Texto a voz and the dub: the heavy half on the GPU** (20 Dec, `Voice.java`, `cpp/voicesplit.h`, `cpp/voice.cpp`, `lib/tts.ts` `speakHere`).
+    The phone cuts each Piper voice in two once after downloading it: `front.onnx` (text → how the voice moves; ONNX Runtime, processor,
+    2 lines at once × 2 threads) and `dec.param/.bin` (HiFi-GAN decoder, 61–93 % of the work, only convolutions; ncnn, GPU). Works for any voice whose
+    decoder is named `/dec/` (4 tried on the Mac, x_low / medium / high / several people: 114–122 dB against the original); others → page way.
+    S22, 12 lines = 39 s of sound: decoder **GPU 0.6–0.9 s, ncnn processor 13–16 s** (so without a GPU: page way, ORT); all 12 lines 2.5–3.3 s. 15-line dub
+    **17 → 2.4–2.8 s** (+ phonemes, opening 1–3.5 s, done while Whisper listens). One phrase 0.48 → 0.27 s. Numbers in 32 bits: 16 is only 0.2 s faster and
+    42 dB from the original instead of 56. A line's length is known after the first half, so too long lines are prepared twice but sound once
+    (before: all of it twice). Phonemizer: still the page's WASM, all lines in one go. The voice leaves memory after a minute unused.
+    Tests: `orion.voiceNative = '0'` (page), `orion.voiceCpu = '1'`, `orion.voiceHalf = '1'`. Voices used before are downloaded once more.
+    A second dub now replaces the first (both sounded at once, and the original was turned down again each time).
   - Measuring: `__orionAiBench(['translate' | 'translate2' | 'music' | 'voice' | 'lama'])`. Idea: the same engine as WebAssembly would
     give computers the better translations too.
 - **Block 4, Borrar en vídeo — DONE (19 Dec).** `eraseInVideo` (`objectRemoval.ts`: makes the masks, `erasePlan`) → `nativeErase`
