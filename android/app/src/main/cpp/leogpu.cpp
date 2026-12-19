@@ -22,7 +22,11 @@ namespace std { inline namespace __ndk1 {
 // 70 ms; the emulator's processor is no faster): good to check pictures, not times.
 static bool halfMath() { return !strstr(ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name(), "Apple"); }
 
-struct Model { ncnn::Net net; };
+#include "leofft.h"
+#include <string>
+#include <pipelinecache.h>
+// cache: the compiled shaders, kept in a file (compiling them is most of a model's first load); saved after the first run
+struct Model { ncnn::Net net; ncnn::PipelineCache *cache = nullptr; std::string file; bool saved = true; ~Model() { net.clear(); delete cache; } };
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_app_orion_editor_NativeAiPlugin_gpuName(JNIEnv *env, jclass) {
@@ -31,7 +35,7 @@ Java_app_orion_editor_NativeAiPlugin_gpuName(JNIEnv *env, jclass) {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_app_orion_editor_NativeAiPlugin_gpuLoad(JNIEnv *env, jclass, jstring param, jstring bin, jboolean fp16) {
+Java_app_orion_editor_NativeAiPlugin_gpuLoad(JNIEnv *env, jclass, jstring param, jstring bin, jstring cache, jboolean fp16) {
     if (ncnn::get_gpu_count() == 0) return 0;
     auto *m = new Model();
     m->net.opt.use_vulkan_compute = true;
@@ -40,6 +44,17 @@ Java_app_orion_editor_NativeAiPlugin_gpuLoad(JNIEnv *env, jclass, jstring param,
     m->net.opt.use_fp16_arithmetic = fp16 && halfMath();
     const char *p = env->GetStringUTFChars(param, nullptr);
     const char *b = env->GetStringUTFChars(bin, nullptr);
+    const char *c = env->GetStringUTFChars(cache, nullptr);
+    m->file = c;
+    env->ReleaseStringUTFChars(cache, c);
+    m->cache = new ncnn::PipelineCache(ncnn::get_gpu_device());
+    m->saved = m->cache->load_cache(m->file.c_str()) == 0;
+    m->net.opt.pipeline_cache = m->cache;
+    if (strstr(p, "lama_fft")) { // as in lama.cpp: half sums are 3x further from the original, one winograd is enough
+        m->net.opt.use_fp16_arithmetic = false;
+        m->net.opt.use_winograd23_convolution = m->net.opt.use_winograd63_convolution = false;
+        leo::addFft(m->net);
+    }
     int ok = m->net.load_param(p) == 0 && m->net.load_model(b) == 0;
     env->ReleaseStringUTFChars(param, p);
     env->ReleaseStringUTFChars(bin, b);
@@ -71,6 +86,11 @@ Java_app_orion_editor_NativeAiPlugin_gpuRun(JNIEnv *env, jclass, jlong h, jobjec
     }
     ncnn::Mat out;
     if (ex.extract("out0", out) != 0 || out.empty()) return nullptr;
+    if (!m->saved) {
+        m->saved = true;
+        std::string t = m->file + ".part";
+        if (m->cache->save_cache(t.c_str()) == 0) rename(t.c_str(), m->file.c_str()); else remove(t.c_str());
+    }
     int size = out.w * out.h * out.c;
     jfloatArray r = env->NewFloatArray(size);
     for (int c = 0; c < out.c; c++) env->SetFloatArrayRegion(r, c * out.w * out.h, out.w * out.h, out.channel(c));
@@ -89,8 +109,6 @@ Java_app_orion_editor_NativeAiPlugin_gpuFree(JNIEnv *, jclass, jlong h) { delete
 // the first load). ALWAYS called from RemoveBgPass's one long-lived thread: a run from a new thread after the thread of
 // an earlier run had ended never came back (S22, 18 Dec 2026: every second export of a session hung).
 #include <mutex>
-#include <string>
-#include <pipelinecache.h>
 static std::mutex rvmLock;
 static ncnn::Net *rvmNet = nullptr;
 static ncnn::PipelineCache *rvmCache = nullptr;

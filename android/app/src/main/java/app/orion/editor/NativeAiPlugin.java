@@ -54,7 +54,7 @@ public class NativeAiPlugin extends Plugin {
         }
     }
     private static native String gpuName();
-    private static native long gpuLoad(String param, String bin, boolean fp16);
+    private static native long gpuLoad(String param, String bin, String cache, boolean fp16);
     private static native float[] gpuRun(long h, Object[] inputs, Object[] dims, int[] outDims);
     private static native void gpuFree(long h);
     private final Map<Integer, Long> gpuNets = new HashMap<>();
@@ -72,15 +72,39 @@ public class NativeAiPlugin extends Plugin {
         File f = new File(dir, name.replaceAll("[^A-Za-z0-9_.-]", "_"));
         if (f.exists() && f.length() > 0) return f;
         if (url == null || url.isEmpty()) throw new Exception("no " + name);
+        return fetch(f, url + name, name, null);
+    }
+
+    private interface Far { void at(float p); }
+    /** url → the file f (a .gz one unpacked); "gpuFetch" {name, p} tells the page how far it is, or `far` */
+    private File fetch(File f, String url, String name, Far far) throws Exception {
         File part = new File(f.getPath() + ".part");
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url + name).openConnection();
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
         c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("Accept-Encoding", "identity"); // the real size, nothing unpacked on the way
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         if (c.getResponseCode() != 200) throw new Exception("download " + name + ": " + c.getResponseCode());
-        try (java.io.InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
+        boolean gz = url.endsWith(".gz");
+        final long[] read = new long[1];
+        try (java.io.InputStream raw = new java.io.FilterInputStream(c.getInputStream()) {
+                 @Override public int read(byte[] b, int o, int l) throws java.io.IOException { int n = super.read(b, o, l); if (n > 0) read[0] += n; return n; }
+             };
+             java.io.InputStream in = gz ? new java.util.zip.GZIPInputStream(raw, 1 << 16) : raw; FileOutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[1 << 16];
-            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            long all = c.getContentLength(), got = 0, told = 0;
+            for (int n; (n = in.read(buf)) > 0; ) {
+                out.write(buf, 0, n);
+                got = read[0];
+                if (all > 1 << 20 && got - told > all / 100) { // how far the download is, for the page
+                    told = got;
+                    if (far != null) { far.at((float) got / all); continue; }
+                    JSObject e = new JSObject();
+                    e.put("name", name);
+                    e.put("p", (double) got / all);
+                    notifyListeners("gpuFetch", e);
+                }
+            }
         }
         if (!part.renameTo(f)) throw new Exception("rename failed");
         return f;
@@ -167,6 +191,7 @@ public class NativeAiPlugin extends Plugin {
     public void fetchGpu(PluginCall call) {
         io.execute(() -> {
             try {
+                if (!gpuLib || gpuName() == null) throw new Exception("no gpu"); // (nothing to download them for)
                 JSONArray f = call.getArray("files");
                 for (int i = 0; i < f.length(); i++) gpuFile(f.getString(i), call.getString("url", ""));
                 call.resolve();
@@ -337,7 +362,7 @@ public class NativeAiPlugin extends Plugin {
             }
             long t0 = System.nanoTime();
             File param = gpuFile(model + ".ncnn.param", url), bin = gpuFile(model + ".ncnn.bin", url);
-            long h = gpuLoad(param.getPath(), bin.getPath(), fp16);
+            long h = gpuLoad(param.getPath(), bin.getPath(), new File(getContext().getCacheDir(), model + ".cache").getPath(), fp16);
             gpuBusy(null);
             if (h == 0) return null;
             int sid = nextId++;
@@ -575,6 +600,8 @@ public class NativeAiPlugin extends Plugin {
                     }
                     ep = "cpu"; // no Vulkan GPU, no ncnn model for this tool, or it failed to load
                 }
+                String url = call.getString("url"); // the model isn't in the page: downloaded here the first time
+                if (url != null && !new File(path).exists()) fetch(new File(path), url, call.getString("key", ""), null);
                 OrtSession s;
                 long t0 = System.nanoTime();
                 try {
@@ -799,6 +826,63 @@ public class NativeAiPlugin extends Plugin {
     @PluginMethod
     public void cancelSmooth(PluginCall call) {
         smoothCancel.set(true);
+        call.resolve();
+    }
+
+    // ---- «Traducir vídeo» (Words.java) ----
+    private final ExecutorService wordsEx = Executors.newSingleThreadExecutor();
+    private volatile int wordsJob = 0;
+
+    /**
+     * {url, steps: [{model, vocab}] (paths after url, .gz), lines} → {lines, ms}: the lines through one model after the
+     * other (other languages go through English). "wordsProgress" {p, fetching}. Rejects when stopped.
+     */
+    @PluginMethod
+    public void translate(PluginCall call) {
+        final int job = ++wordsJob;
+        wordsEx.execute(() -> {
+            try {
+                JSONArray steps = call.getArray("steps"), in = call.getArray("lines");
+                String[] lines = new String[in.length()];
+                for (int i = 0; i < lines.length; i++) lines[i] = in.getString(i);
+                File[][] f = new File[steps.length()][2];
+                for (int i = 0; i < f.length; i++) for (int k = 0; k < 2; k++) {
+                    String p = steps.getJSONObject(i).getString(k == 0 ? "model" : "vocab");
+                    f[i][k] = new File(modelFile("words-" + p).getPath().replace(".gz.onnx", ""));
+                    final float a = i / (float) f.length, part = 1f / f.length;
+                    // (the list of words is 2 % of the model: not worth telling)
+                    if (!f[i][k].exists()) fetch(f[i][k], call.getString("url", "") + p, p, k > 0 ? null : (q) -> wordsAt(a + part * q, true));
+                    if (job != wordsJob) throw new Exception("cancelled");
+                }
+                long t0 = System.nanoTime();
+                Words.halt(false);
+                if (job != wordsJob) throw new Exception("cancelled"); // (stopped just before)
+                for (int i = 0; i < f.length; i++) {
+                    final float a = i / (float) f.length, part = 1f / f.length;
+                    lines = Words.translate(f[i][0], f[i][1], lines, (q) -> wordsAt(a + part * q, false));
+                }
+                JSObject r = new JSObject();
+                r.put("lines", new JSArray(lines));
+                r.put("ms", (System.nanoTime() - t0) / 1e6);
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+    private void wordsAt(float p, boolean fetching) {
+        JSObject e = new JSObject();
+        e.put("p", p);
+        e.put("fetching", fetching);
+        notifyListeners("wordsProgress", e);
+    }
+
+    /** Stops a translation under way and drops the model from memory. */
+    @PluginMethod
+    public void stopTranslate(PluginCall call) {
+        wordsJob++;
+        wordsEx.execute(() -> { try { Words.free(); } catch (Throwable ignored) {} });
+        try { Words.halt(true); } catch (Throwable ignored) {}
         call.resolve();
     }
 

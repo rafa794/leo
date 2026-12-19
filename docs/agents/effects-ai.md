@@ -141,6 +141,7 @@ q8, ~110 MB per pair, pinned revisions in `ai/translateRoute.ts`) → `addCaptio
 the chosen caption look). Optional dub: every line read by a Piper voice of the target language (`synthesize` in
 `lib/tts.ts`), sped up to ≤1.5× when it doesn't fit before the next line (`dubSpeed`), mixed into one WAV on an audio
 track at 0 s; «Bajar la voz original» sets the other video/audio clips' volume ×0.2. One ⌘Z undoes dub + ducking.
+- **Android: native since 19 Dec** (Firefox Translations models, `cpp/words.h`; native-inventory.md, block 5); what follows is the web / computer way.
 - Languages: es, en, fr, pt, it, de (the Piper voice languages). Direct pairs where Xenova has them, else through
   English. Portuguese has no pair: en-ROMANCE / ROMANCE-en. **Trap**: transformers.js' Marian tokenizer doesn't turn
   `>>pt_br<<` into its token (it got translated as text → Spanish-ish output), so the worker puts the token id in

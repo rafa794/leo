@@ -132,11 +132,14 @@ const inAndroidApp = () => typeof WorkerGlobalScope !== 'undefined' && /Android/
 let port: MessagePort | null = null;
 let rid = 0;
 const pending = new Map<number, (v: Record<string, unknown>) => void>();
-function ask(msg: Record<string, unknown>, transfer: Transferable[] = [], timeout = 0): Promise<Record<string, unknown>> {
+const onTheWay = new Map<number, (v: { fetched?: number }) => void>();
+function ask(msg: Record<string, unknown>, transfer: Transferable[] = [], timeout = 0, going?: (v: { fetched?: number }) => void): Promise<Record<string, unknown>> {
   if (!port) {
     const ch = new MessageChannel();
     port = ch.port1;
     port.onmessage = (e) => {
+      if (e.data.fetched !== undefined) return onTheWay.get(e.data.rid)?.(e.data);
+      onTheWay.delete(e.data.rid);
       const r = pending.get(e.data.rid);
       pending.delete(e.data.rid);
       r?.(e.data);
@@ -144,6 +147,7 @@ function ask(msg: Record<string, unknown>, transfer: Transferable[] = [], timeou
     (self as unknown as Worker).postMessage({ __nai: ch.port2 }, [ch.port2]);
   }
   const id = ++rid;
+  if (going) onTheWay.set(id, going);
   return new Promise((resolve, reject) => {
     pending.set(id, (v) => (v.error ? reject(new Error(String(v.error))) : resolve(v)));
     if (timeout) setTimeout(() => pending.has(id) && (pending.delete(id), reject(new Error('sin respuesta'))), timeout);
@@ -219,6 +223,12 @@ export async function createSessionLazy(gpuId: string, getBytes: () => Promise<U
             return c.then((x) => x.run(feeds));
           }),
   };
+}
+
+/** Android: a model the native side downloads by itself (`url`) and keeps as `key`. null = not possible: the web way. */
+export async function nativeSessionFrom(url: string, key: string, name: string, progress?: (p: number) => void): Promise<OrtSession | null> {
+  if (!inAndroidApp()) return null;
+  return ask({ op: 'open', name, key, url }, [], 0, (v) => progress?.(v.fetched ?? 0)).then((o) => wrapNative(o, name), () => null);
 }
 
 async function nativeSession(bytes: Uint8Array, name: string): Promise<OrtSession | null> {

@@ -24,6 +24,10 @@ interface NativeAiApi {
   cancelObject(): Promise<void>;
   holdObject(o: { on: boolean }): Promise<void>;
   objectFile(o: { id: string; data?: string }): Promise<{ ok: boolean }>;
+  translate(o: { steps: { model: string; vocab: string }[]; url: string; lines: string[] }): Promise<{ lines: string[]; ms: number }>;
+  stopTranslate(): Promise<void>;
+  addListener(ev: 'wordsProgress', cb: (e: { p: number; fetching: boolean }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(ev: 'gpuFetch', cb: (e: { name: string; p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'objectMasks', cb: (e: { key: string; rev: number; data: string }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'objectProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   warmErase(o: { url: string }): Promise<{ gpu: boolean }>;
@@ -34,7 +38,7 @@ interface NativeAiApi {
   addListener(ev: 'eraseProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   fetchGpu(o: { files: string[]; url: string }): Promise<void>;
   put(o: { key: string; data: string; first: boolean; last: boolean }): Promise<void>;
-  open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
+  open(o: { key: string; ep: string; gpu?: GpuModel; url?: string }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
   run(o: { sid: number; feeds: Feed[]; u8Out?: boolean }): Promise<{ outputs: Feed[]; ms: number }>;
   close(o: { sid: number }): Promise<void>;
   smooth(o: { uri: string; a: number; b: number; factor: number; box: number; url: string }): Promise<{ path: string; ms: number; openMs: number; modelMs: number; real: number; invented: number }>;
@@ -79,7 +83,9 @@ const GPU_MODELS: Record<string, Omit<GpuModel, 'url'>> = {
   // fp16 (0.36 vs 0.5 s a frame, cpu 0.75 s) and gives the CPU picture (fp16 moves a few edge pixels)
   rife_l: { ep: 'gpu32', size: -1, model: 'rife_l', input: ['input', 'timestep'], output: 'output' },
   rife_p: { ep: 'gpu32', size: -1, model: 'rife_p', input: ['input', 'timestep'], output: 'output' },
-  // LaMa: its FFT becomes huge Einsums in ncnn → the S22 runs out of memory; LaMa stays on the CPU
+  // LaMa on 512 × 512 («Avanzado» and Expandir on photos): the model of «Borrar en vídeo», with our own FFT layers
+  // (cpp/leofft.h). Only by id. Its picture goes out 0…1 (the ONNX: 0…255)
+  lama: { ep: 'gpu', size: -1, model: 'lama_fft', input: ['image', 'mask'], output: 'output' },
 };
 /** key = "gpu:<id>" (GPU only, no ONNX sent: createSessionLazy) or "<onnx size>-<hash>" */
 const gpuModel = (key: string) =>
@@ -101,10 +107,16 @@ export async function gpuModelReady(id: string) {
 
 /** Android with a usable GPU: download the GPU model of `id` now (instead of the ONNX file); its size in MB or null */
 export const gpuModelMb = (id: string) => (gpuUsable(id) ? GPU_MB[id] ?? null : null);
-const GPU_MB: Record<string, number> = { modnet: 13, isnet: 88, upscale: 2, migan: 16, rife_l: 13, rife_p: 13 };
-export async function fetchGpuModel(id: string) {
+const GPU_MB: Record<string, number> = { modnet: 13, isnet: 88, upscale: 2, migan: 16, rife_l: 13, rife_p: 13, lama: 97 };
+export async function fetchGpuModel(id: string, progress?: (p: number) => void) {
   if (!gpuUsable(id)) return false;
-  await Native!.fetchGpu({ files: gpuFiles(GPU_MODELS[id]), url: GPU_URL });
+  const files = gpuFiles(GPU_MODELS[id]);
+  const sub = progress && (await Native!.addListener('gpuFetch', (e) => void (files.includes(e.name) && progress(e.p))));
+  try {
+    await Native!.fetchGpu({ files, url: GPU_URL });
+  } finally {
+    void sub?.remove();
+  }
   return gpuModelReady(id);
 }
 
@@ -291,23 +303,57 @@ export const fromB64 = async (s: string) => new Uint8Array(await (await fetch(`d
 
 const CHUNK = 4 << 20;
 
+/** Android: stop the native translation and drop its model from memory */
+export const stopTranslateNative = () => void Native?.stopTranslate().catch(() => {});
+/**
+ * Android: «Traducir vídeo» natively (cpp/words.h, Firefox Translations models, ~24 MB per step, downloaded once).
+ * null = not possible (noted): the caller runs the web way. Cancelled = stopTranslateNative (also null; the caller knows).
+ * `orion.wordsNative = '0'` turns it off, for tests.
+ */
+export async function translateNative(steps: { model: string; vocab: string }[], url: string, lines: string[], on: (p: number, fetching: boolean) => void): Promise<string[] | null> {
+  if (!Native || localStorage.getItem('orion.wordsNative') === '0') return null;
+  const sub = await Native.addListener('wordsProgress', (e) => on(e.p, e.fetching));
+  try {
+    const r = await Native.translate({ steps, url, lines });
+    nativeAiLog.push({ name: 'traducir', ep: 'cpu', op: 'run', ms: r.ms, total: r.ms });
+    return r.lines;
+  } catch (e) {
+    if (!String(e).includes('cancelled')) noteEngine('ai:translate', 'web', `native failed: ${String(e)}`);
+    return null;
+  } finally {
+    void sub.remove();
+  }
+}
+
 type Req =
-  | { rid: number; op: 'open'; name: string; key: string }
+  | { rid: number; op: 'open'; name: string; key: string; url?: string }
   | { rid: number; op: 'put'; key: string; bytes: Uint8Array; first: boolean; last: boolean }
   | { rid: number; op: 'run'; sid: number; name: string; ep: string; feeds: { name: string; type: string; dims: number[]; bytes: Uint8Array; q?: string }[]; u8Out?: boolean }
   | { rid: number; op: 'close'; sid: number };
 
 async function serve(port: MessagePort, m: Req) {
   const N = Native!;
+  /** downloads done by the native side, told to the worker as they go */
+  const telling = async <T,>(parts: Record<string, [number, number]>, run: () => Promise<T>) => {
+    const sub = await N.addListener('gpuFetch', (e) => {
+      const r = parts[e.name];
+      if (r) port.postMessage({ rid: m.rid, fetched: r[0] + (r[1] - r[0]) * e.p });
+    });
+    try {
+      return await run();
+    } finally {
+      void sub.remove();
+    }
+  };
   try {
     if (m.op === 'open') {
       if (epFor(m.name, m.key) === 'web') return port.postMessage({ rid: m.rid, error: 'web' });
       const gpuOnly = m.key.startsWith('gpu:');
       if (gpuOnly && !(epFor(m.name, m.key).startsWith('gpu') && gpuFor(m.key))) return port.postMessage({ rid: m.rid, error: 'no gpu' });
-      if (!gpuOnly && !(await N.has({ key: m.key })).ok) return port.postMessage({ rid: m.rid, need: true });
+      if (!gpuOnly && !m.url && !(await N.has({ key: m.key })).ok) return port.postMessage({ rid: m.rid, need: true });
       const t = performance.now();
       const ep = epFor(m.name, m.key);
-      const r = await N.open({ key: m.key, ep, gpu: ep.startsWith('gpu') ? gpuFor(m.key) : undefined });
+      const r = await telling({ [m.key]: [0, 1] }, () => N.open({ key: m.key, ep, gpu: ep.startsWith('gpu') ? gpuFor(m.key) : undefined, url: m.url }));
       // GPU only: a CPU answer means the GPU failed, and there is no ONNX file on that side
       if (gpuOnly && !r.ep.startsWith('gpu')) return port.postMessage({ rid: m.rid, error: 'no gpu' });
       nativeAiLog.push({ name: m.name, ep: r.ep, op: 'open', ms: r.ms, total: performance.now() - t });

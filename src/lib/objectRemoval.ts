@@ -7,7 +7,7 @@ import { onToolRelease } from './toolMemory';
 import { canvasBlob } from './canvas';
 import { isNative } from './platform';
 import { fillSide, regionChange, REUSE_THRESHOLD, STILL_SIDE, videoEraseAllowed } from './videoErase';
-import { freeEraseNative, nativeErase, nativeTimes, toB64, type ErasePlan } from './nativeAi';
+import { fetchGpuModel, freeEraseNative, gpuModelMb, gpuModelReady, nativeErase, nativeTimes, toB64, type ErasePlan } from './nativeAi';
 
 /**
  * "Borrar objetos": the user paints what to remove on a frame of the clip; an inpainting model (src/ai/inpaint.worker.ts)
@@ -57,8 +57,16 @@ function call(msg: Record<string, unknown>, transfer: Transferable[] = [], progr
 const modelOf = (q: EraseQuality): Model => (q === 'high' ? 'lama' : 'migan');
 
 /** Loads the model ahead of time (the first use takes a few seconds; LaMa is downloaded once, ~200 MB). */
-export const warmupEraser = (quality: EraseQuality = 'fast', progress?: (p: number) => void) =>
-  call({ warmup: true, model: modelOf(quality) }, [], progress).then(() => undefined);
+export const warmupEraser = async (quality: EraseQuality = 'fast', progress?: (p: number) => void) => {
+  await lamaHere(quality, progress);
+  await call({ warmup: true, model: modelOf(quality) }, [], progress);
+};
+/** Android with a GPU: LaMa's GPU files (97 MB, once) instead of the 200 MB ONNX one */
+const lamaHere = async (q: EraseQuality, progress?: (p: number) => void) => {
+  if (q !== 'high' || !gpuModelMb('lama') || (await gpuModelReady('lama'))) return;
+  await fetchGpuModel('lama', progress).catch(() => false);
+  progress?.(1);
+};
 
 /** Bounding box of the painted area (null if nothing is painted). */
 export function maskBox(mask: Uint8Array, w: number, h: number) {
@@ -208,6 +216,7 @@ export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
   const mask = dilateMask(mask0, w, h, growBy(box0));
   const box = maskBox(mask, w, h)!;
   const model = modelOf(quality);
+  await lamaHere(quality, progress);
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   const c = cropAround(box, w, h, 512, model === 'lama' ? 3 : 2.5);
   const img = ctx.getImageData(c.x, c.y, c.w, c.h);

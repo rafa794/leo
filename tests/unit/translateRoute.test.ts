@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { dubSpeed, translationRoute, TRANSLATE_LANGS } from '../../src/ai/translateRoute';
+import { dubSpeed, firefoxRoute, translationRoute, TRANSLATE_LANGS } from '../../src/ai/translateRoute';
 
 describe('video translator route', () => {
+  it('Android: every pair has its Firefox models, through English when neither side is English', () => {
+    for (const a of TRANSLATE_LANGS)
+      for (const b of TRANSLATE_LANGS) {
+        const r = firefoxRoute(a.id, b.id);
+        expect(r.length).toBe(a.id === b.id ? 0 : a.id === 'en' || b.id === 'en' ? 1 : 2);
+        for (const s of r) expect(s.model + s.vocab).not.toContain('undefined');
+      }
+    expect(firefoxRoute('es', 'pt').map((s) => s.model.slice(0, 5))).toEqual(['es-en', 'en-pt']);
+  });
   it('uses a direct model when there is one', () => {
     expect(translationRoute('es', 'en').map((s) => s.model)).toEqual(['Xenova/opus-mt-es-en']);
   });

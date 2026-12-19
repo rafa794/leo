@@ -22,7 +22,7 @@ import {
 } from "../lib/objectRemoval";
 import { useToolMemory } from '../lib/toolMemory';
 import { isNative } from '../lib/platform';
-import { warmEraseNative } from '../lib/nativeAi';
+import { gpuModelMb, gpuModelReady, warmEraseNative } from '../lib/nativeAi';
 import { PHONE_GPU_MAX_SECONDS, PHONE_MAX_SECONDS, videoEraseAllowed } from '../lib/videoErase';
 
 /** What the dialog does: AI erase, or (photos) clone stamp / mosaic / blur painted by hand. */
@@ -164,7 +164,11 @@ function EraseEditor({
     if (!clip || !media) return;
     let alive = true;
     if (isVideo && isNative) void warmEraseNative().then((ok) => alive && setGpu(ok));
-    else void warmupEraser("fast").catch(() => {});
+    else
+      // phones with LaMa on the GPU: «Avanzado» is first and gets ready (once downloaded); else the quick one
+      void gpuModelReady("lama").then((here) => {
+        if (alive) void warmupEraser(here ? "high" : "fast").catch(() => {});
+      });
     sourceFrame(clip, media, useEditor.getState().time)
       .then((c) => {
         if (!alive) return;
@@ -891,7 +895,7 @@ function EraseEditor({
           <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Eliminar">
             <span className="icon-btn-space" />
           </ToolHead>
-          <ToolTiles className="erase-picks" tiles={PICKS} onPick={(id) => (id === "fast" || id === "high" ? open("erase", id) : open(id as EraseMode))} />
+          <ToolTiles className="erase-picks" tiles={gpuModelMb("lama") ? [PICKS[1], PICKS[0], ...PICKS.slice(2)] : PICKS} onPick={(id) => (id === "fast" || id === "high" ? open("erase", id) : open(id as EraseMode))} />
           {error && <p className="hint erase-error">{error}</p>}
         </div>
       ) : (

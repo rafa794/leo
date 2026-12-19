@@ -10,7 +10,7 @@ import { eraseOnCanvas } from './objectRemoval';
 import { upscaleCanvas } from './aiUpscale';
 import { hasModel } from './modelCache';
 import { CUTOUT_MODELS, LAMA_URL } from './aiModels';
-import { fetchGpuModel, gpuModelMb, nativeAiLog } from './nativeAi';
+import { fetchGpuModel, gpuModelMb, gpuModelReady, nativeAiLog } from './nativeAi';
 import type { InterpReply, InterpRequest } from '../ai/interp.worker';
 import { RIFE_URL } from './smoothSlow';
 
@@ -82,8 +82,23 @@ const thumb = (c: HTMLCanvasElement) => {
   return t.toDataURL('image/png');
 };
 
+/** 12 caption lines, as «Traducir vídeo» sends them */
+const LINES = [
+  'Hola a todos y bienvenidos a un nuevo vídeo del canal.',
+  'Hoy os voy a enseñar cómo preparo mi bolsa antes de un partido.',
+  'Lo primero que meto siempre son las botas, porque una vez se me olvidaron.',
+  'Después van las espinilleras, la camiseta y una botella de agua bien grande.',
+  'Si llueve, me llevo también una chaqueta y unos calcetines de repuesto.',
+  'La verdad es que al principio me daba mucha pereza hacerlo la noche anterior.',
+  'Pero desde que lo hago así duermo mucho mejor y llego tranquilo.',
+  '¿Y vosotros? Contadme en los comentarios qué lleváis siempre encima.',
+  'Mi entrenador dice que el partido empieza mucho antes de salir al campo.',
+  'Y creo que tiene toda la razón, aunque me costó años entenderlo.',
+  'En el próximo vídeo os enseñaré los ejercicios que hago para calentar.',
+  'Si os ha gustado, dadle a me gusta y nos vemos el domingo que viene.',
+];
 export async function runAiBench(only?: string[]) {
-  const out: Record<string, { first: number; again: number; thumb: string } | string> = {};
+  const out: Record<string, { first: number; again: number; thumb?: string; r?: unknown } | string> = {};
   const want = (k: string) => !only || only.includes(k);
   const time = async (k: string, f: () => Promise<HTMLCanvasElement>) => {
     try {
@@ -109,7 +124,28 @@ export async function runAiBench(only?: string[]) {
     return c;
   };
   if (want('migan')) await time('migan', erase('fast'));
-  if (want('lama') && (only?.includes('lama') || (await hasModel(LAMA_URL)))) await time('lama', erase('high'));
+  if (want('lama') && (only?.includes('lama') || (await gpuModelReady('lama')) || (await hasModel(LAMA_URL)))) await time('lama', erase('high'));
+  // words and voice (only by name: they download models): times only
+  const times = async (k: string, run: () => Promise<unknown>) => {
+    if (!only?.includes(k)) return;
+    try {
+      const t0 = performance.now();
+      await run();
+      const t1 = performance.now();
+      const r = await run();
+      out[k] = { first: Math.round(t1 - t0), again: Math.round(performance.now() - t1), r };
+    } catch (e) {
+      out[k] = 'error: ' + String(e).slice(0, 200);
+    }
+  };
+  await times('translate', async () => (await import('./videoTranslate')).translateLines(LINES, 'es', 'en', () => {}));
+  await times('translate2', async () => (await import('./videoTranslate')).translateLines(LINES, 'es', 'pt', () => {}));
+  await times('music', async () => [...(await (await import('./music')).embedText('calm piano for a sunset at the beach')).slice(0, 4)]);
+  await times('voice', async () => {
+    const { synthesize, VOICES } = await import('./tts');
+    const r = await synthesize(LINES[0], VOICES.find((v) => v.lang.startsWith('es'))!, 1, 'bench');
+    return r.pcm.length / r.sampleRate;
+  });
   if (want('upscale')) await time('upscale', () => upscaleCanvas(picture(512, 384), 4));
   if (want('rife')) await time('rife', await rife(1280, 720));
   if (want('rife_p')) await time('rife_p', await rife(720, 1280));

@@ -6,6 +6,7 @@
  */
 import { AutoTokenizer, ClapTextModelWithProjection, env } from '@huggingface/transformers';
 import { hasGpu } from './gpu';
+import { nativeSessionFrom } from './ortSession';
 
 env.allowLocalModels = false;
 const MODEL = 'Xenova/larger_clap_music_and_speech';
@@ -22,6 +23,13 @@ self.onmessage = async (e: MessageEvent<{ id: number; text: string }>) => {
     ready ??= Promise.all([
       AutoTokenizer.from_pretrained(MODEL, { revision: REV }),
       (async () => {
+        // Android: the model runs natively and is downloaded there
+        const n = await nativeSessionFrom(`https://huggingface.co/${MODEL}/resolve/${REV}/onnx/text_model_quantized.onnx`, 'clap-text', 'buscar música', (p) => self.postMessage({ id: current, type: 'progress', progress: p }));
+        if (n) return (feeds: Record<string, { type: string; data: BigInt64Array; dims: number[] }>) => {
+          const f: Record<string, InstanceType<typeof n.Tensor>> = {};
+          for (const k of n.inputNames) f[k] = new n.Tensor('int64', feeds[k].data, feeds[k].dims);
+          return n.run(f);
+        };
         const opts = (device: 'webgpu' | 'wasm') => ({
           revision: REV,
           dtype: 'q8' as const,

@@ -5,10 +5,11 @@
  * lowered. No voice cloning, no servers. Runs as a background job (lib/busy.ts) with progress and cancel.
  */
 import { cancelTranscribe, generateCaptions } from '../ai/captions';
-import { dubSpeed, translationRoute, TRANSLATE_LANGS, type Lang } from '../ai/translateRoute';
+import { dubSpeed, FIREFOX_URL, firefoxRoute, translationRoute, TRANSLATE_LANGS, type Lang } from '../ai/translateRoute';
 import { useEditor } from '../store/editor';
 import { beginTask, endTask, updateTask } from './busy';
 import { importFiles } from './importFiles';
+import { stopTranslateNative, translateNative } from './nativeAi';
 import { synthesize, wav, type Voice } from './tts';
 import type { MediaClip, TextStyle, TextClip } from '../types';
 
@@ -30,12 +31,18 @@ function runStep(step: { model: string; revision: string; prefix: string }, line
 }
 
 /** Translates lines from one language to another on the device (through English when there is no direct model). */
-export async function translateLines(lines: string[], from: Lang, to: Lang, onProgress: (label: string, p: number) => void) {
+export async function translateLines(lines: string[], from: Lang, to: Lang, onProgress: (label: string, p: number) => void, stopped?: () => boolean) {
+  const label = (fetching: boolean) => (fetching ? 'Descargando el traductor (solo la primera vez)' : 'Traduciendo');
+  if (from !== to) {
+    const r = await translateNative(firefoxRoute(from, to), FIREFOX_URL, lines, (p, fetching) => onProgress(label(fetching), fetching ? p * 0.8 : p));
+    if (r) return r;
+    if (stopped?.()) throw new Error('cancelled');
+  }
   const route = translationRoute(from, to);
   let out = lines;
   for (let i = 0; i < route.length; i++) {
     out = await runStep(route[i], out, (stage, p) =>
-      onProgress(stage === 'download' ? 'Descargando el traductor (solo la primera vez)' : 'Traduciendo', (i + (stage === 'download' ? p * 0.3 : 0.3 + p * 0.7)) / route.length),
+      onProgress(label(stage === 'download'), (i + (stage === 'download' ? p * 0.3 : 0.3 + p * 0.7)) / route.length),
     );
   }
   return out;
@@ -60,6 +67,7 @@ export async function translateVideo(o: TranslateOptions): Promise<boolean> {
   const cancel = () => {
     cancelled = true;
     cancelTranscribe();
+    stopTranslateNative();
     worker?.terminate();
     worker = null;
     rejectCurrent?.(new Error('cancelled'));
@@ -85,7 +93,9 @@ export async function translateVideo(o: TranslateOptions): Promise<boolean> {
       o.from,
       o.to,
       (label, p) => set(label, 0.4 + p * (tEnd - 0.4)),
+      () => cancelled,
     );
+    stopTranslateNative(); // (its memory back)
     if (cancelled) return false;
     const lines = items.map((it, i) => ({ ...it, text: texts[i] || it.text }));
     useEditor.getState().addCaptions(lines, o.style, o.animation);

@@ -13,7 +13,7 @@
  * Out: RGBA pixels with the masked area filled in.
  */
 import * as ort from 'onnxruntime-web/wasm';
-import { createSession, type OrtSession } from './ortSession';
+import { createSession, createSessionLazy, type OrtSession } from './ortSession';
 import { fetchModel } from '../lib/modelCache';
 import { LAMA_URL } from '../lib/aiModels';
 const MIGAN_PARTS = ['migan-512.onnx.partaa', 'migan-512.onnx.partab'];
@@ -25,9 +25,10 @@ const sessions: Partial<Record<InpaintModel, Promise<OrtSession>>> = {};
 function load(model: InpaintModel, base: string, progress: (p: number) => void) {
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
   sessions[model] ??= (async () => {
+    // Android: on the GPU (its own 97 MB file, already downloaded by the page); the ONNX one only without it
+    if (model === 'lama') return createSessionLazy('lama', () => fetchModel(LAMA_URL, (l, t) => progress(t ? l / t : 0)), {}, 'borrar objetos');
     let bytes: Uint8Array;
-    if (model === 'lama') bytes = await fetchModel(LAMA_URL, (l, t) => progress(t ? l / t : 0));
-    else {
+    {
       const parts = await Promise.all(
         MIGAN_PARTS.map(async (p) => {
           const r = await fetch(`${base}models/migan/${p}`);
@@ -43,7 +44,7 @@ function load(model: InpaintModel, base: string, progress: (p: number) => void) 
       }
     }
     // the GPU when there is one (much faster on video), the CPU otherwise
-    return createSession(bytes, {}, model === 'lama' ? 'borrar objetos' : 'borrar objetos (rápido)');
+    return createSession(bytes, {}, 'borrar objetos (rápido)');
   })().catch((e) => {
     delete sessions[model];
     throw e;
@@ -78,17 +79,22 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
       const img = new Float32Array(3 * n);
       const hole = new Float32Array(n);
       for (let i = 0; i < n; i++) {
+        hole[i] = mask[i] ? 1 : 0;
+        if (mask[i]) continue; // the hole goes in empty (the GPU model counts on it, the ONNX one does it itself)
         img[i] = rgba[i * 4] / 255;
         img[n + i] = rgba[i * 4 + 1] / 255;
         img[2 * n + i] = rgba[i * 4 + 2] / 255;
-        hole[i] = mask[i] ? 1 : 0;
       }
       const out = await s.run({ image: new s.Tensor('float32', img, [1, 3, h, w]), mask: new s.Tensor('float32', hole, [1, 1, h, w]) });
       const res = out.output.data as Float32Array;
+      // the GPU model gives 0…1, the ONNX one 0…255 (a fill can't be so dark that all of it, the photo included, is < 2)
+      let top = 0;
+      for (let i = 0; i < res.length; i++) if (res[i] > top) top = res[i];
+      const k = top <= 2 ? 255 : 1;
       for (let i = 0; i < n; i++) {
-        px[i * 4] = res[i];
-        px[i * 4 + 1] = res[n + i];
-        px[i * 4 + 2] = res[2 * n + i];
+        px[i * 4] = res[i] * k;
+        px[i * 4 + 1] = res[n + i] * k;
+        px[i * 4 + 2] = res[2 * n + i] * k;
       }
     } else {
       // image (1,3,H,W) uint8, mask (1,1,H,W) uint8 with 255 = keep, 0 = hole

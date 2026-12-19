@@ -68,3 +68,29 @@ export function dubSpeed(spoken: number, slot: number, max = 1.5) {
   if (slot <= 0 || spoken <= slot) return 1;
   return Math.min(max, spoken / slot);
 }
+
+/**
+ * Android: the same job with the Firefox Translations models (Mozilla, MPL-2.0), much better and faster there
+ * (cpp/words.h). Only to and from English; pinned to one training run each, from Mozilla's public bucket.
+ */
+export const FIREFOX_URL = 'https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/';
+const FIREFOX: Record<string, string> = {
+  'es-en': 'retrain_hr_HbNjJ60BTwmVTbhfFxuduA',
+  'en-es': 'retrain_hr_fix_names_CUAEXUHoQum_cFqh-ZAryw',
+  'fr-en': 'retrain_hr_EFgIftH_RrCyzl5gjemVNg',
+  'en-fr': 'retrain_hr_NLIxDbE1TBGyOTI-zwZagw',
+  'de-en': 'retrain_hr2_WZOW24i4QJmIib61LeHfwg',
+  'en-de': 'retrain_hr_fix_names_SCgGhxUPQ2WAECHLRtzrMg',
+  'it-en': 'retrain_hr_d1nPDwVeSD6t-HdtWA4xNg',
+  'en-it': 'retrain_hr_fix_names_GPSr_u8PSmC9fOx1ZDCHoA',
+  'pt-en': 'retrain_hr_drxrs5bGSsOWvfK9lyZISw',
+  'en-pt': 'retrain_hr_fix_names_Vnb0RUXTTd67hR-oLHM3eg',
+};
+export function firefoxRoute(from: Lang, to: Lang): { model: string; vocab: string }[] {
+  if (from === to) return [];
+  const pairs = from === 'en' || to === 'en' ? [[from, to]] : [[from, 'en'], ['en', to]];
+  return pairs.map(([a, b]) => {
+    const dir = `${a}-${b}/${FIREFOX[`${a}-${b}`]}/exported/`;
+    return { model: `${dir}model.${a}${b}.intgemm.alphas.bin.gz`, vocab: `${dir}vocab.${a}${b}.spm.gz` };
+  });
+}
