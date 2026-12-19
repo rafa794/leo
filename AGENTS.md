@@ -211,6 +211,13 @@ General
 
 ## 7. Known traps
 
+- **MediaPipe Tasks for Android phones home**: its `TasksStatsProtoLogger` always sends usage stats to Google through
+  `com.google.android.datatransport`. Leo excludes those libraries and ships do-nothing classes with the same names
+  (`android/app/src/main/java/com/google/android/datatransport/`). Keep the exclude in `app/build.gradle`; if another
+  library ever needs the real datatransport, patch MediaPipe's logger factory instead (native-inventory.md, block 1).
+- **Phone tests over adb**: a `localStorage` change made right before the app is force-stopped is lost (the WebView
+  writes it later): set it, wait ~4 s, then restart. Don't use MediaMetadataRetriever to sample video frames (≈ 0.5 s
+  a frame on the S22): decode forward with MediaCodec (`NativeVisionPlugin.sampleFrames`, `SmoothSlow`).
 - **WebCodecs on emulators / some phones can hang**: imports and exports use timeouts with `<video>` fallbacks
   (`withTimeout`). Don't remove them.
 - Grid layouts with a wide scrollable child need `grid-template-columns: minmax(0, 1fr)` / `min-width: 0`, or the
