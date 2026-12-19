@@ -45,6 +45,9 @@ let lastShown: ImageBitmap | null = null;
 const shown = (b: ImageBitmap) => (b !== lastShown && ((lastShown = b), scrubStats.distinct++), b);
 (globalThis as unknown as { __orionScrubStats?: typeof scrubStats }).__orionScrubStats = scrubStats;
 
+/** the source time of each picture given (it can be a nearby one): for masks made per picture (objectMask.ts) */
+export const shownTime = new WeakMap<object, number>();
+
 interface Frame {
   t: number;
   bitmap: ImageBitmap;
@@ -125,6 +128,7 @@ class ScrubSource {
       if (!live) return null;
       scrubStats.live++;
       scrubStats.liveWidth = live.bitmap.width;
+      shownTime.set(live.bitmap, live.t);
       return shown(live.bitmap);
     };
     if (live && this.has(t)) return showLive();
@@ -136,6 +140,7 @@ class ScrubSource {
     const useCache = c && (!live || (PHONE ? far(c.t) < far(live.t) : far(live.t) > CACHE_AFTER && far(c.t) < far(live.t)));
     if (useCache) {
       scrubStats.cache++;
+      shownTime.set(c.image, c.t);
       return shown(c.image);
     }
     return showLive();

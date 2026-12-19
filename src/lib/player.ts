@@ -8,11 +8,12 @@ import { animFrame } from './animatedImage';
 import { avatarFrame } from './avatars';
 import type { Clip, MediaClip, Track } from '../types';
 import { renderFrame, setVisibleArea, type FrameSource, type HitBox } from './render';
-import { releaseScrub, scrubFrame } from './scrub';
+import { releaseScrub, scrubFrame, shownTime } from './scrub';
 import { setScrubbing } from './scrubCache';
 
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 import { onSegmenterChange } from '../ai/segmenter';
+import { onObjectMasks } from './objectMask';
 import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './timeline';
 import { getPreviewFx, onFxReady } from '../ai/voice';
 import { stretchBuffer } from './timeStretch';
@@ -771,7 +772,7 @@ class PreviewEngine {
     if (clip.type === 'video' && ((this.scrubbing && !sharp) || (behind && this.scrubActive))) {
       const media = useEditor.getState().media.find((m) => m.id === clip.mediaId);
       const f = media ? scrubFrame(media, this.desiredSrc(key), () => (this.dirty = true), this.canvas?.width ?? 0) : null;
-      if (f) return { image: f, width: f.width, height: f.height };
+      if (f) return { image: f, width: f.width, height: f.height, t: shownTime.get(f) };
     }
     if (!el || !elReady) return null;
     return { image: el, width: el.videoWidth, height: el.videoHeight };
@@ -1059,6 +1060,7 @@ useEditor.subscribe((s, prev) => {
 
 // Redraw once AI models / processed audio are ready
 onSegmenterChange(() => player.invalidate());
+onObjectMasks(() => player.invalidate());
 onFxReady(() => player.invalidate());
 // "Nitidez al ampliar" turned on / off in Configuración
 usePrefs.subscribe((p, prev) => p.sharpZoom !== prev.sharpZoom && player.invalidate());

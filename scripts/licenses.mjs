@@ -138,6 +138,7 @@ const resources = [
   { name: 'MODNet — Quitar fondo (personas)', license: 'Apache-2.0', url: 'https://github.com/ZHKKKe/MODNet', note: 'Exportación ONNX de Xenova; se descarga una vez (~7 MB).' },
   { name: 'ISNet / DIS — Quitar fondo preciso', license: 'Apache-2.0', url: 'https://github.com/xuebinqin/DIS', note: 'Modelo general-use; se descarga una vez (~179 MB).' },
   { name: 'RVM (Robust Video Matting, Peter Lin) — Quitar fondo y Efectos IA en vídeo (Android)', license: 'GPL-3.0', url: 'https://github.com/PeterL1n/RobustVideoMatting', note: 'Modelo mobilenetv3 convertido a ncnn para la GPU del móvil; se descarga una vez (~7,5 MB).' },
+  { name: 'EfficientTAM (Meta / yformer) — Quitar fondo, Animal u objeto', license: 'Apache-2.0', url: 'https://github.com/yformer/EfficientTAM', note: 'Modelo Ti 512: en el ordenador, la exportación ONNX de egordm (~77 MB); en Android, convertido a ncnn (~48 MB). Se descarga una vez.' },
   { name: 'OpenMoji — stickers planos', license: 'CC-BY-SA-4.0', url: 'https://openmoji.org', note: 'Se descargan la primera vez que usas cada uno. Si los usas, menciona «OpenMoji» en la descripción de tu vídeo.' },
   { name: 'Open Peeps y Open Doodles (Pablo Stanley) — stickers de personajes', license: 'CC0-1.0', url: 'https://www.openpeeps.com', note: 'Dominio público. Se descargan la primera vez que usas cada uno.' },
   { name: 'Humaaans (Pablo Stanley) — stickers de personajes', license: 'CC-BY-4.0', url: 'https://www.humaaans.com', note: 'Si los usas, menciona «Humaaans de Pablo Stanley» en la descripción de tu vídeo.' },

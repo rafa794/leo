@@ -37,13 +37,37 @@ struct Etam {
     }
 };
 
+/** what is remembered of a picture: 1024 x 64 and 4 x 64 numbers */
+struct EtamMem { ncnn::Mat m, p; };
+
 struct EtamTrack {
     Etam &e;
-    ncnn::Mat m0, p0; std::deque<ncnn::Mat> ms, ps;
+    EtamMem first; std::deque<EtamMem> last;
+    bool part = false; // only the tapped part of the thing, not all of it
     explicit EtamTrack(Etam &x) : e(x) {}
 
     // rgba: 512x512 picture (squashed). point: 0..1, only for the first picture. out: 128x128 logits. score > 0: object seen
-    bool step(const unsigned char *rgba, const float *point, float *out, float &score) {
+    bool step(const unsigned char *rgba, const float *point, float *out, float &score, EtamMem *mem = nullptr) {
+        auto back = [&](int n, int i) -> const EtamMem & { int k = (int) last.size() - n + i; return k < 0 ? first : last[k]; };
+        if (!point && first.m.empty()) return false;
+        EtamMem now;
+        const EtamMem *ms[3] = {&first, &back(2, 0), &back(2, 1)}, *ps[4] = {&first, &back(3, 0), &back(3, 1), &back(3, 2)};
+        if (!look(rgba, point, ms, ps, out, score, &now)) return false;
+        if (point) { first = now; last.clear(); }
+        else { last.push_back(now); if (last.size() > 3) last.pop_front(); }
+        if (mem) *mem = now;
+        return true;
+    }
+
+    // a picture between two already done ones (nothing is remembered of it): 97 % like following every picture
+    bool between(const unsigned char *rgba, const EtamMem &a, const EtamMem &b, float *out, float &score) {
+        if (first.m.empty()) return false;
+        const EtamMem *ms[3] = {&first, &a, &b}, *ps[4] = {&first, &a, &a, &b};
+        return look(rgba, nullptr, ms, ps, out, score, nullptr);
+    }
+
+private:
+    bool look(const unsigned char *rgba, const float *point, const EtamMem *const *ms, const EtamMem *const *ps, float *out, float &score, EtamMem *now) {
         const int S = Etam::S, L = Etam::L;
         ncnn::Mat x = ncnn::Mat::from_pixels(rgba, ncnn::Mat::PIXEL_RGBA2RGB, S, S);
         const float mean[] = {123.675f, 116.28f, 103.53f}, norm[] = {1 / 58.395f, 1 / 57.12f, 1 / 57.375f};
@@ -52,12 +76,10 @@ struct EtamTrack {
         { ncnn::Extractor a = e.enc.create_extractor(); a.input("in0", x); if (a.extract("out0", f)) return false; }
         if (point) g = f;
         else {
-            if (m0.empty()) return false;
             ncnn::Mat b(Etam::M, 3 * Etam::T + 16);
             auto put = [&](int row, const ncnn::Mat &s) { memcpy(b.row(row), s.data, (size_t) s.w * s.h * 4); };
-            auto last = [](const ncnn::Mat &first, const std::deque<ncnn::Mat> &d, int n, int i) { int k = (int) d.size() - n + i; return k < 0 ? first : d[k]; };
-            put(0, m0); for (int i = 0; i < 2; i++) put((i + 1) * Etam::T, last(m0, ms, 2, i));
-            put(3 * Etam::T, p0); for (int i = 0; i < 3; i++) put(3 * Etam::T + (i + 1) * 4, last(p0, ps, 3, i));
+            for (int i = 0; i < 3; i++) put(i * Etam::T, ms[i]->m);
+            for (int i = 0; i < 4; i++) put(3 * Etam::T + i * 4, ps[i]->p);
             ncnn::Extractor a = e.mem.create_extractor(); a.input("in0", f); a.input("in1", b); if (a.extract("out0", g)) return false;
         }
         ncnn::Mat sp(256, 3), masks, iou, sc, ptr;
@@ -68,8 +90,14 @@ struct EtamTrack {
         }
         { ncnn::Extractor a = e.dec.create_extractor(); a.input("in0", g); a.input("in1", sp); if (a.extract("out0", masks) || a.extract("out1", iou) || a.extract("out2", sc) || a.extract("out3", ptr)) return false; }
         score = ((float *) sc)[0];
-        const float *q = iou; int k = 0; for (int i = 1; i < 3; i++) if (q[i + 1] > q[k + 1]) k = i;
+        const float *q = iou; int k = 0;
+        // the tapped picture: the 3 masks are the whole thing, a small part, a bigger part (a tap on a dog's harness scored
+        // the harness best): the whole, unless a part is nearly sure and the whole isn't (a plain thing: its whole is half
+        // the background); later ones: the best
+        if (point) { int p = q[3] > q[2] ? 2 : 1; if (part || (q[p + 1] > .85f && q[p + 1] - q[1] > .25f)) k = p; }
+        else for (int i = 1; i < 3; i++) if (q[i + 1] > q[k + 1]) k = i;
         if (score > 0) memcpy(out, masks.channel(k), L * L * 4); else for (int i = 0; i < L * L; i++) out[i] = -10;
+        if (!now) return true;
         ncnn::Mat mm(S, S, 1), v;
         float *o = mm.channel(0);
         for (int y = 0; y < S; y++) {  // the mask at 512, bilinear, as the model wants it: -10…10
@@ -82,9 +110,8 @@ struct EtamTrack {
             }
         }
         { ncnn::Extractor a = e.menc.create_extractor(); a.input("in0", f); a.input("in1", mm); if (a.extract("out0", v)) return false; }
-        ncnn::Mat pt(Etam::M, 4); memcpy(pt.data, ptr.row(k), 1024);
-        if (point) { m0 = v.clone(); p0 = pt; ms.clear(); ps.clear(); }
-        else { ms.push_back(v.clone()); ps.push_back(pt); if (ms.size() > 2) ms.pop_front(); if (ps.size() > 3) ps.pop_front(); }
+        now->p = ncnn::Mat(Etam::M, 4); memcpy(now->p.data, ptr.row(k), 1024);
+        now->m = v.clone();
         return true;
     }
 };

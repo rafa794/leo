@@ -12,7 +12,7 @@ import { useCompact, useLayout } from '../store/layout';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import { player, rotHandlePos } from '../lib/player';
 import { clamp } from '../lib/util';
-import { isMediaClip, type Clip, type Transform } from '../types';
+import { isMediaClip, type Clip, type MediaClip, type Transform } from '../types';
 import type { HitBox } from '../lib/render';
 import MaskOverlay, { useMaskEdit } from './MaskOverlay';
 import { IntegrateCover } from './photo/Integrate';
@@ -104,6 +104,25 @@ export function startColorPick(cb: ((hex: string) => void) | null) {
 }
 export const isPickingColor = () => !!colorPick;
 export const onColorPickChange = (f: () => void) => (pickListeners.add(f), () => void pickListeners.delete(f));
+
+/** Tap something in a clip's picture («Quitar fondo», Animal u objeto): cb gets the place, 0…1 of its whole source picture. */
+let pointPick: { clipId: string; cb: (x: number, y: number) => void } | null = null;
+export function startPointPick(clipId: string | null, cb?: (x: number, y: number) => void) {
+  pointPick = clipId && cb ? { clipId, cb } : null;
+  pickListeners.forEach((f) => f());
+}
+export const isPickingPoint = () => !!pointPick;
+function pointIn(h: HitBox, c: MediaClip, p: { x: number; y: number }): [number, number] | null {
+  const a = (-h.rotation * Math.PI) / 180;
+  const dx = p.x - h.cx, dy = p.y - h.cy;
+  let x = (dx * Math.cos(a) - dy * Math.sin(a)) / h.w + 0.5;
+  let y = (dx * Math.sin(a) + dy * Math.cos(a)) / h.h + 0.5;
+  if (x < 0 || y < 0 || x > 1 || y > 1) return null;
+  if (c.flipX) x = 1 - x;
+  if (c.flipY) y = 1 - y;
+  const cr = c.crop;
+  return cr ? [cr.l + x * (1 - cr.l - cr.r), cr.t + y * (1 - cr.t - cr.b)] : [x, y];
+}
 
 /** The viewer. `bare` (phones) leaves out the controls row: the mobile editor has its own. */
 export default function Preview({ bare = false }: { bare?: boolean }) {
@@ -403,6 +422,19 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       startColorPick(null);
       setCursor('default');
       cb('#' + avg.map((v) => v.toString(16).padStart(2, '0')).join(''));
+      return;
+    }
+    if (pointPick) {
+      const { clipId, cb } = pointPick;
+      const h = player.hits.find((x) => x.clipId === clipId);
+      const c = s.clips.find((x) => x.id === clipId);
+      const at = h && c && isMediaClip(c) ? pointIn(h, c, p) : null;
+      if (at) {
+        startPointPick(null);
+        setCursor('default');
+        buzz();
+        cb(at[0], at[1]);
+      }
       return;
     }
     // rotation handle: turn around the center (snaps to 0/90/180°, ⇧ = steps of 15°)

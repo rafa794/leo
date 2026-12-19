@@ -1,5 +1,9 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { MediaItem } from '../types';
 import { beginTask, endTask } from './busy';
+import { noteEngine } from './engineLog';
+import { userBusy } from './foreground';
+import type { ObjectArgs, On } from './objectTrack';
 
 /**
  * Native AI on Android (docs/agents/native-engine.md, phase 1a). The AI workers (Quitar fondo, Borrar, Ampliar,
@@ -16,6 +20,12 @@ interface NativeAiApi {
   hasGpu(o: { files: string[] }): Promise<{ ok: boolean }>;
   loadCutout(): Promise<{ ok: boolean }>;
   cutoutStill(o: { jpeg: string; drag?: string }): Promise<{ w: number; h: number; alpha: string; ms: number }>;
+  trackObject(o: { uri: string; url: string; cpu?: boolean } & ObjectArgs): Promise<{ data: string; gpu: boolean }>;
+  cancelObject(): Promise<void>;
+  holdObject(o: { on: boolean }): Promise<void>;
+  objectFile(o: { id: string; data?: string }): Promise<{ ok: boolean }>;
+  addListener(ev: 'objectMasks', cb: (e: { key: string; rev: number; data: string }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(ev: 'objectProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   fetchGpu(o: { files: string[]; url: string }): Promise<void>;
   put(o: { key: string; data: string; first: boolean; last: boolean }): Promise<void>;
   open(o: { key: string; ep: string; gpu?: GpuModel }): Promise<{ sid: number; ep: string; ms: number; inputs: string[]; outputs: string[]; device?: string }>;
@@ -138,6 +148,38 @@ async function loadVideoCutout(native: NativeAiApi): Promise<boolean> {
       .then(finish);
   });
 }
+
+const unB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export const objectFile = (o: { id: string; data?: string }) => (Native ? Native.objectFile(o) : Promise.resolve({ ok: true }));
+/**
+ * Android: «Quitar fondo», Animal u objeto as one native job (ObjectTrack.java: decode, EfficientTAM on the GPU; the 13
+ * etam_* files, 48 MB, come from the release the first time). → the mask file; the job waits while the user plays.
+ * `orion.objectCpu = '1'` = the processor, for tests.
+ */
+export const nativeObject = Native && (async (m: MediaItem, o: ObjectArgs, on: On): Promise<Uint8Array> => {
+  const uri = m.sourceUri ?? (await (await import('./nativeExport')).stageMedia(m));
+  if (!uri) throw new Error('no file for native');
+  const subs = [
+    await Native.addListener('objectProgress', (e) => on.progress(e.p)),
+    await Native.addListener('objectMasks', (e) => void (e.key === o.key && on.masks(e.rev, unB64(e.data)))),
+  ];
+  let held = false;
+  const watch = setInterval(() => {
+    if (userBusy() !== held) void Native.holdObject({ on: (held = !held) });
+  }, 100);
+  const stop = () => void Native.cancelObject();
+  on.signal.addEventListener('abort', stop);
+  try {
+    const r = await Native.trackObject({ uri, ...o, url: GPU_URL, cpu: localStorage.getItem('orion.objectCpu') === '1' });
+    if (!r.gpu) noteEngine('ai:object', 'cpu', 'EfficientTAM not on the GPU');
+    return unB64(r.data);
+  } finally {
+    clearInterval(watch);
+    if (held) void Native.holdObject({ on: false });
+    on.signal.removeEventListener('abort', stop);
+    subs.forEach((s) => void s.remove());
+  }
+});
 
 /**
  * Android: «Cámara lenta fluida» as one native job (decode, RIFE on the GPU, detail pass, encode: SmoothSlow.java,

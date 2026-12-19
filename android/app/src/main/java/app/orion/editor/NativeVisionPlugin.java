@@ -170,11 +170,25 @@ public class NativeVisionPlugin extends Plugin {
      * ~500 ms a picture on the S22.
      */
     private void sampleFrames(String uri, double[] times, int w, int h, FrameSink sink) throws Exception {
-        SmoothSlow.Probe pr = SmoothSlow.probe(getContext(), uri);
+        final int[] px = new int[w * h];
+        final android.media.Image[] last = new android.media.Image[1];
+        final Bitmap[] bmp = new Bitmap[1];
+        decode(getContext(), uri, times, 16_000, () -> trackCancelled, (k, im, rot) -> {
+            if (im == null || im != last[0]) bmp[0] = im == null ? null : small(im, rot, w, h, px);
+            last[0] = im;
+            sink.frame(k, bmp[0]);
+        });
+    }
+
+    interface ImageSink { void image(int k, android.media.Image im, int rot) throws Exception; }
+
+    /** The decoder of sampleFrames: the frame of each time (at most `early` µs before it) as it comes; null past the end. */
+    static void decode(android.content.Context ctx, String uri, double[] times, long early, java.util.function.BooleanSupplier cancelled, ImageSink sink) throws Exception {
+        SmoothSlow.Probe pr = SmoothSlow.probe(ctx, uri);
         android.media.MediaExtractor ex = new android.media.MediaExtractor();
         android.media.MediaCodec dec = null;
         try {
-            ex.setDataSource(getContext(), android.net.Uri.parse(uri), null);
+            ex.setDataSource(ctx, android.net.Uri.parse(uri), null);
             ex.selectTrack(pr.track);
             ex.seekTo(Math.round(times[0] * 1e6), android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
             android.media.MediaFormat df = pr.fmt;
@@ -186,9 +200,8 @@ public class NativeVisionPlugin extends Plugin {
             long lastUs = Math.round(times[times.length - 1] * 1e6);
             boolean inDone = false;
             int k = 0;
-            int[] px = new int[w * h];
             while (k < times.length) {
-                if (trackCancelled) throw new Exception("cancelled");
+                if (cancelled.getAsBoolean()) throw new Exception("cancelled");
                 if (!inDone) {
                     int ii = dec.dequeueInputBuffer(5000);
                     if (ii >= 0) {
@@ -207,15 +220,14 @@ public class NativeVisionPlugin extends Plugin {
                 if (oi < 0) continue;
                 boolean eos = (info.flags & android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                 // (half a frame early counts: the frame shown at that time)
-                if (info.size > 0 && info.presentationTimeUs >= Math.round(times[k] * 1e6) - 16_000) {
+                if (info.size > 0 && info.presentationTimeUs >= Math.round(times[k] * 1e6) - early) {
                     android.media.Image im = dec.getOutputImage(oi);
-                    Bitmap bmp = im == null ? null : small(im, pr.rot, w, h, px);
-                    while (k < times.length && info.presentationTimeUs >= Math.round(times[k] * 1e6) - 16_000) sink.frame(k++, bmp);
+                    while (k < times.length && info.presentationTimeUs >= Math.round(times[k] * 1e6) - early) sink.image(k++, im, pr.rot);
                 }
                 dec.releaseOutputBuffer(oi, false);
                 if (eos) break;
             }
-            while (k < times.length) sink.frame(k++, null);
+            while (k < times.length) sink.image(k++, null, 0);
         } finally {
             if (dec != null) try { dec.stop(); dec.release(); } catch (Exception ignored) {}
             ex.release();

@@ -1303,8 +1303,10 @@ public class NativeExportPlugin extends Plugin {
             // («Efectos IA» use the same matte, one model run for both)
             JSONObject aiFx = s.optJSONObject("aiFx");
             if (removeBg || aiFx != null) {
-                Log.i(TAG, "piece " + i + ":" + (removeBg ? " Quitar fondo" : "") + (aiFx != null ? " Efecto IA " + aiFx.optString("id") : "") + " (RVM, GPU)");
-                video.add(new RemoveBgPass(preview, aiFx, removeBg, s.optDouble("off", 0)));
+                Log.i(TAG, "piece " + i + ":" + (removeBg ? " Quitar fondo" : "") + (aiFx != null ? " Efecto IA " + aiFx.optString("id") : "") + (s.has("obj") ? " (object masks)" : " (RVM, GPU)"));
+                // «Animal u objeto»: masks made before (ObjectTrack.java), of source times
+                final ObjectTrack.Masks obj = s.has("obj") ? new ObjectTrack.Masks(ObjectTrack.file(getContext(), s.getString("obj"))) : null;
+                video.add(new RemoveBgPass(preview, aiFx, removeBg, s.optDouble("off", 0), obj, startMs / 1000.0, speed));
             }
             // Leo's transform: the picture fitted in the canvas, then scaled, turned and moved (src/lib/render.ts drawMedia)
             JSONObject crop = s.optJSONObject("crop");

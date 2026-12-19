@@ -4,6 +4,7 @@
 #include <net.h>
 #include <gpu.h>
 #include <cstring>
+#include <cmath>
 #include <vector>
 
 // The ncnn prebuilt was made with a newer NDK whose libc++ has this hash helper (used by unordered_map); ours lacks
@@ -166,4 +167,93 @@ Java_app_orion_editor_RemoveBgPass_rvmRun(JNIEnv *env, jclass, jlong h, jobject 
         dst[i] = (unsigned char) (v < 0 ? 0 : v > 255 ? 255 : v);
     }
     return true;
+}
+
+// ---- «Quitar fondo», Animal u objeto (ObjectTrack.java): EfficientTAM (etam.h) ----
+// Same rule as RVM: only called from RemoveBgPass's one thread. One model and one clip at a time; what is remembered of
+// the followed pictures waits in a file (256 KB each) for the second round, which fills in the pictures between them.
+#include "etam.h"
+static Etam *etam = nullptr;
+struct ObjTrack { EtamTrack t; FILE *mem; explicit ObjTrack(Etam &e) : t(e), mem(nullptr) {} ~ObjTrack() { if (mem) fclose(mem); } };
+static constexpr size_t MEM_M = Etam::T * Etam::M * 4, MEM_P = 4 * Etam::M * 4;
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_app_orion_editor_ObjectTrack_load(JNIEnv *env, jclass, jstring dir, jboolean gpu, jstring cache) {
+    if (gpu && ncnn::get_gpu_count() == 0) return false;
+    delete etam;
+    etam = new Etam();
+    const char *d = env->GetStringUTFChars(dir, nullptr), *c = env->GetStringUTFChars(cache, nullptr);
+    bool ok = etam->load(d, gpu, c);
+    env->ReleaseStringUTFChars(dir, d);
+    env->ReleaseStringUTFChars(cache, c);
+    if (!ok) { delete etam; etam = nullptr; }
+    return ok;
+}
+extern "C" JNIEXPORT void JNICALL Java_app_orion_editor_ObjectTrack_unload(JNIEnv *, jclass) { delete etam; etam = nullptr; }
+/** mem: a file to write the memories to */
+extern "C" JNIEXPORT jlong JNICALL
+Java_app_orion_editor_ObjectTrack_open(JNIEnv *env, jclass, jstring mem, jboolean part) {
+    if (!etam) return 0;
+    auto *t = new ObjTrack(*etam);
+    t->t.part = part;
+    const char *m = env->GetStringUTFChars(mem, nullptr);
+    t->mem = fopen(m, "w+b");
+    env->ReleaseStringUTFChars(mem, m);
+    if (!t->mem) { delete t; return 0; }
+    return (jlong) t;
+}
+extern "C" JNIEXPORT void JNICALL Java_app_orion_editor_ObjectTrack_close(JNIEnv *, jclass, jlong h) { delete (ObjTrack *) h; }
+/** Forget all but the first picture (going backwards from the tap after going forwards). */
+extern "C" JNIEXPORT void JNICALL Java_app_orion_editor_ObjectTrack_rewind(JNIEnv *, jclass, jlong h) { ((ObjTrack *) h)->t.last.clear(); }
+
+static bool memAt(ObjTrack *t, int i, EtamMem &m) {
+    m.m.create(Etam::M, Etam::T); m.p.create(Etam::M, 4);
+    return fseeko(t->mem, (off_t) i * (MEM_M + MEM_P), SEEK_SET) == 0 && fread(m.m.data, 1, MEM_M, t->mem) == MEM_M && fread(m.p.data, 1, MEM_P, t->mem) == MEM_P;
+}
+/**
+ * rgba: direct 512x512x4. at: this picture's place in the memory file, or -1 = between the pictures a and b of it.
+ * x, y: the tap (0…1), x < 0 = none. out: direct, 128x128 signed bytes, logits × 127 / 8. → the score, NaN on error.
+ */
+extern "C" JNIEXPORT jfloat JNICALL
+Java_app_orion_editor_ObjectTrack_step(JNIEnv *env, jclass, jlong h, jobject rgba, jint at, jint a, jint b, jfloat x, jfloat y, jobject out) {
+    auto *t = (ObjTrack *) h;
+    auto *src = (const unsigned char *) env->GetDirectBufferAddress(rgba);
+    auto *dst = (signed char *) env->GetDirectBufferAddress(out);
+    std::vector<float> m(Etam::L * Etam::L);
+    float score = 0, p[2] = {x, y};
+    if (at >= 0) {
+        EtamMem now;
+        if (!t->t.step(src, x < 0 ? nullptr : p, m.data(), score, &now)) return NAN;
+        if (fseeko(t->mem, (off_t) at * (MEM_M + MEM_P), SEEK_SET) || fwrite(now.m.data, 1, MEM_M, t->mem) != MEM_M || fwrite(now.p.data, 1, MEM_P, t->mem) != MEM_P) return NAN;
+    } else {
+        EtamMem ma, mb;
+        if (!memAt(t, a, ma) || !memAt(t, b, mb) || !t->t.between(src, ma, mb, m.data(), score)) return NAN;
+    }
+    for (size_t i = 0; i < m.size(); i++) { float v = m[i] * (127 / 8.f); dst[i] = (signed char) lrintf(v < -127 ? -127 : v > 127 ? 127 : v); }
+    return score;
+}
+
+/** A decoded YUV 4:2:0 picture → 512x512 RGBA turned as shown, each pixel the mean of up to 4x4 of the source. */
+extern "C" JNIEXPORT void JNICALL
+Java_app_orion_editor_ObjectTrack_picture(JNIEnv *env, jclass, jobject yb, jobject ub, jobject vb, jint ys, jint us, jint up, jint left, jint top, jint sw, jint sh, jint rot, jobject out) {
+    auto *Y = (const unsigned char *) env->GetDirectBufferAddress(yb), *U = (const unsigned char *) env->GetDirectBufferAddress(ub), *V = (const unsigned char *) env->GetDirectBufferAddress(vb);
+    auto *o = (unsigned char *) env->GetDirectBufferAddress(out);
+    const int S = Etam::S;
+    const bool turn = rot == 90 || rot == 270, hd = std::max(sw, sh) >= 1280;
+    const float rv = hd ? 1.793f : 1.596f, gu = hd ? .213f : .392f, gv = hd ? .533f : .813f, bu = hd ? 2.112f : 2.017f;
+    const int nu = std::min(4, std::max(1, (turn ? sh : sw) / S)), nv = std::min(4, std::max(1, (turn ? sw : sh) / S));
+    #pragma omp parallel for
+    for (int oy = 0; oy < S; oy++) for (int ox = 0; ox < S; ox++) {
+        int y1 = 0, u1 = 0, v1 = 0;
+        for (int j = 0; j < nv; j++) for (int i = 0; i < nu; i++) {
+            float u = (ox + (i + .5f) / nu) / S, v = (oy + (j + .5f) / nv) / S, sx, sy;
+            switch (rot) { case 90: sx = v; sy = 1 - u; break; case 180: sx = 1 - u; sy = 1 - v; break; case 270: sx = 1 - v; sy = u; break; default: sx = u; sy = v; }
+            int px = left + std::min(sw - 1, (int) (sx * sw)), py = top + std::min(sh - 1, (int) (sy * sh)), c = (py / 2) * us + (px / 2) * up;
+            y1 += Y[py * ys + px]; u1 += U[c]; v1 += V[c];
+        }
+        const float n = 1.f / (nu * nv), yy = 1.164f * (y1 * n - 16), uu = u1 * n - 128, vv = v1 * n - 128;
+        auto cl = [](float q) { return (unsigned char) (q < 0 ? 0 : q > 255 ? 255 : q); };
+        unsigned char *d = o + (oy * S + ox) * 4;
+        d[0] = cl(yy + rv * vv); d[1] = cl(yy - gu * uu - gv * vv); d[2] = cl(yy + bu * uu); d[3] = 255;
+    }
 }

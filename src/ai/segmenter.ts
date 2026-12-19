@@ -224,6 +224,12 @@ export function cutout(source: TexImageSource, width: number, height: number, ke
   return keep(source, maskCanvas, width, height, key);
 }
 
+/** The same with a mask made elsewhere (lib/objectMask.ts). */
+export function cutWith(source: TexImageSource, mask: HTMLCanvasElement, width: number, height: number, key: string) {
+  outPic = null;
+  return keep(source, mask, width, height, key);
+}
+
 /** the picture where the mask is, w × h */
 function keep(source: TexImageSource, mask: HTMLCanvasElement, width: number, height: number, key: string) {
   outKey = key;

@@ -49,7 +49,7 @@ export function applyAttributes(target: MediaClip, src: MediaClip, groups: AttrG
   if (has('transform')) c = { ...c, transform: { ...src.transform }, flipX: src.flipX, flipY: src.flipY };
   if (has('blend')) c = { ...c, opacity: src.opacity, blend: src.blend };
   if (has('mask')) c = { ...c, mask: src.mask && { ...src.mask } };
-  if (has('background')) c = { ...c, removeBg: src.removeBg, chroma: src.chroma && { ...src.chroma } };
+  if (has('background')) c = { ...c, removeBg: src.removeBg, cutObject: src.mediaId === c.mediaId ? src.cutObject : undefined, chroma: src.chroma && { ...src.chroma } };
 
   // keyframes of the pasted groups: same moments counted from the start of each clip
   const kf: KeyTracks = { ...(c.keyframes ?? {}) };

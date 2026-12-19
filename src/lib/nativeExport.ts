@@ -31,7 +31,8 @@ import { noteEngine } from './engineLog';
 import { stabAt } from './stabilize';
 import { echoPlan } from './frameEcho';
 import { prefs } from '../store/prefs';
-import { videoCutoutReady } from './nativeAi';
+import { objectFile, videoCutoutReady } from './nativeAi';
+import { isObjectCut, nativeMask, needsPerson, stageMasks } from './objectMask';
 import { aiFxDef } from './aiEffects';
 
 /** «Quitar fondo» on video clips can go native (RVM on the phone, RemoveBgPass.java): set by stageForNative */
@@ -74,6 +75,8 @@ interface Seg {
   uri: string;
   /** «Quitar fondo» (RVM on the GPU, RemoveBgPass.java) */
   removeBg?: boolean;
+  /** «Animal u objeto»: the mask file to cut with instead of the model (ObjectTrack.java) */
+  obj?: string;
   /** «Efecto IA» on the same matte (AiFx.java): colour 0…1, intensity 0…1 (one, or one per output frame at `fps`),
    * the clip's own time where the piece starts, and the size the web version works at (its sizes are in those pixels) */
   aiFx?: { id: string; col: [number, number, number]; k: number[]; fps: number; t0: number; ew: number; eh: number };
@@ -230,7 +233,8 @@ export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: 
   if (!Native) return job;
   await glAssetsReady(job.clips).catch(() => undefined); // the GL transitions' shaders (nativeTransitions.ts)
   // «Quitar fondo» on a video: its model on the phone first (downloaded once), else the web exporter does it
-  const cuts = (cs: Clip[]): boolean => cs.some((c) => isMediaClip(c) && (c.removeBg || c.aiFx || (!!c.compound && cuts(c.compound.clips))));
+  const cuts = (cs: Clip[]): boolean => cs.some((c) => isMediaClip(c) && (needsPerson(c) || (!!c.compound && cuts(c.compound.clips))));
+  await stageMasks(job.clips, objectFile).catch((e) => console.warn('[LeoNative] object masks', e));
   if (cuts(job.clips)) videoCutout = await videoCutoutReady().catch(() => false);
   // (the preview has its own check, nativePreviewArgs: the export's — sound mix, texts… — doesn't apply to it, and it
   // kept videos made inside Leo, e.g. «Cámara lenta fluida» / combined clips, off the native preview)
@@ -299,7 +303,7 @@ const audioKey = (p: string) => p === 'volume';
 /** Why this clip (or compound) can't be done natively yet, or '' when it can. Sound is mixed by Leo, so audio settings are fine. */
 function unsupported(c: MediaClip, outer = false): string {
   const bad =
-    ((c.aiFx || c.removeBg) && !videoCutout) ||
+    (needsPerson(c) && !videoCutout) ||
     // (a photo would run the model on every output frame: the page finds its person once)
     (c.aiFx && c.type !== 'video') ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
@@ -366,7 +370,7 @@ function sampleAnimFx(l: Leaf, fps: number, blur = 0): Pick<Seg, 'am'> {
 function aiFxOf(l: Leaf, m: MediaItem, W: number, H: number, fps: number): Pick<Seg, 'aiFx'> {
   const c = l.clip as MediaClip;
   const def = aiFxDef(c.aiFx?.id);
-  if (!c.aiFx || !def) return {};
+  if (!c.aiFx || !def || (isObjectCut(c) && !nativeMask(c))) return {}; // (the object isn't followed yet: as render.ts)
   const cr = c.crop;
   const fit = Math.min(W / (m.width! * (cr ? 1 - cr.l - cr.r : 1)), H / (m.height! * (cr ? 1 - cr.t - cr.b : 1))) * c.transform.scale;
   const s = Math.min(1, fit * 1.25);
@@ -635,7 +639,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     ? { startMs: 0, endMs: Math.round((t1 - t0) * 1000), speed: 1, muted: true, image: photoMime(m), srcW: m.width, srcH: m.height }
     : { startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false };
   const seg: Seg = {
-    uri: m.sourceUri!, ...photo, removeBg: c.removeBg || undefined,
+    uri: m.sourceUri!, ...photo, removeBg: (c.removeBg && (!isObjectCut(c) || !!nativeMask(c))) || undefined, obj: nativeMask(c),
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
     ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), ...aiFxOf(at, m, W, H, fps), light: lightOf(at, fps), at: t0,

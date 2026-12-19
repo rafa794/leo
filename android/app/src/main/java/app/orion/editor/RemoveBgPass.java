@@ -27,7 +27,7 @@ import org.json.JSONObject;
 final class RemoveBgPass implements GlEffect {
     private static final String TAG = "LeoRemoveBg";
     /** every model call runs here: ncnn hangs when a later run comes from a new thread (see leogpu.cpp) */
-    private static final ExecutorService RVM = Executors.newSingleThreadExecutor((r) -> {
+    static final ExecutorService RVM = Executors.newSingleThreadExecutor((r) -> {
         Thread t = new Thread(r, "leo-rvm");
         t.setDaemon(true);
         return t;
@@ -36,16 +36,22 @@ final class RemoveBgPass implements GlEffect {
     private final JSONObject aiFx;
     private final boolean cut;
     private final double off;
+    /** «Animal u objeto»: its masks (ObjectTrack.java) instead of the model, the piece's first source second and its speed */
+    private final ObjectTrack.Masks masks;
+    private final double start, speed;
 
     /**
      * preview: a smaller picture for the model, so playing keeps up. aiFx: the clip's «Efecto IA» (see AiFx) or null;
      * cut: «Quitar fondo» is on; off: seconds of the piece already played where this part of it starts.
      */
-    RemoveBgPass(boolean preview, @Nullable JSONObject aiFx, boolean cut, double off) {
+    RemoveBgPass(boolean preview, @Nullable JSONObject aiFx, boolean cut, double off, @Nullable ObjectTrack.Masks masks, double start, double speed) {
         this.preview = preview;
         this.aiFx = aiFx;
         this.cut = cut;
         this.off = off;
+        this.masks = masks;
+        this.start = masks == null ? start : masks.firstFrom(start);
+        this.speed = speed;
     }
 
     /** The matte of one picture on its own (the page's paused frame), at the export's size: w × h bytes; null = no model. */
@@ -165,7 +171,7 @@ final class RemoveBgPass implements GlEffect {
 
     @Override
     public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
-        if (!ready(context)) throw new VideoFrameProcessingException("Quitar fondo: RVM not available on the GPU");
+        if (masks == null && !ready(context)) throw new VideoFrameProcessingException("Quitar fondo: RVM not available on the GPU");
         final GlProgram small;
         final AiFx fx;
         try {
@@ -175,7 +181,8 @@ final class RemoveBgPass implements GlEffect {
             throw VideoFrameProcessingException.from(e);
         }
         return new GpuPass(fx == null ? FS : fx.fragment()) {
-            final long state = rvmNew();
+            final long state = masks == null ? rvmNew() : 0;
+            double sec;
             int mw, mh;
             ByteBuffer rgba, alpha;
             byte[] row, row2;
@@ -185,6 +192,9 @@ final class RemoveBgPass implements GlEffect {
 
             @Override
             void uniforms(double s, long t) throws Exception {
+                // (the preview's times are counted from the piece's start; loaded in the middle of a piece, the first picture
+                // seen isn't its first. The export always starts at the start, at any time)
+                sec = preview ? t / 1e6 : s;
                 matte(t);
                 if (fx != null) {
                     long t0 = System.nanoTime();
@@ -220,6 +230,17 @@ final class RemoveBgPass implements GlEffect {
                     }
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0]);
                     GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, mw, mh, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+                }
+                if (masks != null) {
+                    long t0 = System.nanoTime();
+                    masks.alpha(start + sec * speed, alpha, mw, mh);
+                    ms += (System.nanoTime() - t0) / 1_000_000;
+                    final boolean jumped = last == Long.MIN_VALUE || Math.abs(t - last) > 200_000;
+                    last = t;
+                    frames++;
+                    if (jumped) Log.i(TAG, "object masks, piece from " + Math.round(start * 1000) + ": pass time " + t / 1000 + " ms, source " + Math.round((start + sec * speed) * 1000) + " ms");
+                    upload();
+                    return;
                 }
                 // playing, the preview cuts every second frame or so (40 ms a run) with the matte of the one before
                 if (preview && last != Long.MIN_VALUE && t >= last && t - last < 60_000) return;
@@ -261,6 +282,10 @@ final class RemoveBgPass implements GlEffect {
                     since = now;
                 }
                 // 3. the matte as a texture
+                upload();
+            }
+
+            void upload() {
                 alpha.rewind();
                 GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1);
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
@@ -291,7 +316,7 @@ final class RemoveBgPass implements GlEffect {
                     GLES20.glDeleteFramebuffers(1, fbo, 0);
                     GLES20.glDeleteTextures(2, tex, 0);
                 }
-                RVM.execute(() -> rvmFree(state));
+                if (state != 0) RVM.execute(() -> rvmFree(state));
             }
         };
     }

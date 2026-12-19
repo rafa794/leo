@@ -37,7 +37,28 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguir cámara, MagicTouch, scrubbing matte) → 2 animals / objects (EfficientTAM, see below) → 3 OpenCV native (stabiliser analysis,
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
-- **Block 2, cutting out animals / objects — where it stands (19 Dec): the model runs right on the S22; NOT in the app yet.**
+- **Block 2, cutting out animals / objects — DONE (19 Dec), on Android and computers.** «Quitar fondo» on a video: Persona
+  (as before) / Animal u objeto (tap it). How it works:
+  `lib/objectTrack.ts` (job: card, cancel; native or worker) → `lib/objectMask.ts` (the one store of masks: look-up by source
+  time, edge, IndexedDB `<project>:mask:<key>`) ← page drawing (`render.ts`), native preview + export
+  (`ObjectTrack.java` `Masks`, used by `RemoveBgPass`; JS and Java do the same sums: keep them alike). The clip only holds
+  `cutObject` {key, media, x, y, t, rev, part, off}; clips are saved whole, so `toRecord` didn't need it.
+  **Every 2nd picture or all → both**: round 1 = every 2nd one, forwards and backwards from the tap, usable at once;
+  round 2 = the rest, each looking at BOTH neighbours (`between`): 97 % like following them all, averaging masks 83 %.
+  The tapped picture is redone in round 2 (seen alone it came out half transparent).
+  **Which of the model's 3 masks for the tap**: the whole thing (the first), not the best scored (a tap on the harness kept
+  only the harness), unless a part scores > 0.85 and 0.25 more than the whole (a plain disc: its whole was half the
+  background). «Entero / Solo esa parte» lets him choose.
+  **Times, clip of 4.9 s at 30 fps**: S22 ~250 ms a picture → usable 21–23 s after the tap, finished at ~44 s (first time
+  ever + 12 s: 48 MB and shaders); export 1.5 s; dragging 12 ms a picture. Mac M2 Pro: WebGPU 72 ms a picture, usable at
+  ~10 s, done at ~16 s; processor 365 ms (4 threads). Masks ~1.4 KB a picture. The job waits while he plays or drags.
+  **Traps found**: in the preview a pass's times count from the piece's start, but the first picture seen can be a later one
+  (project opened mid-clip), so «first picture = 0» is wrong there (`RemoveBgPass` uses the time itself; `GpuPass`,
+  `Samples`, `NativeShader` still do it the old way: keyframes / effects may be shifted in that case, NOT checked);
+  a paused `<video>` can show the neighbouring frame (mediaTime of requestVideoFrameCallback tells which).
+  **Not checked**: the processor path on a phone, clips of minutes, HDR / 10 bit video, «Solo esa parte» and a tap on a
+  plain object on the phone (same rule as the computer, which is tested: `tests/app/object-cut.spec.ts`), Windows.
+  How it got there:
   There was no web path to port: EdgeTAM was never in Leo (only bench tests on 18 Dec). Today «Quitar fondo» on an animal
   = RVM = nothing is kept. So this is a **new feature**.
   **His answers**: «Quitar fondo» gets two modes, **Persona** (as now) / **Animal u objeto** (tap it, Leo follows it);
@@ -56,13 +77,10 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   `Permute` gave wrong numbers from the second run on (cause not found; tables are stored turned instead); half-precision
   sums drift and lose half the dog after ~25 pictures → `use_fp16_arithmetic = false`, same speed; push constants must be
   called `parameter`, and ncnn adds the local-size line itself; `ncnn::resize_bilinear` crashed, own one used.
-  **Files**: `android/app/src/main/cpp/etam.h` (tracker, not called by anything yet), `leoatt.h` (the two layers),
+  **Files**: `android/app/src/main/cpp/etam.h` (tracker, called from `leogpu.cpp`), `leoatt.h` (the two layers),
   `scripts/etam/mk.py` (makes the graphs). Model files (48 MB), bench `et.cpp`, pictures: shared notes folder of session
   `local_b4ee3464…`, `efficienttam/` (`model/` is what the app must download).
   **Model uploaded** (19 Dec, his yes) to the release `ai-gpu-1`: 13 files `etam_*` (48 MB), downloaded back and identical.
-  **To do**: native job (decode, `EtamTrack.step`, save 128×128
-  masks per clip) → `RemoveBgPass`, `pausedMatte.ts` and the web canvas read them → the two modes in «Quitar fondo» →
-  computer (ONNX Runtime; not measured) → emulator, S22, credits in licenses. Open: every picture or every 2nd.
 - **Block 1, MediaPipe native — his answers (19 Dec)**: engine = **official MediaPipe Tasks for Android**
   (`com.google.mediapipe:tasks-vision`, Apache-2.0, same models → same results, GPU delegate); **photos first**
   (Retrato / Maquillaje / Integrar = FaceLandmarker, MagicTouch = InteractiveSegmenter, Retrato hair / person masks =

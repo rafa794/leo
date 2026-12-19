@@ -213,6 +213,98 @@ public class NativeAiPlugin extends Plugin {
         }, "leo-rvm-still").start();
     }
 
+    // ---- «Quitar fondo», Animal u objeto (ObjectTrack.java) ----
+    private final java.util.concurrent.atomic.AtomicBoolean objCancel = new java.util.concurrent.atomic.AtomicBoolean(), objHold = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.ExecutorService objEx = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /**
+     * {uri, key, from, to, t (source seconds), x, y (0…1 of the picture), part, url} → {data: the mask file, base64, gpu}. Before:
+     * "objectMasks" {key, rev: 0 = the tapped picture, 1 = the first round, data} and "objectProgress" {p}. The files stay
+     * as <key>.1 / <key>.2. cancelObject / holdObject {on}: while the user plays, the GPU is for the player.
+     */
+    @PluginMethod
+    public void trackObject(PluginCall call) {
+        objCancel.set(false);
+        objEx.execute(() -> {
+            boolean busy = false;
+            try {
+                String url = call.getString("url", ""), key = call.getString("key");
+                File dir = null;
+                for (String f : new String[] { "enc", "mem", "dec", "menc" })
+                    for (String e : new String[] { ".gpu.param", ".cpu.param", ".bin" }) dir = gpuFile("etam_" + f + e, url).getParentFile();
+                gpuFile("etam_prompt.bin", url);
+                if (objCancel.get()) throw new Exception("cancelled");
+                boolean gpu = gpuLib && !gpuBroken("etam") && gpuName() != null && !Boolean.TRUE.equals(call.getBoolean("cpu", false));
+                if (!gpu) android.util.Log.w("LeoObject", "no usable GPU: the processor");
+                byte[] f = null;
+                for (int go = gpu ? 0 : 1; f == null; go++) {
+                    gpu = go == 0;
+                    if (gpu) { gpuBusy("etam"); busy = true; }
+                    try {
+                        f = ObjectTrack.run(getContext(), dir, gpu, call.getString("uri"), key, call.getDouble("from"), call.getDouble("to"), call.getDouble("t"),
+                            call.getDouble("x").floatValue(), call.getDouble("y").floatValue(), Boolean.TRUE.equals(call.getBoolean("part", false)), objCancel, objHold, new ObjectTrack.Events() {
+                                long last;
+                                @Override public void masks(int rev, byte[] d) {
+                                    JSObject o = new JSObject();
+                                    o.put("key", key);
+                                    o.put("rev", rev);
+                                    o.put("data", Base64.encodeToString(d, Base64.NO_WRAP));
+                                    notifyListeners("objectMasks", o);
+                                }
+                                @Override public void progress(double p) {
+                                    if (System.currentTimeMillis() - last < 300) return;
+                                    last = System.currentTimeMillis();
+                                    JSObject o = new JSObject();
+                                    o.put("p", p);
+                                    notifyListeners("objectProgress", o);
+                                }
+                            });
+                    } catch (Throwable e) {
+                        if (go > 0 || objCancel.get()) throw e;
+                        android.util.Log.w("LeoObject", "failed on the GPU, again on the processor: " + e);
+                    }
+                    if (busy) { if (f != null) gpuOk("etam"); else gpuBusy(null); busy = false; }
+                }
+                JSObject r = new JSObject();
+                r.put("data", Base64.encodeToString(f, Base64.NO_WRAP));
+                r.put("gpu", gpu);
+                call.resolve(r);
+            } catch (Throwable e) {
+                if (busy) gpuBusy(null);
+                android.util.Log.w("LeoObject", "object track: " + e);
+                call.reject(objCancel.get() ? "cancelled" : String.valueOf(e));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelObject(PluginCall call) {
+        objCancel.set(true);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void holdObject(PluginCall call) {
+        objHold.set(Boolean.TRUE.equals(call.getBoolean("on", false)));
+        call.resolve();
+    }
+
+    /** {id, data?: base64} → {ok}: is a clip's mask file on the phone (written first when `data` is given) */
+    @PluginMethod
+    public void objectFile(PluginCall call) {
+        io.execute(() -> {
+            try {
+                String id = call.getString("id"), d = call.getString("data");
+                if (d != null) ObjectTrack.save(getContext(), id, Base64.decode(d, Base64.DEFAULT));
+                JSObject r = new JSObject();
+                r.put("ok", ObjectTrack.file(getContext(), id).exists());
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
     /** {files: [names]} → {ok}: every file of a GPU model is on the phone and the GPU isn't marked broken */
     @PluginMethod
     public void hasGpu(PluginCall call) {

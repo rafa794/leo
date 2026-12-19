@@ -27,6 +27,7 @@ import { audibleLeaves, mixTimelineAudio } from './audioMix';
 import { flattenLeaves } from './timeline';
 import { MAIN_TRACK } from '../store/editor';
 import { canvasBlob, newCanvas } from './canvas';
+import { objectMasksReady } from './objectMask';
 import { exportVideoNative, nativeSegments, stageForNative } from './nativeExport';
 import { noteEngine } from './engineLog';
 
@@ -382,6 +383,7 @@ export async function exportVideo(
   if (!videoCodec) throw new Error('Tu navegador no puede codificar vídeo. Usa Google Chrome actualizado.');
   const audioCodec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: 48000, quality });
 
+  await objectMasksReady(clips); // «Quitar fondo», Animal u objeto
   await textAssetsReady(clips); // texts: their fonts must be loaded before the first frame is drawn
   await glAssetsReady(clips);
 

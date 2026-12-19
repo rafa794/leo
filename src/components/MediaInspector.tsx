@@ -25,7 +25,7 @@ import { STAB_DEFAULT, analyzeClip, cancelAnalysis, onStabJobs, stabCovers, stab
 import { onSegmenterChange, segmenterState, segmenterProgress, ensureSegmenter, segmenterDownloaded, lastPersonCoverage } from '../ai/segmenter';
 import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
-import type { AudioFx } from '../types';
+import { isMediaClip, type AudioFx } from '../types';
 import { TRANSFORM_KEYS, hasKeyAt, keyTimes, srcTime, timelineTime, valueAt } from '../lib/keyframes';
 import { BUILTIN_LUTS, FILTER_GROUPS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
 import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
@@ -36,7 +36,9 @@ import AnimatedThumb from './AnimatedThumb';
 import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb } from '../lib/aiEffects';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
-import { buzz, isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, onColorPickChange, startColorPick } from './Preview';
+import { isObjectCut, masksCover, masksLoading, masksOf, onObjectMasks } from '../lib/objectMask';
+import { objectError, objectJob, objectModeHere, onObjectJobs, trackObject } from '../lib/objectTrack';
+import { buzz, isPickingColor, MAX_CLIP_SCALE, MAX_SCALE_SLIDER, isPickingPoint, onColorPickChange, startColorPick, startPointPick } from './Preview';
 import Range from './Range';
 import RelightPanel from './RelightPanel';
 import { setMaskEdit } from './MaskOverlay';
@@ -687,8 +689,96 @@ export function stripKeys(c: MediaClip, paths: string[]) {
 }
 const prefixed = (c: MediaClip, prefix: string) => Object.keys(c.keyframes ?? {}).filter((p) => p.startsWith(prefix));
 
+/** «Quitar fondo» on a video: keep the person, or an animal / object tapped in the viewer (lib/objectTrack.ts). */
+function CutTarget({ clip }: { clip: MediaClip }) {
+  const store = useEditor.getState();
+  const [, force] = useState(0);
+  const [web, setWeb] = useState(false);
+  useEffect(() => {
+    const again = () => force((n) => n + 1);
+    const off = [onObjectJobs(again), onObjectMasks(again), onColorPickChange(again)];
+    return () => off.forEach((f) => f());
+  }, []);
+  useEffect(() => () => startPointPick(null), [clip.id]);
+  const o = clip.cutObject;
+  const object = isObjectCut(clip);
+  const mine = !!o?.key && o.media === clip.mediaId;
+  const job = objectJob(o?.key);
+  const error = objectError(o?.key);
+  const masks = object && mine ? masksOf(clip) : null;
+  const picking = isPickingPoint();
+  const pick = () => {
+    const s = useEditor.getState();
+    // the clip has to be on screen
+    if (s.time < clip.start || s.time >= clip.start + clip.duration) s.setTime(clip.start + Math.min(0.05, clip.duration / 2));
+    startPointPick(clip.id, (x, y) => {
+      const st = useEditor.getState();
+      const c = st.clips.find((q) => q.id === clip.id);
+      if (c && isMediaClip(c)) void trackObject(c.id, x, y, srcTime(c, st.time));
+    });
+  };
+  const toObject = () => {
+    if (!objectModeHere) return setWeb(true);
+    if (object) return mine ? undefined : pick();
+    store.updateClip(clip.id, { cutObject: mine ? { ...o!, off: undefined } : { key: '', media: clip.mediaId, x: 0, y: 0, t: 0, rev: 0 } });
+    if (!mine) pick();
+  };
+  const toPerson = () => {
+    startPointPick(null);
+    setWeb(false);
+    if (object) store.updateClip(clip.id, { cutObject: { ...o!, off: true } });
+    ensureSegmenter().catch(() => {});
+  };
+  return (
+    <div className="mb10" data-testid="cut-target">
+      <div className="seg">
+        <button className={object ? '' : 'on'} onClick={toPerson}>
+          Persona
+        </button>
+        <button className={object ? 'on' : ''} onClick={toObject}>
+          Animal u objeto
+        </button>
+      </div>
+      {web && <p className="hint mb0">Este modo está en las versiones de Leo para ordenador y Android: en la web sería muy lento.</p>}
+      {object && (
+        <>
+          {picking ? (
+            <p className="hint">Toca el animal u objeto en la imagen.</p>
+          ) : job ? (
+            <p className="hint">{job.progress > 0 && masks?.rev ? 'Ya puedes usarlo: el recorte se está afinando.' : 'Leo lo está siguiendo por todo el clip, solo una vez. Puedes seguir editando.'}</p>
+          ) : error ? (
+            <p className="hint text-danger">{error}</p>
+          ) : masks ? (
+            masksCover(clip, masks) ? (
+              <p className="hint">Listo: solo queda lo que has tocado, en el visor y al exportar.</p>
+            ) : (
+              <p className="hint text-danger">Has alargado el clip: vuelve a tocar el objeto para seguirlo entero.</p>
+            )
+          ) : !mine || !masksLoading(clip) ? (
+            <p className="hint">Elige en la imagen qué quieres dejar.</p>
+          ) : null}
+          {(masks || job) && !picking && (
+            <div className="seg mb10">
+              {[false, true].map((part) => (
+                <button key={String(part)} className={!!o!.part === part ? 'on' : ''} onClick={() => !!o!.part !== part && void trackObject(clip.id, o!.x, o!.y, o!.t, part)}>
+                  {part ? 'Solo esa parte' : 'Entero'}
+                </button>
+              ))}
+            </div>
+          )}
+          <button className={`btn small ${picking || masks || job ? '' : 'primary'}`} onClick={() => (picking ? startPointPick(null) : pick())}>
+            {picking ? 'Cancelar' : masks || job ? 'Tocar otro' : 'Tocar en la imagen'}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function VideoBackground({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
+  const video = clip.type === 'video';
+  const object = isObjectCut(clip);
   const [segState, setSegState] = useState(segmenterState());
   const [segPct, setSegPct] = useState(segmenterProgress());
   useEffect(
@@ -701,8 +791,8 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
   );
   // turned on in an earlier session: load the model now so the progress shows here
   useEffect(() => {
-    if (clip.removeBg && segmenterState() === 'idle') ensureSegmenter().catch(() => {});
-  }, [clip.removeBg]);
+    if (clip.removeBg && !object && segmenterState() === 'idle') ensureSegmenter().catch(() => {});
+  }, [clip.removeBg, object]);
   const [picking, setPicking] = useState(isPickingColor());
   useEffect(() => onColorPickChange(() => setPicking(isPickingColor())), []);
   useEffect(() => () => startColorPick(null), []);
@@ -715,19 +805,20 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
         on={clip.removeBg}
         title="Quitar fondo automático"
         badge="IA"
-        hint="Detecta a las personas y elimina lo que hay detrás (gratis, en tu equipo)"
+        hint={video ? 'Deja solo a la persona, o el animal u objeto que toques (gratis, en tu equipo)' : 'Detecta a las personas y elimina lo que hay detrás (gratis, en tu equipo)'}
         onClick={() => {
-          if (!clip.removeBg) ensureSegmenter().catch(() => {});
+          if (!clip.removeBg && (!clip.cutObject || clip.cutObject.off)) ensureSegmenter().catch(() => {});
           store.updateClip(clip.id, { removeBg: !clip.removeBg });
         }}
       />
-      {clip.removeBg && segState === 'loading' && (
+      {clip.removeBg && video && <CutTarget clip={clip} />}
+      {clip.removeBg && !object && segState === 'loading' && (
         <div className="seg-loading" data-testid="bg-loading">
           <AiLoader context="photo" label={segPct < 1 ? 'Descargando la IA (solo la primera vez)' : 'Preparando la IA…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} />
         </div>
       )}
-      {clip.removeBg && segState === 'ready' && <p className="hint">Listo: el fondo se quita en el visor y al exportar.</p>}
-      {clip.removeBg && segState === 'error' && (
+      {clip.removeBg && !object && segState === 'ready' && <p className="hint">Listo: el fondo se quita en el visor y al exportar.</p>}
+      {clip.removeBg && !object && segState === 'error' && (
         <p className="hint text-danger">
           No se pudo cargar el modelo (¿sin conexión?).{' '}
           <button className="btn small" onClick={() => ensureSegmenter().catch(() => {})}>

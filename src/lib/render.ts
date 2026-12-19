@@ -8,7 +8,8 @@ import { drawAiFx } from './aiEffects';
 import { drawFxOverlay } from './fxOverlay';
 import { effectDef } from './effects';
 import { frameEcho } from './frameEcho';
-import { animated } from './keyframes';
+import { animated, srcTime } from './keyframes';
+import { isObjectCut, objectCut } from './objectMask';
 import { colorPass, needsColorPass } from './gl';
 import { stabAt } from './stabilize';
 import { relightFrame } from './relight';
@@ -23,6 +24,8 @@ export interface FrameSource {
   image: CanvasImageSource;
   width: number;
   height: number;
+  /** its own source time, when it isn't exactly the one asked for (dragging) */
+  t?: number;
 }
 
 export interface HitBox {
@@ -348,7 +351,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   if (clip.aiFx) {
     /* drawn below, once the size on screen is known */
   } else if (clip.removeBg) {
-    const cut = cutout(src.image as TexImageSource, src.width, src.height, clip.type === 'video' ? clip.id : '');
+    const cut = isObjectCut(clip) ? objectCut(clip, src.image, src.width, src.height, src.t ?? srcTime(clip, time)) : cutout(src.image as TexImageSource, src.width, src.height, clip.type === 'video' ? clip.id : '');
     if (cut) image = cut;
   }
   const tr = clip.transform;
@@ -376,7 +379,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     const k = Math.min(1, fit * 1.25);
     const ew = Math.max(1, Math.round(src.width * k));
     const eh = Math.max(1, Math.round(src.height * k));
-    const cut = cutout(src.image as TexImageSource, ew, eh, clip.type === 'video' ? clip.id : '');
+    const cut = isObjectCut(clip) ? objectCut(clip, src.image, ew, eh, src.t ?? srcTime(clip, time)) : cutout(src.image as TexImageSource, ew, eh, clip.type === 'video' ? clip.id : '');
     if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : (cutoutPicture() ?? src.image), cut, ew, eh, time - clip.start);
   }
   // «Iluminación»: light on the faces analysed for this clip (lib/relight.ts)

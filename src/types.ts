@@ -277,6 +277,10 @@ export interface MediaClip extends BaseClip {
   /** «Movimiento IA»: a preset camera move (lib/motionMath.ts) */
   motion?: import('./lib/motionMath').ClipMotion;
   removeBg: boolean;
+  /** «Quitar fondo», Animal u objeto: what was tapped (x, y 0…1 of the source picture, t source seconds); its masks are
+   * kept apart by `key` (lib/objectMask.ts; '' = not tapped yet) and belong to the video `media`. part = only the tapped part, not the whole
+   * thing; off = Persona mode */
+  cutObject?: { key: string; media: string; x: number; y: number; t: number; rev: number; part?: boolean; off?: boolean };
   stab?: Stabilization;
   /** «Iluminación»: light on the faces, from faces analysed once per clip (lib/relight.ts) */
   relight?: Relight;

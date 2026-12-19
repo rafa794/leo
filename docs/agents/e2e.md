@@ -12,6 +12,7 @@ and are skipped otherwise.
 | `app.spec.ts` | the original broad pass (start, import, sliders, export, dialogs, phone basics…) — kept as is |
 | `desktop-video.spec.ts` | timeline + clip tools + filters / effects / transitions + export (computers) |
 | `desktop-ai.spec.ts` | every AI / smart tool on computers, from the «IA» tab and from Propiedades |
+| `object-cut.spec.ts` | «Quitar fondo» › Animal u objeto on computers (downloads 77 MB) |
 | `desktop-photo.spec.ts` | photo editor on computers |
 | `desktop-content.spec.ts` | texts, shapes, stickers, music, voice-over, captions, translator (computers) |
 | `phone-video.spec.ts` / `phone-photo.spec.ts` | the same features through the phone editor (412×900) |
