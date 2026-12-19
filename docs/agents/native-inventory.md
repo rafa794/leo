@@ -210,6 +210,17 @@ background (foreground service + notification) → 4 native preview → 5 native
 the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the end).
 
 **Where it stands** (newest first)
+- 19 Dec, 21:15 — **Real background: the camera pass on the GPU** (his rule: GPU wherever it can, processor only as fall-back).
+  realbg.cpp uses the stabiliser's `GpuCorners` (cvgpu.h) on link's thread, one picture ahead (link(t) starts t's corners,
+  reads t − 1's, finishes the move t − 2 → t − 1, starts t − 1 → t; `linkEnd` finishes the last). Any GPU failure throws
+  "gpu" and EraseVideo runs the pass again on the processor; `orion.cvCpu = '1'` forces the processor (log: `camera (GPU)`).
+  S22: camera 3.2 → 2.7 s (a version waiting for the GPU every picture: 3.3 s, no gain). Same picture (4 frames).
+  **Still on the processor, next to move to the GPU**: (1) `frame()` in the last pass, ~80–110 ms a picture of CPU (two
+  `place()`: remap by the camera's move, LK between the picture and the warped key, the soft field = Gaussian sums over
+  every corner, the per-pixel map, cubic remap, `spread()`), 15–21 s of CPU = ~4.8–6 s wall on 6 threads; (2) `real()` for
+  the keys, 2.3 s (same `place()` + `lay()`); (3) YUV ↔ RGB of the region (`regionOut` / `regionIn` in lama.cpp, per pixel
+  with the rotation switch): ~20 ms a picture, 4 s of CPU in the last pass and most of the camera pass's `add` time.
+  Decode + encode floor ≈ 2–2.5 s. Measuring tip: Leo must stay in front (he uses the phone meanwhile → numbers ×2–40).
 - 19 Dec, 20:30 — **Borrar en vídeo, real background: 33 → 20 s; HDR clips native.** Same 6.2 s pan on the S22, measured with
   the phase timings now in the log (`times ms: …` line, `eraseTimes` / `nativeTimes` in the page). (1) The camera pass was
   one thread (OpenCV's `add`: corners + pyramids + LK + RANSAC, ~30 ms a picture): now `prep(t)` (grey copy, corners,

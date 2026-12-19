@@ -57,6 +57,8 @@ final class EraseVideo {
 
     /** model 0 = not loaded, 1 = processor, 2 = GPU. Only touched on RemoveBgPass.RVM's thread. */
     private static int model = 0;
+    /** camera of the real background on the GPU (false: `orion.cvCpu`, like the stabiliser) */
+    static volatile boolean gpuCv = true;
     /** (timings for the log, ns) */
     private static final java.util.concurrent.atomic.AtomicLongArray NS = new java.util.concurrent.atomic.AtomicLongArray(9);
     private static long ns() { return System.nanoTime(); }
@@ -279,35 +281,48 @@ final class EraseVideo {
         // (two copies of the region a key: at most ~250 MB)
         final int step = Math.max(8, (int) Math.ceil(span * fps * w * h * 6 / 250e6));
         region(j, p.crop, p.soft);
-        bg[0] = RealBackground.open(w, h, step, p.small, p.soft);
         long t0 = System.nanoTime();
-        // each picture's corners on the pool (several at once), the camera's moves in order on `one`
-        final ExecutorService one = Executors.newSingleThreadExecutor();
-        final ArrayDeque<Future<?>> todo = new ArrayDeque<>();
-        final ByteBuffer[] buf = new ByteBuffer[FLY];
-        final int[] n = { 0 };
-        try {
-            frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
-                final long q0 = ns();
-                if (todo.size() == FLY) todo.poll().get();
-                final int i = n[0]++, k = i % FLY;
-                if (buf[k] == null) buf[k] = ByteBuffer.allocateDirect(w * h * 3);
-                take(j, k, im);
-                final Future<?> ready = pool.submit(() -> {
-                    long z = ns();
-                    regionOut(j, k, buf[k]);
-                    RealBackground.prep(bg[0], i, buf[k]);
-                    NS.addAndGet(2, ns() - z);
+        // each picture's corners on the pool (several at once), the camera's moves in order on `one` (the GPU's thread);
+        // the GPU failing → the whole pass again on the processor
+        for (boolean gpu = gpuCv; ; gpu = false) {
+            if (bg[0] != 0) RealBackground.close(bg[0]);
+            bg[0] = RealBackground.open(w, h, step, p.small, p.soft, gpu);
+            final ExecutorService one = Executors.newSingleThreadExecutor();
+            final ArrayDeque<Future<?>> todo = new ArrayDeque<>();
+            final ByteBuffer[] buf = new ByteBuffer[FLY];
+            final int[] n = { 0 };
+            boolean ended = false;
+            try {
+                frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
+                    final long q0 = ns();
+                    if (todo.size() == FLY) wait0(todo.poll());
+                    final int i = n[0]++, k = i % FLY;
+                    if (buf[k] == null) buf[k] = ByteBuffer.allocateDirect(w * h * 3);
+                    take(j, k, im);
+                    final Future<?> ready = pool.submit(() -> {
+                        long z = ns();
+                        regionOut(j, k, buf[k]);
+                        RealBackground.prep(bg[0], i, buf[k]);
+                        NS.addAndGet(2, ns() - z);
+                    });
+                    todo.add(one.submit(() -> { ready.get(); RealBackground.link(bg[0], i); return null; }));
+                    pg.at(0.25 * t / span);
+                    NS.addAndGet(1, ns() - q0);
+                    return true;
                 });
-                todo.add(one.submit(() -> { ready.get(); RealBackground.link(bg[0], i); return null; }));
-                pg.at(0.25 * t / span);
-                NS.addAndGet(1, ns() - q0);
-                return true;
-            });
-            while (!todo.isEmpty()) todo.poll().get();
-        } finally {
-            one.shutdown();
-            one.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
+                while (!todo.isEmpty()) wait0(todo.poll());
+                ended = true;
+                wait0(one.submit(() -> RealBackground.linkEnd(bg[0], true)));
+                break;
+            } catch (Exception x) {
+                if (!gpu || c.cancel.get()) throw x;
+                android.util.Log.w("LeoErase", "camera on the GPU failed, again on the processor: " + x);
+                while (!todo.isEmpty()) try { todo.poll().get(); } catch (Exception ignored) {}
+            } finally {
+                if (!ended) try { one.submit(() -> RealBackground.linkEnd(bg[0], false)).get(); } catch (Exception ignored) {}
+                one.shutdown();
+                one.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
+            }
         }
         long t1 = System.nanoTime();
         final int keys = RealBackground.keys(bg[0]);
@@ -328,7 +343,7 @@ final class EraseVideo {
             pg.at(0.4 + 0.1 * (i + 1) / keys);
         }
         st.side = STILL;
-        android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "real background: %dx%d, a key every %d; camera %d ms, keys %d ms, drawn %d ms; %% never seen:%s", w, h, step, (t1 - t0) / 1000000, (t2 - t1) / 1000000, (System.nanoTime() - t2) / 1000000, left));
+        android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "real background: %dx%d, a key every %d; camera (%s) %d ms, keys %d ms, drawn %d ms; %% never seen:%s", w, h, step, RealBackground.linkGpu(bg[0]) ? "GPU" : "processor", (t1 - t0) / 1000000, (t2 - t1) / 1000000, (System.nanoTime() - t2) / 1000000, left));
     }
 
     private static void write(long j, SmoothSlow.Enc e, Shot s, Stats st) throws Exception {
@@ -341,6 +356,11 @@ final class EraseVideo {
             put(j, s.k, s.fill, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), new int[] { p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride() });
         });
         } finally { NS.addAndGet(6, ns() - z1); NS.addAndGet(5, ns() - z); }
+    }
+
+    /** f's own exception, not ExecutionException */
+    private static void wait0(Future<?> f) throws Exception {
+        try { f.get(); } catch (java.util.concurrent.ExecutionException x) { throw x.getCause() instanceof Exception ? (Exception) x.getCause() : x; }
     }
 
     private static void wait(Future<Integer> f) throws Exception {

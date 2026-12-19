@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <memory>
+#include "cvgpu.h"
 
 using cv::Mat; using cv::Point2f; typedef cv::Matx33d H33;
 namespace {
@@ -62,6 +64,36 @@ struct Bg {
     struct Prep { Mat g; std::vector<Point2f> p; std::vector<Mat> pyr; };
     static constexpr int RING = 8;
     Prep ring8[RING]; std::mutex keyLock;
+    // corners and following them on the GPU (cvgpu.h, the stabiliser's), on link's thread, one picture ahead: link(t) starts
+    // t's corners, reads t - 1's, finishes the move t - 2 → t - 1 and starts t - 1 → t. Any GPU failure throws "gpu": the
+    // Java side runs the pass again on the processor.
+    bool wantGpu = false; std::unique_ptr<GpuCorners> gpu; std::vector<Point2f> P1, pend; int lastT = -1;
+    bool onGpu() const { return wantGpu; }
+    static void need(bool ok) { if (!ok) throw std::runtime_error("gpu"); }
+    std::vector<Point2f> gpuRead(int t) {
+        GpuCorners::Raw raw; need(gpu->read(t & 1, raw));
+        raw.v.erase(std::remove_if(raw.v.begin(), raw.v.end(), [&](auto &e) { return !keepS.at<uchar>((int) (e.second >> 16), (int) (e.second & 0xffff)); }), raw.v.end());
+        return GpuCorners::pick(raw, w, h, 300, 0.005, 7);
+    }
+    /** the move t - 1 → t (started by link(t)) → T[t] */
+    void gpuPair(int t) {
+        std::vector<Point2f> a, b2;
+        if (!pend.empty()) {
+            std::vector<cv::Vec4f> o(pend.size()); need(gpu->followed(t, o));
+            for (size_t i = 0; i < o.size(); i++) { Point2f q(o[i][0], o[i][1]); if (o[i][3] > 0 && o[i][2] < 1 && trusted(q)) { a.push_back(pend[i]); b2.push_back(q); } }
+        }
+        H33 m; T.push_back((ransacH(a, b2, w, m) ? m : H33::eye()) * T.back());
+    }
+    void gpuLink(int t, const Mat &g) {
+        if (!t) { gpu = std::make_unique<GpuCorners>(); need(gpu->open(w, h)); T.push_back(H33::eye()); }
+        gpu->start(t, g);
+        if (t) {
+            P1 = gpuRead(t - 1); keyPts(t - 1, P1);
+            if (t >= 2) gpuPair(t - 1);
+            pend = P1; if (!pend.empty()) gpu->follow(t, pend);
+        }
+        lastT = t;
+    }
     std::vector<View> keys; std::vector<Mat> done, todo; std::vector<char> model;  // model: LaMa drew a part of it
     static constexpr int REACH = 96;
 
@@ -79,13 +111,18 @@ struct Bg {
 
     /** picture t's grey copy, corners and pyramid (any thread; at most RING - 2 ahead of link) */
     void prep(int t, const Mat &rgb) {
-        Prep &o = ring8[t % RING]; o.g = small(rgb); corners(o.g, o.p); o.pyr.clear(); cv::buildOpticalFlowPyramid(o.g, o.pyr, cv::Size(21, 21), 3);
-        if (t % step == 0) { View k; k.rgb = rgb.clone(); k.g = o.g; k.pts = o.p; std::lock_guard<std::mutex> l(keyLock); if ((int) keys.size() <= t / step) keys.resize(t / step + 1); keys[t / step] = k; }
+        Prep &o = ring8[t % RING]; o.g = small(rgb); o.p.clear(); o.pyr.clear();
+        if (!wantGpu) { corners(o.g, o.p); cv::buildOpticalFlowPyramid(o.g, o.pyr, cv::Size(21, 21), 3); }
+        if (t % step == 0) { View k; k.rgb = rgb.clone(); k.g = o.g; std::lock_guard<std::mutex> l(keyLock); if ((int) keys.size() <= t / step) keys.resize(t / step + 1); keys[t / step] = k; }
     }
+    void keyPts(int t, const std::vector<Point2f> &p) { if (t % step) return; std::lock_guard<std::mutex> l(keyLock); keys[t / step].pts = p; }
     /** how the camera moved from t - 1 to t (in order, after prep(t)) */
     void link(int t) {
+        Prep &cur = ring8[t % RING];
+        if (wantGpu) { gpuLink(t, cur.g); return; }
+        keyPts(t, cur.p);
         if (!t) { T.push_back(H33::eye()); return; }
-        const Prep &a0 = ring8[(t - 1) % RING], &b0 = ring8[t % RING];
+        const Prep &a0 = ring8[(t - 1) % RING], &b0 = cur;
         std::vector<Point2f> q, r, a, b2; std::vector<uchar> s, s2; std::vector<float> e;
         if (!a0.p.empty()) {
             const cv::Size W(21, 21); const cv::TermCriteria c(3, 20, 0.02);
@@ -93,6 +130,14 @@ struct Bg {
             for (size_t i = 0; i < q.size(); i++) { Point2f d = r[i] - a0.p[i]; if (s[i] && s2[i] && d.dot(d) < 1 && trusted(q[i])) { a.push_back(a0.p[i]); b2.push_back(q[i]); } }
         }
         H33 m; T.push_back((ransacH(a, b2, w, m) ? m : H33::eye()) * T.back());
+    }
+    /** on link's thread, after the last picture */
+    void linkEnd(bool finish) {
+        if (!gpu) return;
+        struct Close { std::unique_ptr<GpuCorners> &g; ~Close() { g->close(); g.reset(); } } c{gpu};
+        if (!finish) return;
+        if (lastT >= 0) { std::vector<Point2f> p = gpuRead(lastT); keyPts(lastT, p); }
+        if (lastT >= 1) gpuPair(lastT);
     }
     int key(int t) const { return t / step; }
 
@@ -213,8 +258,8 @@ void fail(JNIEnv *e, const char *w) { e->ThrowNew(e->FindClass("java/lang/Runtim
 #define END(r) } catch (const std::exception &e) { fail(env, e.what()); return r; }
 
 /** hole, soft: the region's size (255 = to fill; > 0 = changed pixels) */
-FN(jlong, open)(JNIEnv *env, jclass, jint w, jint h, jint step, jbyteArray hole, jbyteArray soft) {
-    BEGIN cv::setNumThreads(1); auto *j = new Bg; j->W = w; j->H = h; j->step = step; j->f = std::min(1.0, 640.0 / std::max(w, h)); j->w = std::max(2, (int) std::lround(w * j->f)); j->h = std::max(2, (int) std::lround(h * j->f));
+FN(jlong, open)(JNIEnv *env, jclass, jint w, jint h, jint step, jbyteArray hole, jbyteArray soft, jboolean gpu) {
+    BEGIN cv::setNumThreads(1); auto *j = new Bg; j->wantGpu = gpu; j->W = w; j->H = h; j->step = step; j->f = std::min(1.0, 640.0 / std::max(w, h)); j->w = std::max(2, (int) std::lround(w * j->f)); j->h = std::max(2, (int) std::lround(h * j->f));
         j->hole.create(h, w, CV_8U); Mat s(h, w, CV_8U); env->GetByteArrayRegion(hole, 0, w * h, (jbyte *) j->hole.data); env->GetByteArrayRegion(soft, 0, w * h, (jbyte *) s.data);
         cv::Rect e = cv::boundingRect(Mat(s > 0)); j->b = cv::Rect(e.x - 12, e.y - 12, e.width + 24, e.height + 24) & cv::Rect(0, 0, w, h); Mat wide, sm; cv::dilate(j->hole, wide, Mat::ones(13, 13, CV_8U)); cv::resize(wide, sm, cv::Size(j->w, j->h), 0, 0, cv::INTER_AREA); j->keepS = sm == 0;
         cv::dilate(j->hole, wide, Mat::ones(7, 7, CV_8U)); j->seenOk = wide == 0; j->seenOk.row(0).setTo(0); j->seenOk.row(h - 1).setTo(0); j->seenOk.col(0).setTo(0); j->seenOk.col(w - 1).setTo(0);
@@ -226,6 +271,10 @@ FN(void, close)(JNIEnv *, jclass, jlong h) { delete (Bg *) h; }
 FN(void, prep)(JNIEnv *env, jclass, jlong h, jint t, jobject rgb) { auto *j = (Bg *) h; BEGIN j->prep(t, wrap(env, rgb, j, CV_8UC3)); END() }
 /** first pass, in order: the camera's move to picture t */
 FN(void, link)(JNIEnv *env, jclass, jlong h, jint t) { BEGIN ((Bg *) h)->link(t); END() }
+/** on link's thread, at the end: frees the GPU */
+FN(void, linkEnd)(JNIEnv *env, jclass, jlong h, jboolean finish) { BEGIN ((Bg *) h)->linkEnd(finish); END() }
+/** were the camera's moves found on the GPU? */
+FN(jboolean, linkGpu)(JNIEnv *, jclass, jlong h) { return ((Bg *) h)->onGpu(); }
 /** → how many keys */
 FN(jint, keys)(JNIEnv *, jclass, jlong h) { auto *j = (Bg *) h; size_t n = j->keys.size(); j->done.resize(n); j->todo.resize(n); j->doneG.resize(n); j->model.assign(n, 0); return (jint) n; }
 FN(void, real)(JNIEnv *env, jclass, jlong h, jint i) { BEGIN ((Bg *) h)->real(i); END() }

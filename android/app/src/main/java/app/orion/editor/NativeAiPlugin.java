@@ -880,6 +880,7 @@ public class NativeAiPlugin extends Plugin {
                         if (gpu) gpuBusy(ERASE);
                         gpu = eraseReady(call.getString("url", ""), !gpu);
                         final long[] last = { 0 };
+                        EraseVideo.gpuCv = !call.getBoolean("cvCpu", false);
                         st = EraseVideo.run(getContext(), call.getString("uri"), call.getInt("w"), call.getInt("h"), call.getDouble("a"), call.getDouble("b"),
                             ints(call.getArray("box")), call.getDouble("same").floatValue(), steady, moving, real, out, c, (p) -> {
                                 if (System.currentTimeMillis() - last[0] < 200) return;

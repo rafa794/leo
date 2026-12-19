@@ -27,7 +27,7 @@ interface NativeAiApi {
   addListener(ev: 'objectMasks', cb: (e: { key: string; rev: number; data: string }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'objectProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
   warmErase(o: { url: string }): Promise<{ gpu: boolean }>;
-  eraseVideo(o: EraseArgs & { uri: string; url: string; cpu?: boolean }): Promise<{ path: string; ms: number; modelMs: number; filled: number; reused: number; side: number; real: boolean; gpu: boolean }>;
+  eraseVideo(o: EraseArgs & { uri: string; url: string; cpu?: boolean; cvCpu?: boolean }): Promise<{ path: string; ms: number; modelMs: number; filled: number; reused: number; side: number; real: boolean; gpu: boolean }>;
   cancelErase(): Promise<void>;
   holdErase(o: { on: boolean }): Promise<void>;
   freeErase(): Promise<void>;
@@ -253,7 +253,7 @@ export async function nativeErase(m: MediaItem, o: EraseArgs, onProgress: (p: nu
     if (!uri) throw new Error('no file for native');
     nativeTimes.stage = Math.round(performance.now() - t0);
     t0 = performance.now();
-    const r = await N.eraseVideo({ uri, url: GPU_URL, cpu: localStorage.getItem('orion.eraseCpu') === '1', ...o, real: localStorage.getItem('orion.eraseReal') === '0' ? undefined : o.real });
+    const r = await N.eraseVideo({ uri, url: GPU_URL, cpu: localStorage.getItem('orion.eraseCpu') === '1', cvCpu: localStorage.getItem('orion.cvCpu') === '1', ...o, real: localStorage.getItem('orion.eraseReal') === '0' ? undefined : o.real });
     nativeTimes.job = Math.round(performance.now() - t0);
     if (!r.gpu) noteEngine('ai:erase', 'cpu', 'LaMa not on the GPU');
     try {
