@@ -322,6 +322,26 @@ public class NativeVisionPlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * {url} → loads the face model and runs it once on a blank picture: the GPU delegate compiles its programs on the
+     * first run (~3 s on the S22), so the Iluminación panel calls this when it opens, before a style is picked.
+     */
+    @PluginMethod
+    public void warmFaces(PluginCall call) {
+        final String url = call.getString("url", "");
+        worker.execute(() -> {
+            try {
+                long t = System.currentTimeMillis();
+                ensureFaces(url);
+                faces.detect(new BitmapImageBuilder(Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)).build());
+                Log.i(TAG, "face model warm in " + (System.currentTimeMillis() - t) + " ms");
+                call.resolve();
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
     /** Lets go of the models (the page calls it when the photo tools close). */
     @PluginMethod
     public void release(PluginCall call) {

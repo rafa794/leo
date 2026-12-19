@@ -12,6 +12,7 @@ interface NativeVisionApi {
   faceLandmarks(o: { image: string; url: string }): Promise<{ faces: number[][]; gpu: boolean; ms: number }>;
   faceTrack(o: { uri: string; from: number; to: number; fps: number; width: number; height: number; url: string }): Promise<{ samples: number[][][]; gpu: boolean; ms: number }>;
   cancelFaceTrack(): Promise<void>;
+  warmFaces(o: { url: string }): Promise<void>;
   release(): Promise<void>;
   addListener(ev: 'visionProgress', cb: (e: { name: string; loaded: number; total: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'faceTrackProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
@@ -103,6 +104,14 @@ export async function nativeFaceTrack(
     clearInterval(watch);
     void sub.remove();
   }
+}
+
+/** Android: gets the native face model ready (its GPU warm-up ~3 s) before an analysis is asked for. */
+let warmed = false;
+export function warmNativeFaces(modelUrl: string) {
+  if (!Native || warmed || localStorage.getItem('orion.nativeVision') === '0') return;
+  warmed = true;
+  void Native.warmFaces({ url: modelUrl }).catch(() => (warmed = false));
 }
 
 /** Lets go of the native models (photo tools closed). */

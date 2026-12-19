@@ -11,6 +11,10 @@ export default function RelightPanel({ clip }: { clip: MediaClip }) {
   const store = useEditor.getState();
   const [, force] = useState(0);
   useEffect(() => onRelightJobs(() => force((n) => n + 1)), []);
+  // Android: the native face model gets ready while a style is being picked (its first run takes ~3 s)
+  useEffect(() => {
+    if (!clip.relight?.data) void Promise.all([import('../lib/nativeVision'), import('../lib/faceRetouch')]).then(([v, f]) => v.warmNativeFaces(f.FACE_MODEL_URL));
+  }, [clip.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const job = relightJob(clip.id);
   const r = clip.relight;
   const set = (patch: Partial<Relight>, commit = true) => store.updateClip(clip.id, { relight: { ...(r ?? RELIGHT_DEFAULT), ...patch } }, commit);
