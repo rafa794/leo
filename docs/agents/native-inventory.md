@@ -37,8 +37,9 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Seguir cámara, MagicTouch, scrubbing matte) → 2 animals / objects (EfficientTAM, see below) → 3 OpenCV native (stabiliser analysis,
   Seguimiento, Seguir cámara «Recuadro») → 4 Borrar en vídeo as one native job → 5 Traducir vídeo, LaMa on the GPU, rest
   of AI → 6 photos (makeup save memory, Retrato / Luz sliders) → 7 rare export cases still web.
-  **Where it stands (19 Dec, night): blocks 1 to 4 done (block 4's model still has to be uploaded, see below); NEXT = block 5,
-  or first «real background» for Borrar en vídeo if he says yes.**
+  **Where it stands (19 Dec, late night): blocks 1 to 4 done, `lama_fft` uploaded to `ai-gpu-1`; «real background» for Borrar en
+  vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) built and installed, NOT tried yet
+  (S22: clip with a moving camera, the end message says «…con el fondo real»). NEXT = that test, then block 5.**
 - **Block 4, Borrar en vídeo — DONE (19 Dec).** `eraseInVideo` (`objectRemoval.ts`: makes the masks, `erasePlan`) → `nativeErase`
   (`nativeAi.ts`: bridge, cancel, hold while playing, web fall-back noted as `ai:erase`) → `EraseVideo.java` (decode, encode, sound
   copied) → `cpp/lama.cpp` (LaMa + the sums on the pictures). **GPU: LaMa. Processor: cutting out, change check and
@@ -55,8 +56,7 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   **Same result?** Still clip by eye the same; inside the fill mean 8.7 / 255 from the web one (grain, video compression), outside 2.3
   (native is closer to the original: 1.2 against 2.4).
   **Not native → page**: HDR / 10 bit, sound that can't be copied. `orion.eraseNative = '0'`, `orion.eraseCpu = '1'` for tests.
-  **PENDING, needs his yes**: upload `lama_fft.ncnn.param` / `.bin` (97 MB, made by mk.py) to the GitHub release `ai-gpu-1`. Only his S22
-  has them now (put there by adb); any other phone falls back to the page.
+  `lama_fft.ncnn.param` / `.bin` (97 MB, made by mk.py) are on the GitHub release `ai-gpu-1` (19 Dec).
   **Next idea, his question (the fill looks blurry)**: moving camera → take the REAL background from other pictures (OpenCV alignment)
   and LaMa only for what is never seen. Tried on the Mac with the dog clip: one picture 97 % found, mean error to the truth 30 → 14, but 76 %
   and 29 % in two others (the prototype is crude: hard seams, no blending). Stable Diffusion inpainting only makes sense for
