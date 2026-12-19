@@ -46,6 +46,8 @@ final class EraseVideo {
 
     /** Pictures waiting for their fill, and fills alive at once. */
     private static final int LINE = 8;
+    /** first pass of the real background: pictures on the way at once (≤ the job's LINE + 1 slots, ≤ realbg's RING - 2) */
+    private static final int FLY = 6;
     private static final int STILL = 512;
     /** More fills than this = the camera (or what's behind) moves: the quick plan. */
     private static final int STEADY_FILLS = 10;
@@ -55,6 +57,9 @@ final class EraseVideo {
 
     /** model 0 = not loaded, 1 = processor, 2 = GPU. Only touched on RemoveBgPass.RVM's thread. */
     private static int model = 0;
+    /** (timings for the log, ns) */
+    private static final java.util.concurrent.atomic.AtomicLongArray NS = new java.util.concurrent.atomic.AtomicLongArray(9);
+    private static long ns() { return System.nanoTime(); }
 
     static void ready(File param, File bin, File cache, boolean gpu) throws Exception {
         final int want = gpu ? 2 : 1;
@@ -81,12 +86,14 @@ final class EraseVideo {
         final MediaFormat[] look = { null };
         final ArrayDeque<Shot> line = new ArrayDeque<>();
         final long[] bg = { 0 };
-        final ExecutorService pool = Executors.newFixedThreadPool(4);
+        final ExecutorService pool = Executors.newFixedThreadPool(6);
         MediaExtractor aex = new MediaExtractor();
         MediaCodec enc = null;
         MediaMuxer mux = null;
         try {
             // how many pictures need a fill? (stops as soon as it's clearly a moving one)
+            for (int i = 0; i < 9; i++) NS.set(i, 0);
+            final long tp = ns();
             final int[] n = { 0 };
             frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
                 if (job[0] == 0) {
@@ -101,6 +108,7 @@ final class EraseVideo {
                 if (d < 0 || d >= same) { filled(job[0]); n[0]++; }
                 return n[0] <= STEADY_FILLS;
             });
+            NS.set(0, ns() - tp);
             if (job[0] == 0) throw new Exception("no pictures");
             final long j = job[0];
             final boolean quick = n[0] > STEADY_FILLS;
@@ -146,7 +154,10 @@ final class EraseVideo {
             if (st.real) whole.put(real.small);
             final int[] at = { 0, -1 }; // next picture's place, the last fill
             final ArrayDeque<Future<Integer>> jobs = new ArrayDeque<>();
+            final long tf = ns();
             frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
+                final long q0 = ns();
+                try {
                 if (line.size() == LINE) write(j, e, line.poll(), st);
                 Shot s = new Shot();
                 s.k = at[0]++ % (LINE + 1);
@@ -160,10 +171,17 @@ final class EraseVideo {
                         synchronized (spare) { buf = spare.poll(); }
                         if (buf == null) buf = ByteBuffer.allocateDirect(rw * rh * 3);
                         final ByteBuffer rgb = buf;
+                        long z = ns();
                         regionOut(j, s.k, rgb);
+                        NS.addAndGet(8, ns() - z);
                         int e1 = 0;
-                        if (!RealBackground.frame(bg[0], n1, rgb)) e1 = wait1(drawing(rgb, whole, rw, rh, 256, c, st));
+                        z = ns();
+                        boolean got = RealBackground.frame(bg[0], n1, rgb);
+                        NS.addAndGet(7, ns() - z);
+                        if (!got) e1 = wait1(drawing(rgb, whole, rw, rh, 256, c, st));
+                        z = ns();
                         regionIn(j, s.fill, rgb);
+                        NS.addAndGet(8, ns() - z);
                         synchronized (spare) { spare.add(rgb); }
                         return e1;
                     });
@@ -196,9 +214,13 @@ final class EraseVideo {
                 line.add(s);
                 pg.at(Math.min(0.97, t / (b - a)));
                 return true;
+                } finally { NS.addAndGet(4, ns() - q0); }
             });
             while (!line.isEmpty()) write(j, e, line.poll(), st);
             e.finish();
+            NS.set(3, ns() - tf);
+            android.util.Log.i("LeoErase", String.format(java.util.Locale.ROOT, "times ms: first look %d; camera pass: sink %d, add %d; last pass %d: sink %d, write %d (put %d), frame() %d, region io %d",
+                    NS.get(0) / 1000000, NS.get(1) / 1000000, NS.get(2) / 1000000, NS.get(3) / 1000000, NS.get(4) / 1000000, NS.get(5) / 1000000, NS.get(6) / 1000000, NS.get(7) / 1000000, NS.get(8) / 1000000));
             if (e.soundLost) throw new Exception("the sound can't be copied");
             mux.stop();
             if (st.real) st.reused = at[0] - st.filled;
@@ -240,19 +262,27 @@ final class EraseVideo {
         region(j, p.crop, p.soft);
         bg[0] = RealBackground.open(w, h, step, p.small, p.soft);
         long t0 = System.nanoTime();
+        // each picture's corners on the pool (several at once), the camera's moves in order on `one`
         final ExecutorService one = Executors.newSingleThreadExecutor();
         final ArrayDeque<Future<?>> todo = new ArrayDeque<>();
-        final ByteBuffer[] buf = new ByteBuffer[3];
+        final ByteBuffer[] buf = new ByteBuffer[FLY];
         final int[] n = { 0 };
         try {
             frames(ctx, uri, pr, aUs, bUs, c, look, (im, t) -> {
-                if (todo.size() == buf.length) todo.poll().get();
-                final int k = n[0]++ % buf.length;
+                final long q0 = ns();
+                if (todo.size() == FLY) todo.poll().get();
+                final int i = n[0]++, k = i % FLY;
                 if (buf[k] == null) buf[k] = ByteBuffer.allocateDirect(w * h * 3);
-                take(j, 0, im);
-                regionOut(j, 0, buf[k]);
-                todo.add(one.submit(() -> RealBackground.add(bg[0], buf[k])));
+                take(j, k, im);
+                final Future<?> ready = pool.submit(() -> {
+                    long z = ns();
+                    regionOut(j, k, buf[k]);
+                    RealBackground.prep(bg[0], i, buf[k]);
+                    NS.addAndGet(2, ns() - z);
+                });
+                todo.add(one.submit(() -> { ready.get(); RealBackground.link(bg[0], i); return null; }));
                 pg.at(0.25 * t / span);
+                NS.addAndGet(1, ns() - q0);
                 return true;
             });
             while (!todo.isEmpty()) todo.poll().get();
@@ -283,11 +313,15 @@ final class EraseVideo {
     }
 
     private static void write(long j, SmoothSlow.Enc e, Shot s, Stats st) throws Exception {
+        final long z = ns();
         if (s.job != null) wait(s.job);
+        final long z1 = ns();
+        try {
         e.put(s.t, (im) -> {
             Image.Plane[] p = im.getPlanes();
             put(j, s.k, s.fill, p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), new int[] { p[0].getRowStride(), p[1].getRowStride(), p[1].getPixelStride() });
         });
+        } finally { NS.addAndGet(6, ns() - z1); NS.addAndGet(5, ns() - z); }
     }
 
     private static void wait(Future<Integer> f) throws Exception {

@@ -248,12 +248,19 @@ export async function nativeErase(m: MediaItem, o: EraseArgs, onProgress: (p: nu
   signal.addEventListener('abort', stop);
   try {
     if (signal.aborted) throw new Error('cancelled');
+    let t0 = performance.now();
     const uri = m.sourceUri ?? (await (await import('./nativeExport')).stageMedia(m));
     if (!uri) throw new Error('no file for native');
+    nativeTimes.stage = Math.round(performance.now() - t0);
+    t0 = performance.now();
     const r = await N.eraseVideo({ uri, url: GPU_URL, cpu: localStorage.getItem('orion.eraseCpu') === '1', ...o, real: localStorage.getItem('orion.eraseReal') === '0' ? undefined : o.real });
+    nativeTimes.job = Math.round(performance.now() - t0);
     if (!r.gpu) noteEngine('ai:erase', 'cpu', 'LaMa not on the GPU');
     try {
-      return { ...r, blob: await (await fetch(Capacitor.convertFileSrc(`file://${r.path}`))).blob() };
+      t0 = performance.now();
+      const blob = await (await fetch(Capacitor.convertFileSrc(`file://${r.path}`))).blob();
+      nativeTimes.read = Math.round(performance.now() - t0);
+      return { ...r, blob };
     } finally {
       void N.removeFile({ path: r.path });
     }
@@ -268,6 +275,8 @@ export async function nativeErase(m: MediaItem, o: EraseArgs, onProgress: (p: nu
   }
 }
 
+/** where the time of the last native erase went, ms (measuring scripts) */
+export const nativeTimes: Record<string, number> = {};
 /** last runs, for the measuring script */
 export const nativeAiLog: { name: string; ep: string; op: string; ms: number; total: number }[] = [];
 

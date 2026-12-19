@@ -7,7 +7,7 @@ import { onToolRelease } from './toolMemory';
 import { canvasBlob } from './canvas';
 import { isNative } from './platform';
 import { fillSide, regionChange, REUSE_THRESHOLD, STILL_SIDE, videoEraseAllowed } from './videoErase';
-import { freeEraseNative, nativeErase, toB64, type ErasePlan } from './nativeAi';
+import { freeEraseNative, nativeErase, nativeTimes, toB64, type ErasePlan } from './nativeAi';
 
 /**
  * "Borrar objetos": the user paints what to remove on a frame of the clip; an inpainting model (src/ai/inpaint.worker.ts)
@@ -420,6 +420,8 @@ export async function replacePicture(clipId: string, media: MediaItem, canvas: H
   s.setStatus(status);
   return item;
 }
+/** (where the time of the last «Borrar en vídeo» went, ms: for the measuring scripts) */
+export const eraseTimes: Record<string, number> = {};
 /** Android: the whole job native (EraseVideo.java), or null → the page does it. */
 async function eraseNative(media: MediaItem, mask: Uint8Array, maskW: number, maskH: number, a: number, b: number, onProgress: (p: number) => void, signal: AbortSignal) {
   const w = media.width;
@@ -427,18 +429,23 @@ async function eraseNative(media: MediaItem, mask: Uint8Array, maskW: number, ma
   const t = w && h ? touched(scaleMask(mask, maskW, maskH, w, h), w, h) : null;
   if (!w || !h || !t) return null;
   const m = scaleMask(mask, maskW, maskH, w, h);
+  const t0 = performance.now();
   const [steady, moving, real] = await Promise.all([erasePlan(m, w, h, 'steady'), erasePlan(m, w, h, 'quick'), erasePlan(m, w, h, 'real')]);
+  eraseTimes.plans = Math.round(performance.now() - t0);
   try {
     return await nativeErase(media, { w, h, a, b, box: [t.box.x, t.box.y, t.box.w, t.box.h], same: REUSE_THRESHOLD, steady, moving, real }, onProgress, signal);
   } finally {
+    Object.assign(eraseTimes, nativeTimes);
     freeEraseNative();
   }
 }
 
 /** The new video becomes media of the project and the clip switches to it (one undo step). */
 async function finishErase(clipId: string, media: MediaItem, video: Blob, a: number, ran: number, reused: number, real = false) {
+  const t0 = performance.now();
   const item = await importFile(new File([video], `${media.name.replace(/\.[^.]+$/, '')} (sin objetos).mp4`, { type: 'video/mp4' }));
   item.generated = true;
+  eraseTimes.import = Math.round(performance.now() - t0);
   const st = useEditor.getState();
   st.addMedia(item);
   loadWaveform(item).then((wf) => wf && useEditor.getState().updateMedia(item.id, { waveform: wf }));

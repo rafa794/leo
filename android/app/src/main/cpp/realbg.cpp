@@ -14,6 +14,7 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 using cv::Mat; using cv::Point2f; typedef cv::Matx33d H33;
 namespace {
@@ -57,7 +58,10 @@ struct Bg {
     Mat hole, keepS, seenOk;          // region: 255 = to fill; small: 255 = trust; region: 255 = real pixels
     std::vector<Point2f> ring;        // points just round the hole (small copy)
     std::vector<H33> T;               // picture 0 → picture t (small copy)
-    Mat prevG; std::vector<Point2f> prevP;
+    // first pass, several pictures at once: prep(t) (any thread) then link(t) (in order); a ring as only a few are on the way
+    struct Prep { Mat g; std::vector<Point2f> p; std::vector<Mat> pyr; };
+    static constexpr int RING = 8;
+    Prep ring8[RING]; std::mutex keyLock;
     std::vector<View> keys; std::vector<Mat> done, todo; std::vector<char> model;  // model: LaMa drew a part of it
     static constexpr int REACH = 96;
 
@@ -73,16 +77,22 @@ struct Bg {
         for (size_t i = 0; i < p.size(); i++) { Point2f d = r[i] - p[i]; ok[i] = s[i] && s2[i] && d.dot(d) < 1; }
     }
 
-    void add(const Mat &rgb) {
-        const int t = (int) T.size(); Mat g = small(rgb); std::vector<Point2f> p; corners(g, p);
-        if (!t) T.push_back(H33::eye());
-        else {
-            std::vector<Point2f> q, a, b2; std::vector<char> ok; follow(prevG, g, prevP, q, ok);
-            for (size_t i = 0; i < q.size(); i++) if (ok[i] && trusted(q[i])) { a.push_back(prevP[i]); b2.push_back(q[i]); }
-            H33 m; T.push_back((ransacH(a, b2, w, m) ? m : H33::eye()) * T.back());
+    /** picture t's grey copy, corners and pyramid (any thread; at most RING - 2 ahead of link) */
+    void prep(int t, const Mat &rgb) {
+        Prep &o = ring8[t % RING]; o.g = small(rgb); corners(o.g, o.p); o.pyr.clear(); cv::buildOpticalFlowPyramid(o.g, o.pyr, cv::Size(21, 21), 3);
+        if (t % step == 0) { View k; k.rgb = rgb.clone(); k.g = o.g; k.pts = o.p; std::lock_guard<std::mutex> l(keyLock); if ((int) keys.size() <= t / step) keys.resize(t / step + 1); keys[t / step] = k; }
+    }
+    /** how the camera moved from t - 1 to t (in order, after prep(t)) */
+    void link(int t) {
+        if (!t) { T.push_back(H33::eye()); return; }
+        const Prep &a0 = ring8[(t - 1) % RING], &b0 = ring8[t % RING];
+        std::vector<Point2f> q, r, a, b2; std::vector<uchar> s, s2; std::vector<float> e;
+        if (!a0.p.empty()) {
+            const cv::Size W(21, 21); const cv::TermCriteria c(3, 20, 0.02);
+            cv::calcOpticalFlowPyrLK(a0.pyr, b0.pyr, a0.p, q, s, e, W, 3, c); cv::calcOpticalFlowPyrLK(b0.pyr, a0.pyr, q, r, s2, e, W, 3, c);
+            for (size_t i = 0; i < q.size(); i++) { Point2f d = r[i] - a0.p[i]; if (s[i] && s2[i] && d.dot(d) < 1 && trusted(q[i])) { a.push_back(a0.p[i]); b2.push_back(q[i]); } }
         }
-        prevG = g; prevP = p;
-        if (t % step == 0) { View k; k.rgb = rgb.clone(); k.g = g; k.pts = p; keys.push_back(k); }
+        H33 m; T.push_back((ransacH(a, b2, w, m) ? m : H33::eye()) * T.back());
     }
     int key(int t) const { return t / step; }
 
@@ -133,19 +143,15 @@ struct Bg {
     /** v (float, 3 channels) known where `known`: carried softly into the rest (averages of ever bigger squares, then smoothed) */
     static void spread(Mat &v, const Mat &known) {
         std::vector<Mat> V, K; Mat k0; known.convertTo(k0, CV_32F, 1 / 255.0);
-        const int s = 4; Mat a(v.rows, v.cols, CV_32FC3), sv, sk;
-        for (int y = 0; y < v.rows; y++) for (int x = 0; x < v.cols; x++) a.at<cv::Vec3f>(y, x) = v.at<cv::Vec3f>(y, x) * k0.at<float>(y, x);
+        const int s = 4; Mat a, sv, sk, k3; cv::merge(std::vector<Mat>{k0, k0, k0}, k3); cv::multiply(v, k3, a);
         cv::resize(a, sv, cv::Size((v.cols + s - 1) / s, (v.rows + s - 1) / s), 0, 0, cv::INTER_AREA); cv::resize(k0, sk, sv.size(), 0, 0, cv::INTER_AREA);
         V.push_back(sv); K.push_back(sk);
         while (std::min(V.back().cols, V.back().rows) > 1) { Mat x, y; cv::Size z((V.back().cols + 1) / 2, (V.back().rows + 1) / 2); cv::resize(V.back(), x, z, 0, 0, cv::INTER_AREA); cv::resize(K.back(), y, z, 0, 0, cv::INTER_AREA); V.push_back(x); K.push_back(y); }
         Mat r;
         for (int i = (int) V.size() - 1; i >= 0; i--) {
             Mat up; if (!r.empty()) cv::resize(r, up, V[i].size(), 0, 0, cv::INTER_LINEAR);
-            Mat o(V[i].size(), CV_32FC3); Mat un(V[i].size(), CV_8U);
-            for (int y = 0; y < o.rows; y++) for (int x = 0; x < o.cols; x++) {
-                float k = K[i].at<float>(y, x); bool ok = k > 0.02f; un.at<uchar>(y, x) = !ok;
-                o.at<cv::Vec3f>(y, x) = ok ? V[i].at<cv::Vec3f>(y, x) * (1 / k) : up.empty() ? cv::Vec3f(0, 0, 0) : up.at<cv::Vec3f>(y, x);
-            }
+            Mat o, ki, un = K[i] <= 0.02f; cv::max(K[i], 0.02f, ki); cv::merge(std::vector<Mat>{ki, ki, ki}, k3); cv::divide(V[i], k3, o);
+            if (up.empty()) o.setTo(cv::Scalar::all(0), un); else up.copyTo(o, un);
             for (int n = 0; n < 6; n++) { Mat z; cv::blur(o, z, cv::Size(3, 3)); z.copyTo(o, un); }
             r = o;
         }
@@ -216,8 +222,10 @@ FN(jlong, open)(JNIEnv *env, jclass, jint w, jint h, jint step, jbyteArray hole,
         return (jlong) j; END(0)
 }
 FN(void, close)(JNIEnv *, jclass, jlong h) { delete (Bg *) h; }
-/** the next picture's region (first pass, in order) */
-FN(void, add)(JNIEnv *env, jclass, jlong h, jobject rgb) { auto *j = (Bg *) h; BEGIN j->add(wrap(env, rgb, j, CV_8UC3)); END() }
+/** first pass: picture t's region (several at once, at most 6 ahead of link) */
+FN(void, prep)(JNIEnv *env, jclass, jlong h, jint t, jobject rgb) { auto *j = (Bg *) h; BEGIN j->prep(t, wrap(env, rgb, j, CV_8UC3)); END() }
+/** first pass, in order: the camera's move to picture t */
+FN(void, link)(JNIEnv *env, jclass, jlong h, jint t) { BEGIN ((Bg *) h)->link(t); END() }
 /** → how many keys */
 FN(jint, keys)(JNIEnv *, jclass, jlong h) { auto *j = (Bg *) h; size_t n = j->keys.size(); j->done.resize(n); j->todo.resize(n); j->doneG.resize(n); j->model.assign(n, 0); return (jint) n; }
 FN(void, real)(JNIEnv *env, jclass, jlong h, jint i) { BEGIN ((Bg *) h)->real(i); END() }

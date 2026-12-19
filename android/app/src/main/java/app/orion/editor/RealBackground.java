@@ -6,7 +6,8 @@ import java.nio.ByteBuffer;
 final class RealBackground {
     static native long open(int w, int h, int step, byte[] hole, byte[] soft);
     static native void close(long h);
-    static native void add(long h, ByteBuffer rgb);
+    static native void prep(long h, int t, ByteBuffer rgb);
+    static native void link(long h, int t);
     static native int keys(long h);
     static native void real(long h, int key);
     static native float rest(long h, int key, ByteBuffer rgb, ByteBuffer hole);
