@@ -83,6 +83,20 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   2.6 s (3.9 s first); camera keys the same (x 0.1–0.5 % apart, y equal). Reencuadre uses the same path, NOT measured.
   Still web: Recuadro mode and «Seguimiento» (OpenCV point tracker on the composited timeline = block 3), photos.
   Test: `/tmp/s22fx/follow18.mjs`.
+  **Step 5 (19 Dec, S22): dragging the playhead with «Quitar fondo» / «Efectos IA» = RVM** (`cutoutStill` with `drag`,
+  `RemoveBgPass.drag`: 320 px, one run carried on from the picture before, three when the clip or picture changes;
+  `lib/pausedMatte.ts dragCut`). The page never waits: it shows the last picture that HAS its matte, the two together,
+  and asks for the newest when one ends; letting go keeps it until the paused 512 px matte comes. MediaPipe's
+  segmenter is now loaded by `cutout` only when native can't. 8 s sweep, same clip (about a third of it past the
+  clip's end, so real rates are higher): web 1.4–1.9 pictures/s, page stopped 360–470 ms at a time → native
+  4.3–6.6 cut-outs/s, longest stop 70–80 ms (220 ms once, first drag); 77–115 ms each (47–61 native). Without a
+  cut-out: 24. If more is wanted: two pictures in flight (the bridge's ~30 ms overlaps the model).
+  Test: `/tmp/s22fx/scrub19.mjs`, `rel19.mjs`.
+  **Step 6, photos from the gallery file: NOT built, decided on the numbers.** The native face mesh alone (56–81 ms,
+  nothing over the bridge) already takes as long as the whole web path (63–68 ms), before reading the file; so faces
+  in photos stay web. MagicTouch and hair / person masks on photos were not measured: with block 6.
+  **Block 1 script checks on the S22 with the final build: Iluminación 3.7 → 1.7 s, Cara 2.5 → 1.1 s, Cuerpo 3.9 →
+  2.3 s, same results as web, no fallback logged.** Left: his ~10 min by hand. **Next: block 2, EdgeTAM.**
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.
@@ -114,7 +128,7 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   `NativePreview.shownTime()` (time of the last frame the main lane really showed); `player.pause()` keeps the native
   picture until then, sets the playhead there, then `deactivate()`. After: paused frame = last playing frame, nothing
   visible changes after the pause (max change 0.3 vs 13.2 before).
-  Still open: photos with an effect and effects on a compound go web; scrubbing uses the MediaPipe matte; EdgeTAM;
+  Still open: photos with an effect and effects on a compound go web; (scrubbing: RVM since step 5); EdgeTAM;
   the web exporter's 1-frame lead. RVM credited (his yes, 19 Dec) in `scripts/licenses.mjs` (regenerates public/licenses.json at every build; that file itself not committed: someone else's change in it).
 - 18 Dec, 23:50 — **HAND-OVER (superseded by the entry above). «Efectos IA» on video native (all 32) + the paused frame's matte. Tried ONLY on the
   emulator; the S22 is still to do** (he was out, without the phone).
