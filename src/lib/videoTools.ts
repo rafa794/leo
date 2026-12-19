@@ -358,8 +358,9 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
   const list = s0.clips.filter((c) => c.trackId === MAIN_TRACK && (c.type === 'video' || c.type === 'image')) as MediaClip[];
   if (!list.length) throw new Error('Añade primero un vídeo');
   const { renderFrames } = await import('./exporter');
-  const { ensureDetector, detect } = await import('../ai/detector');
-  const detector = await ensureDetector();
+  const { ensureDetector, detect, MODEL_URL } = await import('../ai/detector');
+  // (the web detector only for clips the native job can't do: loading it costs seconds)
+  let detector: Awaited<ReturnType<typeof ensureDetector>> | null = null;
   reframeAbort = new AbortController();
   const signal = reframeAbort.signal;
   beginTask('reframe', 'Reencuadrando', cancelReframe, false, true);
@@ -389,26 +390,51 @@ export async function reframe(formatId: string, onProgress?: (p: number) => void
         };
         let lastX = 0.5;
         let lastY = 0.5;
-        await renderFrames(
+        // one frame's detections → the focus (people by their size, the ball a little), as below
+        const focus = (ds: { cat: string; score: number; cx: number; cy: number; w: number; h: number }[], t: number) => {
+          let sw = 0;
+          let sx = 0;
+          let sy = 0;
+          for (const d of ds) {
+            const wgt = d.cat === 'person' ? d.w * d.h * d.score : d.cat === 'sports ball' ? aw * ah * 0.02 * d.score : 0;
+            sw += wgt;
+            sx += wgt * (d.cx / aw);
+            sy += wgt * (d.cy / ah);
+          }
+          if (sw > 0) {
+            lastX = sx / sw;
+            lastY = sy / sw;
+          }
+          xs.push(lastX);
+          ys.push(lastY);
+          ts.push(t);
+        };
+        // Android, a gallery video: one native job (decode + detector on the GPU; lib/nativeVision.ts), same frames
+        let nativeDone = false;
+        if (c.type === 'video' && md.sourceUri) {
+          const nf = Math.max(1, Math.round(c.duration * 4));
+          const clipT = Array.from({ length: nf }, (_, k) => k / 4);
+          const { nativeDetections } = await import('./nativeVision');
+          const dets = await nativeDetections(
+            { uri: md.sourceUri, srcTimes: clipT.map((t) => Math.max(0, Math.min(md.duration - 0.001, c.trimStart + t * c.speed))), width: aw, height: ah, kind: 'objects', modelUrl: MODEL_URL },
+            (p) => {
+              const q = (n + p) / list.length;
+              onProgress?.(q);
+              updateTask('reframe', { progress: q });
+            },
+            signal,
+          );
+          if (dets) {
+            dets.forEach((ds, k) => focus(ds, clipT[k]));
+            nativeDone = true;
+          }
+        }
+        if (!nativeDone) detector ??= await ensureDetector();
+        if (!nativeDone) await renderFrames(
           job,
           { width: aw, height: ah, fps: c.type === 'image' ? 1 : 4, from: 0, to: c.type === 'image' ? 0.5 : c.duration },
           (canvas, t, i, total) => {
-            let sw = 0;
-            let sx = 0;
-            let sy = 0;
-            for (const d of detect(detector, canvas)) {
-              const wgt = d.cat === 'person' ? d.w * d.h * d.score : d.cat === 'sports ball' ? aw * ah * 0.02 * d.score : 0;
-              sw += wgt;
-              sx += wgt * (d.cx / aw);
-              sy += wgt * (d.cy / ah);
-            }
-            if (sw > 0) {
-              lastX = sx / sw;
-              lastY = sy / sw;
-            }
-            xs.push(lastX);
-            ys.push(lastY);
-            ts.push(t);
+            focus(detect(detector!, canvas), t);
             const p = (n + (i + 1) / total) / list.length;
             onProgress?.(p);
             updateTask('reframe', { progress: p });

@@ -74,8 +74,15 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   (1000304648, 3.5 s, 23 frames at 6 fps): same track (mean 0.005 of the frame width apart); web 3.8 s → native 5.4 s
   the first time (≈ 3 s GPU warm-up of the face model), **1.6 s after** (decode ~0.9 s, model 27 ms a frame).
   MediaMetadataRetriever was 500–600 ms a frame (by time or by index): don't use it for this. Next: warm the face
-  model when the Iluminación panel opens (DONE in code: `warmFaces` / `warmNativeFaces` from RelightPanel, NOT yet measured on the S22); then Seguir cámara / Seguimiento / Reencuadre (ObjectDetector +
+  model when the Iluminación panel opens; then Seguir cámara / Seguimiento / Reencuadre (ObjectDetector +
   FaceDetector) the same way. Test: `/tmp/s22fx/relight18.mjs` (+ `gen18.js`, `clean2.mjs`, `lim.sh`).
+  **Step 4 (19 Dec, S22): Seguir cámara (Cara / Cuerpo) + Reencuadre = one native job each**
+  (`NativeVisionPlugin.detectTrack`: same decoder, FaceDetector / ObjectDetector with the web's options; boxes back in
+  the web's `Detection` shape; `nativeDetections` in nativeVision.ts; the web detector is only loaded when native can't
+  run). Same clip (3.5 s, 21 frames): Cara web 3.0 s → native 1.4 s warm (1.7 s first), Cuerpo web 4.6 s → native
+  2.6 s (3.9 s first); camera keys the same (x 0.1–0.5 % apart, y equal). Reencuadre uses the same path, NOT measured.
+  Still web: Recuadro mode and «Seguimiento» (OpenCV point tracker on the composited timeline = block 3), photos.
+  Test: `/tmp/s22fx/follow18.mjs`.
 - Measure before / after on his S22 over adb (USB serial `R5CWC1BDH1B` or wireless); `adb` is in
   `~/Library/Android/sdk/platform-tools/`. Android Java builds need JDK 21 (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`).
 - No push / tags / releases unless he asks. No AI co-author lines.

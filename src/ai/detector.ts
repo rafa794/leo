@@ -6,7 +6,7 @@
  */
 import { FilesetResolver, ObjectDetector } from '@mediapipe/tasks-vision';
 
-const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/latest/efficientdet_lite0.tflite';
+export const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/latest/efficientdet_lite0.tflite';
 
 export interface Detection {
   /** what it is ("person", "sports ball"…) */
@@ -140,7 +140,7 @@ export function fuse(boxes: Float32Array, dets: (Detection[] | undefined)[], anc
 }
 
 /* ---------- faces (MediaPipe Face Detector, BlazeFace short range, Apache 2.0, ~0.2 MB, CPU) ---------- */
-const FACE_URL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite';
+export const FACE_URL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite';
 let faceLoading: Promise<import('@mediapipe/tasks-vision').FaceDetector> | null = null;
 export function ensureFaceDetector() {
   faceLoading ??= (async () => {

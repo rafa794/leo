@@ -322,6 +322,107 @@ public class NativeVisionPlugin extends Plugin {
         call.resolve();
     }
 
+    private com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector objects;
+    private com.google.mediapipe.tasks.vision.facedetector.FaceDetector faceBoxes;
+
+    private void ensureDetector(String kind, String url) throws Exception {
+        File m = model(url);
+        if (kind.equals("faces") && faceBoxes == null) {
+            try {
+                faceBoxes = makeFaceBoxes(m, Delegate.GPU);
+            } catch (Throwable e) {
+                Log.w(TAG, "face detector: no GPU (" + e + "), CPU");
+                faceBoxes = makeFaceBoxes(m, Delegate.CPU);
+            }
+        }
+        if (kind.equals("objects") && objects == null) {
+            try {
+                objects = makeObjects(m, Delegate.GPU);
+            } catch (Throwable e) {
+                Log.w(TAG, "object detector: no GPU (" + e + "), CPU");
+                objects = makeObjects(m, Delegate.CPU);
+            }
+        }
+    }
+
+    // the web's options (src/ai/detector.ts)
+    private com.google.mediapipe.tasks.vision.facedetector.FaceDetector makeFaceBoxes(File m, Delegate d) {
+        return com.google.mediapipe.tasks.vision.facedetector.FaceDetector.createFromOptions(getContext(),
+            com.google.mediapipe.tasks.vision.facedetector.FaceDetector.FaceDetectorOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath(m.getAbsolutePath()).setDelegate(d).build())
+                .setRunningMode(RunningMode.IMAGE).setMinDetectionConfidence(0.45f).build());
+    }
+
+    private com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector makeObjects(File m, Delegate d) {
+        return com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector.createFromOptions(getContext(),
+            com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector.ObjectDetectorOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath(m.getAbsolutePath()).setDelegate(d).build())
+                .setRunningMode(RunningMode.IMAGE).setScoreThreshold(0.3f).setMaxResults(12).build());
+    }
+
+    /**
+     * One native job for «Seguir cámara» / «Reencuadre»: {uri, times (source seconds, increasing), width, height,
+     * kind: 'objects' | 'faces', url} → {dets: [[cat, score, cx, cy, w, h, …] per time] (pixels of width × height, like
+     * src/ai/detector.ts), ms}. Same decoder as faceTrack; progress "faceTrackProgress", cancel cancelFaceTrack.
+     */
+    @PluginMethod
+    public void detectTrack(PluginCall call) {
+        final String uri = call.getString("uri", ""), url = call.getString("url", ""), kind = call.getString("kind", "objects");
+        final int w = call.getInt("width", 320), h = call.getInt("height", 180);
+        final JSArray tj = call.getArray("times");
+        trackCancelled = false;
+        worker.execute(() -> {
+            try {
+                ensureDetector(kind, url);
+                double[] times = new double[tj.length()];
+                for (int i = 0; i < times.length; i++) times[i] = tj.getDouble(i);
+                long t0 = System.currentTimeMillis();
+                final long[] modelMs = { 0 };
+                final JSArray[] out = new JSArray[times.length];
+                final int n = times.length;
+                sampleFrames(uri, times, w, h, (k, bmp) -> {
+                    JSArray d = new JSArray();
+                    if (bmp != null) {
+                        MPImage img = new BitmapImageBuilder(bmp).build();
+                        long a = System.currentTimeMillis();
+                        List<com.google.mediapipe.tasks.components.containers.Detection> found = kind.equals("faces") ? faceBoxes.detect(img).detections() : objects.detect(img).detections();
+                        modelMs[0] += System.currentTimeMillis() - a;
+                        for (com.google.mediapipe.tasks.components.containers.Detection x : found) {
+                            android.graphics.RectF b = x.boundingBox();
+                            if (b == null) continue;
+                            String cat = kind.equals("faces") ? "face" : x.categories().isEmpty() ? "" : x.categories().get(0).categoryName();
+                            if (cat.isEmpty()) continue;
+                            float score = x.categories().isEmpty() ? 1f : x.categories().get(0).score();
+                            d.put(cat);
+                            d.put((double) score);
+                            d.put((double) b.centerX());
+                            d.put((double) b.centerY());
+                            d.put((double) b.width());
+                            d.put((double) b.height());
+                        }
+                    }
+                    out[k] = d;
+                    if (k % 3 == 0 || k == n - 1) {
+                        JSObject o = new JSObject();
+                        o.put("p", (k + 1) / (double) n);
+                        notifyListeners("faceTrackProgress", o);
+                    }
+                });
+                JSArray dets = new JSArray();
+                for (JSArray d : out) dets.put(d == null ? new JSArray() : d);
+                long ms = System.currentTimeMillis() - t0;
+                Log.i(TAG, "detect " + kind + " " + n + " frames " + w + "x" + h + " in " + ms + " ms (model " + modelMs[0] + ")");
+                JSObject o = new JSObject();
+                o.put("dets", dets);
+                o.put("ms", ms);
+                call.resolve(o);
+            } catch (Throwable e) {
+                Log.w(TAG, "detect track failed: " + e);
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
     /**
      * {url} → loads the face model and runs it once on a blank picture: the GPU delegate compiles its programs on the
      * first run (~3 s on the S22), so the Iluminación panel calls this when it opens, before a style is picked.

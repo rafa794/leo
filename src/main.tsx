@@ -55,4 +55,5 @@ if (import.meta.env.DEV || (location.hostname === 'localhost' && location.port !
   import('./lib/exporter').then((x) => Object.assign(window, { __orionExport: x })); // (tests: native vs web export)
   import('./lib/faceRetouch').then((x) => Object.assign(window, { __orionFaces: x.detectFaces })); // (tests: native vs web MediaPipe)
   import('./lib/relight').then((x) => Object.assign(window, { __orionRelight: x })); // (tests: native vs web face track)
+  import('./lib/cameraFollow').then((x) => Object.assign(window, { __orionFollow: x })); // (tests: native vs web detectors)
 }

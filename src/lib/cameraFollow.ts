@@ -91,13 +91,42 @@ export async function followSubject(clipId: string, o: FollowOptions): Promise<v
     const fps = c.type === 'image' ? 1 : box ? (long ? 10 : 15) : long ? 4 : 6;
     const w = o.mode === 'face' ? 480 : 320;
     const h = Math.max(16, Math.round((w * mh) / mw / 2) * 2);
-    const det = box ? null : o.mode === 'face' ? await import('../ai/detector').then((m) => m.ensureFaceDetector()) : await import('../ai/detector').then((m) => m.ensureDetector());
+    // (the web detector only when the native job can't run: loading it costs seconds)
+    let det: unknown = null;
     const { detect, detectFaceBoxes } = await import('../ai/detector');
     const times: number[] = [];
     const pts: Subject[] = [];
     const frames: ArrayBuffer[] = [];
     let prev: Subject = null;
-    await renderFrames(
+    // Android, a gallery video, Cara / Cuerpo: one native job (decode + detector on the GPU, only boxes come back;
+    // lib/nativeVision.ts); same frames as renderFrames below (frame f at f / fps of the clip, its source time)
+    const md = st.media.find((m) => m.id === c.mediaId);
+    let nativeDone = false;
+    if (!box && c.type === 'video' && md?.sourceUri) {
+      const n = Math.max(1, Math.round(c.duration * fps));
+      const clipT = Array.from({ length: n }, (_, f) => f / fps);
+      const srcT = clipT.map((t) => Math.max(0, Math.min(md.duration - 0.001, c.trimStart + t * c.speed)));
+      const { nativeDetections } = await import('./nativeVision');
+      const { MODEL_URL, FACE_URL } = await import('../ai/detector');
+      const dets = await nativeDetections(
+        { uri: md.sourceUri, srcTimes: srcT, width: w, height: h, kind: o.mode === 'face' ? 'faces' : 'objects', modelUrl: o.mode === 'face' ? FACE_URL : MODEL_URL },
+        (p) => prog(0.95 * p),
+        abort.signal,
+      );
+      if (dets) {
+        for (let i = 0; i < n; i++) {
+          times.push(clipT[i]);
+          const ds = o.mode === 'face' ? dets[i] : dets[i].filter((d) => d.cat === 'person');
+          const found = ds.map((d) => ({ x: d.cx / w, y: (o.mode === 'body' ? d.cy - d.h * 0.2 : d.cy) / h, size: d.h / h, score: d.score }));
+          const p = pickSubject(found, prev);
+          if (p) prev = p;
+          pts.push(p);
+        }
+        nativeDone = true;
+      }
+    }
+    if (!nativeDone && !box) det = o.mode === 'face' ? await import('../ai/detector').then((m) => m.ensureFaceDetector()) : await import('../ai/detector').then((m) => m.ensureDetector());
+    if (!nativeDone) await renderFrames(
       job,
       { width: w, height: h, fps, from: 0, to: c.type === 'image' ? 0.5 : c.duration },
       (canvas, t, i, total) => {

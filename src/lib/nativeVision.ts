@@ -13,6 +13,7 @@ interface NativeVisionApi {
   faceTrack(o: { uri: string; from: number; to: number; fps: number; width: number; height: number; url: string }): Promise<{ samples: number[][][]; gpu: boolean; ms: number }>;
   cancelFaceTrack(): Promise<void>;
   warmFaces(o: { url: string }): Promise<void>;
+  detectTrack(o: { uri: string; times: number[]; width: number; height: number; kind: string; url: string }): Promise<{ dets: (string | number)[][]; ms: number }>;
   release(): Promise<void>;
   addListener(ev: 'visionProgress', cb: (e: { name: string; loaded: number; total: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'faceTrackProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
@@ -102,6 +103,40 @@ export async function nativeFaceTrack(
     return null;
   } finally {
     clearInterval(watch);
+    void sub.remove();
+  }
+}
+
+/**
+ * «Seguir cámara» / «Reencuadre» on Android: ONE native job decodes the gallery file at the clip's times and runs the
+ * object or face detector there (same models and options as src/ai/detector.ts); per clip time, the detections in
+ * pixels of width × height. null → the web path (no gallery file, `orion.nativeVision = '0'`, a failure).
+ * `srcTimes` = source seconds of each wanted frame (increasing).
+ */
+export async function nativeDetections(
+  o: { uri: string; srcTimes: number[]; width: number; height: number; kind: 'objects' | 'faces'; modelUrl: string },
+  onProgress: (p: number) => void,
+  signal?: AbortSignal,
+): Promise<{ cat: string; score: number; cx: number; cy: number; w: number; h: number }[][] | null> {
+  if (!Native || localStorage.getItem('orion.nativeVision') === '0' || broken.has('detect') || !o.uri.startsWith('content://') || !o.srcTimes.length) return null;
+  for (let i = 1; i < o.srcTimes.length; i++) if (o.srcTimes[i] < o.srcTimes[i - 1]) return null; // (reversed speed: web)
+  const sub = await Native.addListener('faceTrackProgress', (e) => onProgress(e.p));
+  const stop = () => void Native!.cancelFaceTrack().catch(() => {});
+  signal?.addEventListener('abort', stop);
+  try {
+    const r = await Native.detectTrack({ uri: o.uri, times: o.srcTimes, width: o.width, height: o.height, kind: o.kind, url: o.modelUrl });
+    return r.dets.map((d) => {
+      const out: { cat: string; score: number; cx: number; cy: number; w: number; h: number }[] = [];
+      for (let i = 0; i + 5 < d.length; i += 6) out.push({ cat: String(d[i]), score: +d[i + 1], cx: +d[i + 2], cy: +d[i + 3], w: +d[i + 4], h: +d[i + 5] });
+      return out;
+    });
+  } catch (e) {
+    if (signal?.aborted || /cancelled/.test(String(e))) throw new DOMException('Cancelado', 'AbortError');
+    broken.add('detect');
+    noteEngine(`ai:detect-${o.kind}`, 'web', `native detection failed: ${String(e)}`);
+    return null;
+  } finally {
+    signal?.removeEventListener('abort', stop);
     void sub.remove();
   }
 }
