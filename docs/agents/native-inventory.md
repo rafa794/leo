@@ -40,25 +40,26 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   **Where it stands (19 Dec, late night): blocks 1 to 4 done, `lama_fft` uploaded to `ai-gpu-1`; «real background» for Borrar en
   vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) WORKS on the S22 (19 Dec, 19:40, see
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
-  background (see «Where it stands»). Block 5 built (19 Dec, see below), final S22 check pending. NEXT = block 6.**
-- **Block 5, Traducir vídeo + photo LaMa + music phrase search — BUILT (19 Dec), final check on the S22 PENDING** (he was out).
+  background (see «Where it stands»). Block 5 done and measured on the S22 (19 Dec). NEXT = block 6.**
+- **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.
   - **Photo LaMa (Borrar «Avanzado», Expandir)**: `lama` in `GPU_MODELS` = the `lama_fft` files of block 4 through the normal
     bridge (`gpuLoad` adds `leofft.h`, keeps compiled shaders per model in a cache file). S22: 10–15 s → **1.2 s** a fill
     (model 0.7; opening 3 s). **Trap**: the GPU graph wants the hole already EMPTY (zeros) in the picture, or the fill comes out
-    white; its result is 0…1, the ONNX one 0…255. Fixed after the S22 run, picture checked on the emulator. The page downloads the
+    white; its result is 0…1, the ONNX one 0…255. Fixed, picture checked on the S22 (opening 3.5 s, each fill 1.1 s). The page downloads the
     97 MB first (`lamaHere`, real progress), never with the 90 s limit of `createSessionLazy`.
-    **The Leo on his S22 still has the white fill: install the new build first thing.**
   - **Traducir vídeo**: Firefox Translations models (Mozilla, MPL-2.0, «base-memory», ~24 MB per direction, only to / from English,
     `firefoxRoute`) on our own engine, `cpp/words.h` (~300 lines, no library: file reader, SentencePiece, network in 8 bits, NEON dot
     product with fall-backs; one line per thread) ← `words.cpp` ← `Words.java` ← `translateNative`. Processor on purpose: word by word, the GPU gains nothing.
-    12 lines: web on the S22 es→en 7.0 s, es→pt 20.2 s; new on the emulator 0.05–0.09 / 0.12–0.14 s, **not yet on the S22**.
+    12 lines: web on the S22 es→en 7.0 s, es→pt 20.2 s; **native on the S22 0.18 / 0.42 s**; 600 lines 7.4 s.
     Text clearly better than Opus-MT («espinilleras»: «shinhouses» → «shin guards»; «¿Y vosotros?» was lost).
     Tokenizer = official sentencepiece on 2885 lines; all 10 directions tried on the Mac. `orion.wordsNative = '0'` = web.
     Tried and dropped: Opus-MT on ONNX Runtime (S22 3.7 / 10 s; 90 % of it was turning the 65 001-word table into floats each word,
     rewriting that step as MatMulInteger gave 5.5× on the Mac, same words); **slimt** (garbled text with these models: it misses their
     layout). ML Kit: not open source. Pt comes out partly European («mostrar-vos»); Opus had a pt_br switch.
-    Not tried: the whole «Traducir» flow from its button, cancelling halfway, long videos.
+    The whole job (`translateVideo`, what the button calls) on 47 s of synthetic speech: 19.2 s to English, 16.7 s to Portuguese, nearly
+    all of it Whisper listening. Cancel: 20 ms while translating, 4.5 s while Whisper listens (nothing is added). Not tried: a tap
+    on the real button, the dub, real recordings. **Idea**: keep what Whisper heard, so a second language doesn't listen again.
   - **Buscar música con IA**: CLAP text model on ONNX Runtime (`nativeSessionFrom`: the native side downloads it). S22: each search 236 →
     28 ms, same numbers; opening 0.5 s; model downloaded once more (125 MB).
   - **Texto a voz**: 0.48 s a phrase on the S22, ~0.36 the model (already native) and ~0.12 the phonemizer: left in the page, his decision.
@@ -1213,7 +1214,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 | H7 | MediaPipe: segmenter (Efectos IA, video quitar fondo), face landmarker (Retrato, Maquillaje, Iluminación analysis), object / face detector (Reencuadre, Seguir cámara), MagicTouch | `src/ai/segmenter.ts:42`, `src/lib/faceRetouch.ts:89` `createLandmarker`, `src/ai/detector.ts:32` / `:145`, `src/ai/magicTouch.ts:14` | `WASM` + WebGL delegate in the WebView (**not native**) | Retrato open 610 ms; Efectos IA tile 0.8–2.7 s | per-frame video work stays in the WebView | MediaPipe Tasks **Android** (Apache 2.0, same `.tflite` models, GPU delegate) behind one bridge; per-frame video work inside native jobs | L · med · P2 |
 | H8 | Estabilizador analysis, Seguimiento (tracker), Seguir cámara «Recuadro» | `src/lib/stabilize.ts:61`, `src/lib/tracker.ts:89` `trackObject`, `src/lib/cameraFollow.ts:72` `followSubject`; `stabilize.worker.ts` (OpenCV.js) | `WASM` worker, 1 thread (WebView isn't cross-origin isolated, `performance.md`) | not measured | unknown | OpenCV Android (Apache 2.0) in a native job (decode with MediaCodec, no frames over the bridge) | L · med · P3 |
 | H9 | Seguir cámara loader | `VideoTools.tsx:427` `CameraFollowPanel` shows «Siguiendo… N %» (`:473`) **besides** the busy task (`cameraFollow.ts:82`) | React | — | **own loading** (feedback 8) | drop the panel text, keep `busy.ts` | S · low · **P1** |
-| H10 | Traducir vídeo | `src/lib/videoTranslate.ts:57`, `src/ai/translate.worker.ts:33`/`:36` (transformers.js, WebGPU → WASM) | native CPU (block 5, `cpp/words.h`, Firefox models) | web 7–20 s / 12 lines; native to measure | — | done 19 Dec | — |
+| H10 | Traducir vídeo | `src/lib/videoTranslate.ts:57`, `src/ai/translate.worker.ts:33`/`:36` (transformers.js, WebGPU → WASM) | native CPU (block 5, `cpp/words.h`, Firefox models) | 12 lines: web 7–20 s, native 0.2–0.4 s | — | done 19 Dec | — |
 | H11 | Model downloads | `src/lib/modelCache.ts:13` `fetchModel` (Cache Storage), GPU files `nativeAi.ts:86` `fetchGpuModel`, ONNX copied to native in 4 MB base64 chunks (`NativeAiPlugin.put`) | `bridge` | not measured | first-use wait | download straight to native files (`Filesystem.downloadFile`) | S · low · P3 |
 
 ## I. Photo editor, Retrato, Maquillaje
@@ -1287,7 +1288,6 @@ One reason anywhere = the whole project goes slow. Current reasons (`nativeExpor
 - Whether `settings.texture` (D17) and colour keyframes are lost or sent to the web exporter.
 - Whether E2 / E3 tiles share E1's problem.
 - Where the music preview time goes (host vs WebView) (G3); whether music is re-downloaded per project (G5).
-- Cost of the native Traducir vídeo on the S22.
 - Mask / chroma, coloured background, GL transitions, overlay video with opacity: never run on a device after the merge.
 - Media3 `CompositionPlayer` maturity in 1.8.0 for multi-sequence + custom effects (not tried in this repo).
 

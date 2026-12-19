@@ -138,6 +138,8 @@ export async function runAiBench(only?: string[]) {
       out[k] = 'error: ' + String(e).slice(0, 200);
     }
   };
+  // the whole job of the «Traducir» button, on the open project: __orionAiBench(['hooks']) then __orionTranslate.translateVideo(…)
+  if (only?.includes('hooks')) Object.assign(window, { __orionTranslate: await import('./videoTranslate') });
   await times('translate', async () => (await import('./videoTranslate')).translateLines(LINES, 'es', 'en', () => {}));
   await times('translate2', async () => (await import('./videoTranslate')).translateLines(LINES, 'es', 'pt', () => {}));
   await times('music', async () => [...(await (await import('./music')).embedText('calm piano for a sunset at the beach')).slice(0, 4)]);
