@@ -74,6 +74,45 @@ final class RemoveBgPass implements GlEffect {
         return out;
     }
 
+    // dragging the playhead: one picture after another (only touched on the RVM thread)
+    private static long dragState;
+    private static String dragKey = "";
+    private static int[] dragSeen;
+
+    /**
+     * The same for a picture seen while dragging: at the preview's size, one run that goes on from the picture before
+     * (three from nothing when this one is of another clip or very different).
+     */
+    static byte[] drag(Context ctx, Bitmap src, String key, int[] wh) throws Exception {
+        if (!ready(ctx)) return null;
+        modelSize(src.getWidth(), src.getHeight(), 320, wh);
+        final int w = wh[0], h = wh[1];
+        Bitmap b = Bitmap.createScaledBitmap(src, w, h, true);
+        int[] seen = new int[256];
+        Bitmap.createScaledBitmap(b, 16, 16, true).getPixels(seen, 0, 16, 0, 0, 16, 16);
+        ByteBuffer rgba = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+        ByteBuffer alpha = ByteBuffer.allocateDirect(w * h).order(ByteOrder.nativeOrder());
+        b.copyPixelsToBuffer(rgba);
+        boolean ok = RVM.submit(() -> {
+            if (dragState == 0) dragState = rvmNew();
+            long diff = 0;
+            if (dragSeen != null) {
+                for (int i = 0; i < 256; i++) diff += Math.abs((seen[i] >> 8 & 255) - (dragSeen[i] >> 8 & 255));
+            }
+            boolean fresh = dragSeen == null || !key.equals(dragKey) || diff > 256 * 30;
+            boolean done = rvmRun(dragState, rgba, alpha, w, h, fresh);
+            for (int k = 0; fresh && done && k < 2; k++) done = rvmRun(dragState, rgba, alpha, w, h, false);
+            dragSeen = done ? seen : null;
+            dragKey = key;
+            return done;
+        }).get();
+        if (!ok) return null;
+        byte[] out = new byte[w * h];
+        alpha.rewind();
+        alpha.get(out);
+        return out;
+    }
+
     /** The model's picture for a w × h one: its shape, sides in multiples of 32. */
     private static void modelSize(int w, int h, int side, int[] out) {
         double fit = side / (double) Math.max(w, h);

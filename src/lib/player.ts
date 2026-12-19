@@ -17,8 +17,8 @@ import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './t
 import { getPreviewFx, onFxReady } from '../ai/voice';
 import { stretchBuffer } from './timeStretch';
 import { prefs, usePrefs } from '../store/prefs';
-import { setFineMatte } from '../ai/segmenter';
-import { matteWaiting, pausedMatte } from './pausedMatte';
+import { setNativeCut } from '../ai/segmenter';
+import { cutOf, cutWaiting, forgetDrag } from './pausedMatte';
 import { nativePreview } from './nativePreview';
 
 /** voice effects native makes itself on Android (VoiceFx.java) */
@@ -935,14 +935,14 @@ class PreviewEngine {
         pool: this.pool,
         overNative,
       }));
-    // paused: «Quitar fondo» / «Efectos IA» with the matte of the native model, as while playing (lib/pausedMatte.ts)
-    if (!s.playing && !this.scrubbing && !nat) {
-      setFineMatte((small) => pausedMatte(small, () => this.invalidate()) ?? (nativePreview.pendingHide && matteWaiting() ? 'wait' : null));
-    }
+    // paused or dragging: «Quitar fondo» / «Efectos IA» with the matte of the native model, as while playing
+    // (lib/pausedMatte.ts)
+    if (!s.playing && !nat) setNativeCut(cutOf(this.scrubbing, nativePreview.pendingHide, () => this.invalidate()));
+    else if (s.playing) forgetDrag();
     paint(nat);
-    setFineMatte(null);
+    setNativeCut(null);
     // it isn't here yet: the last native picture stays on screen until it is
-    const held = !nat && nativePreview.pendingHide && matteWaiting();
+    const held = !nat && nativePreview.pendingHide && cutWaiting();
     if (held) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       paint(true);

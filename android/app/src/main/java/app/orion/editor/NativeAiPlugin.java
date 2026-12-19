@@ -193,7 +193,10 @@ public class NativeAiPlugin extends Plugin {
             try {
                 byte[] j = Base64.decode(call.getString("jpeg", ""), Base64.DEFAULT);
                 int[] wh = new int[2];
-                byte[] a = RemoveBgPass.still(getContext(), android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length), wh);
+                android.graphics.Bitmap pic = android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length);
+                String drag = call.getString("drag"); // (the clip, while dragging the playhead)
+                long t0 = System.nanoTime();
+                byte[] a = drag == null ? RemoveBgPass.still(getContext(), pic, wh) : RemoveBgPass.drag(getContext(), pic, drag, wh);
                 if (a == null) {
                     call.reject("no model");
                     return;
@@ -202,6 +205,7 @@ public class NativeAiPlugin extends Plugin {
                 r.put("w", wh[0]);
                 r.put("h", wh[1]);
                 r.put("alpha", Base64.encodeToString(a, Base64.NO_WRAP));
+                r.put("ms", (System.nanoTime() - t0) / 1_000_000);
                 call.resolve(r);
             } catch (Throwable e) {
                 call.reject(String.valueOf(e));

@@ -3,7 +3,7 @@ import { glMix, glReady, isGl } from './glTransition';
 import type { Clip, MediaClip, ProjectSettings, Track } from '../types';
 import { drawText } from './textDraw';
 import { isMediaClip } from '../types';
-import { cutout } from '../ai/segmenter';
+import { cutout, cutoutPicture } from '../ai/segmenter';
 import { drawAiFx } from './aiEffects';
 import { drawFxOverlay } from './fxOverlay';
 import { effectDef } from './effects';
@@ -348,7 +348,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   if (clip.aiFx) {
     /* drawn below, once the size on screen is known */
   } else if (clip.removeBg) {
-    const cut = cutout(src.image as TexImageSource, src.width, src.height);
+    const cut = cutout(src.image as TexImageSource, src.width, src.height, clip.type === 'video' ? clip.id : '');
     if (cut) image = cut;
   }
   const tr = clip.transform;
@@ -376,8 +376,8 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     const k = Math.min(1, fit * 1.25);
     const ew = Math.max(1, Math.round(src.width * k));
     const eh = Math.max(1, Math.round(src.height * k));
-    const cut = cutout(src.image as TexImageSource, ew, eh);
-    if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : src.image, cut, ew, eh, time - clip.start);
+    const cut = cutout(src.image as TexImageSource, ew, eh, clip.type === 'video' ? clip.id : '');
+    if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : (cutoutPicture() ?? src.image), cut, ew, eh, time - clip.start);
   }
   // «Iluminación»: light on the faces analysed for this clip (lib/relight.ts)
   if (clip.relight?.on && clip.relight.data) {
