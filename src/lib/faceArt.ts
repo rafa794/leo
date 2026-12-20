@@ -617,13 +617,15 @@ export interface FaceArtMemo {
 }
 /** Layers up to this many pixels are drawn by the processor (see `mk`). */
 const SOFT_LAYER = 250_000;
-export function drawFaceArt(ctx: CanvasRenderingContext2D, f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, memo?: FaceArtMemo) {
-  const g = drawFaceArtSteps(ctx, f, p, light, skinMean, hint, memo);
+/** Only where the hand-painted strokes from number `from` on pass (the finger, the remover): `area` = that box, once drawn. */
+export interface RubbedPart { from: number; area?: { x: number; y: number; w: number; h: number } }
+export function drawFaceArt(ctx: CanvasRenderingContext2D, f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, memo?: FaceArtMemo, part?: RubbedPart) {
+  const g = drawFaceArtSteps(ctx, f, p, light, skinMean, hint, memo, undefined, part);
   while (!g.next().done);
 }
 /** drawFaceArt in steps: yields after each stroke and every few rows, so a full-size save can pause (1.5 s frozen on a
  * Galaxy S22 with brows + «Maquillar a mano»). Same pixels as the sync form. */
-export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, memo?: FaceArtMemo, prep?: { stage?: ArtStage }): Generator<void, void> {
+export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, memo?: FaceArtMemo, prep?: { stage?: ArtStage }, part?: RubbedPart): Generator<void, void> {
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const fs = faceSpace(f), fr = faceFrame(f), fw = fr.w;
   // every pass first in photo pixels: the work area is then only what they cover (+ room for the blurs), not the
@@ -645,8 +647,11 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
   const list: [FaceStroke, number][] = [];
   const artAmt = num(p.art), artParts = p.artStyle ? ART_STYLES[p.artStyle] : undefined;
   if (artAmt > 0 && artParts) for (const part of artParts) for (const s of artPartStrokes(f, part)) list.push([s, artAmt]);
+  const handFrom = list.length;
   if (fa > 0) for (const s of p.faceArtStrokes ?? []) list.push([s, fa]);
-  for (const [s, fa] of list) {
+  let newFrom = Infinity;
+  for (const [at, [s, fa]] of list.entries()) {
+      if (part && at === handFrom + part.from) newFrom = raw.length;
       if (!s?.pts?.length) continue;
       const look = FACE_TOOL_LOOK[s.k] ?? FACE_TOOL_LOOK.sponge;
       for (const mir of s.m ? [1, -1] : [1]) {
@@ -801,12 +806,8 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
     return m;
   };
   let grainCv: HTMLCanvasElement | null = null;
-
-  for (const s of passes) {
-    const look = FACE_TOOL_LOOK[s.tool] ?? FACE_TOOL_LOOK.sponge;
-    const rm = s.r.reduce((a, v) => a + v, 0) / Math.max(1, s.r.length);
-    const blur = Math.max(0.3, rm * look.blur * (s.soft ?? 1));
-    // everything below only touches the stroke's own box (a brow style is ~100 tiny hairs: whole-canvas blurs froze it)
+  /** a pass's own box, its soft edge and blur included */
+  const boxOf = (s: Pass, rm: number, blur: number) => {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     s.pts.forEach((q, i) => {
       x0 = Math.min(x0, q.x - s.r[i]);
@@ -816,7 +817,32 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
     });
     const m = Math.max(blur, rm * 0.9) * 3 + rm * 0.5 + 2;
     const X = Math.max(0, Math.floor(x0 - m)), Y = Math.max(0, Math.floor(y0 - m));
-    const BW = Math.min(LW, Math.ceil(x1 + m)) - X, BH = Math.min(LH, Math.ceil(y1 + m)) - Y;
+    return { X, Y, BW: Math.min(LW, Math.ceil(x1 + m)) - X, BH: Math.min(LH, Math.ceil(y1 + m)) - Y };
+  };
+  const sizeOf = (s: Pass) => {
+    const look = FACE_TOOL_LOOK[s.tool] ?? FACE_TOOL_LOOK.sponge;
+    const rm = s.r.reduce((a, v) => a + v, 0) / Math.max(1, s.r.length);
+    return { look, rm, blur: Math.max(0.3, rm * look.blur * (s.soft ?? 1)) };
+  };
+  if (part && sc === 1) {
+    for (const s of passes.slice(newFrom)) {
+      const { rm, blur } = sizeOf(s), b = boxOf(s, rm, blur), a = part.area;
+      if (b.BW <= 0 || b.BH <= 0) continue;
+      const x = Math.min(a?.x ?? b.X, b.X), y = Math.min(a?.y ?? b.Y, b.Y);
+      part.area = { x, y, w: Math.max(a ? a.x + a.w : 0, b.X + b.BW) - x, h: Math.max(a ? a.y + a.h : 0, b.Y + b.BH) - y };
+    }
+    if (!part.area) return;
+    ({ x: x0, y: y0 } = part.area);
+    x1 = x0 + part.area.w;
+    y1 = y0 + part.area.h;
+  }
+  const area = part?.area;
+
+  for (const s of passes) {
+    const { look, rm, blur } = sizeOf(s);
+    // everything below only touches the stroke's own box (a brow style is ~100 tiny hairs: whole-canvas blurs froze it)
+    const { X, Y, BW, BH } = boxOf(s, rm, blur);
+    if (area && (X >= area.x + area.w || Y >= area.y + area.h || X + BW <= area.x || Y + BH <= area.y)) continue;
     if (BW <= 0 || BH <= 0) continue;
     const put = (to: CanvasRenderingContext2D, from: HTMLCanvasElement) => to.drawImage(from, X, Y, BW, BH, X, Y, BW, BH);
     // the stroke's soft shape on `two` (sharp on `one`, then ONE blur: never a filter per little fill)
@@ -1012,8 +1038,9 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
   const skinL = lum(skinMean);
   const model = faceLight(ctx, fs, fw, memo?.dir);
   if (memo) memo.dir ??= model.dir;
-  // the face model's light per pixel: kept in the memo (NaN = not worked out yet)
-  const litM = memo ? (memo.lit ??= new Float32Array(n).fill(NaN)) : null, specM = memo ? (memo.spec ??= new Float32Array(n)) : null;
+  // the face model's light per pixel: kept in the memo
+  if (memo && !memo.lit) Object.assign(memo, lightMap(model, bw, bh, bx, by));
+  const litM = memo?.lit, specM = memo?.spec;
   const col = [0, 0, 0], C = [0, 0, 0], t3 = [0, 0, 0], lo3 = [0, 0, 0], ls = [1, 0];
   if (prep) {
     // only getting ready (`quickArt`): what each painted pixel needs, nothing drawn
@@ -1051,17 +1078,13 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
     const shade = (ll[i] / Math.max(0.03, lb[i])) * Math.pow(vol, 0.8);
     // the face model under this pixel: how the light hits the product here, and its shine
     let lit: number, spec: number;
-    if (litM && !Number.isNaN(litM[i])) {
+    if (litM) {
       lit = litM[i];
       spec = specM![i];
     } else {
       model.at(bx + (i % bw) + 0.5, by + Math.floor(i / bw) + 0.5, ls);
       lit = ls[0];
       spec = ls[1];
-      if (litM) {
-        litM[i] = lit;
-        specM![i] = spec;
-      }
     }
     for (const [ch, Ld] of got) {
       const a = Ld[q + 3] / 255;
@@ -1074,6 +1097,29 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
     for (let c = 0; c < 3; c++) d[q + c] = clamp01(col[c]) * 255;
   }
   ctx.putImageData(id, bx + rx, by + ry);
+}
+
+/** The face model's light on a whole w × h picture: worked out every 4 px (it is smooth; per pixel it was most of the ~0.4 s the
+ *  first stroke took to settle on a Galaxy S22) and read between them. */
+function lightMap(model: { at(x: number, y: number, out: number[]): void }, w: number, h: number, bx: number, by: number) {
+  const S = 4, gw = Math.ceil(w / S) + 2, gh = Math.ceil(h / S) + 2, G = new Float32Array(gw * gh * 2), ls = [1, 0];
+  for (let j = 0; j < gh; j++)
+    for (let i = 0; i < gw; i++) {
+      model.at(bx + i * S + 0.5, by + j * S + 0.5, ls);
+      G[(j * gw + i) * 2] = ls[0];
+      G[(j * gw + i) * 2 + 1] = ls[1];
+    }
+  const lit = new Float32Array(w * h), spec = new Float32Array(w * h);
+  for (let y = 0, o = 0; y < h; y++) {
+    const j = Math.floor(y / S), v = (y % S) / S, r0 = j * gw * 2, r1 = r0 + gw * 2;
+    for (let x = 0; x < w; x++, o++) {
+      const i = (x >> 2) * 2, u = (x & 3) / S, a = r0 + i, b = r1 + i;
+      const c00 = (1 - u) * (1 - v), c10 = u * (1 - v), c01 = (1 - u) * v, c11 = u * v;
+      lit[o] = G[a] * c00 + G[a + 2] * c10 + G[b] * c01 + G[b + 2] * c11;
+      spec[o] = G[a + 1] * c00 + G[a + 3] * c10 + G[b + 1] * c01 + G[b + 3] * c11;
+    }
+  }
+  return { lit, spec };
 }
 
 /** One product on one pixel (`col`, in place). C: its colour in the photo's light; a: how much; the rest: the photo there

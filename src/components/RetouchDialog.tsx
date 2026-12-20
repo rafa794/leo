@@ -8,7 +8,7 @@ import {
 import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
 import FaceStudio, { type FacePad } from './FaceStudio';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
-import { drawFaceArt, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
+import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
@@ -816,7 +816,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const padStroke = (base: { crop: HTMLCanvasElement; face: Face; rect: SkinHint['rect']; key: string }, q: RetouchParams): HTMLCanvasElement | null => {
     const L = padLast.current;
     if (!L || L.key !== base.key || !L.pic.width) return null;
-    const add = strokesOnTop(L.p, q);
+    const add = strokesOnTop(L.p, q) ?? rubbed(L.p, q);
     if (!add || add.lip.some((s) => !s.k || s.k === 'fill' || s.k === 'line')) return null; // (old lip strokes: the paint engine)
     const hl = handLight();
     if (!hl) return null;
@@ -830,6 +830,24 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const wx = work.getContext('2d', { willReadFrequently: true })!;
     wx.drawImage(L.pic, 0, 0);
     L.memo.d = undefined; // the picture's pixels changed; its maps, masks and light did not
+    if ('from' in add) {
+      // the finger / the remover: every stroke again, only where it passed, from the face without paint
+      const part: RubbedPart = { from: add.from };
+      wx.drawImage(base.crop, 0, 0);
+      drawFaceArt(wx, base.face, { faceArt: q.faceArt ?? 1, faceArtStrokes: q.faceArtStrokes } as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo, part);
+      L.memo.d = undefined;
+      const a = part.area;
+      if (!a) return null;
+      ox.save();
+      ox.beginPath();
+      ox.rect(a.x, a.y, a.w, a.h);
+      ox.clip();
+      ox.drawImage(base.crop, 0, 0);
+      ox.drawImage(work, 0, 0);
+      drawNewHandArt(ox, base.face, q, q.eyeArtStrokes ?? [], q.lipArtStrokes ?? [], hl.light);
+      ox.restore();
+      return out;
+    }
     if (add.face.length) {
       drawFaceArt(wx, base.face, { faceArt: q.faceArt ?? 1, faceArtStrokes: add.face } as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo);
       ox.drawImage(work, 0, 0); // only the painted pixels (alpha = coverage), like the live preview
@@ -839,6 +857,13 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // a brush over something that goes above it (liner, lips, the face's shape): the real order comes back when she rests
     if (refineWanted(q, add.face.length > 0)) padRough.current = true;
     return out;
+  };
+  /** finger / remover strokes over hand painting alone (nothing else on the face): see padStroke */
+  const rubbed = (a: RetouchParams, b: RetouchParams) => {
+    const add = strokesAdded(a, b);
+    if (!add?.face.length || refineWanted(b, false) || padRough.current) return null;
+    if (b.lipArtStrokes?.some((s) => !s.k || s.k === 'fill' || s.k === 'line')) return null;
+    return { ...add, from: a.faceArtStrokes?.length ?? 0 };
   };
   const padWork = useRef<HTMLCanvasElement | null>(null);
   /** anything else drawn (it may sit over the new stroke in the real render) */
@@ -852,14 +877,20 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       if (L && base && !handLight()) primeHandLight(base.crop, base.face);
       const hl = handLight();
       if (!L || !base || L.key !== base.key || L.memo.ll || !hl || !L.pic.width) return;
-      const work = (padWork.current ??= document.createElement('canvas'));
-      work.width = L.pic.width;
-      work.height = L.pic.height;
-      const wx = work.getContext('2d', { willReadFrequently: true })!;
-      wx.drawImage(L.pic, 0, 0);
+      const work = copyCanvas(L.pic, true);
       const pts: number[] = [];
       for (let v = -0.3; v <= 1.0001; v += 0.1) pts.push(0, v);
-      drawFaceArt(wx, base.face, { faceArt: 1, faceArtStrokes: [{ k: 'sponge', c: '#d9b49a', w: 1.4, o: 0.001, pts }] } as unknown as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo);
+      // one tool of each kind of mask (skin, lids, brows), in short slices that wait while she paints
+      const strokes = (['sponge', 'paint', 'browPencil'] as const).map((k) => ({ k, c: '#d9b49a', w: 1.4, o: 0.001, pts, s: 1 }));
+      const g = drawFaceArtSteps(work.getContext('2d', { willReadFrequently: true })!, base.face, { faceArt: 1, faceArtStrokes: strokes } as unknown as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo);
+      const step = () => {
+        if (padBase.current !== base) return;
+        if (document.querySelector('[data-painting]')) return void setTimeout(step, 150);
+        const t = performance.now();
+        while (performance.now() - t < 10) if (g.next().done) return void (work.width = work.height = 0);
+        setTimeout(step, 0);
+      };
+      step();
     }, 600);
   const padUrl = useRef('');
   const padN = useRef(0);
