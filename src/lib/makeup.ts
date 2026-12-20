@@ -1459,10 +1459,20 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
     fillShape(ctx, g, band(0.04, 1, (u) => tUp(u) + 0.008, (u) => tUp(u) - 0.008));
     ctx.restore();
     ctx = dst;
+    // a see-through photo (Quitar fondo): the white layer would fill the empty background round the eye, so what is there
+    // keeps its own transparency
+    const keep = newCanvas(layer.width, layer.height);
+    keep.getContext('2d', { willReadFrequently: true })!.drawImage(ctx.canvas, -x0, -y0);
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, y0, layer.width, layer.height);
+    ctx.clip();
     ctx.globalCompositeOperation = 'multiply';
     ctx.filter = `blur(${Math.max(0.35, g.ew * 0.004)}px)`;
     ctx.drawImage(layer, x0, y0);
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(keep, x0, y0);
     ctx.restore();
   }
   const art = num(p.eyeArt ?? 1);
