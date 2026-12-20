@@ -452,7 +452,7 @@ function warpGL(src: CanvasImageSource, f: Liquify, ow: number, oh: number): HTM
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  if (gl.getError() !== gl.NO_ERROR) return null;
+  if (gl.isContextLost()) return null; // (no getError: it waits for the GPU, ~5 ms a frame on phones)
   return canvas;
 }
 

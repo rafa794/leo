@@ -59,7 +59,7 @@ import {
 } from './faceMesh';
 import { onToolRelease } from './toolMemory';
 import type { ChangeLayer } from './nativePhotoSave';
-import { copyCanvas, newCanvas } from './canvas';
+import { copyCanvas, newCanvas, canvasOf, knownPixels, stillPixels } from './canvas';
 import { clamp01, smoothstep } from './util';
 
 export type { Face } from './faceMesh';
@@ -633,9 +633,10 @@ export function faceWarp(f: Face, p: RetouchParams) {
 }
 
 /** The displacement field of all faces' "Rostro" settings, for a picture of w × h (faces in those pixels). */
-export function geometryField(faces: readonly Face[], p: RetouchParams, w: number, h: number): Liquify | null {
+export function geometryField(faces: readonly Face[], p: RetouchParams, w: number, h: number, quick = false): Liquify | null {
   if (!hasGeometry(p)) return null;
-  const liq = new Liquify(w, h, Math.max(2, Math.ceil(Math.max(w, h) / 400)));
+  // `quick` (a moving slider): the moves are smooth, a grid of ~130 steps is enough to see them
+  const liq = new Liquify(w, h, Math.max(2, Math.ceil(Math.max(w, h) / (quick ? 130 : 400))));
   for (const f of faces) {
     const fw = faceWarp(scaleFace(f, w, h), p);
     if (!fw.ops) continue;
@@ -1090,7 +1091,11 @@ function setupGL(): RetouchGL | null {
   }
 }
 
-function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement | null {
+/** `shown`: nothing will read the result's pixels (no makeup after it): it stays on the GPU, drawn into `shown` (or a new canvas). */
+function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams, shown?: HTMLCanvasElement | true): HTMLCanvasElement | null;
+/** `later`: the pass is asked for and its result is picked up when the GPU has it (a read-back on the spot stops the page ~35 ms on phones). */
+function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams, shown: 'later'): ColourJob | null;
+function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams, shown?: HTMLCanvasElement | true | 'later'): HTMLCanvasElement | ColourJob | null {
   const g = setupGL();
   if (!g) return null;
   const { gl, canvas } = g;
@@ -1165,12 +1170,49 @@ function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): H
   gl.viewport(0, 0, w, h);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   if (gl.isContextLost()) return null; // (no getError: it stalls the GPU pipeline)
+  if (shown && shown !== 'later') {
+    const o = shown === true ? document.createElement('canvas') : shown;
+    if (o.width !== w) o.width = w;
+    if (o.height !== h) o.height = h;
+    const ox = o.getContext('2d')!;
+    ox.globalCompositeOperation = 'copy';
+    ox.drawImage(canvas, 0, 0);
+    return o;
+  }
   // read the result straight out (one readPixels) into a CPU canvas: drawing the WebGL canvas into a 2D one and
   // reading that back cost ~200 ms per frame on Android phones
   // only the masks' region changes: read that back, the rest is the photo as it was
   const kx = w / masks.picW, ky = h / masks.picH;
   const rx = Math.max(0, Math.floor(masks.x0 * kx) - 2), ry = Math.max(0, Math.floor(masks.y0 * ky) - 2);
   const rw = Math.min(w, Math.ceil((masks.x0 + masks.w / masks.s) * kx) + 2) - rx, rh = Math.min(h, Math.ceil((masks.y0 + masks.h / masks.s) * ky) + 2) - ry;
+  if (shown === 'later') {
+    if (rw <= 0 || rh <= 0) return null;
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, rw * rh * 4, gl.STREAM_READ);
+    gl.readPixels(rx, h - ry - rh, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    if (!sync) return null;
+    return {
+      take() {
+        if (gl.isContextLost()) return 'lost';
+        const st = gl.clientWaitSync(sync, 0, 0);
+        if (st === gl.TIMEOUT_EXPIRED) return null;
+        const px = new Uint8Array(rw * rh * 4);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        gl.deleteSync(sync);
+        gl.deleteBuffer(buf);
+        const all = stillPixels(src).slice(), row = rw * 4;
+        unpremultiply(px);
+        for (let j = 0; j < rh; j++) all.set(px.subarray((rh - 1 - j) * row, (rh - j) * row), ((ry + j) * w + rx) * 4);
+        return canvasOf(all, w, h, true);
+      },
+    };
+  }
   const out = newCanvas(w, h);
   const octx = out.getContext('2d', { willReadFrequently: true })!;
   octx.drawImage(src, 0, 0);
@@ -1179,22 +1221,32 @@ function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): H
   // the face fills the photo (Galaxy S22 killed Leo while saving, Dec 2026); the pixels are the same
   const band = Math.max(1, Math.min(rh, Math.floor(8_000_000 / (rw * 4))));
   const px = new Uint8Array(rw * band * 4);
-  const row = rw * 4;
   for (let y0 = 0; y0 < rh; y0 += band) {
     const bh = Math.min(band, rh - y0);
     const part = bh === band ? px : px.subarray(0, rw * bh * 4);
     gl.readPixels(rx, h - ry - y0 - bh, rw, bh, gl.RGBA, gl.UNSIGNED_BYTE, part);
-    const img = octx.createImageData(rw, bh), d = img.data;
-    for (let y = 0; y < bh; y++) d.set(part.subarray((bh - 1 - y) * row, (bh - y) * row), y * row); // GL rows are bottom-up
-    for (let i = 3; i < d.length; i += 4) {
-      const a = d[i];
-      if (a === 255) continue;
-      if (a) for (let c = 1; c <= 3; c++) d[i - c] = Math.min(255, (d[i - c] * 255) / a); // un-premultiply
-    }
-    octx.putImageData(img, rx, ry + y0);
+    putRows(octx, part, rw, bh, rx, ry + y0);
   }
   return out;
 }
+
+/** GL pixels (rows bottom-up, premultiplied) onto a canvas. */
+function putRows(ctx: CanvasRenderingContext2D, px: Uint8Array, w: number, h: number, x: number, y: number) {
+  const img = ctx.createImageData(w, h), d = img.data, row = w * 4;
+  for (let j = 0; j < h; j++) d.set(px.subarray((h - 1 - j) * row, (h - j) * row), j * row);
+  unpremultiply(d);
+  ctx.putImageData(img, x, y);
+}
+function unpremultiply(d: Uint8Array | Uint8ClampedArray) {
+  for (let i = 3; i < d.length; i += 4) {
+    const a = d[i];
+    if (a === 255) continue;
+    if (a) for (let c = 1; c <= 3; c++) d[i - c] = Math.min(255, (d[i - c] * 255) / a);
+  }
+}
+
+/** A colour pass on its way: `take()` = its canvas, null while the GPU works, 'lost' if it won't come. */
+interface ColourJob { take(): HTMLCanvasElement | null | 'lost' }
 
 function colourCPU(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement {
   const w = src.width, h = src.height;
@@ -1215,7 +1267,7 @@ export const retouchDebug = { forceCPU: false, /** see BIG_PASS (tests lower it)
  * `faces` may come from any size of the same picture (they are scaled). Fast enough to re-run while a slider moves
  * on a preview-size canvas; the same call on the full photo gives the final result.
  */
-const colourCache = new WeakMap<HTMLCanvasElement, { masks: FaceMasks; key: string; w: number; h: number; out: HTMLCanvasElement; at: number }>();
+const colourCache = new WeakMap<HTMLCanvasElement, { masks: FaceMasks; key: string; w: number; h: number; out: HTMLCanvasElement; at: number; shown: boolean; job?: { run: ColourJob; key: string } | null }>();
 /**
  * `lagMs` (slider drags only): the skin / colour pass may be up to that old — the makeup still follows every frame and
  * the smoothing catches up in steps (a look's intensity slider reran the GPU pass every frame, ~30 ms on phones).
@@ -1247,6 +1299,16 @@ export async function renderRetouchAsync(alive: () => boolean, ...args: Paramete
     }
   }
 }
+/** The shape field, kept while the shape settings stay the same (any other slider redid it on every frame). */
+const fieldCache = new WeakMap<HTMLCanvasElement, { key: string; faces: Face[]; field: Liquify | null }>();
+function fieldFor(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, w: number, h: number, quick: boolean) {
+  const key = `${quick}|${w}x${h}|${GEOMETRY.map((k) => p[k] ?? 0)}`;
+  const hit = fieldCache.get(src);
+  if (hit?.key === key && hit.faces === faces) return hit.field;
+  const field = geometryField(faces, p, w, h, quick);
+  fieldCache.set(src, { key, faces, field });
+  return field;
+}
 type Extra = { run: (c: HTMLCanvasElement) => HTMLCanvasElement; used: boolean };
 /** renderRetouch in steps: yields after the colour pass and inside the makeup (a save can pause); same pixels */
 function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, out?: HTMLCanvasElement, hint?: SkinHint | null, lagMs = 0, once = false, noWarp = false, extra?: Extra): Generator<void, HTMLCanvasElement> {
@@ -1265,24 +1327,44 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
     // slider reuses it instead of running the GPU pass (and its slow readback on phones) on every frame
     const key = JSON.stringify(shadeParams(p)) + (retouchDebug.forceCPU ? 'cpu' : '');
     const hit = colourCache.get(src);
-    const same = hit && hit.masks === masks && hit.w === w && hit.h === h;
-    if (!once && same && (hit.key === key || performance.now() - hit.at < lagMs)) pic = hit.out;
+    // only to be looked at (no makeup reads its pixels): it never leaves the GPU. The read-back was most of a frame on phones
+    const shown = !once && !hasMakeup(p) && !retouchDebug.forceCPU;
+    const same = hit && hit.masks === masks && hit.w === w && hit.h === h && hit.shown === shown;
+    if (lagMs > 0 && same && !shown) {
+      // the finger is moving: the newest finished pass, and another one asked for with the values of now
+      const got = hit.job?.run.take();
+      if (hit.job && got) {
+        if (got !== 'lost') (hit.out = got), (hit.key = hit.job.key), (hit.at = performance.now());
+        hit.job = null;
+      }
+      if (!hit.job && hit.key !== key) {
+        const run = colourGL(src, masks, p, 'later');
+        if (run) hit.job = { run, key };
+      }
+      // (no GPU for it: in steps, as before)
+      if (hit.key !== key && !hit.job && performance.now() - hit.at >= lagMs) {
+        hit.out = colourCPU(src, masks, p);
+        hit.key = key;
+        hit.at = performance.now();
+      }
+      pic = hit.out;
+    } else if (!once && same && (hit.key === key || performance.now() - hit.at < lagMs)) pic = hit.out;
     else {
       // small pictures (style / look tiles) on the CPU: same maths, and no GPU round trip, which costs more than the
       // whole pass at that size on phones
-      const res = (!retouchDebug.forceCPU && w * h > 160_000 && colourGL(src, masks, p)) || colourCPU(src, masks, p);
+      const res = (!retouchDebug.forceCPU && w * h > 160_000 && colourGL(src, masks, p, shown ? (same ? hit.out : true) : undefined)) || colourCPU(src, masks, p);
       pic = res; // a fresh CPU canvas (never mutated: the makeup works on a copy)
       if (once) {
         colourCache.delete(src);
         releaseColourGL(); // the photo's full-size texture + drawing buffer
-      } else colourCache.set(src, { masks, key, w, h, out: pic, at: performance.now() });
+      } else colourCache.set(src, { masks, key, w, h, out: pic, at: performance.now(), shown });
     }
   }
   yield;
   // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
   if (!lean && faces.length && hasMakeup(p)) {
     // once: no `pixSrc` (its memos are two more face-size copies, useless for a one-off save)
-    const made = yield* applyMakeupSteps(copyCanvas(pic, true), faces, p, hint, src, once ? undefined : pic);
+    const made = yield* applyMakeupSteps(lagMs > 0 && knownPixels(pic) ? canvasOf(knownPixels(pic)!, w, h) : copyCanvas(pic, true), faces, p, hint, src, once ? undefined : pic, lagMs > 0);
     drop(pic);
     pic = made;
     if (once) {
@@ -1296,7 +1378,7 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
   if (o.width !== w) o.width = w;
   if (o.height !== h) o.height = h;
   const ctx = o.getContext('2d')!;
-  const field = faces.length ? geometryField(faces, p, w, h) : null;
+  const field = faces.length ? (once ? geometryField(faces, p, w, h) : fieldFor(src, faces, p, w, h, lagMs > 0)) : null;
   if (field && !field.isIdentity()) {
     if (retouchDebug.forceCPU) {
       // warp on the CPU too

@@ -401,6 +401,13 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const padDue = useRef('');
   const editUntil = useRef(0); // tiles wait while the photo is being edited (slider / stroke)
   const lightBuf = useRef<HTMLCanvasElement | null>(null); // Luz's working copy (see draw)
+  const drawNext = useRef<(() => void) | null>(null);
+  const drawFrame = useRef(0);
+  useEffect(() => () => {
+    cancelAnimationFrame(drawFrame.current);
+    drawFrame.current = 0;
+  }, []);
+  const drawBuf = useRef<HTMLCanvasElement | null>(null); // the quick frames' canvas (one for all, not one per frame)
   useEffect(() => () => void (lightBuf.current && (lightBuf.current.width = lightBuf.current.height = 0)), []);
   const tileCache = useRef(tileStore); // tiles already made, per photo + face (+ colour when it matters); kept between openings
   const thumbs = useMemo(() => {
@@ -473,7 +480,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const dragging = now - lastChange.current < 400;
     lastChange.current = now;
     let live = true;
-    const draw = (src: HTMLCanvasElement, lagMs = 0) => paint(renderRetouch(src, used, p, undefined, skinHint(), lagMs));
+    const draw = (src: HTMLCanvasElement, lagMs = 0) => paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
     // the full-quality frame in short slices (a tap's frame froze the screen ~350 ms on phones); a newer change drops it
     const drawSoft = async (src: HTMLCanvasElement) => {
       const out = await renderRetouchAsync(() => live, src, used, p, undefined, skinHint());
@@ -486,15 +493,18 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         // per-pixel pass and was 4 redraws/s on a Galaxy S22 on the full view. `out` may be cached: lit on a copy
         const lb = (lightBuf.current ??= document.createElement('canvas'));
         if (lb.width !== out.width || lb.height !== out.height) (lb.width = out.width), (lb.height = out.height);
-        const lx = lb.getContext('2d', { willReadFrequently: true })!;
+        const lx = lb.getContext('2d')!; // (on the GPU: the retouch comes from there and Luz is a GPU pass too)
         lx.clearRect(0, 0, lb.width, lb.height);
         lx.drawImage(out, 0, 0);
-        applyLight(lb, used, p, hairRef.current?.small ?? null, hairRef.current?.person ?? null);
+        applyLight(lb, used, p, hairRef.current?.small ?? null, hairRef.current?.person ?? null, small);
         ctx.drawImage(lb, 0, 0, view.width, view.height);
       } else ctx.drawImage(out, 0, 0, view.width, view.height);
     };
     let full = 0;
-    const raf = requestAnimationFrame(() => {
+    // one draw per screen frame, always with the newest values: a new value replaces what will be drawn, it doesn't cancel
+    // the frame (moving finger: every move cancelled the frame asked for by the one before, ~2 of 3 never came)
+    drawNext.current = () => {
+      if (!live) return;
       // a single tap (a look, a colour) also answers at once from the quick copy; full quality follows
       if (!dragging && small.width * small.height < 400_000) return draw(small);
       if (!halfRef.current || halfRef.current.src !== small) {
@@ -506,8 +516,12 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // full quality as soon as the finger lifts (never while it is still on the screen: no hitch mid-drag)
       const later = () => (full = window.setTimeout(() => (fingers.current > 0 ? later() : void drawSoft(small)), fingers.current > 0 ? 30 : 0));
       later();
+    };
+    drawFrame.current ||= requestAnimationFrame(() => {
+      drawFrame.current = 0;
+      drawNext.current?.();
     });
-    return () => ((live = false), cancelAnimationFrame(raf), clearTimeout(full));
+    return () => ((live = false), clearTimeout(full));
   }, [p, faces, only, compare, hairTick, studioShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const small = smallRef.current;

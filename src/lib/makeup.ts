@@ -45,9 +45,9 @@ import {
   type Raster,
   type Vec,
 } from './faceMesh';
-import { drawFaceArtSteps, type SkinHint } from './faceArt';
+import { drawFaceArtSteps, quickBrows, type SkinHint } from './faceArt';
 import { makeupGLReady, makeupPixelsGL } from './makeupGL';
-import { newCanvas } from './canvas';
+import { newCanvas, knownPixels } from './canvas';
 import { clamp01, smoothstep } from './util';
 
 // ───────────────────────────── settings ─────────────────────────────
@@ -966,12 +966,23 @@ function shrink(d: Uint8ClampedArray, w: number, h: number, k: number, mw: numbe
   return o;
 }
 
+const rasterBoxes = new WeakMap<Raster, [number, number, number, number]>();
 /** The box (region pixels: x0, y0, x1, y1) of what a mask covers. */
 function rasterBox(r: Raster, img: { x: number; y: number }, w: number, h: number): [number, number, number, number] {
-  let i0 = r.w, j0 = r.h, i1 = -1, j1 = -1;
-  for (let j = 0; j < r.h; j++)
-    for (let i = 0; i < r.w; i++)
-      if (r.data[j * r.w + i]) (i0 = Math.min(i0, i)), (i1 = Math.max(i1, i)), (j0 = Math.min(j0, j)), (j1 = Math.max(j1, j));
+  let b = rasterBoxes.get(r);
+  if (!b) {
+    let i0 = r.w, j0 = r.h, i1 = -1, j1 = -1;
+    for (let j = 0, q = 0; j < r.h; j++)
+      for (let i = 0; i < r.w; i++, q++)
+        if (r.data[q]) {
+          if (i < i0) i0 = i;
+          if (i > i1) i1 = i;
+          if (j < j0) j0 = j;
+          if (j > j1) j1 = j;
+        }
+    rasterBoxes.set(r, (b = [i0, j0, i1, j1]));
+  }
+  const [i0, j0, i1, j1] = b;
   const X = (i: number) => Math.max(0, Math.min(w, Math.round(r.x0 + i / r.s - img.x))), Y = (j: number) => Math.max(0, Math.min(h, Math.round(r.y0 + j / r.s - img.y)));
   return i1 < 0 ? [0, 0, 0, 0] : [X(i0 - 1), Y(j0 - 1), X(i1 + 2), Y(j1 + 2)];
 }
@@ -1229,8 +1240,14 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   }
   const [gSkin, gUnder, gCt, gHl, gSh, gLp, gLl, gLn, gLa] = gs;
   yield;
-  const rx0 = Math.max(0, fm.rect.x - img.x), ry0 = Math.max(0, fm.rect.y - img.y);
-  const rx1 = Math.min(w, fm.rect.x + fm.rect.w - img.x), ry1 = Math.min(h, fm.rect.y + fm.rect.h - img.y);
+  // only where some product is (lipstick alone: the mouth, not the whole face to the GPU and back)
+  let rx0 = w, ry0 = h, rx1 = 0, ry1 = 0;
+  for (const [amt, r] of [[P.fd, fm.skin], [P.cc, fm.under], [P.ct, fm.contour], [P.hl + P.sm, fm.high], [P.sh + P.sm, fm.shadow], [P.lp + P.sm, fm.lips], [P.ll, fm.lipLine], [P.ln, fm.lens], [la, fm.lashBand]] as const) {
+    if (!r || amt <= 0) continue;
+    const b = rasterBox(r, img, w, h);
+    (rx0 = Math.min(rx0, b[0])), (ry0 = Math.min(ry0, b[1])), (rx1 = Math.max(rx1, b[2])), (ry1 = Math.max(ry1, b[3]));
+  }
+  if (rx1 <= rx0 || ry1 <= ry0) rx0 = ry0 = rx1 = ry1 = 0;
   // the same loop as a WebGL2 shader (makeupGL.ts) for big regions; small ones (tiles) and no-GPU stay on the CPU.
   // With a map value per pixel, huge ones too: the shader needs every map interleaved into RGBA32F (16 bytes per pixel,
   // ×4 textures + their JS copies), ~1 GB for a 14.7 MP region and Android killed Leo (Galaxy S22, Dec 2026).
@@ -1697,7 +1714,12 @@ function regionOf(c: HTMLCanvasElement, x: number, y: number, w: number, h: numb
   let d = m.get(k);
   if (!d) {
     if (m.size > 4) m.clear();
-    m.set(k, (d = c.getContext('2d', { willReadFrequently: true })!.getImageData(x, y, w, h).data));
+    const all = knownPixels(c);
+    if (all) {
+      d = new Uint8ClampedArray(w * h * 4);
+      for (let j = 0; j < h; j++) d.set(all.subarray(((y + j) * c.width + x) * 4, ((y + j) * c.width + x + w) * 4), j * w * 4);
+    } else d = c.getContext('2d', { willReadFrequently: true })!.getImageData(x, y, w, h).data;
+    m.set(k, d);
   }
   return d;
 }
@@ -1729,8 +1751,9 @@ function pixKey(p: MakeupParams, f: Face, src: HTMLCanvasElement, x: number, y: 
 }
 
 /** The makeup on `canvas`, in steps (yields between its passes, see makeupFacePixelsSteps; `runSteps` runs it in one go).
+ *  `quick`: a frame of a moving slider (the brows from their prepared cover).
  *  `pixSrc`: an unchanging canvas with the same pixels as `canvas` (its region is then read once, not per frame). */
-export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, hint?: SkinHint | null, base?: HTMLCanvasElement, pixSrc?: HTMLCanvasElement): Generator<void, HTMLCanvasElement> {
+export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, hint?: SkinHint | null, base?: HTMLCanvasElement, pixSrc?: HTMLCanvasElement, quick = false): Generator<void, HTMLCanvasElement> {
   if (!hasMakeup(p)) return canvas;
   const W = canvas.width, H = canvas.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -1767,7 +1790,7 @@ export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly F
     yield;
     // the full-face studio (sponge, brushes, brow pencil…) and the brow styles: under the liner and the lips
     if (faceArtOn(p)) {
-      yield* drawFaceArtSteps(ctx, f, p, light, skin, hint ?? null);
+      if (!(quick && base && quickBrows(ctx, f, p, light, base))) yield* drawFaceArtSteps(ctx, f, p, light, skin, hint ?? null);
       yield;
     }
     for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light);

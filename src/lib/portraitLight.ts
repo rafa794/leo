@@ -37,6 +37,35 @@ let weights: {
   h: number;
   d: Float32Array;
 }[] = []; // the 2 sizes in use (drag / rest)
+/**
+ * The picture's lightness at a coarse scale, blurred. `still`: the photo the picture comes from, which doesn't change while a
+ * slider moves: read from it once (reading the GPU's picture back on every frame stopped the page on phones).
+ */
+const coarse = new WeakMap<HTMLCanvasElement, Map<string, Map1>>();
+function coarseLight(canvas: HTMLCanvasElement, sw: number, sh: number, blur: string, still?: HTMLCanvasElement): Map1 {
+  const key = `${sw}x${sh}|${blur}`;
+  const hit = still && coarse.get(still)?.get(key);
+  if (hit) return hit;
+  const c = document.createElement("canvas");
+  c.width = sw;
+  c.height = sh;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.imageSmoothingQuality = "high";
+  g.filter = `blur(${blur})`;
+  g.drawImage(still ?? canvas, 0, 0, sw, sh);
+  const d = g.getImageData(0, 0, sw, sh).data;
+  const data = new Float32Array(sw * sh);
+  for (let i = 0; i < data.length; i++) data[i] = (0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]) / 255;
+  c.width = c.height = 0;
+  const m = { data, w: sw, h: sh };
+  if (still) {
+    let all = coarse.get(still);
+    if (!all) coarse.set(still, (all = new Map()));
+    all.set(key, m);
+  }
+  return m;
+}
+
 /** Forgets them (a closed tool: up to 2 × 16 MB). */
 function forgetLightWeights() {
   weights = [];
@@ -50,6 +79,7 @@ export function applyLight(
   p: RetouchParams,
   hair: Hair | null,
   person: Hair | null = null,
+  still?: HTMLCanvasElement,
 ) {
   const flash = Math.max(0, Math.min(1, p.flash ?? 0));
   const back = Math.max(0, Math.min(1, p.backlight ?? 0));
@@ -118,20 +148,8 @@ export function applyLight(
   if (glow && hair) {
     const sw = Math.max(4, Math.round(W / 24));
     const sh = Math.max(4, Math.round(H / 24));
-    const c = document.createElement("canvas");
-    c.width = sw;
-    c.height = sh;
-    const g2 = c.getContext("2d", { willReadFrequently: true })!;
-    g2.imageSmoothingQuality = "high";
-    g2.filter = "blur(1px)";
-    g2.drawImage(canvas, 0, 0, sw, sh);
-    const sd = g2.getImageData(0, 0, sw, sh).data;
-    const lum = new Float32Array(sw * sh);
-    for (let i = 0; i < lum.length; i++)
-      lum[i] =
-        (0.3 * sd[i * 4] + 0.59 * sd[i * 4 + 1] + 0.11 * sd[i * 4 + 2]) / 255;
-    c.width = c.height = 0;
-    meanMap = { data: lum, w: sw, h: sh };
+    meanMap = coarseLight(canvas, sw, sh, '1px', still);
+    const lum = meanMap.data;
     meanAt = (x, y) => {
       const fx = Math.min(sw - 1.001, Math.max(0, (x / W) * sw - 0.5));
       const fy = Math.min(sh - 1.001, Math.max(0, (y / H) * sh - 0.5));
@@ -152,20 +170,8 @@ export function applyLight(
   if (back) {
     const sw = Math.max(8, Math.round(W / 14)),
       sh = Math.max(8, Math.round(H / 14));
-    const c = document.createElement("canvas");
-    c.width = sw;
-    c.height = sh;
-    const g2 = c.getContext("2d", { willReadFrequently: true })!;
-    g2.imageSmoothingQuality = "high";
-    g2.filter = "blur(1.5px)";
-    g2.drawImage(canvas, 0, 0, sw, sh);
-    const sd = g2.getImageData(0, 0, sw, sh).data;
-    const lum = new Float32Array(sw * sh);
-    for (let i = 0; i < lum.length; i++)
-      lum[i] =
-        (0.3 * sd[i * 4] + 0.59 * sd[i * 4 + 1] + 0.11 * sd[i * 4 + 2]) / 255;
-    c.width = c.height = 0;
-    lowMap = { data: lum, w: sw, h: sh };
+    lowMap = coarseLight(canvas, sw, sh, '1.5px', still);
+    const lum = lowMap.data;
     lowAt = (x, y) => {
       const fx = Math.min(sw - 1.001, Math.max(0, (x / W) * sw - 0.5)),
         fy = Math.min(sh - 1.001, Math.max(0, (y / H) * sh - 0.5));
