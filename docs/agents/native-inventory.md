@@ -40,7 +40,8 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   **Where it stands (19 Dec, late night): blocks 1 to 4 done, `lama_fft` uploaded to `ai-gpu-1`; «real background» for Borrar en
   vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) WORKS on the S22 (19 Dec, 19:40, see
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
-  background (see «Where it stands»). Block 5 done and measured on the S22 (19 Dec). NEXT = block 6.**
+  background (see «Where it stands»). Block 5 closed (20 Dec). NEXT = block 6, photos:
+  start by measuring web against native (hand-over included) and asking him the scope, see «Native means fluid» in AGENTS.md.**
 - **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.
   - **Photo LaMa (Borrar «Avanzado», Expandir)**: `lama` in `GPU_MODELS` = the `lama_fft` files of block 4 through the normal
@@ -63,6 +64,7 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     heard is kept** (`src/ai/heard.ts`, in memory, all platforms; found by the sound's loudness print, so an edit listens again and a
     dub's «Bajar original» doesn't): second language on the S22 17 → 0.8 s, also after a dub, whose voice is no longer listened to.
     47 s of speech from a cold start: captions 22 s, with dub 25.6 s: what is left is Whisper.
+    Parakeet v3 tried instead of Whisper and rejected (20 Dec, effects-ai.md). Starting to listen when Subtítulos opens: he said no.
   - **Buscar música con IA**: CLAP text model on ONNX Runtime (`nativeSessionFrom`: the native side downloads it). S22: each search 236 →
     28 ms, same numbers; opening 0.5 s; model downloaded once more (125 MB).
   - **Texto a voz and the dub: the heavy half on the GPU** (20 Dec, `Voice.java`, `cpp/voicesplit.h`, `cpp/voice.cpp`, `lib/tts.ts` `speakHere`).
