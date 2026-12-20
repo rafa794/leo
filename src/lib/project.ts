@@ -1,4 +1,4 @@
-import { picturesSettled } from './draftPicture';
+import { picturesNow, picturesSettled } from './draftPicture';
 import { getRootTimeline, useEditor } from '../store/editor';
 import { saveFile } from './platform';
 import { sourceUris } from './media';
@@ -164,8 +164,8 @@ const defaultName = () =>
   `${t('Proyecto')} ${new Date().toLocaleDateString(getLang(), { day: 'numeric', month: 'short' })} ${new Date().toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' })}`;
 
 /** Saves the editor state as the current project (creating it if needed). */
-export async function saveNow(): Promise<void> {
-  await picturesSettled(); // (a picture only there as its small copy is never stored)
+export async function saveNow(auto = false): Promise<void> {
+  await (auto ? picturesSettled() : picturesNow()); // (a picture only there as its small copy is never stored)
   const s = useEditor.getState();
   if (!current) {
     if (!s.clips.length && !s.media.length) return; // nothing to save yet
@@ -273,7 +273,7 @@ export function startAutosave() {
     if (suspend) return;
     if (s.clips === p.clips && s.tracks === p.tracks && s.media === p.media && s.settings === p.settings) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void saveNow(), 800);
+    timer = setTimeout(() => void saveNow(true), 800);
   });
   // also save when leaving / hiding the app
   const flush = () => {

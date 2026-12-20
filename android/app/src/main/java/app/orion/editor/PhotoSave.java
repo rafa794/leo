@@ -40,6 +40,7 @@ public class PhotoSave extends Plugin {
     private static native String compose(Bitmap b, Object[] layers, int[] sizes, float[] rects, ByteBuffer field, int gw, int gh, float cell);
     private static native long pngOpen(int w, int h, int band);
     private static native boolean pngBand(long png, int i, ByteBuffer rows);
+    private static native boolean pngRows(long png, int i, Bitmap b);
     private static native boolean pngClose(long png, String path);
     private static native boolean putRows(Bitmap b, int y, int rows, ByteBuffer d);
     private static boolean lib;
@@ -153,7 +154,10 @@ public class PhotoSave extends Plugin {
                 String err = compose(bmp, layers, sizes, rects, fb, f == null ? 0 : f.getInt("gw"), f == null ? 0 : f.getInt("gh"), f == null ? 0 : (float) f.getDouble("cell"));
                 if (!err.isEmpty()) throw new Exception(err);
                 long t2 = System.currentTimeMillis();
-                File out = newFile(".jpg");
+                final boolean asPng = call.getBoolean("png", false);
+                File out = newFile(asPng ? ".png" : ".jpg");
+                if (asPng) writePng(bmp, out);
+                else
                 try (BufferedOutputStream os = new BufferedOutputStream(new FileOutputStream(out), 1 << 16)) {
                     if (!bmp.compress(Bitmap.CompressFormat.JPEG, call.getInt("quality", 95), os)) throw new Exception("jpeg");
                 }
@@ -187,6 +191,20 @@ public class PhotoSave extends Plugin {
         File[] old = dir.listFiles();
         if (old != null) for (File o : old) if (System.currentTimeMillis() - o.lastModified() > 60000) o.delete(); // (the page has read it long ago)
         return new File(dir, System.currentTimeMillis() + ext);
+    }
+
+    /** The whole bitmap as PNG, each band on its own core. */
+    private void writePng(Bitmap b, File out) throws Exception {
+        final int band = 512, n = (b.getHeight() + band - 1) / band;
+        final long png = pngOpen(b.getWidth(), b.getHeight(), band);
+        java.util.List<Future<Boolean>> all = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            final int k = i;
+            all.add(cores.submit(() -> pngRows(png, k, b)));
+        }
+        boolean ok = true;
+        for (Future<Boolean> f : all) try { ok &= f.get(); } catch (Exception e) { ok = false; }
+        if (!pngClose(png, ok ? out.getAbsolutePath() : null)) throw new Exception("png");
     }
 
     // ── a picture the page has finished → file (cpp/photoencode.cpp): its rows come in bands, each compressed on its own core

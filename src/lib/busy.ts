@@ -1,3 +1,4 @@
+import { inAHurry } from './hands';
 import { create } from 'zustand';
 
 /**
@@ -39,13 +40,13 @@ export const busyLabels = (tasks = useBusy.getState().tasks) => [...new Set(bloc
 /** Resolves when nothing is running in the background any more. */
 export function whenIdle(): Promise<void> {
   if (!blockingTasks().length) return Promise.resolve();
-  return new Promise((resolve) => {
+  return inAHurry(new Promise((resolve) => {
     const off = useBusy.subscribe((s) => {
       if (blockingTasks(s.tasks).length) return;
       off();
       resolve();
     });
-  });
+  }));
 }
 
 /** Replaces all tasks of one kind (each module mirrors its own job list here whenever it changes). */

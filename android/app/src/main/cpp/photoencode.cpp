@@ -84,6 +84,29 @@ Java_app_orion_editor_PhotoSave_pngBand(JNIEnv *env, jclass, jlong ptr, jint i, 
     return q.ok = ok;
 }
 
+/** Band `i` from a bitmap (a photo retouched in place). */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_app_orion_editor_PhotoSave_pngRows(JNIEnv *env, jclass cls, jlong ptr, jint i, jobject bmp) {
+    auto *p = (Png *) ptr;
+    AndroidBitmapInfo in;
+    if (AndroidBitmap_getInfo(env, bmp, &in) || in.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || (int) in.width != p->w || (int) in.height != p->h) return false;
+    const int y0 = i * p->band, rows = std::min(p->band, p->h - y0);
+    const size_t n = (size_t) p->w * 4;
+    std::vector<uint8_t> b(n * rows);
+    uint8_t *px;
+    if (AndroidBitmap_lockPixels(env, bmp, (void **) &px)) return false;
+    for (int y = 0; y < rows; y++) {
+        uint8_t *d = b.data() + y * n;
+        memcpy(d, px + (size_t) (y0 + y) * in.stride, n);
+        for (size_t k = 0; k < n; k += 4) // (bitmaps are premultiplied, PNG isn't)
+            if (const int a = d[k + 3]; a && a != 255)
+                for (int c = 0; c < 3; c++) d[k + c] = (uint8_t) std::min(255, (d[k + c] * 255 + a / 2) / a);
+    }
+    AndroidBitmap_unlockPixels(env, bmp);
+    jobject buf = env->NewDirectByteBuffer(b.data(), (jlong) b.size());
+    return Java_app_orion_editor_PhotoSave_pngBand(env, cls, ptr, i, buf);
+}
+
 /** Writes the file (path null: gives up) and forgets everything. */
 extern "C" JNIEXPORT jboolean JNICALL
 Java_app_orion_editor_PhotoSave_pngClose(JNIEnv *env, jclass, jlong ptr, jstring path) {

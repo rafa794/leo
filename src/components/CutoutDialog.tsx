@@ -8,7 +8,7 @@ import { MAIN_TRACK, useEditor } from '../store/editor';
 import { player } from '../lib/player';
 import { exportImage } from '../lib/exporter';
 import type { MediaClip } from '../types';
-import { encodePicture, pictureSoon, sourceFrame } from '../lib/objectRemoval';
+import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
 import { fetchGpuModel, gpuModelMb } from '../lib/nativeAi';
 import { autoMask, composeCutout, cutoutModelReady, maskCoverage, tapMask, type Backdrop, type Outline } from '../lib/cutout';
 import { CUTOUT_MODELS, type CutoutModel } from '../lib/aiModels';
@@ -60,7 +60,8 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
   useEffect(() => void import('../ai/magicTouch').then((m) => m.warmMagicTouch()), []);
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
-  const fullRef = useRef<HTMLCanvasElement | null>(null);
+  /** the photo: its size, and its pixels unless the tool before is still writing them */
+  const fullRef = useRef<{ w: number; h: number; c: HTMLCanvasElement | null } | null>(null);
   const workRef = useRef<HTMLCanvasElement | null>(null); // the picture ≤ WORK px
   const maskRef = useRef<HTMLCanvasElement | null>(null); // alpha = kept, work size
   const viewRef = useRef<HTMLCanvasElement>(null);
@@ -146,7 +147,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     const bh = Math.round(H * k);
     const blob = await exportImage(
       { clips: s.clips.filter((c) => below.has(c.trackId)), tracks: s.tracks, media: s.media, settings: { ...s.settings, frame: undefined, frameShape: undefined } },
-      { width: bw, height: bh, time: s.time, format: 'png' },
+      { width: bw, height: bh, time: s.time, format: 'png', draft: true },
     );
     backRef.current = await createImageBitmap(blob);
     const f = bw / view.width;
@@ -159,9 +160,9 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     if (!clip || !media) return;
     let alive = true;
     void (async () => {
-      const full = await sourceFrame(clip, media, useEditor.getState().time);
+      const { frame: full, width, height, draft } = await openFrame(clip, media, useEditor.getState().time);
       if (!alive) return;
-      fullRef.current = full;
+      fullRef.current = { w: width, h: height, c: draft ? null : full };
       const k = Math.min(1, WORK / Math.max(full.width, full.height));
       const work = newCanvas(Math.round(full.width * k), Math.round(full.height * k));
       const g = work.getContext('2d')!;
@@ -647,16 +648,17 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     try {
       const line = outline.width > 0 || outline.shadow ? outline : null;
       const type = (bg.kind === 'none' && hasCut) || /\.png$/i.test(media.name) ? 'image/png' : 'image/jpeg';
-      const make = () => {
-        const big = newCanvas(full.width, full.height);
+      const make = async () => {
+        const photo = full.c ?? (await sourceFrame(clip, media, 0));
+        const big = newCanvas(photo.width, photo.height);
         const bg2 = big.getContext('2d')!;
         bg2.imageSmoothingQuality = 'high';
         bg2.drawImage(mask, 0, 0, big.width, big.height);
-        return encodePicture(composeCutout(full, big, line, bg), type, 0.95, true);
+        return encodePicture(composeCutout(photo, big, line, bg), type, 0.95, true);
       };
       // closes with the working copy's result; the full-size one is worked out after
       const work = workRef.current!;
-      await pictureSoon(clip.id, media, composeCutout(work, mask, line, bg), full.width, full.height, type, 'recorte', 'Recorte aplicado', make);
+      await pictureSoon(clip.id, media, composeCutout(work, mask, line, bg), full.w, full.h, type, 'recorte', 'Recorte aplicado', make);
       // a layer moved / turned / resized with two fingers: the same change on the canvas (same undo step)
       const pl = placeRef.current;
       const p0 = placeOrig.current;

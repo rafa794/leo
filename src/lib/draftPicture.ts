@@ -1,6 +1,7 @@
 import type { MediaItem } from '../types';
 import { beginTask, endTask } from './busy';
 import { newCanvas } from './canvas';
+import { freeHands, inAHurry } from './hands';
 
 /**
  * A photo tool closes with its result on screen at once: the new picture is media of the project straight away, shown from
@@ -11,6 +12,8 @@ import { newCanvas } from './canvas';
  */
 const jobs = new Map<string, Promise<void>>();
 const standIns = new Map<string, ImageBitmap>();
+/** the picture each one was made from (a failed one goes back through these) */
+const madeFrom = new Map<string, string>();
 const made = new Set<string>();
 /** Was this picture made by a tool just now (not in an earlier session)? */
 export const madeNow = (mediaId: string) => made.has(mediaId);
@@ -27,6 +30,27 @@ export function dropStandIn(mediaId: string) {
 
 /** Every full-size picture on its way is there (undefined: none is). */
 export const picturesSettled = (): Promise<unknown> | undefined => (jobs.size ? Promise.all(jobs.values()).then(() => picturesSettled()) : undefined);
+
+/** Saving, exporting, leaving: somebody waits for them, so they stop stepping aside. */
+export const picturesNow = (): Promise<unknown> => {
+  const p = picturesSettled();
+  return p ? inAHurry(p) : Promise.resolve();
+};
+/** The closest picture before this one that has its file. */
+export function lastGood(mediaId: string, media: MediaItem[]): string | undefined {
+  let id: string | undefined = mediaId;
+  while (id && isPending(media.find((m) => m.id === id)?.url)) id = madeFrom.get(id);
+  return id;
+}
+/** What is on screen of a picture whose file isn't written yet, as a canvas (null: it has its file, use that). */
+export const screenOf = (m: MediaItem) => screenOfUrl(m.url);
+export function screenOfUrl(url: string): HTMLCanvasElement | null {
+  const b = isPending(url) ? standIns.get(url.slice(PENDING.length)) : undefined;
+  if (!b) return null;
+  const c = newCanvas(b.width, b.height);
+  c.getContext('2d')!.drawImage(b, 0, 0);
+  return c;
+}
 
 /** The same media with its real file. */
 export async function settled(m: MediaItem): Promise<MediaItem> {
@@ -49,7 +73,7 @@ export async function settledUrl(url: string): Promise<string> {
  * Media for a picture of width × height whose file `make` is still going to write. `shown`: the same picture, smaller (read
  * before this resolves). The caller puts it in the project; `failed` takes it out again if there is never a file.
  */
-export async function draftPicture(o: { shown: HTMLCanvasElement; width: number; height: number; name: string; type: string; make: () => Promise<Blob>; failed: (e: unknown) => void; task?: boolean }): Promise<MediaItem> {
+export async function draftPicture(o: { from?: string; shown: HTMLCanvasElement; width: number; height: number; name: string; type: string; make: () => Promise<Blob>; failed: (e: unknown) => void; task?: boolean }): Promise<MediaItem> {
   const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const th = newCanvas(Math.max(1, Math.round((o.width / o.height) * 120)), 120);
   th.getContext('2d')!.drawImage(o.shown, 0, 0, th.width, th.height);
@@ -62,9 +86,11 @@ export async function draftPicture(o: { shown: HTMLCanvasElement; width: number;
   const task = `picture-${id}`;
   if (o.task !== false) beginTask(task, 'Guardando la foto…');
   made.add(id);
+  if (o.from) madeFrom.set(id, o.from);
   const job = (async () => {
     await new Promise((r) => setTimeout(r, 60)); // the tool closes and the result is painted first
     try {
+      await freeHands();
       const blob = await o.make();
       // (it must open and be the picture: the small copy on screen would hide a broken file)
       const b = await createImageBitmap(blob, { resizeWidth: 16, resizeHeight: 16 });

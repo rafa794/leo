@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { freeHands } from './hands';
 import { noteEngine } from './engineLog';
 import type { Liquify } from './liquify';
 
@@ -13,6 +14,8 @@ interface Api {
     width: number;
     height: number;
     quality: number;
+    /** a see-through photo stays PNG */
+    png?: boolean;
     layers: { id: number; w: number; h: number; rect: number[] }[];
     field?: { id: number; gw: number; gh: number; cell: number };
   }): Promise<{ path: string; ms: { wait: number; gpu: number; jpeg: number } }>;
@@ -46,6 +49,7 @@ export async function encodeOnPhone(canvas: HTMLCanvasElement, type: string, qua
     const way = new Set<Promise<void>>();
     let failed: unknown = null;
     for (let i = 0; i * BAND < h && !failed; i++) {
+      await freeHands();
       const d = ctx.getImageData(0, i * BAND, w, Math.min(BAND, h - i * BAND)).data;
       // an empty band (most of a drawing) isn't worth sending
       const q = png ? new Uint32Array(d.buffer) : null;
@@ -85,11 +89,12 @@ export async function openPhoto(file: Blob) {
 }
 
 /** The finished JPEG. Throws when native can't (noted; the rest of the session saves the web way). */
-export async function composePhoto(width: number, height: number, layers: ChangeLayer[], field: Liquify | null): Promise<Blob> {
+export async function composePhoto(width: number, height: number, layers: ChangeLayer[], field: Liquify | null, png = false): Promise<Blob> {
   const r = await Native!.save({
     width,
     height,
     quality: 95,
+    png,
     layers: layers.map((l) => ({ id: send(l.data), w: l.w, h: l.h, rect: l.rect })),
     field: field ? { id: send(field.d), gw: field.gw, gh: field.gh, cell: field.cell } : undefined,
   });

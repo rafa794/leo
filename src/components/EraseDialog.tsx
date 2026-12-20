@@ -14,12 +14,16 @@ import {
   eraseInVideo,
   eraseJob,
   eraseOnCanvas,
+  encodePicture,
   onEraseJobs,
+  openFrame,
+  pictureSoon,
   replacePicture,
   sourceFrame,
   warmupEraser,
   type EraseQuality,
 } from "../lib/objectRemoval";
+import { freeHands } from '../lib/hands';
 import { useToolMemory } from '../lib/toolMemory';
 import { isNative } from '../lib/platform';
 import { gpuModelMb, gpuModelReady, warmEraseNative } from '../lib/nativeAi';
@@ -86,6 +90,110 @@ const TOOLS: Tile<Tool>[] = [
   { id: "brush", label: "Pincel", icon: <Brush size={26} />, sep: true },
   { id: "rub", label: "Goma", icon: <Eraser size={26} />, title: "Goma (quita lo pintado)" },
 ];
+
+/** the whole picture pixelated / blurred (painting reveals it) */
+function makeFx(src: HTMLCanvasElement, mode: "mosaic" | "blur", amount: number, real: { w: number; h: number } = { w: src.width, h: src.height }) {
+  const fx = document.createElement("canvas");
+  fx.width = src.width;
+  fx.height = src.height;
+  const ctx = fx.getContext("2d")!;
+  const long = Math.max(src.width, src.height);
+  if (mode === "mosaic") {
+    // (cells of the photo itself, also when `src` is its screen copy)
+    const cell = Math.max(
+      4,
+      Math.round((Math.max(real.w, real.h) / 400) * (0.3 + (amount / 100) * 2.2)),
+    );
+    const tiny = document.createElement("canvas");
+    tiny.width = Math.max(1, Math.round(real.w / cell));
+    tiny.height = Math.max(1, Math.round(real.h / cell));
+    tiny.getContext("2d")!.drawImage(src, 0, 0, tiny.width, tiny.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tiny, 0, 0, fx.width, fx.height);
+  } else {
+    ctx.filter = `blur(${Math.round((long / 1000) * (2 + (amount / 100) * 28))}px)`;
+    ctx.drawImage(src, 0, 0);
+    ctx.filter = "none";
+  }
+  return fx;
+}
+/** one piece of a hand stroke (Clonar, Mosaico, Desenfoque), in the picture's pixels; ox, oy: how far it copies from */
+interface Seg { ax: number; ay: number; bx: number; by: number; r: number; ox?: number; oy?: number }
+/** draws it on `work` (from the untouched `src`, or `fx`); the box it changed. `t`: a canvas to reuse */
+function drawSeg(work: CanvasRenderingContext2D, src: HTMLCanvasElement, fx: HTMLCanvasElement | null, s: Seg, t: HTMLCanvasElement): [number, number, number, number] | null {
+    const a = { x: s.ax, y: s.ay }, b = { x: s.bx, y: s.by }, r = s.r, offset = s.ox === undefined ? null : { x: s.ox, y: s.oy! };
+    // only the stroke's box is drawn. The stroke is ONE thick round-capped line on a small reused canvas, filled with the
+    // source (source-in), then laid on the picture: a clip made of dozens of circles per move cost the GPU up to 0.6 s a
+    // flush on a Galaxy S22 (3–13 redraws/s); the red Borrar brush, drawn the same way, runs at ~110
+    const W = work.canvas.width, H = work.canvas.height;
+    const bx = Math.max(0, Math.floor(Math.min(a.x, b.x) - r - 2)), by = Math.max(0, Math.floor(Math.min(a.y, b.y) - r - 2));
+    const bw = Math.min(W, Math.ceil(Math.max(a.x, b.x) + r + 2)) - bx, bh = Math.min(H, Math.ceil(Math.max(a.y, b.y) + r + 2)) - by;
+    if (bw <= 0 || bh <= 0) return null;
+    if (t.width < bw || t.height < bh) (t.width = Math.max(t.width, bw)), (t.height = Math.max(t.height, bh));
+    const tx = t.getContext("2d")!;
+    tx.globalCompositeOperation = "copy";
+    tx.clearRect(0, 0, bw, bh);
+    tx.globalCompositeOperation = "source-over";
+    tx.strokeStyle = "#000";
+    tx.lineCap = "round";
+    tx.lineWidth = 2 * r;
+    tx.beginPath();
+    tx.moveTo(a.x - bx, a.y - by);
+    tx.lineTo(b.x - bx + 0.01, b.y - by);
+    tx.stroke();
+    tx.globalCompositeOperation = "source-in";
+    if (offset) {
+      // the source box, kept inside the picture (what lies outside it drew nothing before either)
+      const sx = Math.max(0, bx - offset.x), sy = Math.max(0, by - offset.y);
+      const sw = Math.min(src.width, bx - offset.x + bw) - sx, sh = Math.min(src.height, by - offset.y + bh) - sy;
+      if (sw > 0 && sh > 0) tx.drawImage(src, sx, sy, sw, sh, sx + offset.x - bx, sy + offset.y - by, sw, sh);
+      else tx.clearRect(0, 0, bw, bh);
+    } else if (fx) tx.drawImage(fx, bx, by, bw, bh, 0, 0, bw, bh);
+    tx.globalCompositeOperation = "source-over";
+    work.drawImage(t, 0, 0, bw, bh, bx, by, bw, bh);
+    return [bx, by, bw, bh];
+}
+/** What was done in the tool, to do it again on the full-size photo when it was opened on its screen copy. */
+interface HandStroke { amount: number; segs: Seg[] }
+type Done = { mode: "clone" | "mosaic" | "blur"; strokes: HandStroke[] } | { mask: HTMLCanvasElement; quality: EraseQuality };
+const sameSize = (c: HTMLCanvasElement) => {
+  const o = document.createElement("canvas");
+  o.width = c.width;
+  o.height = c.height;
+  o.getContext("2d")!.drawImage(c, 0, 0);
+  return o;
+};
+/** `steps` (made on a copy `width` px wide) on the full-size `pic`. */
+async function redoOn(pic: HTMLCanvasElement, steps: Done[], width: number): Promise<HTMLCanvasElement> {
+  const k = pic.width / width, t = document.createElement("canvas");
+  for (const d of steps) {
+    await freeHands();
+    if ("mask" in d) {
+      const m = document.createElement("canvas");
+      m.width = pic.width;
+      m.height = pic.height;
+      const g = m.getContext("2d", { willReadFrequently: true })!;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(d.mask, 0, 0, m.width, m.height);
+      const px = g.getImageData(0, 0, m.width, m.height).data, bytes = new Uint8Array(m.width * m.height);
+      m.width = m.height = 0;
+      for (let i = 0; i < bytes.length; i++) if (px[i * 4 + 3] > 20) bytes[i] = 255;
+      await eraseOnCanvas(pic, bytes, d.quality);
+      continue;
+    }
+    const out = sameSize(pic), work = out.getContext("2d")!;
+    let fx: HTMLCanvasElement | null = null, amount = -1;
+    for (const s of d.strokes) {
+      if (d.mode !== "clone" && s.amount !== amount) fx = makeFx(pic, d.mode, (amount = s.amount));
+      for (const q of s.segs) drawSeg(work, pic, fx, { ax: q.ax * k, ay: q.ay * k, bx: q.bx * k, by: q.by * k, r: q.r * k, ox: q.ox === undefined ? undefined : q.ox * k, oy: q.oy === undefined ? undefined : q.oy * k }, t);
+      await freeHands();
+    }
+    pic.width = pic.height = 0;
+    pic = out;
+  }
+  t.width = t.height = 0;
+  return pic;
+}
 
 /**
  * Layout like phone photo editors: first a choice (Básico = quick AI, Avanzado = LaMa, plus Clonar / Mosaico /
@@ -166,6 +274,11 @@ function EraseEditor({
   const zoom = useRef(1);
   const dabRef = useRef<HTMLCanvasElement | null>(null); // a hand stroke's piece, reused (no new canvas per move)
   const handMode = mode !== "erase";
+  /** opened on what is on screen of a photo the tool before is still writing: its real size (null: the real pixels are here) */
+  const real = useRef<{ w: number; h: number } | null>(null);
+  const done = useRef<Done[]>([]); // one per entry of `pictures`
+  const segs = useRef<Seg[]>([]); // the hand stroke in progress
+  const strokesDone = useRef<HandStroke[]>([]), strokesUndone = useRef<HandStroke[]>([]);
 
   const copy = (c: HTMLCanvasElement) => {
     const o = document.createElement("canvas");
@@ -185,9 +298,10 @@ function EraseEditor({
       void gpuModelReady("lama").then((here) => {
         if (alive) void warmupEraser(here ? "high" : "fast").catch(() => {});
       });
-    sourceFrame(clip, media, useEditor.getState().time)
-      .then((c) => {
+    (isVideo ? sourceFrame(clip, media, useEditor.getState().time).then((frame) => ({ frame, width: 0, height: 0, draft: false })) : openFrame(clip, media, useEditor.getState().time))
+      .then(({ frame: c, width, height, draft }) => {
         if (!alive) return;
+        real.current = draft ? { w: width, h: height } : null;
         frameRef.current = c; // sourceFrame gives a fresh canvas: no copy (28 MP photos: each copy costs)
         for (const el of [viewRef.current!, maskRef.current!]) {
           el.width = c.width;
@@ -210,29 +324,7 @@ function EraseEditor({
   useEffect(() => {
     if (!ready || phase !== "work" || (mode !== "mosaic" && mode !== "blur"))
       return;
-    const src = frameRef.current!;
-    const fx = document.createElement("canvas");
-    fx.width = src.width;
-    fx.height = src.height;
-    const ctx = fx.getContext("2d")!;
-    const long = Math.max(src.width, src.height);
-    if (mode === "mosaic") {
-      const cell = Math.max(
-        4,
-        Math.round((long / 400) * (0.3 + (amount / 100) * 2.2)),
-      );
-      const tiny = document.createElement("canvas");
-      tiny.width = Math.max(1, Math.round(src.width / cell));
-      tiny.height = Math.max(1, Math.round(src.height / cell));
-      tiny.getContext("2d")!.drawImage(src, 0, 0, tiny.width, tiny.height);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(tiny, 0, 0, fx.width, fx.height);
-    } else {
-      ctx.filter = `blur(${Math.round((long / 1000) * (2 + (amount / 100) * 28))}px)`;
-      ctx.drawImage(src, 0, 0);
-      ctx.filter = "none";
-    }
-    fxRef.current = fx;
+    fxRef.current = makeFx(frameRef.current!, mode, amount, real.current ?? undefined);
   }, [ready, mode, amount, phase]);
 
   // brush sizes are on-screen sizes: zoomed in, they cover less of the picture
@@ -254,6 +346,8 @@ function EraseEditor({
     pending.current = null;
     history.current = [];
     redoStack.current = [];
+    strokesDone.current = [];
+    strokesUndone.current = [];
     mctx().clearRect(0, 0, maskRef.current!.width, maskRef.current!.height);
     setPainted(false);
   };
@@ -268,38 +362,10 @@ function EraseEditor({
     const r = (size * scale()) / 2;
     // the tiles about to change are kept first (undo)
     touch(Math.min(a.x, b.x) - r, Math.min(a.y, b.y) - r, Math.max(a.x, b.x) + r, Math.max(a.y, b.y) + r);
-    // only the stroke's box is drawn. The stroke is ONE thick round-capped line on a small reused canvas, filled with the
-    // source (source-in), then laid on the picture: a clip made of dozens of circles per move cost the GPU up to 0.6 s a
-    // flush on a Galaxy S22 (3–13 redraws/s); the red Borrar brush, drawn the same way, runs at ~110
-    const W = workRef.current!.width, H = workRef.current!.height;
-    const bx = Math.max(0, Math.floor(Math.min(a.x, b.x) - r - 2)), by = Math.max(0, Math.floor(Math.min(a.y, b.y) - r - 2));
-    const bw = Math.min(W, Math.ceil(Math.max(a.x, b.x) + r + 2)) - bx, bh = Math.min(H, Math.ceil(Math.max(a.y, b.y) + r + 2)) - by;
-    if (bw <= 0 || bh <= 0) return;
-    const t = (dabRef.current ??= document.createElement("canvas"));
-    if (t.width < bw || t.height < bh) (t.width = Math.max(t.width, bw)), (t.height = Math.max(t.height, bh));
-    const tx = t.getContext("2d")!;
-    tx.globalCompositeOperation = "copy";
-    tx.clearRect(0, 0, bw, bh);
-    tx.globalCompositeOperation = "source-over";
-    tx.strokeStyle = "#000";
-    tx.lineCap = "round";
-    tx.lineWidth = 2 * r;
-    tx.beginPath();
-    tx.moveTo(a.x - bx, a.y - by);
-    tx.lineTo(b.x - bx + 0.01, b.y - by);
-    tx.stroke();
-    tx.globalCompositeOperation = "source-in";
-    if (mode === "clone" && offset) {
-      const src = frameRef.current!;
-      // the source box, kept inside the picture (what lies outside it drew nothing before either)
-      const sx = Math.max(0, bx - offset.x), sy = Math.max(0, by - offset.y);
-      const sw = Math.min(src.width, bx - offset.x + bw) - sx, sh = Math.min(src.height, by - offset.y + bh) - sy;
-      if (sw > 0 && sh > 0) tx.drawImage(src, sx, sy, sw, sh, sx + offset.x - bx, sy + offset.y - by, sw, sh);
-      else tx.clearRect(0, 0, bw, bh);
-    } else if (fxRef.current) tx.drawImage(fxRef.current, bx, by, bw, bh, 0, 0, bw, bh);
-    tx.globalCompositeOperation = "source-over";
-    work.drawImage(t, 0, 0, bw, bh, bx, by, bw, bh);
-    vctx().drawImage(workRef.current!, bx, by, bw, bh, bx, by, bw, bh);
+    const seg: Seg = { ax: a.x, ay: a.y, bx: b.x, by: b.y, r, ox: offset?.x, oy: offset?.y };
+    segs.current.push(seg);
+    const box = drawSeg(work, frameRef.current!, fxRef.current, seg, (dabRef.current ??= document.createElement("canvas")));
+    if (box) vctx().drawImage(workRef.current!, ...box, ...box);
   };
 
   /* ---- undo / redo: only the tiles a stroke touched, kept as small canvases ----
@@ -311,6 +377,8 @@ function EraseEditor({
   const begin = (): HTMLCanvasElement | undefined => {
     pending.current = new Map();
     redoStack.current = [];
+    segs.current = [];
+    strokesUndone.current = [];
     return undefined;
   };
   /** the stroke in progress is about to draw over this box (picture pixels): its tiles not kept yet are kept now */
@@ -336,6 +404,7 @@ function EraseEditor({
     if (!p || !p.size) return false;
     history.current.push([...p.values()]);
     if (history.current.length > 20) history.current.shift();
+    if (handMode) strokesDone.current.push({ amount, segs: segs.current });
     return true;
   };
   /** swaps a step's tiles with what the layer holds there now; returns the step for the other list */
@@ -757,6 +826,8 @@ function EraseEditor({
     if (prev) {
       redoStack.current.push(swap(prev));
       if (handMode) {
+        const s = strokesDone.current.pop();
+        if (s) strokesUndone.current.push(s);
         vctx().drawImage(workRef.current!, 0, 0);
         setPainted(history.current.length > 0);
       } else {
@@ -768,6 +839,7 @@ function EraseEditor({
     const pic = !handMode && pictures.current.pop();
     if (pic) {
       frameRef.current = pic;
+      done.current.pop();
       showPicture();
       setEdited(pictures.current.length > 0);
     }
@@ -777,6 +849,8 @@ function EraseEditor({
     if (!next) return;
     history.current.push(swap(next));
     if (handMode) {
+      const s = strokesUndone.current.pop();
+      if (s) strokesDone.current.push(s);
       vctx().drawImage(workRef.current!, 0, 0);
       setPainted(true);
     } else {
@@ -806,6 +880,7 @@ function EraseEditor({
       const c = copy(frameRef.current);
       await eraseOnCanvas(c, m, quality, progress);
       pictures.current.push(frameRef.current);
+      if (real.current) done.current.push({ mask: copy(maskRef.current!), quality });
       frameRef.current = c;
       vctx().drawImage(c, 0, 0);
       clearMask();
@@ -831,6 +906,7 @@ function EraseEditor({
   const leave = (keep: boolean) => {
     if (handMode && keep && painted) {
       pictures.current.push(frameRef.current!);
+      if (real.current) done.current.push({ mode: mode as "clone", strokes: strokesDone.current });
       frameRef.current = copy(workRef.current!);
       setEdited(true);
     }
@@ -854,13 +930,15 @@ function EraseEditor({
             : mode === "blur"
               ? "desenfoque"
               : "sin objetos";
-      await replacePicture(
-        clip.id,
-        media,
-        handMode && phase === "work" ? workRef.current! : frameRef.current,
-        label,
-        "Foto retocada",
-      );
+      const out = handMode && phase === "work" ? workRef.current! : frameRef.current;
+      if (real.current) {
+        // the same strokes / fills again on the full-size photo, when it is there
+        const steps: Done[] = handMode && phase === "work" ? [...done.current, { mode: mode as "clone", strokes: strokesDone.current }] : done.current;
+        const type = /\.png$/i.test(media.name) ? "image/png" : "image/jpeg", wide = out.width;
+        await pictureSoon(clip.id, media, out, real.current.w, real.current.h, type, label, "Foto retocada", async () =>
+          encodePicture(await redoOn(await sourceFrame(clip, media, 0), steps, wide), type, 0.95, true),
+        );
+      } else await replacePicture(clip.id, media, out, label, "Foto retocada");
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar");

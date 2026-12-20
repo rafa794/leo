@@ -1,9 +1,9 @@
-import { settledUrl } from './draftPicture';
+import { screenOf, settledUrl } from './draftPicture';
 import { create } from 'zustand';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { isMediaClip, isTextClip, type Clip, type Geo, type MediaClip, type MediaItem } from '../types';
 import { bakeGeometry, identityGeo, isIdentity, orientedSize, resultToSource, sourceToResult } from './geometry';
-import { replacePicture } from './objectRemoval';
+import { encodePicture, pictureSoon } from './objectRemoval';
 
 /**
  * The desktop photo editor's tools (like BeFunky / Fotor on the web): a column of groups on the left, each with a
@@ -107,15 +107,19 @@ export async function applyGeometry(clipId: string, geo: Geo) {
   if (isIdentity(geo, src.width, src.height)) {
     if (!clip.cropFrom) return;
   }
-  const img = await loadPicture(src.url);
-  const out = bakeGeometry(img, src.width, src.height, geo);
+  // on screen at once, the full-size one after (of a picture the tool before may still be writing)
+  const seen: CanvasImageSource = screenOf(src) ?? (await loadPicture(src.url));
+  const shown = bakeGeometry(seen, src.width, src.height, geo, Math.min(1, 1920 / Math.max(src.width, src.height)));
+  const out = { width: Math.max(1, Math.round(geo.rect.w)), height: Math.max(1, Math.round(geo.rect.h)) };
+  const type = /\.png$/i.test(cur.name) ? 'image/png' : 'image/jpeg';
+  const make = async () => encodePicture(bakeGeometry(await loadPicture(src.url), src.width, src.height, geo), type, 0.95, true);
   const { width: W, height: H } = s0.settings;
   // canvas pixels per picture pixel (keeps an earlier "Cambiar tamaño")
   const k = Math.min(W / cur.width, H / cur.height);
   const patch: Partial<MediaClip> = { cropFrom: { mediaId: src.id, geo: structuredClone(geo) }, crop: undefined };
   if (isBase) Object.assign(patch, { transform: { x: 0, y: 0, scale: 1, rotation: 0 }, flipX: false, flipY: false, keyframes: undefined });
   const before = useEditor.getState().clips;
-  await replacePicture(clipId, cur, out, 'recortada', 'Foto recortada', false, patch);
+  await pictureSoon(clipId, cur, shown, out.width, out.height, type, 'recortada', 'Foto recortada', make, patch);
   if (!isBase) return;
   const NW = Math.max(16, Math.round(out.width * k));
   const NH = Math.max(16, Math.round(out.height * k));

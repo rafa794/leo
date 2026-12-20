@@ -5,7 +5,7 @@ import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
 import { onToolRelease } from './toolMemory';
 import { canvasBlob } from './canvas';
-import { draftPicture, screenCopy, settled } from './draftPicture';
+import { draftPicture, lastGood, screenCopy, screenOf, settled } from './draftPicture';
 import { encodeOnPhone } from './nativePhotoSave';
 import { isNative } from './platform';
 import { fillSide, regionChange, REUSE_THRESHOLD, STILL_SIDE, videoEraseAllowed } from './videoErase';
@@ -431,6 +431,15 @@ export async function replacePicture(clipId: string, media: MediaItem, canvas: H
 export const pictureTimes: Record<string, number> = {};
 if (typeof window !== 'undefined') (window as unknown as { __orionPicTimes: typeof pictureTimes }).__orionPicTimes = pictureTimes;
 
+/** The photo a tool opens on: at full size, or what is on screen while the tool before is still writing it (nobody waits:
+ *  what is done on it is done again on the full-size one, see `fullFrame`). width × height: the photo's own size. */
+export async function openFrame(clip: MediaClip, media: MediaItem, time: number): Promise<{ frame: HTMLCanvasElement; width: number; height: number; draft: boolean }> {
+  const screen = screenOf(media);
+  if (screen) return { frame: screen, width: media.width, height: media.height, draft: true };
+  const frame = await sourceFrame(clip, media, time);
+  return { frame, width: frame.width, height: frame.height, draft: false };
+}
+
 /**
  * The clip switches now (one undo step) to a picture whose full-size file `make` is still going to write; `shown` is drawn
  * until then (lib/draftPicture.ts).
@@ -439,11 +448,11 @@ export async function pictureSoon(clipId: string, media: MediaItem, shown: HTMLC
   const name = `${media.name.replace(/\.[^.]+$/, '').replace(/ \([^)]*\)$/, '')} (${suffix}).${type === 'image/png' ? 'png' : 'jpg'}`;
   const before = find(clipId);
   const item = await draftPicture({
-    shown, width, height, name, type, make, task,
+    from: media.id, shown, width, height, name, type, make, task,
     failed: (e) => {
       // never a file: back to the picture it had
       const st = useEditor.getState(), c = find(clipId);
-      if (c?.mediaId === item.id && before) st.updateClip(clipId, { mediaId: before.mediaId, orig: before.orig, cropFrom: before.cropFrom, integrateFrom: before.integrateFrom }, false);
+      if (c?.mediaId === item.id && before) st.updateClip(clipId, { mediaId: lastGood(before.mediaId, st.media) ?? before.mediaId, orig: before.orig, cropFrom: before.cropFrom, integrateFrom: before.integrateFrom }, false);
       st.setStatus(e instanceof Error ? e.message : 'No se pudo guardar la foto');
     },
   });

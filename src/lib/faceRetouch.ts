@@ -57,6 +57,7 @@ import {
   type Raster,
   type Vec,
 } from './faceMesh';
+import { freeHands } from './hands';
 import { onToolRelease } from './toolMemory';
 import type { ChangeLayer } from './nativePhotoSave';
 import { copyCanvas, newCanvas, canvasOf, knownPixels, stillPixels } from './canvas';
@@ -1634,6 +1635,7 @@ async function runStepsAsync<T>(g: Generator<void, T>): Promise<T> {
     if (n.done) return n.value;
     if (performance.now() - t > 40) {
       await new Promise((res) => setTimeout(res, 0));
+      await freeHands();
       t = performance.now();
     }
   }
@@ -1660,6 +1662,7 @@ export async function addSmallChangeAsync(src: HTMLCanvasElement, maxPx: number,
     if (n.done) return n.value;
     if (performance.now() - t > 40) {
       await new Promise((res) => setTimeout(res, 0));
+      await freeHands();
       t = performance.now();
     }
   }

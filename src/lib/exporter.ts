@@ -1,4 +1,5 @@
-import { settled } from './draftPicture';
+import { screenOf, settled } from './draftPicture';
+import { inAHurry } from './hands';
 import { peopleReady } from '../ai/segmenter';
 import { prefs } from '../store/prefs';
 import { textAssetsReady } from './textDraw';
@@ -170,8 +171,10 @@ const yieldToUI = () =>
 type FramePuller = { next: () => Promise<FrameSource | null>; close: () => void };
 
 /** Frame-accurate decoding using WebCodecs (mediabunny), with a <video> seek fallback. */
-async function createPuller(clip: MediaClip, media0: MediaItem, times: number[], cap = 0): Promise<FramePuller> {
-  const media = await settled(media0);
+async function createPuller(clip: MediaClip, media0: MediaItem, times: number[], cap = 0, draft = false): Promise<FramePuller> {
+  const screen = draft ? screenOf(media0) : null; // (a tool's backdrop: what is on screen will do)
+  if (screen) return { next: async () => ({ image: screen, width: media0.width, height: media0.height }), close: () => {} };
+  const media = await inAHurry(settled(media0));
   if (clip.type === 'image') {
     const img = new Image();
     img.src = media.url;
@@ -353,7 +356,7 @@ export async function exportVideo(
   onProgress: (p: number, label: string) => void,
   signal: AbortSignal,
 ): Promise<Blob | SavedVideo> {
-  job = { ...job, media: await Promise.all(job.media.map(settled)) };
+  job = { ...job, media: await inAHurry(Promise.all(job.media.map(settled))) };
   const { clips, tracks, media } = job;
   const { width, height, fps } = opts;
   const duration = exportDuration(clips, tracks);
@@ -500,6 +503,8 @@ interface ImageExportOptions {
   /** timeline second to capture (the playhead) */
   time: number;
   format: 'png' | 'jpeg';
+  /** don't wait for pictures still being written: as they are on screen */
+  draft?: boolean;
 }
 
 /**
@@ -522,7 +527,7 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
       const m = media.find((x) => x.id === l.clip.mediaId);
       if (!m) continue;
       const t = Math.max(0, Math.min(m.duration - 0.001, l.src0 + (time - l.t0) * l.rate));
-      const p = await createPuller(l.clip, m, [t]);
+      const p = await createPuller(l.clip, m, [t], 0, opts.draft);
       pullers.push(p);
       const f = await p.next();
       current.set(l.key, f);

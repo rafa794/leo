@@ -6,7 +6,7 @@ import ZoomStage from './ZoomStage';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
-import { encodePicture, pictureSoon, sourceFrame } from '../lib/objectRemoval';
+import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
 import { Liquify, type LiquifyTool } from '../lib/liquify';
 import { useToolMemory } from '../lib/toolMemory';
 import { newCanvas } from '../lib/canvas';
@@ -62,14 +62,14 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   useEffect(() => {
     if (!clip || !media) return;
     let alive = true;
-    sourceFrame(clip, media, useEditor.getState().time).then((full) => {
+    openFrame(clip, media, useEditor.getState().time).then(({ frame: full, width, height, draft }) => {
       if (!alive) return;
-      fullRef.current = full;
+      fullRef.current = draft ? null : full; // (still being written by the tool before: asked for when saving)
       const k = Math.min(1, 1280 / Math.max(full.width, full.height));
       const small = newCanvas(Math.round(full.width * k), Math.round(full.height * k));
       small.getContext('2d')!.drawImage(full, 0, 0, small.width, small.height);
       smallRef.current = small;
-      liq.current = new Liquify(full.width, full.height);
+      liq.current = new Liquify(width, height);
       draw();
       setReady(true);
     });
@@ -94,10 +94,10 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
 
   const toImage = (e: React.PointerEvent) => {
     const r = viewRef.current!.getBoundingClientRect();
-    const k = fullRef.current!.width / r.width;
+    const k = liq.current!.w / r.width;
     return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
   };
-  const radius = () => ((size / 100) * 0.25 * Math.max(fullRef.current!.width, fullRef.current!.height)) / zoom.current;
+  const radius = () => ((size / 100) * 0.25 * Math.max(liq.current!.w, liq.current!.h)) / zoom.current;
 
   // twirl / pinch / bloat / restore keep acting while the finger rests: one dab per frame
   const loop = () => {
@@ -157,13 +157,13 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   };
 
   const apply = async () => {
-    if (!clip || !media || !fullRef.current || !liq.current) return;
+    if (!clip || !media || !smallRef.current || !liq.current) return;
     setBusy(true);
     try {
       // closes with the screen's picture; the full-size one is worked out after
       const full = fullRef.current, l = liq.current, small = smallRef.current!, type = /\.png$/i.test(media.name) ? 'image/png' : 'image/jpeg';
       const shown = l.render(small, document.createElement('canvas'), small.width / l.w);
-      await pictureSoon(clip.id, media, shown, l.w, l.h, type, 'remodelada', 'Remodelado aplicado', () => encodePicture(l.render(full, document.createElement('canvas'), 1), type, 0.95, true));
+      await pictureSoon(clip.id, media, shown, l.w, l.h, type, 'remodelada', 'Remodelado aplicado', async () => encodePicture(l.render(full ?? (await sourceFrame(clip, media, 0)), document.createElement('canvas'), 1), type, 0.95, true));
       onClose();
     } catch (e) {
       useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo aplicar');
@@ -191,10 +191,10 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   };
 
   if (!clip || !media) return null;
-  const full = fullRef.current;
+  const pic = liq.current;
   return (
     <div className="doodle" data-testid="liquify">
-      <ZoomStage w={full?.width ?? 1} h={full?.height ?? 1} onPinchStart={cancelDab} onZoom={(z) => (zoom.current = z)}>
+      <ZoomStage w={pic?.w ?? 1} h={pic?.h ?? 1} onPinchStart={cancelDab} onZoom={(z) => (zoom.current = z)}>
         <canvas
           ref={viewRef}
           className="draw-ink"
@@ -204,7 +204,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
           onPointerMove={(e) => {
             // the brush's real size as a ring around the pointer
             const r = e.currentTarget.getBoundingClientRect();
-            const d = full ? 2 * radius() * (r.width / full.width) : 0;
+            const d = pic ? 2 * radius() * (r.width / pic.w) : 0;
             setRing(e.pointerType === 'touch' && !e.buttons ? null : { x: e.clientX, y: e.clientY, d });
             move(e);
           }}

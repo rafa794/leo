@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
 import FaceStudio, { type FacePad } from './FaceStudio';
-import { madeNow } from '../lib/draftPicture';
+import { madeNow, settled } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
@@ -22,7 +22,7 @@ import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
-import { encodePicture, pictureSoon, sourceFrame } from '../lib/objectRemoval';
+import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
 import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
@@ -369,7 +369,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const [dl, setDl] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [compare, setCompare] = useState(false);
-  const fullRef = useRef<HTMLCanvasElement | null>(null); // the photo, full size
+  const fullRef = useRef<HTMLCanvasElement | null>(null); // the photo, full size (or, `draft`, what is on screen of it: the tool before is still writing it)
+  const sizeRef = useRef({ w: 0, h: 0, draft: false }); // its own size
   const smallRef = useRef<HTMLCanvasElement | null>(null); // a ≤ 1280 px copy for the live preview
   const viewRef = useRef<HTMLCanvasElement>(null);
   const viewFor = useRef<unknown>(null); // the settings the view shows
@@ -447,9 +448,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         wanted = true;
         const pre = media.kind === 'image' ? await facePrefetch.get(faceKey(clip, media))?.catch(() => null) : null;
         if (!alive) return;
-        const full = pre?.full ?? (await sourceFrame(clip, media, useEditor.getState().time));
+        const open = pre ? { frame: pre.full, width: pre.full.width, height: pre.full.height, draft: false } : await openFrame(clip, media, useEditor.getState().time);
+        const full = open.frame;
         if (!alive) return;
         fullRef.current = full;
+        sizeRef.current = { w: open.width, h: open.height, draft: open.draft };
         const k = Math.min(1, 1280 / Math.max(full.width, full.height));
         const small = newCanvas(Math.round(full.width * k), Math.round(full.height * k));
         const sctx = small.getContext('2d', { willReadFrequently: true })!;
@@ -684,6 +687,18 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   /** the hair the selfie model found (so «Solo en la piel» stays off it), for a canvas showing `rect` of the photo */
   const skinHint = (rect?: SkinHint['rect']): SkinHint | null => (hairRef.current?.small ? { hair: hairRef.current.small, rect } : null);
   const padWanted = !!studio || eyeItem === 'faceArt';
+  // her face big: painted on the real pixels as soon as the tool before has written them
+  useEffect(() => {
+    if (!padWanted || !sizeRef.current.draft || !clip || !media) return;
+    let alive = true;
+    void sourceFrame(clip, media, 0).then((c) => {
+      if (!alive) return;
+      fullRef.current = c;
+      sizeRef.current = { ...sizeRef.current, draft: false };
+      setPadTick((n) => n + 1);
+    }, () => {});
+    return () => void (alive = false);
+  }, [padWanted, faces]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const small = smallRef.current;
     const f0 = used?.[0];
@@ -1018,18 +1033,19 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     if (!clip || !media || !fullRef.current || !used || (!used.length && !hasLight(p))) return;
     setBusy(true);
     editUntil.current = Infinity; // the style tiles still being made wait (they took 2 s of the save on a Galaxy S22)
-    let full = fullRef.current;
+    let full = fullRef.current, photo = media;
     const clipId = clip.id, m = media, faces0 = used, p0 = p;
     const hint = (rect?: SkinHint['rect']) => skinHint(rect);
     const hair = hairRef.current?.small ?? null, person = hairRef.current?.person ?? null;
     // Retrato closes at once with what is on its screen as the clip's new picture; the full-size one is made in the
     // background (a card with its progress) and takes its place in the same picture (lib/draftPicture.ts)
-    const W = full.width, H = full.height, png = /\.png$/i.test(m.name), type = png ? 'image/png' : 'image/jpeg';
+    const { w: W, h: H, draft } = sizeRef.current, png = /\.png$/i.test(m.name), type = png ? 'image/png' : 'image/jpeg';
     const id = `retouch-${clipId}-${Date.now()}`;
     const lit = (c: HTMLCanvasElement) => applyLight(c, faces0, p0, hair, person);
     const bake = async (): Promise<Blob> => {
       let out: HTMLCanvasElement = full;
       try {
+        if (draft) photo = await settled(m); // (its turn: the tool before has finished)
         // full size, one go, as little memory as possible (several full-size copies at once made Android kill the
         // WebView on a 28 MP photo): the preview's caches go first, then only the faces' area is redone (bakeRetouch)
         releaseToolMemory(); // also the preview's GPU contexts, the prefetched photo and idle AI models
@@ -1038,18 +1054,18 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         const light = { run: (c: HTMLCanvasElement) => (c.width * c.height > 4_000_000 ? addSmallChange(c, 3_900_000, lit, true) : lit(c)), used: false };
         const t0 = performance.now();
         // Android: only the change is worked out here, on a small copy; the full-size photo stays out of the page
-        if (nativePhotoSave() && m.kind === 'image' && !png) {
+        if (nativePhotoSave() && m.kind === 'image') {
           full.width = full.height = 0;
           fullRef.current = null;
           try {
             const est = Math.max(1000, 0.00022 * W * H);
             const tick2 = setInterval(() => updateTask(id, { progress: Math.min(0.9, 0.02 + (0.88 * (performance.now() - t0)) / est) }), 150);
             try {
-              await openPhoto(m.file);
-              const { layers, field } = await retouchLayers(m.file, W, H, faces0, p0, hint, hasLight(p0) ? (c) => (lit(c), c) : null);
+              await openPhoto(photo.file);
+              const { layers, field } = await retouchLayers(photo.file, W, H, faces0, p0, hint, hasLight(p0) ? (c) => (lit(c), c) : null);
               performance.measure('save.bake', { start: t0 }); // read by scripts/perf.mjs
               const t1 = performance.now();
-              const blob = await composePhoto(W, H, layers, field);
+              const blob = await composePhoto(W, H, layers, field, png);
               performance.measure('save.replace', { start: t1 });
               return blob;
             } finally {
@@ -1057,9 +1073,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             }
           } catch (e) {
             photoSaveFailed(e);
-            out = full = await sourceFrame(clip, m, 0);
+            out = full = await sourceFrame(clip, photo, 0);
           }
-        }
+        } else if (draft) out = full = await sourceFrame(clip, photo, 0);
         // the loader's percentage moves while the bake runs: its length is guessed from the last save (ms per pixel)
         const px = full.width * full.height;
         const expect = Math.max(1500, saveRate() * px);

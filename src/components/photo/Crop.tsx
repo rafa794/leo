@@ -1,3 +1,4 @@
+import { screenOfUrl } from '../../lib/draftPicture';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { Check, FlipHorizontal2, FlipVertical2, Maximize2, Pencil, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
@@ -277,14 +278,16 @@ export function CropOverlay() {
   const st = useCrop();
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
-  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [img, setImg] = useState<HTMLImageElement | HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const drag = useRef<Drag | null>(null);
   const [cursor, setCursor] = useState('default');
 
   useEffect(() => {
     let alive = true;
-    if (st.url) loadPicture(st.url).then((i) => alive && setImg(i)).catch(() => {});
+    const screen = st.url ? screenOfUrl(st.url) : null; // (the tool before is still writing it: what is on screen)
+    if (screen) setImg(screen);
+    else if (st.url) loadPicture(st.url).then((i) => alive && setImg(i)).catch(() => {});
     return () => {
       alive = false;
     };
