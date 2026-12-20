@@ -46,7 +46,7 @@ import {
   type Vec,
 } from './faceMesh';
 import { drawFaceArtSteps, type SkinHint } from './faceArt';
-import { makeupPixelsGL } from './makeupGL';
+import { makeupGLReady, makeupPixelsGL } from './makeupGL';
 import { newCanvas } from './canvas';
 import { clamp01, smoothstep } from './util';
 
@@ -943,6 +943,61 @@ function boxBlur(a: Float32Array, w: number, h: number, rad: number) {
   for (let i = 0; i < w; i++) run(h, (k) => a[k * w + i], (k, v) => (a[k * w + i] = v));
 }
 
+/** Most values in each of the makeup's maps (a bigger region gets one every few pixels). */
+const MAP_PIXELS = 1_300_000;
+
+/** RGBA pixels reduced k times, each the mean of its block. */
+function shrink(d: Uint8ClampedArray, w: number, h: number, k: number, mw: number, mh: number) {
+  const o = new Uint8ClampedArray(mw * mh * 4);
+  for (let j = 0; j < mh; j++) {
+    const y1 = Math.min(h, (j + 1) * k);
+    for (let i = 0; i < mw; i++) {
+      const x1 = Math.min(w, (i + 1) * k);
+      let r = 0, g = 0, b = 0, c = 0;
+      for (let y = j * k; y < y1; y++)
+        for (let x = i * k, q = (y * w + x) * 4; x < x1; x++, q += 4) (r += d[q]), (g += d[q + 1]), (b += d[q + 2]), c++;
+      const q = (j * mw + i) * 4;
+      o[q] = r / c;
+      o[q + 1] = g / c;
+      o[q + 2] = b / c;
+      o[q + 3] = 255;
+    }
+  }
+  return o;
+}
+
+/** The box (region pixels: x0, y0, x1, y1) of what a mask covers. */
+function rasterBox(r: Raster, img: { x: number; y: number }, w: number, h: number): [number, number, number, number] {
+  let i0 = r.w, j0 = r.h, i1 = -1, j1 = -1;
+  for (let j = 0; j < r.h; j++)
+    for (let i = 0; i < r.w; i++)
+      if (r.data[j * r.w + i]) (i0 = Math.min(i0, i)), (i1 = Math.max(i1, i)), (j0 = Math.min(j0, j)), (j1 = Math.max(j1, j));
+  const X = (i: number) => Math.max(0, Math.min(w, Math.round(r.x0 + i / r.s - img.x))), Y = (j: number) => Math.max(0, Math.min(h, Math.round(r.y0 + j / r.s - img.y)));
+  return i1 < 0 ? [0, 0, 0, 0] : [X(i0 - 1), Y(j0 - 1), X(i1 + 2), Y(j1 + 2)];
+}
+
+/** The darkest lightness within `r` pixels, for the pixels of a box (see `minL`). */
+function darkestRound(d: Uint8ClampedArray, w: number, h: number, [x0, y0, x1, y1]: [number, number, number, number], r: number) {
+  const bw = x1 - x0, bh = y1 - y0;
+  if (bw < 1 || bh < 1) return null;
+  const ya = Math.max(0, y0 - r), yb = Math.min(h, y1 + r), tmp = new Float32Array(bw * (yb - ya)), a = new Float32Array(bw * bh);
+  const line = new Float32Array(w);
+  for (let y = ya; y < yb; y++) {
+    const xa = Math.max(0, x0 - r), xb = Math.min(w, x1 + r);
+    for (let x = xa, q = (y * w + xa) * 4; x < xb; x++, q += 4) line[x] = (0.3 * d[q] + 0.59 * d[q + 1] + 0.11 * d[q + 2]) / 255;
+    for (let i = 0; i < bw; i++) {
+      let m = 1;
+      for (let x = Math.max(0, x0 + i - r), e = Math.min(w - 1, x0 + i + r); x <= e; x++) if (line[x] < m) m = line[x];
+      tmp[(y - ya) * bw + i] = m;
+    }
+  }
+  for (let j = 0; j < bh; j++)
+    for (let y = Math.max(0, y0 + j - r) - ya, e = Math.min(h - 1, y0 + j + r) - ya; y <= e; y++)
+      for (let i = 0, o = j * bw, q = y * bw; i < bw; i++, o++, q++) if (a[o] === 0 || tmp[q] < a[o] - 1) a[o] = tmp[q] + 1; // (+1: 0 = not set yet)
+  for (let i = 0; i < a.length; i++) a[i] -= 1;
+  return { a, x0, y0, w: bw, h: bh };
+}
+
 const hash = (x: number, y: number) => {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return s - Math.floor(s);
@@ -953,8 +1008,8 @@ const hash = (x: number, y: number) => {
 /** Colour products on one face, in place on `img` (RGBA of the face's box). Pure: unit-tested. */
 type PixelMemo = { lr?: Float32Array; lg?: Float32Array; lb?: Float32Array; skinMean?: number[]; light?: [number, number, number]; skinMap?: Float32Array; minL?: Float32Array };
 const pixelMemo = new Map<string, PixelMemo>();
-/** Forces the CPU makeup pass (tests / GPU comparisons). */
-const makeupDebug = { forceCPU: false };
+/** Tests / comparisons: the CPU makeup pass; every map at one value per pixel. */
+export const makeupDebug = { forceCPU: false, fullMaps: false };
 const upMemo = new WeakMap<Raster, Map<string, Float32Array>>();
 /** Drops the cached masks and photo maps (after a full-size pass they can weigh hundreds of MB). */
 export function forgetMakeupMemos() {
@@ -981,18 +1036,24 @@ export function runSteps<T>(g: Generator<void, T>): T {
  * makeupFacePixels in steps: it yields between its maps and every few rows of the pixel loop, so a full-size save can
  * pause (one 4.8 s freeze on a Galaxy S22 with every product on, Dec 2026). Same pixels as the sync form.
  */
-function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [number, number, number], ref?: Uint8ClampedArray): Generator<void, { fm: FaceMakeup; light: [number, number, number]; skin: number[] }> {
+function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [number, number, number], ref?: Uint8ClampedArray, fullMaps = false): Generator<void, { fm: FaceMakeup; light: [number, number, number]; skin: number[] }> {
   const s0 = ref && ref.length === img.d.length ? ref : img.d;
   let fp = 0;
   for (let i = 0; i < s0.length; i += 4 * 61) fp = (Math.imul(fp, 31) + s0[i] * 7 + s0[i + 1] * 3 + s0[i + 2]) | 0;
   const fm = buildFace(face, p, { ...img, d: s0 }, img.x + img.w, img.y + img.h, fp);
   yield;
   const { w, h, d } = img;
-  const n = w * h;
   const fw = fm.fr.w;
+  // a save-size region: the maps (blurred colours, masks: drawn ≤ 420 px across a face, `maskRaster`) at a step of `mk`
+  // pixels; the GPU pass reads them smoothly in between. At one value per pixel they took seconds and ~50 bytes a pixel
+  const mk = !fullMaps && !makeupDebug.fullMaps && !makeupDebug.forceCPU && w * h > MAP_PIXELS && makeupGLReady(Math.max(w, h)) ? Math.ceil(Math.sqrt(w * h / MAP_PIXELS)) : 1;
+  const mw = Math.ceil(w / mk), mh = Math.ceil(h / mk);
+  const n = mw * mh;
+  /** the photo (0…255) at the maps' size: each value the mean of its pixels */
+  const sm = mk > 1 ? shrink(s0, w, h, mk, mw, mh) : s0;
   // Everything derived only from the pixels (low frequencies, the cheeks' colour, the skin map, the mascara map) is
   // cached by a fingerprint of the region: dragging a makeup slider repaints with it instead of recomputing it.
-  const ck = `${img.x},${img.y},${w},${h},${fp},${face.points[2].toFixed(1)},${face.points[601].toFixed(1)}`;
+  const ck = `${img.x},${img.y},${w},${h},${mk},${fp},${face.points[2].toFixed(1)},${face.points[601].toFixed(1)}`;
   let pc = pixelMemo.get(ck);
   if (!pc) {
     if (pixelMemo.size > 2) pixelMemo.clear(); // each entry is several face-size float maps: 7 of them piled up on phones
@@ -1003,17 +1064,17 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   if (!memo.lr) {
     const lr = new Float32Array(n), lg = new Float32Array(n), lb = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      lr[i] = s0[i * 4] / 255;
-      lg[i] = s0[i * 4 + 1] / 255;
-      lb[i] = s0[i * 4 + 2] / 255;
+      lr[i] = sm[i * 4] / 255;
+      lg[i] = sm[i * 4 + 1] / 255;
+      lb[i] = sm[i * 4 + 2] / 255;
     }
-    const rad = Math.max(1, Math.round(0.025 * fw));
+    const rad = Math.max(1, Math.round((0.025 * fw) / mk));
     yield;
-    boxBlur(lr, w, h, rad);
+    boxBlur(lr, mw, mh, rad);
     yield;
-    boxBlur(lg, w, h, rad);
+    boxBlur(lg, mw, mh, rad);
     yield;
-    boxBlur(lb, w, h, rad);
+    boxBlur(lb, mw, mh, rad);
     memo.lr = lr;
     memo.lg = lg;
     memo.lb = lb;
@@ -1037,10 +1098,10 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
         if (r.data[j * r.w + i] < 128) continue;
         const x = Math.floor((i + 0.5) / r.s), y = Math.floor((j + 0.5) / r.s);
         if (x >= w || y >= h) continue;
-        const q = y * w + x;
-        sr += lr[q];
-        sg += lg[q];
-        sb += lb[q];
+        const q = y * w + x, ql = Math.floor(y / mk) * mw + Math.floor(x / mk);
+        sr += lr[ql];
+        sg += lg[ql];
+        sb += lb[ql];
         k++;
         lums.push(0.3 * s0[q * 4] / 255 + 0.59 * s0[q * 4 + 1] / 255 + 0.11 * s0[q * 4 + 2] / 255);
       }
@@ -1062,25 +1123,26 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   if (!skinMap && num(p.foundation) > 0 && fm.skin) {
     const sr = new Float32Array(n), sg = new Float32Array(n), sb = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      sr[i] = s0[i * 4] / 255;
-      sg[i] = s0[i * 4 + 1] / 255;
-      sb[i] = s0[i * 4 + 2] / 255;
+      sr[i] = sm[i * 4] / 255;
+      sg[i] = sm[i * 4 + 1] / 255;
+      sb[i] = sm[i * 4 + 2] / 255;
     }
-    const r1 = Math.max(1, Math.round(0.005 * fw));
+    const r1 = Math.max(1, Math.round((0.005 * fw) / mk));
     yield;
-    boxBlur(sr, w, h, r1);
+    boxBlur(sr, mw, mh, r1);
     yield;
-    boxBlur(sg, w, h, r1);
+    boxBlur(sg, mw, mh, r1);
     yield;
-    boxBlur(sb, w, h, r1);
+    boxBlur(sb, mw, mh, r1);
     yield;
     skinMap = new Float32Array(n);
     const c3 = [0, 0, 0];
-    for (let j = 0; j < h; j++) {
+    for (let j = 0; j < mh; j++) {
       if (j && j % 64 === 0) yield;
-      for (let i = 0; i < w; i++) {
-        const q = j * w + i;
-        if (sampleRaster(fm.skin, img.x + i + 0.5, img.y + j + 0.5) <= 0) continue;
+      const Y = img.y + (j + 0.5) * mk;
+      for (let i = 0; i < mw; i++) {
+        const q = j * mw + i, X = img.x + (i + 0.5) * mk;
+        if (sampleRaster(fm.skin, X, Y) <= 0) continue;
         c3[0] = sr[q];
         c3[1] = sg[q];
         c3[2] = sb[q];
@@ -1088,13 +1150,13 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
         // blown-out shine (bright, almost colourless) inside the face is skin, whatever its tint
         if (like < 1 && fm.core) {
           const l3 = lum(c3), mx = Math.max(c3[0], c3[1], c3[2]), mn = Math.min(c3[0], c3[1], c3[2]);
-          if (l3 > lum(skinMean) * 1.2 && (mx - mn) / Math.max(0.01, mx) < 0.32) like = Math.max(like, sampleRaster(fm.core, img.x + i + 0.5, img.y + j + 0.5));
+          if (l3 > lum(skinMean) * 1.2 && (mx - mn) / Math.max(0.01, mx) < 0.32) like = Math.max(like, sampleRaster(fm.core, X, Y));
         }
         skinMap[q] = like;
       }
     }
     yield;
-    boxBlur(skinMap, w, h, Math.max(1, Math.round(0.012 * fw)));
+    boxBlur(skinMap, mw, mh, Math.max(1, Math.round((0.012 * fw) / mk)));
     memo.skinMap = skinMap;
   }
   const lit = (hex: string | undefined, fb: string) => rgbOf(hex, fb).map((v, c) => clamp01(v * L![c]));
@@ -1116,8 +1178,10 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   const la = num(p.lashes);
   // mascara: the darkest value in a tiny neighbourhood (thicker lashes), only where the real lashes can be
   yield;
-  let minL: Float32Array | null = la > 0 && fm.lashBand ? (memo.minL ?? null) : null;
-  if (!minL && la > 0 && fm.lashBand) {
+  let minL: Float32Array | null = mk === 1 && la > 0 && fm.lashBand ? (memo.minL ?? null) : null;
+  // (reduced maps: full detail all the same, but only round the eyes)
+  const lash = mk > 1 && la > 0 && fm.lashBand ? darkestRound(s0, w, h, rasterBox(fm.lashBand, img, w, h), Math.max(1, Math.round(Math.max(...fm.eyes.map((g) => g.ew)) * 0.012))) : null;
+  if (mk === 1 && !minL && la > 0 && fm.lashBand) {
     const ew = Math.max(...fm.eyes.map((g) => g.ew));
     const r = Math.max(1, Math.round(ew * 0.012));
     const L0 = new Float32Array(n);
@@ -1144,7 +1208,7 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   const cell = Math.max(3, 0.007 * fw);
   const col = [0, 0, 0], low = [0, 0, 0];
   // each mask resampled to this region's pixels once (masks are cached objects): plain array reads in the loop
-  const rk = `${img.x},${img.y},${w},${h}`;
+  const rk = `${img.x},${img.y},${w},${h},${mk}`;
   const grid = (r: Raster | null) => {
     if (!r) return null;
     let byKey = upMemo.get(r);
@@ -1152,14 +1216,14 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
     let a = byKey.get(rk);
     if (!a) {
       a = new Float32Array(n);
-      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) a[j * w + i] = sampleRaster(r, img.x + i + 0.5, img.y + j + 0.5);
+      for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) a[j * mw + i] = sampleRaster(r, img.x + (i + 0.5) * mk, img.y + (j + 0.5) * mk);
       byKey.set(rk, a);
     }
     return a;
   };
   // one map per step (each is a face-size resample: ~0.1 s on a phone at save size)
   const gs: (Float32Array | null)[] = [];
-  for (const [on, r] of [[P.fd, fm.skin], [P.cc, fm.under], [P.ct, fm.contour], [1, fm.high], [1, fm.shadow], [1, fm.lips], [P.ll, fm.lipLine], [P.ln, fm.lens], [minL ? 1 : 0, fm.lashBand]] as const) {
+  for (const [on, r] of [[P.fd, fm.skin], [P.cc, fm.under], [P.ct, fm.contour], [1, fm.high], [1, fm.shadow], [1, fm.lips], [P.ll, fm.lipLine], [P.ln, fm.lens], [minL || lash ? 1 : 0, fm.lashBand]] as const) {
     gs.push(on ? grid(r) : null);
     yield;
   }
@@ -1168,20 +1232,21 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   const rx0 = Math.max(0, fm.rect.x - img.x), ry0 = Math.max(0, fm.rect.y - img.y);
   const rx1 = Math.min(w, fm.rect.x + fm.rect.w - img.x), ry1 = Math.min(h, fm.rect.y + fm.rect.h - img.y);
   // the same loop as a WebGL2 shader (makeupGL.ts) for big regions; small ones (tiles) and no-GPU stay on the CPU.
-  // Huge ones too (Retrato's full-size save of a big face): the shader needs every map interleaved into RGBA32F
-  // (16 bytes per pixel, ×4 textures + their JS copies) — a 14.7 MP face region took ~1 GB of page memory + ~800 MB
-  // of GPU and Android killed Leo (Galaxy S22, 28 MP photo, Dec 2026). The preview (≤ 1280 px) is always far below.
+  // With a map value per pixel, huge ones too: the shader needs every map interleaved into RGBA32F (16 bytes per pixel,
+  // ×4 textures + their JS copies), ~1 GB for a 14.7 MP region and Android killed Leo (Galaxy S22, Dec 2026).
   const onGPU =
     !makeupDebug.forceCPU &&
     (rx1 - rx0) * (ry1 - ry0) > 40_000 &&
-    w * h <= 4_000_000 &&
+    (mk > 1 || w * h <= 4_000_000) &&
     makeupPixelsGL({
-      d, w, h, imgX: img.x, imgY: img.y, rect: [rx0, ry0, rx1, ry1], lr, lg, lb, skinMap, minL,
+      d, w, h, mk, mw, mh, lash, imgX: img.x, imgY: img.y, rect: [rx0, ry0, rx1, ry1], lr, lg, lb, skinMap, minL,
       g: [gSkin, gUnder, gCt, gHl, gSh, gLp, gLl, gLn, gLa],
       amt: [P.fd, P.cc, P.ct, P.hl, P.sh, P.lp, P.ll, P.ln, P.sm, la],
       skinL, finish: p.lipFinish === 'matte' ? 1 : p.lipFinish === 'gloss' ? 2 : 0, cell, hash,
       col: { F, skinMean, ctR: ctRatio, HL, L, SH: darkSh, LP, LL, LN, LA, SM },
     });
+  // (the GPU went away in between: again with a value per pixel, for the loop)
+  if (!onGPU && mk > 1) return yield* makeupFacePixelsSteps(img, face, p, light, ref, true);
   if (!onGPU)
   for (let j = ry0; j < ry1; j++) {
     if (j > ry0 && (j - ry0) % 16 === 0) yield;

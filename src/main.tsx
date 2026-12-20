@@ -44,6 +44,10 @@ createRoot(document.getElementById('root')!).render(
 );
 
 // Helpers for debugging from the browser console (dev server, or a local build: `vite preview` on localhost)
+// Leo itself never zooms like a web page (trackpad pinch, Ctrl + wheel; fingers: the viewport tag and html's touch-action).
+// The viewer, the timeline and the photo tools have their own zoom, with their own listeners
+window.addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
+
 if (import.meta.env.DEV || (location.hostname === 'localhost' && location.port !== '') || (window as unknown as { orionApp?: { e2e?: boolean } }).orionApp?.e2e || localStorage.getItem('orion.debug') === '1') { // (the Android app is https://localhost with no port: not there)
   Promise.all([import('./store/editor'), import('./lib/importFiles'), import('./lib/player'), import('./lib/objectRemoval'), import('./lib/photoMode'), import('./components/HomeScreen'), import('./lib/smoothSlow'), import('./lib/aiUpscale'), import('./lib/busy'), import('./lib/exporter')]).then(
     ([s, i, p, o, ph, h, sm, up, bz, ex]) => {
@@ -54,6 +58,7 @@ if (import.meta.env.DEV || (location.hostname === 'localhost' && location.port !
   );
   import('./lib/exporter').then((x) => Object.assign(window, { __orionExport: x })); // (tests: native vs web export)
   import('./lib/faceRetouch').then((x) => Object.assign(window, { __orionFaces: x.detectFaces })); // (tests: native vs web MediaPipe)
+  void Promise.all([import('./lib/faceRetouch'), import('./lib/nativePhotoSave'), import('./lib/makeup')]).then(([r, n, m]) => Object.assign(window, { __orionPhoto: { r, n, m } })); // (tests: native vs web save)
   import('./lib/relight').then((x) => Object.assign(window, { __orionRelight: x })); // (tests: native vs web face track)
   import('./lib/objectRemoval').then((x) => Object.assign(window, { __orionErase: x })); // (tests: native vs web «Borrar en vídeo»)
   import('./lib/cameraFollow').then((x) => Object.assign(window, { __orionFollow: x })); // (tests: native vs web detectors)

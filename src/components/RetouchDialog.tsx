@@ -20,8 +20,9 @@ import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
-import { replacePicture, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { replacePicture, sourceFrame, usePictureFile } from '../lib/objectRemoval';
+import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
 import { portraitMasks, warmPortraitMasks } from '../ai/segmenter';
@@ -909,7 +910,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     if (!clip || !media || !fullRef.current || !used || (!used.length && !hasLight(p))) return;
     setBusy(true);
     editUntil.current = Infinity; // the style tiles still being made wait (they took 2 s of the save on a Galaxy S22)
-    const full = fullRef.current;
+    let full = fullRef.current;
     const clipId = clip.id, m = media, faces0 = used, p0 = p;
     const hint = (rect?: SkinHint['rect']) => skinHint(rect);
     const hair = hairRef.current?.small ?? null, person = hairRef.current?.person ?? null;
@@ -919,6 +920,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     beginTask(id, 'Aplicando retoque…'); // in the background (top bar's jobs pill)
     onClose();
     let out: HTMLCanvasElement = full;
+    const W = full.width, H = full.height;
     try {
       await sleep(120); // the editor paints without Retrato first
       // full size, one go, as little memory as possible (several full-size copies at once made Android kill the
@@ -929,6 +931,33 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // (3 s on the CPU at full size on a Galaxy S22; 1 s even on the 8 MP copy of the retouch)
       const light = { run: (c: HTMLCanvasElement) => (c.width * c.height > 4_000_000 ? addSmallChange(c, 3_900_000, lit, true) : lit(c)), used: false };
       const t0 = performance.now();
+      // Android: only the change is worked out here, on a small copy; the full-size photo stays out of the page
+      if (nativePhotoSave() && m.kind === 'image' && !/\.png$/i.test(m.name)) {
+        full.width = full.height = 0;
+        fullRef.current = null;
+        try {
+          const est = Math.max(1000, 0.00022 * W * H);
+          const tick2 = setInterval(() => updateTask(id, { progress: Math.min(0.8, 0.02 + (0.78 * (performance.now() - t0)) / est) }), 150);
+          let blob: Blob;
+          try {
+            await openPhoto(m.file);
+            const { layers, field } = await retouchLayers(m.file, W, H, faces0, p0, hint, hasLight(p0) ? (c) => (lit(c), c) : null);
+            performance.measure('save.bake', { start: t0 }); // read by scripts/perf.mjs
+            updateTask(id, { progress: 0.82 });
+            blob = await composePhoto(W, H, layers, field);
+          } finally {
+            clearInterval(tick2);
+          }
+          updateTask(id, { progress: 0.95 });
+          const t1 = performance.now();
+          await usePictureFile(clipId, m, blob, 'retocada', 'Retoque aplicado');
+          performance.measure('save.replace', { start: t1 });
+          return;
+        } catch (e) {
+          photoSaveFailed(e);
+          out = full = await sourceFrame(clip, m, 0);
+        }
+      }
       // the loader's percentage moves while the bake runs: its length is guessed from the last save (ms per pixel)
       const px = full.width * full.height;
       const expect = Math.max(1500, saveRate() * px);

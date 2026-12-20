@@ -58,6 +58,7 @@ import {
   type Vec,
 } from './faceMesh';
 import { onToolRelease } from './toolMemory';
+import type { ChangeLayer } from './nativePhotoSave';
 import { copyCanvas, newCanvas } from './canvas';
 import { clamp01, smoothstep } from './util';
 
@@ -1335,52 +1336,58 @@ type HintFor = (rect?: { x: number; y: number; w: number; h: number }) => SkinHi
 export function bakeRetouch(full: HTMLCanvasElement, faces: Face[], p: RetouchParams, hintFor: HintFor = () => null, extra?: Extra): HTMLCanvasElement {
   return runSteps(bakeRetouchSteps(full, faces, p, hintFor, extra));
 }
+/**
+ * The part of the photo the retouch touches: the faces with `room` round them, and the hand-painted strokes, which can be
+ * anywhere (the whole photo at full size took ~1.5 GB and Android killed Leo while saving, Galaxy S22, Dec 2026).
+ */
+function retouchArea(fs: Face[], p: RetouchParams, W: number, H: number, room: number): [number, number, number, number] {
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  for (const { box: b } of fs) {
+    const m = room * Math.max(b.w, b.h);
+    x0 = Math.min(x0, b.x - m);
+    y0 = Math.min(y0, b.y - m);
+    x1 = Math.max(x1, b.x + b.w + m);
+    y1 = Math.max(y1, b.y + b.h + m);
+  }
+  for (const st of p.paintStrokes ?? []) {
+    const r = st.r * W * 2 + 4; // the stroke's radius and its blur
+    for (let i = 0; i + 1 < st.pts.length; i += 2) {
+      x0 = Math.min(x0, st.pts[i] * W - r);
+      y0 = Math.min(y0, st.pts[i + 1] * H - r);
+      x1 = Math.max(x1, st.pts[i] * W + r);
+      y1 = Math.max(y1, st.pts[i + 1] * H + r);
+    }
+  }
+  return [Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0)), Math.min(W, Math.ceil(x1)), Math.min(H, Math.ceil(y1))];
+}
+/** Faces / painted strokes in the coordinates of a crop. */
+const cropFaces = (fs: Face[], x0: number, y0: number, cw: number, ch: number): Face[] =>
+  fs.map((f) => {
+    const points = new Float32Array(f.points.length);
+    for (let i = 0; i < points.length; i++) points[i] = f.points[i] - (i % 2 ? y0 : x0);
+    return { points, width: cw, height: ch, box: { ...f.box, x: f.box.x - x0, y: f.box.y - y0 } };
+  });
+const cropStrokes = (p: RetouchParams, x0: number, y0: number, cw: number, ch: number, W: number, H: number): RetouchParams =>
+  p.paintStrokes?.length
+    ? { ...p, paintStrokes: p.paintStrokes.map((st) => ({ ...st, r: (st.r * W) / cw, pts: st.pts.map((v, i) => (i % 2 ? (v * H - y0) / ch : (v * W - x0) / cw)) })) }
+    : p;
+
 function* bakeRetouchSteps(full: HTMLCanvasElement, faces: Face[], p: RetouchParams, hintFor: HintFor = () => null, extra?: Extra): Generator<void, HTMLCanvasElement> {
   const W = full.width, H = full.height;
   // the output only when it is needed (renderRetouch makes its own as late as it can)
   const whole = () => renderRetouchSteps(full, faces, p, undefined, hintFor(), 0, true, false, extra);
   if (!faces.length) return yield* whole();
   const fs = faces.map((f) => scaleFace(f, W, H));
-  // hand-painted strokes can be anywhere on the picture: the crop grows to hold them (the whole photo at full size
-  // took ~1.5 GB and Android killed Leo while saving, Galaxy S22, Dec 2026)
-  const paint = p.paintStrokes ?? [];
   for (const room of [0.5, 1]) {
-    let x0 = W, y0 = H, x1 = 0, y1 = 0;
-    for (const { box: b } of fs) {
-      const m = room * Math.max(b.w, b.h);
-      x0 = Math.min(x0, b.x - m);
-      y0 = Math.min(y0, b.y - m);
-      x1 = Math.max(x1, b.x + b.w + m);
-      y1 = Math.max(y1, b.y + b.h + m);
-    }
-    for (const st of paint) {
-      const r = (st.r * W) * 2 + 4; // the stroke's radius and its blur
-      for (let i = 0; i + 1 < st.pts.length; i += 2) {
-        x0 = Math.min(x0, st.pts[i] * W - r);
-        y0 = Math.min(y0, st.pts[i + 1] * H - r);
-        x1 = Math.max(x1, st.pts[i] * W + r);
-        y1 = Math.max(y1, st.pts[i + 1] * H + r);
-      }
-    }
-    x0 = Math.max(0, Math.floor(x0));
-    y0 = Math.max(0, Math.floor(y0));
-    x1 = Math.min(W, Math.ceil(x1));
-    y1 = Math.min(H, Math.ceil(y1));
+    const [x0, y0, x1, y1] = retouchArea(fs, p, W, H, room);
     const cw = x1 - x0, ch = y1 - y0;
     if (cw * ch > W * H * 0.7) break; // most of the photo anyway
-    const cf: Face[] = fs.map((f) => {
-      const points = new Float32Array(f.points.length);
-      for (let i = 0; i < points.length; i++) points[i] = f.points[i] - (i % 2 ? y0 : x0);
-      return { points, width: cw, height: ch, box: { ...f.box, x: f.box.x - x0, y: f.box.y - y0 } };
-    });
+    const cf = cropFaces(fs, x0, y0, cw, ch);
     const field = geometryField(cf, p, cw, ch);
     if (field && !field.isIdentity() && !stillAtEdges(field, [x0 > 0, y0 > 0, x1 < W, y1 < H])) continue;
     const crop = newCanvas(cw, ch);
     crop.getContext('2d', { willReadFrequently: true })!.drawImage(full, x0, y0, cw, ch, 0, 0, cw, ch);
-    // the painted strokes in the crop's own fractions
-    const cp: RetouchParams = paint.length
-      ? { ...p, paintStrokes: paint.map((st) => ({ ...st, r: (st.r * W) / cw, pts: st.pts.map((v, i) => (i % 2 ? (v * H - y0) / ch : (v * W - x0) / cw)) })) }
-      : p;
+    const cp = cropStrokes(p, x0, y0, cw, ch, W, H);
     const res = yield* renderRetouchSteps(crop, cf, cp, undefined, hintFor({ x: x0 / W, y: y0 / H, w: cw / W, h: ch / H }), 0, true);
     yield;
     crop.width = crop.height = 0;
@@ -1471,6 +1478,69 @@ const leanRun = (faces: Face[], p: RetouchParams, hint: SkinHint | null, extra?:
  */
 export async function bakeRetouchAsync(...args: Parameters<typeof bakeRetouch>): Promise<HTMLCanvasElement> {
   return runStepsAsync(bakeRetouchSteps(...args));
+}
+
+/** What `run` changes on a small copy (signed RGB): `before` = the copy's pixels. Empties the canvas `run` returns. */
+function changeOf(before: Uint8ClampedArray, done: HTMLCanvasElement) {
+  const { width: w, height: h } = done;
+  const after = done.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
+  const data = new Int16Array(w * h * 3);
+  for (let i = 0, j = 0; i < before.length; i += 4, j += 3) {
+    data[j] = after[i] - before[i];
+    data[j + 1] = after[i + 1] - before[i + 1];
+    data[j + 2] = after[i + 2] - before[i + 2];
+  }
+  return data;
+}
+
+/**
+ * The save with the full-size work done natively (lib/nativePhotoSave.ts): what the retouch changes, as small layers, and the
+ * shape field. Colour + makeup on a copy (≤ BIG_PASS pixels) of the faces' area, or of the whole photo when they fill it: the
+ * same passes and sizes as bakeRetouch. `light` (Luz): a second layer, over the whole photo. The photo itself is read
+ * straight from its file at the size needed, never at full size.
+ */
+export async function retouchLayers(file: Blob, W: number, H: number, faces: Face[], p: RetouchParams, hintFor: HintFor, light: ((c: HTMLCanvasElement) => HTMLCanvasElement) | null): Promise<{ layers: ChangeLayer[]; field: Liquify | null }> {
+  const copy = async (x: number, y: number, w: number, h: number, max: number) => {
+    const k = Math.min(1, Math.sqrt(max / (w * h)));
+    const c = newCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+    const bmp = await createImageBitmap(file, x, y, w, h, { resizeWidth: c.width, resizeHeight: c.height, resizeQuality: 'high' });
+    c.getContext('2d', { willReadFrequently: true })!.drawImage(bmp, 0, 0);
+    bmp.close();
+    return c;
+  };
+  const pixels = (c: HTMLCanvasElement) => c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height).data;
+  const layers: ChangeLayer[] = [];
+  const fs = faces.map((f) => scaleFace(f, W, H));
+  let made: { c: HTMLCanvasElement; rect: ChangeLayer['rect'] } | null = null;
+  if (fs.length && (hasColour(p) || hasMakeup(p))) {
+    let [x0, y0, x1, y1] = retouchArea(fs, p, W, H, 0.5);
+    if ((x1 - x0) * (y1 - y0) > W * H * 0.7) [x0, y0, x1, y1] = [0, 0, W, H];
+    const cw = x1 - x0, ch = y1 - y0;
+    const small = await copy(x0, y0, cw, ch, retouchDebug.bigPass);
+    const before = pixels(small);
+    const g = renderRetouchSteps(small, cropFaces(fs, x0, y0, cw, ch).map((f) => scaleFace(f, small.width, small.height)), cropStrokes(p, x0, y0, cw, ch, W, H), undefined, hintFor({ x: x0 / W, y: y0 / H, w: cw / W, h: ch / H }), 0, true, true);
+    const done = await runStepsAsync(g);
+    const w = done.width, h = done.height;
+    layers.push({ data: changeOf(before, done), w, h, rect: [x0, y0, cw, ch] });
+    if (done !== small) small.width = small.height = 0;
+    if (light) made = { c: done, rect: [x0, y0, cw, ch] };
+    else done.width = done.height = 0;
+  }
+  if (light) {
+    const small = await copy(0, 0, W, H, 3_900_000);
+    if (made) {
+      const k = small.width / W, q = small.height / H, r = made.rect;
+      small.getContext('2d')!.drawImage(made.c, r[0] * k, r[1] * q, r[2] * k, r[3] * q);
+      made.c.width = made.c.height = 0;
+    }
+    const before = pixels(small);
+    const done = light(small);
+    const w = done.width, h = done.height;
+    layers.push({ data: changeOf(before, done), w, h, rect: [0, 0, W, H] });
+    done.width = done.height = small.width = small.height = 0;
+  }
+  const field = fs.length ? geometryField(fs, p, W, H) : null;
+  return { layers, field: field && !field.isIdentity() ? field : null };
 }
 
 async function runStepsAsync<T>(g: Generator<void, T>): Promise<T> {

@@ -416,7 +416,13 @@ export async function replacePicture(clipId: string, media: MediaItem, canvas: H
   const blob = await encodePicture(canvas, type, 0.95, freeCanvas);
   // a big photo's pixels go before the new file is decoded again on import (two 28 MP copies at once crashed phones)
   if (freeCanvas) canvas.width = canvas.height = 0;
-  const name = `${media.name.replace(/\.[^.]+$/, '').replace(/ \([^)]*\)$/, '')} (${suffix}).${png ? 'png' : 'jpg'}`;
+  return usePictureFile(clipId, media, blob, suffix, status, patch);
+}
+
+/** A finished picture file becomes media of the project and the clip switches to it (one undo step). */
+export async function usePictureFile(clipId: string, media: MediaItem, blob: Blob, suffix: string, status: string, patch: Partial<MediaClip> = {}) {
+  const type = blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
+  const name = `${media.name.replace(/\.[^.]+$/, '').replace(/ \([^)]*\)$/, '')} (${suffix}).${type === 'image/png' ? 'png' : 'jpg'}`;
   const item = await importFile(new File([blob], name, { type }));
   item.generated = true;
   const s = useEditor.getState();

@@ -7,6 +7,12 @@ type MakeupGLInput = {
   d: Uint8ClampedArray;
   w: number;
   h: number;
+  /** the maps have one value every mk pixels, mw × mh of them (mk = 1: one per pixel) */
+  mk: number;
+  mw: number;
+  mh: number;
+  /** mk > 1: the darkest lightness round each pixel (as minL, which is null then), only for this box of the region */
+  lash: { a: Float32Array; x0: number; y0: number; w: number; h: number } | null;
   imgX: number;
   imgY: number;
   rect: [number, number, number, number]; // x0, y0, x1, y1 in region pixels
@@ -31,7 +37,9 @@ void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
 const FS = `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D uPix, uLow, uM1, uM2, uM3, uHash;
+uniform sampler2D uPix, uLow, uM1, uM2, uM3, uHash, uLash;
+uniform int uK;
+uniform ivec4 uLashBox;
 uniform ivec2 uOff, uCell0, uHashN;
 uniform vec2 uImg;
 uniform float uCell;
@@ -78,11 +86,25 @@ vec3 foundation(vec3 col, vec3 low, float amt) {
   vec3 det = clamp((col - low) * 0.8 * ratio, -0.07, 0.05);
   return col + (t + det - col) * amt * 0.9;
 }
+// a map at pixel q: as it is, or smoothly between its values when it has one every uK pixels
+vec4 map(sampler2D s, ivec2 q) {
+  if (uK == 1) return texelFetch(s, q, 0);
+  vec2 p = (vec2(q) + 0.5) / float(uK) - 0.5;
+  ivec2 i = ivec2(floor(p)), m = textureSize(s, 0) - 1;
+  vec2 t = p - vec2(i);
+  ivec2 a = clamp(i, ivec2(0), m), b = clamp(i + 1, ivec2(0), m);
+  return mix(mix(texelFetch(s, a, 0), texelFetch(s, ivec2(b.x, a.y), 0), t.x), mix(texelFetch(s, ivec2(a.x, b.y), 0), texelFetch(s, b, 0), t.x), t.y);
+}
 void main() {
   ivec2 q = ivec2(gl_FragCoord.xy) + uOff;
-  vec4 px = texelFetch(uPix, q, 0), lo = texelFetch(uLow, q, 0);
-  vec4 m1 = texelFetch(uM1, q, 0), m2 = texelFetch(uM2, q, 0);
-  vec2 m3 = texelFetch(uM3, q, 0).xy;
+  vec4 px = texelFetch(uPix, q, 0), lo = map(uLow, q);
+  vec4 m1 = map(uM1, q), m2 = map(uM2, q);
+  vec2 m3 = map(uM3, q).xy;
+  if (uK > 1) {
+    ivec2 l = q - uLashBox.xy;
+    if (any(lessThan(l, ivec2(0))) || any(greaterThanEqual(l, uLashBox.zw))) m3 = vec2(0.0);
+    else m3.y = texelFetch(uLash, l, 0).r;
+  }
   float mSkin = m1.x, mUnder = m1.y, mCt = m1.z, mHl = m1.w, mSh = m2.x, mLp = m2.y, mLl = m2.z, mLn = m2.w, mLa = m3.x;
   if (mSkin + mUnder + mCt + mHl + mSh + mLp + mLl + mLn + mLa < 0.003) { o = px; return; }
   vec3 col = px.rgb, low = lo.rgb;
@@ -136,7 +158,7 @@ void main() {
 type G = {
   gl: WebGL2RenderingContext;
   prog: WebGLProgram;
-  tex: WebGLTexture[]; // pix, low, m1, m2, m3, hash, out
+  tex: WebGLTexture[]; // pix, low, m1, m2, m3, hash, out, lash
   fbo: WebGLFramebuffer;
   u: (n: string) => WebGLUniformLocation | null;
   keys: unknown[][]; // identities of what each texture holds
@@ -170,7 +192,7 @@ function setup(): G | null {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    const tex = Array.from({ length: 7 }, () => {
+    const tex = Array.from({ length: 8 }, () => {
       const t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, t);
       for (const [k, v] of [
@@ -188,13 +210,20 @@ function setup(): G | null {
       return locs.get(n)!;
     };
     ['uPix', 'uLow', 'uM1', 'uM2', 'uM3', 'uHash'].forEach((n, i) => gl.uniform1i(u(n), i));
+    gl.uniform1i(u('uLash'), 7);
     canvas.addEventListener('webglcontextlost', () => (GS = undefined));
-    return (GS = { gl, prog, tex, fbo: gl.createFramebuffer()!, u, keys: [[], [], [], [], [], [], []], outSize: [0, 0] });
+    return (GS = { gl, prog, tex, fbo: gl.createFramebuffer()!, u, keys: [[], [], [], [], [], [], [], []], outSize: [0, 0] });
   } catch (e) {
     console.warn('makeup: WebGL2 pass not available', e);
     return (GS = null);
   }
 }
+
+/** True when regions this big can go through the GPU pass. */
+export const makeupGLReady = (side: number) => {
+  const g = setup();
+  return !!g && side <= (g.gl.getParameter(g.gl.MAX_TEXTURE_SIZE) as number);
+};
 
 /** Compiles the shader ahead (it cost ~0.4 s on the first slider move on phones). */
 export const warmMakeupGL = () => void setup();
@@ -249,10 +278,16 @@ export function makeupPixelsGL(inp: MakeupGLInput): boolean {
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, g.tex[0]);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
-  upFloat(g, 1, w, h, [inp.lr, inp.lg, inp.lb, inp.skinMap], 4);
-  upFloat(g, 2, w, h, inp.g.slice(0, 4), 4);
-  upFloat(g, 3, w, h, inp.g.slice(4, 8), 4);
-  upFloat(g, 4, w, h, [inp.minL ? inp.g[8] : null, inp.minL], 2);
+  const { mk, mw, mh, lash } = inp;
+  upFloat(g, 1, mw, mh, [inp.lr, inp.lg, inp.lb, inp.skinMap], 4);
+  upFloat(g, 2, mw, mh, inp.g.slice(0, 4), 4);
+  upFloat(g, 3, mw, mh, inp.g.slice(4, 8), 4);
+  upFloat(g, 4, mw, mh, [inp.minL || lash ? inp.g[8] : null, inp.minL], 2);
+  if (mk > 1) {
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, g.tex[7]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, lash?.w ?? 1, lash?.h ?? 1, 0, gl.RED, gl.FLOAT, lash?.a ?? new Float32Array(1));
+  }
   // the shimmer's random numbers per grid cell, computed with the CPU's own hash (GPU sin() is not precise enough)
   const cell = inp.cell;
   const cx0 = Math.floor((inp.imgX + 0.5) / cell) - 1, cy0 = Math.floor((inp.imgY + 0.5) / cell) - 1;
@@ -273,7 +308,7 @@ export function makeupPixelsGL(inp: MakeupGLInput): boolean {
     g.keys[5] = hk;
   }
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-  for (let i = 0; i < 6; i++) {
+  for (const i of [0, 1, 2, 3, 4, 5, 7]) {
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(gl.TEXTURE_2D, g.tex[i]);
   }
@@ -290,6 +325,8 @@ export function makeupPixelsGL(inp: MakeupGLInput): boolean {
   gl.useProgram(g.prog);
   const { u } = g, A = inp.amt, C = inp.col;
   gl.uniform2i(u('uOff'), x0, y0);
+  gl.uniform1i(u('uK'), mk);
+  gl.uniform4i(u('uLashBox'), lash?.x0 ?? 0, lash?.y0 ?? 0, lash?.w ?? 0, lash?.h ?? 0);
   gl.uniform2i(u('uCell0'), cx0, cy0);
   gl.uniform2i(u('uHashN'), hw, hh);
   gl.uniform2f(u('uImg'), inp.imgX, inp.imgY);
