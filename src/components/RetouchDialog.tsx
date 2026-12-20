@@ -21,7 +21,7 @@ import { useEditor } from '../store/editor';
 import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
-import { replacePicture, sourceFrame, usePictureFile } from '../lib/objectRemoval';
+import { encodePicture, pictureSoon, sourceFrame } from '../lib/objectRemoval';
 import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
@@ -363,6 +363,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const fullRef = useRef<HTMLCanvasElement | null>(null); // the photo, full size
   const smallRef = useRef<HTMLCanvasElement | null>(null); // a ≤ 1280 px copy for the live preview
   const viewRef = useRef<HTMLCanvasElement>(null);
+  const viewFor = useRef<unknown>(null); // the settings the view shows
   // Warm-up: on entering Maquillaje, every product's photo-only data (masks, skin / lips / lash maps, at the quick
   // and the full preview size) is computed once in the background, so the first touch of any slider is already fast.
   const warmed = useRef('');
@@ -475,6 +476,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     if (studioShown) return;
     const ctx = view.getContext('2d')!;
     if (compare || !used.length) {
+      viewFor.current = null;
       ctx.drawImage(small, 0, 0);
       return;
     }
@@ -502,6 +504,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       full = window.setTimeout(next, 250);
     };
     const paint = (out: HTMLCanvasElement) => {
+      viewFor.current = p;
       ctx.clearRect(0, 0, view.width, view.height);
       if (hasLight(p)) {
         // Luz at the size of what was drawn (the half-size copy while a finger drags), not of the screen: it is a
@@ -972,80 +975,90 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const clipId = clip.id, m = media, faces0 = used, p0 = p;
     const hint = (rect?: SkinHint['rect']) => skinHint(rect);
     const hair = hairRef.current?.small ?? null, person = hairRef.current?.person ?? null;
-    // the save runs in the background (a card with its progress): Retrato closes at once and the photo changes by
-    // itself a few seconds later (7 s of waiting on a 28 MP photo, Galaxy S22, most of it the JPEG)
+    // Retrato closes at once with what is on its screen as the clip's new picture; the full-size one is made in the
+    // background (a card with its progress) and takes its place in the same picture (lib/draftPicture.ts)
+    const W = full.width, H = full.height, png = /\.png$/i.test(m.name), type = png ? 'image/png' : 'image/jpeg';
     const id = `retouch-${clipId}-${Date.now()}`;
-    beginTask(id, 'Aplicando retoque…'); // in the background (top bar's jobs pill)
-    onClose();
-    let out: HTMLCanvasElement = full;
-    const W = full.width, H = full.height;
-    try {
-      await sleep(120); // the editor paints without Retrato first
-      // full size, one go, as little memory as possible (several full-size copies at once made Android kill the
-      // WebView on a 28 MP photo): the preview's caches go first, then only the faces' area is redone (bakeRetouch)
-      releaseToolMemory(); // also the preview's GPU contexts, the prefetched photo and idle AI models
-      const lit = (c: HTMLCanvasElement) => applyLight(c, faces0, p0, hair, person);
-      // a big picture: the light (smooth by nature) worked out on a ≤3.9 MP copy, on the GPU, and its change added back
-      // (3 s on the CPU at full size on a Galaxy S22; 1 s even on the 8 MP copy of the retouch)
-      const light = { run: (c: HTMLCanvasElement) => (c.width * c.height > 4_000_000 ? addSmallChange(c, 3_900_000, lit, true) : lit(c)), used: false };
-      const t0 = performance.now();
-      // Android: only the change is worked out here, on a small copy; the full-size photo stays out of the page
-      if (nativePhotoSave() && m.kind === 'image' && !/\.png$/i.test(m.name)) {
-        full.width = full.height = 0;
-        fullRef.current = null;
-        try {
-          const est = Math.max(1000, 0.00022 * W * H);
-          const tick2 = setInterval(() => updateTask(id, { progress: Math.min(0.8, 0.02 + (0.78 * (performance.now() - t0)) / est) }), 150);
-          let blob: Blob;
-          try {
-            await openPhoto(m.file);
-            const { layers, field } = await retouchLayers(m.file, W, H, faces0, p0, hint, hasLight(p0) ? (c) => (lit(c), c) : null);
-            performance.measure('save.bake', { start: t0 }); // read by scripts/perf.mjs
-            updateTask(id, { progress: 0.82 });
-            blob = await composePhoto(W, H, layers, field);
-          } finally {
-            clearInterval(tick2);
-          }
-          updateTask(id, { progress: 0.95 });
-          const t1 = performance.now();
-          await usePictureFile(clipId, m, blob, 'retocada', 'Retoque aplicado');
-          performance.measure('save.replace', { start: t1 });
-          return;
-        } catch (e) {
-          photoSaveFailed(e);
-          out = full = await sourceFrame(clip, m, 0);
-        }
-      }
-      // the loader's percentage moves while the bake runs: its length is guessed from the last save (ms per pixel)
-      const px = full.width * full.height;
-      const expect = Math.max(1500, saveRate() * px);
-      const timer = setInterval(() => updateTask(id, { progress: Math.min(0.85, 0.02 + (0.83 * (performance.now() - t0)) / expect) }), 150);
+    const lit = (c: HTMLCanvasElement) => applyLight(c, faces0, p0, hair, person);
+    const bake = async (): Promise<Blob> => {
+      let out: HTMLCanvasElement = full;
       try {
-        if (faces0.length) out = await bakeRetouchAsync(full, faces0, p0, hint, hasLight(p0) ? light : undefined);
-      } finally {
-        clearInterval(timer);
-      }
-      performance.measure('save.bake', { start: t0 }); // read by scripts/perf.mjs
-      if (faces0.length) saveRate((performance.now() - t0) / px);
-      updateTask(id, { progress: 0.86 });
-      await tick();
-      if (hasLight(p0) && !light.used) {
-        if (out === full) {
-          // the photo itself is never changed: Luz on a copy
-          out = copyCanvas(full, true);
+        // full size, one go, as little memory as possible (several full-size copies at once made Android kill the
+        // WebView on a 28 MP photo): the preview's caches go first, then only the faces' area is redone (bakeRetouch)
+        releaseToolMemory(); // also the preview's GPU contexts, the prefetched photo and idle AI models
+        // a big picture: the light (smooth by nature) worked out on a ≤3.9 MP copy, on the GPU, and its change added back
+        // (3 s on the CPU at full size on a Galaxy S22; 1 s even on the 8 MP copy of the retouch)
+        const light = { run: (c: HTMLCanvasElement) => (c.width * c.height > 4_000_000 ? addSmallChange(c, 3_900_000, lit, true) : lit(c)), used: false };
+        const t0 = performance.now();
+        // Android: only the change is worked out here, on a small copy; the full-size photo stays out of the page
+        if (nativePhotoSave() && m.kind === 'image' && !png) {
+          full.width = full.height = 0;
+          fullRef.current = null;
+          try {
+            const est = Math.max(1000, 0.00022 * W * H);
+            const tick2 = setInterval(() => updateTask(id, { progress: Math.min(0.9, 0.02 + (0.88 * (performance.now() - t0)) / est) }), 150);
+            try {
+              await openPhoto(m.file);
+              const { layers, field } = await retouchLayers(m.file, W, H, faces0, p0, hint, hasLight(p0) ? (c) => (lit(c), c) : null);
+              performance.measure('save.bake', { start: t0 }); // read by scripts/perf.mjs
+              const t1 = performance.now();
+              const blob = await composePhoto(W, H, layers, field);
+              performance.measure('save.replace', { start: t1 });
+              return blob;
+            } finally {
+              clearInterval(tick2);
+            }
+          } catch (e) {
+            photoSaveFailed(e);
+            out = full = await sourceFrame(clip, m, 0);
+          }
         }
-        out = out.width * out.height > 4_000_000 ? await addSmallChangeAsync(out, 3_900_000, lit, true) : lit(out); // in place
+        // the loader's percentage moves while the bake runs: its length is guessed from the last save (ms per pixel)
+        const px = full.width * full.height;
+        const expect = Math.max(1500, saveRate() * px);
+        const timer = setInterval(() => updateTask(id, { progress: Math.min(0.85, 0.02 + (0.83 * (performance.now() - t0)) / expect) }), 150);
+        try {
+          if (faces0.length) out = await bakeRetouchAsync(full, faces0, p0, hint, hasLight(p0) ? light : undefined);
+        } finally {
+          clearInterval(timer);
+        }
+        performance.measure('save.bake', { start: t0 }); // read by scripts/perf.mjs
+        if (faces0.length) saveRate((performance.now() - t0) / px);
+        updateTask(id, { progress: 0.86 });
+        await tick();
+        if (hasLight(p0) && !light.used) {
+          if (out === full) {
+            // the photo itself is never changed: Luz on a copy
+            out = copyCanvas(full, true);
+          }
+          out = out.width * out.height > 4_000_000 ? await addSmallChangeAsync(out, 3_900_000, lit, true) : lit(out); // in place
+        }
+        updateTask(id, { progress: 0.9 });
+        const t1 = performance.now();
+        const blob = await encodePicture(out, type, 0.95, out !== full); // freed once encoded
+        performance.measure('save.replace', { start: t1 });
+        return blob;
+      } finally {
+        if (out !== full) out.width = out.height = 0;
+        endTask(id);
       }
-      updateTask(id, { progress: 0.9 });
-      const t1 = performance.now();
-      await replacePicture(clipId, m, out, 'retocada', 'Retoque aplicado', false, {}, out !== full); // freed once encoded
-      performance.measure('save.replace', { start: t1 });
+    };
+    try {
+      // what she sees; drawn again only when the screen isn't up to date (leaving straight from «Maquillar a mano»)
+      let shown = viewRef.current && viewFor.current === p0 ? copyCanvas(viewRef.current) : null;
+      const small = smallRef.current;
+      if (!shown && small) {
+        shown = copyCanvas(faces0.length ? renderRetouch(small, faces0, p0, undefined, hint()) : small, true);
+        if (hasLight(p0)) applyLight(shown, faces0, p0, hair, person, small);
+      }
+      if (!shown) throw new Error('No se pudo aplicar el retoque');
+      beginTask(id, 'Aplicando retoque…'); // in the background (top bar's jobs pill)
+      await pictureSoon(clipId, m, shown, W, H, type, 'retocada', 'Retoque aplicado', bake, {}, false);
     } catch (e) {
-      if (out !== full) out.width = out.height = 0;
-      useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo aplicar el retoque');
-    } finally {
       endTask(id);
+      useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo aplicar el retoque');
     }
+    onClose();
   };
 
   if (!clip || !media) return null;

@@ -4,7 +4,7 @@ import { Eraser, RotateCcw, Type } from 'lucide-react';
 import { ToolHead } from './ToolHead';
 import Range from './Range';
 import { useEditor } from '../store/editor';
-import { importFile } from '../lib/media';
+import { draftPicture, screenCopy } from '../lib/draftPicture';
 import { encodePicture } from '../lib/objectRemoval';
 import { useToolMemory } from '../lib/toolMemory';
 import { newCanvas } from '../lib/canvas';
@@ -432,10 +432,18 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     if (!drawn) return onClose();
     setBusy(true);
     try {
-      replay(inkRef.current!, inked, strokes);
-      const blob = await encodePicture(inkRef.current!, 'image/png', 1, false);
-      const item = await importFile(new File([blob], 'Dibujo.png', { type: 'image/png' }));
-      item.generated = true;
+      const ink = inkRef.current!;
+      replay(ink, inked, strokes);
+      // on the photo at once; its full-size PNG is written meanwhile
+      const item = await draftPicture({
+        shown: screenCopy(ink), width: ink.width, height: ink.height, name: 'Dibujo.png', type: 'image/png',
+        make: () => encodePicture(ink, 'image/png', 1, false),
+        failed: (e) => {
+          const s = useEditor.getState();
+          s.removeMedia(item.id);
+          s.setStatus(e instanceof Error ? e.message : 'No se pudo añadir el dibujo');
+        },
+      });
       const st = useEditor.getState();
       st.addMedia(item);
       // the drawing is exactly the canvas' size: at 100 % it covers it, so every stroke stays where it was drawn

@@ -12,6 +12,7 @@ import { releaseScrub, scrubFrame, shownTime } from './scrub';
 import { setScrubbing } from './scrubCache';
 
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+import { dropStandIn, isPending, standInOf } from './draftPicture';
 import { onSegmenterChange } from '../ai/segmenter';
 import { onObjectMasks } from './objectMask';
 import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './timeline';
@@ -739,6 +740,14 @@ class PreviewEngine {
 
   private source = (clip: MediaClip, key: string): FrameSource | null => {
     if (clip.type === 'image') {
+      // a tool has just closed: its result at screen size until the full-size file is written and decoded
+      const draft = standInOf(clip.mediaId);
+      if (draft) {
+        const m = useEditor.getState().media.find((x) => x.id === clip.mediaId);
+        const full = m && !isPending(m.url) ? this.getImage(clip.mediaId) : null;
+        if (!full || !this.decoded.has(full)) return { image: draft, width: m?.width ?? draft.width, height: m?.height ?? draft.height };
+        dropStandIn(clip.mediaId);
+      }
       const img = this.getImage(clip.mediaId);
       if (!img || !img.complete || !img.naturalWidth) return null;
       if (!this.decoded.has(img)) {

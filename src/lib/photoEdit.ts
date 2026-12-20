@@ -1,3 +1,4 @@
+import { settledUrl } from './draftPicture';
 import { create } from 'zustand';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { isMediaClip, isTextClip, type Clip, type Geo, type MediaClip, type MediaItem } from '../types';
@@ -54,7 +55,8 @@ export const usePhotoTargetId = () =>
 
 export { fixedOnViewer } from './photoLayers';
 
-export function loadPicture(url: string) {
+export async function loadPicture(from: string) {
+  const url = await settledUrl(from); // (a picture still being written: its real file)
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);

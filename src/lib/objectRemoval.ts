@@ -5,6 +5,7 @@ import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
 import { onToolRelease } from './toolMemory';
 import { canvasBlob } from './canvas';
+import { draftPicture, screenCopy, settled } from './draftPicture';
 import { encodeOnPhone } from './nativePhotoSave';
 import { isNative } from './platform';
 import { fillSide, regionChange, REUSE_THRESHOLD, STILL_SIDE, videoEraseAllowed } from './videoErase';
@@ -357,7 +358,8 @@ function shiftKeys(kf: KeyTracks | undefined, a: number): KeyTracks | undefined 
 }
 
 /** The source frame the editor shows for this clip at the playhead (full size), for painting the mask on. */
-export async function sourceFrame(clip: MediaClip, media: MediaItem, time: number): Promise<HTMLCanvasElement> {
+export async function sourceFrame(clip: MediaClip, media0: MediaItem, time: number): Promise<HTMLCanvasElement> {
+  const media = await settled(media0); // (the tool before this one may still be writing its picture)
   const canvas = document.createElement('canvas');
   if (media.kind === 'image') {
     // decoded off the main thread (an <img> + decode() still decoded 28 MP photos on it when drawn)
@@ -414,32 +416,40 @@ export async function encodePicture(canvas: HTMLCanvasElement, type: string, q: 
 }
 
 export async function replacePicture(clipId: string, media: MediaItem, canvas: HTMLCanvasElement, suffix: string, status: string, forcePng = false, patch: Partial<MediaClip> = {}, freeCanvas = false) {
-  const png = forcePng || /\.png$/i.test(media.name);
-  const type = png ? 'image/png' : 'image/jpeg';
-  const t0 = performance.now();
-  const blob = await encodePicture(canvas, type, 0.95, freeCanvas);
-  pictureTimes.encode = Math.round(performance.now() - t0);
-  // a big photo's pixels go before the new file is decoded again on import (two 28 MP copies at once crashed phones)
-  if (freeCanvas) canvas.width = canvas.height = 0;
-  const t1 = performance.now();
-  const item = await usePictureFile(clipId, media, blob, suffix, status, patch);
-  pictureTimes.import = Math.round(performance.now() - t1);
-  return item;
+  const type = forcePng || /\.png$/i.test(media.name) ? 'image/png' : 'image/jpeg';
+  return pictureSoon(clipId, media, screenCopy(canvas), canvas.width, canvas.height, type, suffix, status, async () => {
+    const t0 = performance.now();
+    const blob = await encodePicture(canvas, type, 0.95, freeCanvas);
+    pictureTimes.encode = Math.round(performance.now() - t0);
+    // a big photo's pixels go before the new file is decoded again (two 28 MP copies at once crashed phones)
+    if (freeCanvas) canvas.width = canvas.height = 0;
+    return blob;
+  }, patch);
 }
 /** (where the time of the last replaced picture went, ms: for the measuring scripts, `window.__orionPicTimes`) */
 export const pictureTimes: Record<string, number> = {};
 if (typeof window !== 'undefined') (window as unknown as { __orionPicTimes: typeof pictureTimes }).__orionPicTimes = pictureTimes;
 
-/** A finished picture file becomes media of the project and the clip switches to it (one undo step). */
-export async function usePictureFile(clipId: string, media: MediaItem, blob: Blob, suffix: string, status: string, patch: Partial<MediaClip> = {}) {
-  const type = blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
+/**
+ * The clip switches now (one undo step) to a picture whose full-size file `make` is still going to write; `shown` is drawn
+ * until then (lib/draftPicture.ts).
+ */
+export async function pictureSoon(clipId: string, media: MediaItem, shown: HTMLCanvasElement, width: number, height: number, type: string, suffix: string, status: string, make: () => Promise<Blob>, patch: Partial<MediaClip> = {}, task = true) {
   const name = `${media.name.replace(/\.[^.]+$/, '').replace(/ \([^)]*\)$/, '')} (${suffix}).${type === 'image/png' ? 'png' : 'jpg'}`;
-  const item = await importFile(new File([blob], name, { type }));
-  item.generated = true;
+  const before = find(clipId);
+  const item = await draftPicture({
+    shown, width, height, name, type, make, task,
+    failed: (e) => {
+      // never a file: back to the picture it had
+      const st = useEditor.getState(), c = find(clipId);
+      if (c?.mediaId === item.id && before) st.updateClip(clipId, { mediaId: before.mediaId, orig: before.orig, cropFrom: before.cropFrom, integrateFrom: before.integrateFrom }, false);
+      st.setStatus(e instanceof Error ? e.message : 'No se pudo guardar la foto');
+    },
+  });
   const s = useEditor.getState();
   s.checkpoint();
   s.addMedia(item);
-  const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
+  const clip = find(clipId);
   // "Comparar" shows the very first picture of this clip
   // any other baked change ends an earlier crop's "start again from the uncropped picture" (it would lose this change)
   s.updateClip(clipId, { mediaId: item.id, orig: clip?.orig ?? clip?.mediaId, cropFrom: undefined, integrateFrom: undefined, ...patch }, false);

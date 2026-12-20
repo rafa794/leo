@@ -1,3 +1,4 @@
+import { picturesSettled } from './draftPicture';
 import { getRootTimeline, useEditor } from '../store/editor';
 import { saveFile } from './platform';
 import { sourceUris } from './media';
@@ -164,6 +165,7 @@ const defaultName = () =>
 
 /** Saves the editor state as the current project (creating it if needed). */
 export async function saveNow(): Promise<void> {
+  await picturesSettled(); // (a picture only there as its small copy is never stored)
   const s = useEditor.getState();
   if (!current) {
     if (!s.clips.length && !s.media.length) return; // nothing to save yet

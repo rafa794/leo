@@ -185,7 +185,7 @@ public class PhotoSave extends Plugin {
         File dir = new File(getContext().getCacheDir(), "photosave");
         dir.mkdirs();
         File[] old = dir.listFiles();
-        if (old != null) for (File o : old) o.delete(); // (the page has read it long ago)
+        if (old != null) for (File o : old) if (System.currentTimeMillis() - o.lastModified() > 60000) o.delete(); // (the page has read it long ago)
         return new File(dir, System.currentTimeMillis() + ext);
     }
 

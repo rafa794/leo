@@ -1,3 +1,4 @@
+import { settled } from './draftPicture';
 import { peopleReady } from '../ai/segmenter';
 import { prefs } from '../store/prefs';
 import { textAssetsReady } from './textDraw';
@@ -169,7 +170,8 @@ const yieldToUI = () =>
 type FramePuller = { next: () => Promise<FrameSource | null>; close: () => void };
 
 /** Frame-accurate decoding using WebCodecs (mediabunny), with a <video> seek fallback. */
-async function createPuller(clip: MediaClip, media: MediaItem, times: number[], cap = 0): Promise<FramePuller> {
+async function createPuller(clip: MediaClip, media0: MediaItem, times: number[], cap = 0): Promise<FramePuller> {
+  const media = await settled(media0);
   if (clip.type === 'image') {
     const img = new Image();
     img.src = media.url;
@@ -348,6 +350,7 @@ export async function exportVideo(
   onProgress: (p: number, label: string) => void,
   signal: AbortSignal,
 ): Promise<Blob | SavedVideo> {
+  job = { ...job, media: await Promise.all(job.media.map(settled)) };
   const { clips, tracks, media } = job;
   const { width, height, fps } = opts;
   const duration = exportDuration(clips, tracks);
