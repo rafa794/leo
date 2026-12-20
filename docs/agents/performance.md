@@ -313,6 +313,30 @@ after a forced GC. A 1 s sampler (`dumpsys meminfo` of both processes + MemAvail
   changing canvases (our JS is < 5 %). Panel opens in ~140 ms anyway and the loop stops when it closes. The
   maintainer saw it on the S22 and likes it as it is; if a slower phone stutters, animate fewer tiles at a time.
 
+### The whole photo editor (20 Dec 2026, S22, 28 MP photo)
+
+Redraws/s with a real finger; «lift» = finger up → result. How each was fixed: native-inventory.md, block 6. Before = the same day, same phone.
+
+| Tool | Before | After |
+|---|---|---|
+| Close Quitar fondo / Pincel / Borrar / Remodelar | 17.2 / 15.6 / ~15 / 8.3 s | 1.5 / 0.9 / 3.9 / 2.3 s |
+| Maquillar a mano: painting | 74–119/s | same |
+| … lift: liner, lips | 0.55–0.9 s frozen | 0.02 s |
+| … lift: first stroke / finger / remover | 0.8 s / 1.1 s frozen / (shown late) | 0.4 s / 0.7 s, page free / 0.7 s |
+| Ajustar: first touch | 0.55–1.1 s frozen | 0.12 s |
+| Efectos IA: first tile | 1.4 s frozen | no long task (1.2 s to show) |
+| Perspectiva «Vertical» | 22/s | 85–87/s |
+| Borrar › Clonar / Mosaico / Desenfoque | 3–13/s, Leo killed (LOW_MEMORY) | 46–69/s |
+| Borrar: first stroke | 0.37 s | ~0.2 s |
+| Retrato: Automático, Suavizar, Luz, Cejas / Cara | 40–48 / 75–86/s | 40–48 (the slider's limit) / 85–88/s |
+| Look + any product | 26–45/s | 28–42/s |
+| Intensity of looks 6 / 30 / 50 | 30–35 / – / 14–23/s | 36 / 25–30 / 15–19/s (then `prepareBrows`, not measured on the phone) |
+| Ajustar, Niveles, Curvas / Cambiar color, Pincel de ajustes | 47–113 / 47–57/s | not touched |
+| Filtros, Efectos, Texturas, Marco / Efectos IA | 39–48 / 37–47/s | not touched |
+| Enderezar, Girar, Recortar, Lienzo / texts, stickers | 36–111 / 63–101/s | not touched |
+
+Not measured on the phone: a photo added as a layer (emulator: 58/s), the background work after closing (was ~10 s), the text style sliders.
+
 ## Proxies (item 25, Dec 2026)
 
 - **Rejected as default on 9 Dec 2026**: on the phone making a proxy took ~1 min even for a short clip, the busy card covered the preview, and after it finished the preview went blank (cause not found). Back to opt-in (`!!settings.proxies`). Rule: every UI must be mobile friendly; improve fluidity without proxies.

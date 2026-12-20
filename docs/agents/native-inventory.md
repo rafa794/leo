@@ -42,8 +42,8 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
   background (see «Where it stands»). Block 5 closed (20 Dec). NEXT = block 6, photos:
   start by measuring web against native (hand-over included) and asking him the scope, see «Native means fluid» in AGENTS.md.**
-- **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS DONE, waiting for his try by hand. NEXT = the rest of the photo editor
-  fluid (his wish, 20 Dec): «Maquillar a mano» first (shares code changed on 20 Dec, NOT re-measured), then every other photo tool (old numbers: performance.md, 8 Dec), look 50's intensity; then block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
+- **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
+  hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
   28 MP Pexels photo (4111×6870), test project
   «PRUEBA fotos bloque 6» (may be deleted when the block ends), Leo just started, phone cool.
@@ -83,21 +83,27 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     the page until the GPU is done; `perf.mjs` redraws/s are lower than a light counter's. Scripts: side-session-notes/bloque-6-b (`diag.mjs`, `diag2.mjs`).
     Not tried: several faces, hand painting + sliders, a phone without a GPU.
   - **A hot phone (45 °C) doubles these times**: check `dumpsys battery` before comparing runs.
-  - **Rest of the photo editor, GPU pass (20 Dec, afternoon, IN PROGRESS)**: his call: «move every slow point to the GPU, then test it all».
-    Measured on the S22 before (scratchpad `all-s22*.log`, `prof.log`): Borrar first stroke 0.37 s + Leo closed itself in Desenfoque
-    (undo kept a full 112 MB ImageData per stroke, ×20); Perspectiva «Vertical» 22 redraws/s (CPU warp, `warpCanvas`); Ajustar first
-    touch 0.55 s (shader compile); Maquillar a mano 0.4–1.1 s after lifting (CPU `drawFaceArt`: `faceNormal` per pixel + reads);
-    closing Remodelar 8.3 s / Pincel 15.6 s / Quitar fondo 17.2 s (two JPEG `toBlob` + the face makeup redrawn on the CPU after).
-    Done and MEASURED on the S22 (28 MP, phone 30–34 °C): «Vertical» 22 → 85–87 redraws/s (`perspectiveGL.ts`, same map, CPU kept
-    as fall-back; GPU vs CPU pixels NOT compared yet); Borrar first stroke 373 → 180–250 ms and Desenfoque no longer closes Leo
-    (undo = only the 256-px tiles a stroke is about to cover, copied GPU → GPU, no full-size `ImageData`; mask no longer
-    `willReadFrequently`; selections drawn as their box); the loupe draws only the part it shows; hand tools draw only the
-    stroke's box. **Wrong guesses (reverted / not enough)**: pre-compiling the colour pass (`warm`) did not remove Ajustar's first-touch
-    hitch (still ~0.6–1 s gap: profile shows `getShaderParameter` in `ColorPass.init` from `drawMedia`, the warm context was not the
-    one used); Clonar / Mosaico / Desenfoque: 3–13 → 46–69 redraws/s. A CDP trace (`tr2.mjs`) showed the GPU thread in
-    `DoEndRasterCHROMIUM::Flush` (up to 0.6 s): the clip made of dozens of circles per move. Now one round-capped thick line on a
-    reused small canvas, filled `source-in` (edge: a smooth capsule instead of scalloped circles; not pixel-compared). NOT started: Maquillar a mano lift (CPU
-    `drawFaceArt`, `faceNormal` per pixel), the three slow closes (Borrar close now 15 s too: profile with `prof2.mjs`).
+  - **Rest of the photo editor (20 Dec, afternoon) — DONE, measured on the S22** (28 MP, fresh Leo, 27–32 °C; table in performance.md). How:
+    - **Closing a tool** (Remodelar, Pincel, Quitar fondo, Borrar, every `replacePicture`): the wait was the WebView's PNG / JPEG encoder on one
+      core. `encodeOnPhone` (nativePhotoSave.ts) reads the canvas in 512-row bands → `leoBytes` → `photoencode.cpp`: each band filtered and
+      deflated on its own core, pieces joined (sync flush, `adler32_combine`); JPEG = the bands in one Bitmap. Same pixels as `toBlob`
+      (28 MP PNG and JPEG compared: max difference 0). Any failure → the web encoder. Use `encodePicture` for any big canvas → file.
+    - **Maquillar a mano**: a lift re-rendered the whole face in one go for the first stroke, liner, lips, finger and remover. `handStrokes.ts` says
+      which new strokes can go on top of the last render (liner / lips too: they are its last things, `drawNewHandArt`); the rest renders
+      in slices and goes on to the end when another stroke comes (`padRun`). Fast vs full render: max 4 / 255. The 20 Dec morning
+      changes had not slowed it (old build measured again: same numbers) nor changed its picture (mean difference ≤ 0.013 / 255).
+    - **Sliders**: Android sends `pointercancel` as soon as a finger slides on a range input, so «no finger down» was true in the middle of a drag and
+      full-quality frames were drawn under it: count `touches`, never pointers. Shaped brows (look 50): `prepareBrows` while nobody touches.
+    - **Ajustar first touch**: `colorPass.warm`: the program compiled on the side (KHR_parallel_shader_compile) and ONE REAL DRAW on the same
+      context, when nobody touches after a photo opens. Compiling alone is not enough: the driver finishes at the first draw.
+    - **Efectos IA / automatic Quitar fondo on photos**: people found natively (`findInPhoto`, segmenter.ts), never loading MediaPipe in the page;
+      `peopleReady` before exporting a photo.
+    - **Perspectiva**: `perspectiveGL.ts` (GPU vs CPU pixels: max 1 / 255; a few edge pixels on see-through pictures). **Borrar**: undo by 512-px tiles
+      copied GPU → GPU (full copies made Android kill Leo), hand tools as one round-capped line, the loupe draws only its part.
+    - After an edit the look tiles / makeup maps are not made again in the background (~10 s of work), only the faces.
+    - **Traps**: scripts that touch his phone must check Leo is in front (`onlyLeo` in `h.mjs`: taps once landed in his Instagram); an IDE with old copies
+      open wrote them over committed files twice (check `git diff` before building).
+    - Measuring tools: side-session-notes/fotos-fluidas (`h.mjs` harness, `all.mjs`, `studio.mjs`, `closes.mjs`, `look.mjs`, `prof2.mjs`, `build2.sh`).
 - **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.
   - **Photo LaMa (Borrar «Avanzado», Expandir)**: `lama` in `GPU_MODELS` = the `lama_fft` files of block 4 through the normal
