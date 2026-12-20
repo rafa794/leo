@@ -337,6 +337,15 @@ Redraws/s with a real finger; «lift» = finger up → result. How each was fixe
 | Filtros, Efectos, Texturas, Marco / Efectos IA | 39–48 / 37–47/s | not touched |
 | Enderezar, Girar, Recortar, Lienzo / texts, stickers | 36–111 / 63–101/s | not touched |
 
+Same evening, second pass (S22; result on screen at once, see `draftPicture.ts`):
+
+| Measure | Before | After |
+|---|---|---|
+| Close Retrato / Maquillaje with the retouch visible | ~4 s | 0.05–0.08 s (file 5–6 s later on a PNG, web path) |
+| Close Remodelar / Quitar fondo / Borrar | 2.4 / 1.5–2.1 / 3.6 s | 0.05 / 0.1 / 0.23 s (file after ~2 s) |
+| Close Pincel | 0.9 s | 0.84 s; then its screen ink is used (emulator 0.2 → 0.05 s) |
+| Maquillar a mano, lift: first stroke / remover / finger | 0.4 / 0.7 / 0.7 s | 0.14 / 0.15 / 0.24 s |
+
 Not measured on the phone: resizing a layer by its corner (the script missed the handle), the text style sliders.
 Still under 30/s: the intensity of look 50. Still over 0.1 s: one block of ~0.5 s (faces found again) 1–3 s after closing a tool.
 

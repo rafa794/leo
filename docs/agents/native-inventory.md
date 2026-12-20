@@ -88,6 +88,15 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
       core. `encodeOnPhone` (nativePhotoSave.ts) reads the canvas in 512-row bands → `leoBytes` → `photoencode.cpp`: each band filtered and
       deflated on its own core, pieces joined (sync flush, `adler32_combine`); JPEG = the bands in one Bitmap. Same pixels as `toBlob`
       (28 MP PNG and JPEG compared: max difference 0). Any failure → the web encoder. Use `encodePicture` for any big canvas → file.
+    - **Closing is instant in every photo tool (20 Dec, evening; `draftPicture.ts`)**: `replacePicture` / `pictureSoon` put the result in the project
+      at once (one undo step) as media with url `pending:<id>`, drawn from a screen-size copy (`standInOf`, player.ts); its full-size file
+      replaces it in the SAME media item when written (opened first: an empty file once hid behind the copy). **Whoever needs the real pixels must
+      await**: `settled(media)`, `settledUrl(url)` (already in `sourceFrame`, `loadPicture`, the exports) or `picturesSettled()` (`saveNow`: a copy
+      is never stored). Never read `media.file` / `media.url` of a photo without it. S22: tools close in 0.05–0.23 s; file there 2–6 s later.
+    - **Finger / remover / first stroke**: `RubbedPart` (faceArt.ts) redraws only the rubbed box from the face without paint, only when the face has
+      nothing but hand painting (else: full render in slices); the face model's light every 4 px (`lightMap`).
+    - After an edit the faces are looked for again only after 8 s without touching (`madeNow`); the look tiles of before the edit show meanwhile.
+    - Fixed on the way: «Automático» alone was lost when closing Retrato (no undo step); exporting two 28 MP photos could fail in `decode()`.
     - **Maquillar a mano**: a lift re-rendered the whole face in one go for the first stroke, liner, lips, finger and remover. `handStrokes.ts` says
       which new strokes can go on top of the last render (liner / lips too: they are its last things, `drawNewHandArt`); the rest renders
       in slices and goes on to the end when another stroke comes (`padRun`). Fast vs full render: max 4 / 255. The 20 Dec morning
@@ -100,7 +109,6 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
       `peopleReady` before exporting a photo.
     - **Perspectiva**: `perspectiveGL.ts` (GPU vs CPU pixels: max 1 / 255; a few edge pixels on see-through pictures). **Borrar**: undo by 512-px tiles
       copied GPU → GPU (full copies made Android kill Leo), hand tools as one round-capped line, the loupe draws only its part.
-    - After an edit the look tiles / makeup maps are not made again in the background (~10 s of work), only the faces.
     - **Traps**: scripts that touch his phone must check Leo is in front (`onlyLeo` in `h.mjs`: taps once landed in his Instagram); an IDE with old copies
       open wrote them over committed files twice (check `git diff` before building).
     - Measuring tools: side-session-notes/fotos-fluidas (`h.mjs` harness, `all.mjs`, `studio.mjs`, `closes.mjs`, `look.mjs`, `prof2.mjs`, `build2.sh`).

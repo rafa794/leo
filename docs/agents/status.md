@@ -13,7 +13,7 @@ State only, no history (that's `git log`). Update your area's line when you fini
 - **Texts**: «Crear con tu letra» ✕ / ✓ fixed on Mac; «Dibujar con el móvil» (QR) merged, NOT tried with a real phone. Its web version needs the `workers/hand-signal` worker deployed + the Pages binding `HAND_SIGNAL`.
 - **Import**: «Descargar desde URL» merged (computers and Android). Before Google Play: its rules usually forbid YouTube downloaders, ask him about leaving it out of that build.
 - **Web**: AI on the GPU and the iPhone «Añadir a pantalla de inicio» hint merged, not deployed.
-- **Photo editor / effects**: block 6 (photos) and the rest of the photo editor done 20 Dec, measured on the S22 (table: performance.md): closing a tool 8–17 s → 1–4 s, sliders at their limit, no freezes over ~0.2 s known but the first stroke by hand (0.4 s). Pending: his try by hand (Borrar undo / redo, Lazo, tap to select); several faces, turned photos; other phones.
+- **Photo editor / effects**: block 6 (photos) and the rest of the photo editor done 20 Dec, measured on the S22 (table: performance.md): closing a tool 8–17 s → ≤ 0.25 s with the result on screen (the full-size file 2–6 s later, `draftPicture.ts`), sliders at their limit, no freezes over ~0.2 s known but the first stroke by hand (0.4 s). Pending: his try by hand (Borrar undo / redo, Lazo, tap to select); several faces, turned photos; other phones.
 
 ## Done but NOT measured on the S22 (his list, add to it; remove an item once measured)
 
