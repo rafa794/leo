@@ -31,6 +31,16 @@ export function dropStandIn(mediaId: string) {
 /** Every full-size picture on its way is there (undefined: none is). */
 export const picturesSettled = (): Promise<unknown> | undefined => (jobs.size ? Promise.all(jobs.values()).then(() => picturesSettled()) : undefined);
 
+const moved = new Set<string>();
+/** The tool bent or cut the picture: what was known of where things are in it no longer holds. */
+export const shapeChanged = (mediaId: string) => void moved.add(mediaId);
+/** This picture and the ones it was made from where everything is still in the same place, newest first. */
+export function sameLayout(mediaId: string): string[] {
+  const out = [mediaId];
+  for (let id: string | undefined = mediaId; id && !moved.has(id) && (id = madeFrom.get(id)); ) out.push(id);
+  return out;
+}
+
 /** Saving, exporting, leaving: somebody waits for them, so they stop stepping aside. */
 export const picturesNow = (): Promise<unknown> => {
   const p = picturesSettled();

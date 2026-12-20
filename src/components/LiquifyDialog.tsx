@@ -6,6 +6,7 @@ import ZoomStage from './ZoomStage';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
+import { shapeChanged } from '../lib/draftPicture';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
 import { Liquify, type LiquifyTool } from '../lib/liquify';
 import { useToolMemory } from '../lib/toolMemory';
@@ -163,7 +164,8 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       // closes with the screen's picture; the full-size one is worked out after
       const full = fullRef.current, l = liq.current, small = smallRef.current!, type = /\.png$/i.test(media.name) ? 'image/png' : 'image/jpeg';
       const shown = l.render(small, document.createElement('canvas'), small.width / l.w);
-      await pictureSoon(clip.id, media, shown, l.w, l.h, type, 'remodelada', 'Remodelado aplicado', async () => encodePicture(l.render(full ?? (await sourceFrame(clip, media, 0)), document.createElement('canvas'), 1), type, 0.95, true));
+      const made = await pictureSoon(clip.id, media, shown, l.w, l.h, type, 'remodelada', 'Remodelado aplicado', async () => encodePicture(l.render(full ?? (await sourceFrame(clip, media, 0)), document.createElement('canvas'), 1), type, 0.95, true));
+      shapeChanged(made.id);
       onClose();
     } catch (e) {
       useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo aplicar');

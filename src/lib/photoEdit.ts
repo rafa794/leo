@@ -1,4 +1,4 @@
-import { screenOf, settledUrl } from './draftPicture';
+import { screenOf, settledUrl, shapeChanged } from './draftPicture';
 import { create } from 'zustand';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { isMediaClip, isTextClip, type Clip, type Geo, type MediaClip, type MediaItem } from '../types';
@@ -119,7 +119,8 @@ export async function applyGeometry(clipId: string, geo: Geo) {
   const patch: Partial<MediaClip> = { cropFrom: { mediaId: src.id, geo: structuredClone(geo) }, crop: undefined };
   if (isBase) Object.assign(patch, { transform: { x: 0, y: 0, scale: 1, rotation: 0 }, flipX: false, flipY: false, keyframes: undefined });
   const before = useEditor.getState().clips;
-  await pictureSoon(clipId, cur, shown, out.width, out.height, type, 'recortada', 'Foto recortada', make, patch);
+  const made = await pictureSoon(clipId, cur, shown, out.width, out.height, type, 'recortada', 'Foto recortada', make, patch);
+  shapeChanged(made.id);
   if (!isBase) return;
   const NW = Math.max(16, Math.round(out.width * k));
   const NH = Math.max(16, Math.round(out.height * k));

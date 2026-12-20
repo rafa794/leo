@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
 import FaceStudio, { type FacePad } from './FaceStudio';
-import { madeNow, settled } from '../lib/draftPicture';
+import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
@@ -23,7 +23,7 @@ import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
@@ -60,6 +60,8 @@ export function openRetouch(clipId: string, tab: RetouchTab = 'auto') {
  */
 type Found = { full: HTMLCanvasElement; faces: Face[] };
 const facePrefetch = new Map<string, Promise<Found>>();
+/** the faces found in each picture of this session (for the ones made from it, see `sameLayout`) */
+const facesOf = new Map<string, Face[]>();
 // the prefetch is ~2 s of main-thread work (face model, look tiles, makeup maps): it steps aside while the user is
 // tapping (it froze the first Filtros open on a Galaxy S22 by ~0.8 s) and goes on 2 s after the last touch
 let lastInput = 0;
@@ -462,7 +464,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         viewRef.current!.width = small.width;
         viewRef.current!.height = small.height;
         viewRef.current!.getContext('2d')!.drawImage(small, 0, 0);
-        const found = pre?.faces ?? (await detectFaces(full, (l, t) => setDl(t && l < t ? l / t : null)));
+        // (an edit that moved nothing: the faces found before it)
+        const known = sameLayout(media.id).map((id) => facesOf.get(id)).find((f) => f?.length);
+        const found = pre?.faces ?? (known ? known.map((f) => scaleFace(f, full.width, full.height)) : await detectFaces(full, (l, t) => setDl(t && l < t ? l / t : null)));
+        facesOf.set(media.id, found);
         if (!pre) warmMakeupGL();
         if (!alive) return;
         setDl(null);
@@ -1116,7 +1121,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       }
       if (!shown) throw new Error('No se pudo aplicar el retoque');
       beginTask(id, 'Aplicando retoque…'); // in the background (top bar's jobs pill)
-      await pictureSoon(clipId, m, shown, W, H, type, 'retocada', 'Retoque aplicado', bake, {}, false);
+      const made = await pictureSoon(clipId, m, shown, W, H, type, 'retocada', 'Retoque aplicado', bake, {}, false);
+      if (hasGeometry(p0)) shapeChanged(made.id);
     } catch (e) {
       endTask(id);
       useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo aplicar el retoque');

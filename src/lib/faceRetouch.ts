@@ -298,7 +298,7 @@ const DEFAULT_BLUSH_COLOR = '#e8767c';
 const GEOMETRY = ['slimFace', 'chin', 'forehead', 'eyes', 'nose', 'mouth', 'smile', 'doubleChin', 'head', 'faceSize', 'faceWidth', 'cheekbones', 'temples', 'jaw', 'browHeight', 'browTilt', 'browDistance', 'eyeDistance', 'eyeHeight', 'eyeTilt', 'noseSize', 'noseLength', 'noseBridge', 'noseTip', 'lipThick', 'lipWidth', 'lipHeight'] as const;
 const COLOUR = ['smooth', 'wrinkles', 'darkCircles', 'whiten', 'brighten', 'blush', 'brows', 'acne'] as const;
 const v = (p: RetouchParams, k: keyof RetouchParams, lo = 0) => Math.max(lo, Math.min(1, Number(p[k]) || 0));
-const hasGeometry = (p: RetouchParams) => GEOMETRY.some((k) => v(p, k, -1) !== 0);
+export const hasGeometry = (p: RetouchParams) => GEOMETRY.some((k) => v(p, k, -1) !== 0);
 const hasColour = (p: RetouchParams) => COLOUR.some((k) => v(p, k, -1) !== 0);
 
 function hexToRgb(hex: string | undefined, fallback: string): [number, number, number] {
