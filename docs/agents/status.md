@@ -13,7 +13,7 @@ State only, no history (that's `git log`). Update your area's line when you fini
 - **Texts**: «Crear con tu letra» ✕ / ✓ fixed on Mac; «Dibujar con el móvil» (QR) merged, NOT tried with a real phone. Its web version needs the `workers/hand-signal` worker deployed + the Pages binding `HAND_SIGNAL`.
 - **Import**: «Descargar desde URL» merged (computers and Android). Before Google Play: its rules usually forbid YouTube downloaders, ask him about leaving it out of that build.
 - **Web**: AI on the GPU and the iPhone «Añadir a pantalla de inicio» hint merged, not deployed.
-- **Photo editor / effects**: block 6 (photos native) in progress, 20 Dec: AI models are freed when a tool closes and «Tocar» / hair / person masks run natively (S22); pending: native makeup save, then Retrato / Luz / Cejas sliders (native-inventory.md, Hand-over).
+- **Photo editor / effects**: block 6 (photos native) in progress, 20 Dec: AI models are freed when a tool closes and «Tocar» / hair / person masks run natively (S22); the Retrato / Maquillaje save is native (28 MP 12.6 → ~4 s); pending: Retrato / Luz / Cejas sliders (native-inventory.md, Hand-over).
 
 ## Done but NOT measured on the S22 (his list, add to it; remove an item once measured)
 

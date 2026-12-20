@@ -42,7 +42,7 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
   background (see «Where it stands»). Block 5 closed (20 Dec). NEXT = block 6, photos:
   start by measuring web against native (hand-over included) and asking him the scope, see «Native means fluid» in AGENTS.md.**
-- **Block 6, photos — MEASURED on the S22 (20 Dec); parts 1 and 2 done, NEXT = part 4, then 3.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
+- **Block 6, photos — MEASURED on the S22 (20 Dec); parts 1, 2 and 4 done, part 3 (sliders) in progress.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
   28 MP Pexels photo (4111×6870), test project
   «PRUEBA fotos bloque 6» (may be deleted when the block ends), Leo just started, phone cool.
@@ -59,14 +59,22 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     when the tool opens (only if the model is already downloaded). First tap 6.4 → 0.33 s, then 0.2 s (28 MP 0.38, same as web); hair / person
     6.3 → 0.34 s, then 0.3 (web 0.48). Same cut-out (IoU 0.997). **On the processor**: MediaPipe's GPU engine can't run the selfie model and
     can't read MagicTouch's mask back (reasons in the Java comment). Not tried: a real tap in Borrar / Quitar fondo, the first download.
-  - **Parts 3 and 4: NOT started. Proposed design (check it before building):** one native GL runner (EGL + GLES 3, like the passes in
-    `GpuPass`) that gets the page's OWN shader texts + uniforms + small maps (`BILATERAL` / `FINAL` in faceRetouch.ts, makeupGL.ts,
-    portraitLightGL.ts, `warpGL` in liquify.ts), so every look has one source and nothing is written twice. Save (part 4, first): native reads
-    the photo file, runs the passes at full size in tiles on the GPU, writes the JPEG; only maps and the path cross the bridge. What the page
-    still draws on the processor (`faceArt.ts` brows / hand painting, the makeup maps) goes over as small layers. Goal < 8 s, 28 MP.
-    Sliders (part 3): the same runner keeps the preview picture on the GPU and draws all passes in a row with no read-back between them
-    (today: GPU → readPixels → 2D canvas → GPU for each pass). Open question to measure FIRST: how it reaches the screen — a native surface
-    under the WebView as `NativePreview` does, or one WebGL context in the page; he wants ≥ 30/s at today's sharpness, not lower.
+  - **Part 4 DONE (S22, 20 Dec)**: 28 MP, every product: 12.6 → ~4 s (layers 2.5–3.0, GPU 0.4–0.6, JPEG 0.25, import 0.25); Retrato 5.6 → ~3.3 s; page
+    peak 1172 → 885 MB (Retrato 794). Same picture (45–50 dB against the old save, looked at). How: `retouchLayers` (faceRetouch.ts) reads a copy
+    ≤ 8 MP straight from the file, runs the same passes and gives back only what CHANGED (signed RGB) + Luz as a second layer + the shape
+    field → `nativePhotoSave.ts` → `PhotoSave.java` (decode by ImageDecoder, EXIF + sRGB) → `cpp/photosave.cpp` (one GLES pass at full size, in
+    place) → JPEG. Pixels go over as binary web messages (`window.leoBytes`: 4-byte id + bytes), not base64: reuse it. PNG, Android < 9,
+    photos over the GPU's texture size or a failure → the web save (`orion.nativePhoto = '0'` forces it).
+    The looks stay written once (decided instead of porting them: the slow half was not the shader). Makeup maps: the masks are drawn ≤ 420 px across a
+    face, so above 1.3 MP they are worked out every `mk` pixels and read smoothly by the shader (makeup.ts `MAP_PIXELS`, makeupGL.ts `map`); the
+    mascara map keeps full detail, only round the eyes. Not tried: Luz + makeup together, several faces, hand painting + eraser, a
+    sideways (EXIF) photo, a small face in a big photo. Test hook: `window.__orionPhoto` (r, n, m) with `orion.debug = 1`.
+  - **Part 3 (sliders), IN PROGRESS, not proven**: redraws/s of the photo with real swipes: makeup 48, Cejas 20, Retrato / Luz ~16, yet the
+    page thread is ~67 % idle and a frame costs it < 1 ms. One run of Automático gave 47/s (every finger move drawn), the next ones 15: what
+    differs is not known yet (the maintainer may have been using the phone). Written and NOT committed as a gain: no read-back between passes when
+    there is no makeup (`shown` in `colourGL`), Luz on a GPU canvas with its coarse maps taken once (`still`), one draw per frame instead of
+    cancelling (`drawNext`). They did not change the numbers by themselves. Cejas IS page work: `drawFaceArt` read-backs (~45 % of a frame) and
+    the software filters. Next: the same script with the phone untouched; then Cejas.
   - **A hot phone (45 °C) doubles these times**: check `dumpsys battery` before comparing runs.
 - **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.
