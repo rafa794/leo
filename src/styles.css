@@ -32,6 +32,8 @@
   --pattern: none; /* a background pattern (Flores) */
   color-scheme: dark;
 }
+/* no page zoom by pinch / double tap anywhere (only scrolling); the tools that zoom listen to the fingers themselves */
+html, body { touch-action: pan-x pan-y; }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
 /* the hidden attribute always wins over a class's display */
