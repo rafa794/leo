@@ -86,8 +86,9 @@ export async function prefetchFaces(clipId: string) {
     async ({ full, faces }) => {
       await whenQuiet();
       warmMakeupGL();
-      // one face: her look tiles too (same canvas size and keys as the dialog), so Maquillaje opens with them
-      if (faces.length !== 1) return;
+      // one face: her look tiles too (same canvas size and keys as the dialog), so Maquillaje opens with them. Not after every
+      // edit: ~10 s of work in the background of whoever goes on editing (a Galaxy S22); the dialog makes them when it opens
+      if (faces.length !== 1 || media.generated) return;
       const sc = Math.min(1, 1280 / Math.max(full.width, full.height));
       const small = newCanvas(Math.round(full.width * sc), Math.round(full.height * sc));
       const sctx = small.getContext('2d', { willReadFrequently: true })!;
@@ -390,12 +391,14 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const lastChange = useRef(0);
   const fingers = useRef(0); // pointers down anywhere: the full-quality frame waits for them to lift
   useEffect(() => {
-    const down = () => void fingers.current++;
-    const up = () => void (fingers.current = Math.max(0, fingers.current - 1));
-    window.addEventListener('pointerdown', down, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', up, true);
-    return () => (window.removeEventListener('pointerdown', down, true), window.removeEventListener('pointerup', up, true), window.removeEventListener('pointercancel', up, true));
+    // a finger by its touches: on a slider Android ends the POINTER as soon as it starts to slide (pointercancel), and full-
+    // quality frames were drawn under the moving finger (a third of the time of a drag). The mouse by its pointer.
+    const down = (e: PointerEvent) => void (e.pointerType !== 'touch' && (fingers.current = 1));
+    const up = (e: PointerEvent) => void (e.pointerType !== 'touch' && (fingers.current = 0));
+    const touch = (e: TouchEvent) => void (fingers.current = e.touches.length);
+    const on = [['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['touchstart', touch], ['touchend', touch], ['touchcancel', touch]] as [string, EventListener][];
+    for (const [t, f] of on) window.addEventListener(t, f, { capture: true, passive: true });
+    return () => on.forEach(([t, f]) => window.removeEventListener(t, f, true));
   }, []);
   const halfRef = useRef<{ src: HTMLCanvasElement; c: HTMLCanvasElement } | null>(null);
   const [padTick, setPadTick] = useState(0);
@@ -478,7 +481,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // While a slider is being dragged (changes < 400 ms apart) the picture is redrawn from a half-size copy, so it
     // follows the finger on phones; the full-quality frame comes once the finger rests (same result, just sharper).
     const now = performance.now();
-    const dragging = now - lastChange.current < 400;
+    const dragging = now - lastChange.current < 400 || fingers.current > 0; // (the first change of a drag too)
     lastChange.current = now;
     let live = true;
     const draw = (src: HTMLCanvasElement, lagMs = 0) => paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
