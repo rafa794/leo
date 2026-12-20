@@ -4,6 +4,7 @@
  */
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { AI_CACHE, fetchModel } from '../lib/modelCache';
+import { nativePhotoMasks, warmPhotoMasks, type ByteMask } from '../lib/nativeVision';
 
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
@@ -248,8 +249,17 @@ function keep(source: TexImageSource, mask: HTMLCanvasElement, width: number, he
   return outCanvas;
 }
 
+/** While Retrato opens (Android, model already downloaded): the first Luz slider doesn't wait for the maps. */
+export const warmPortraitMasks = () => void warmPhotoMasks('maps', MODEL_URL);
+
 /** Hair and person maps of one picture in a single pass (Luz: "Contraluz" lifts only the person, "Brillo del pelo"). */
-export async function portraitMasks(source: TexImageSource): Promise<{ hair: Mask; person: Mask } | null> {
+export async function portraitMasks(source: HTMLCanvasElement): Promise<{ hair: Mask; person: Mask } | null> {
+  // Android: the same model run natively (lib/nativeVision.ts)
+  const n = await nativePhotoMasks(source, 'maps', MODEL_URL);
+  if (n) {
+    const part = (m: ByteMask, invert: boolean): Mask => ({ data: Float32Array.from(m.data, (v) => (invert ? 255 - v : v) / 255), w: m.w, h: m.h });
+    return { hair: part(n[1], false), person: part(n[0], true) };
+  }
   const s = await ensureSegmenter().catch(() => null);
   if (!s) return null;
   lastTs = Math.max(lastTs + 1, Math.round(performance.now()));

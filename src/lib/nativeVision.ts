@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { Progress } from './modelCache';
 import { noteEngine } from './engineLog';
+import { onToolRelease } from './toolMemory';
 
 /**
  * MediaPipe on the phone (Android): the same models and options as the web package, run by MediaPipe Tasks for
@@ -14,6 +15,7 @@ interface NativeVisionApi {
   cancelFaceTrack(): Promise<void>;
   warmFaces(o: { url: string }): Promise<void>;
   detectTrack(o: { uri: string; times: number[]; width: number; height: number; kind: string; url: string }): Promise<{ dets: (string | number)[][]; ms: number }>;
+  photoMasks(o: { image: string; url: string; kind: 'tap' | 'maps'; x?: number; y?: number; here?: boolean }): Promise<{ w: number; h: number; masks: string[]; ms: number }>;
   release(): Promise<void>;
   addListener(ev: 'visionProgress', cb: (e: { name: string; loaded: number; total: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(ev: 'faceTrackProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
@@ -151,3 +153,50 @@ export function warmNativeFaces(modelUrl: string) {
 
 /** Lets go of the native models (photo tools closed). */
 export const releaseNativeVision = () => (Native ? Native.release().catch(() => {}) : Promise.resolve());
+
+/** The models see 512 (MagicTouch) / 256 px (selfie): more than this over the bridge adds nothing. */
+const MASK_SIDE = 512;
+export interface ByteMask { data: Uint8Array; w: number; h: number }
+let masksUsed = false;
+const noted = new Set<string>();
+
+/**
+ * Photos: the object under a point ("tap", MagicTouch; x, y as fractions) or the background and hair maps ("maps", selfie
+ * model), by MediaPipe for Android. Small masks, 0…255. null = the web package does it (computers, web, a failure).
+ */
+export async function nativePhotoMasks(img: HTMLCanvasElement, kind: 'tap' | 'maps', url: string, x = 0.5, y = 0.5, onProgress?: Progress, here = false): Promise<ByteMask[] | null> {
+  const what = `masks-${kind}`;
+  if (!Native || localStorage.getItem('orion.nativeVision') === '0' || broken.has(what)) return null;
+  try {
+    const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
+    const small = document.createElement('canvas');
+    small.width = Math.max(1, Math.round(img.width * k));
+    small.height = Math.max(1, Math.round(img.height * k));
+    const g = small.getContext('2d')!;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, small.width, small.height);
+    masksUsed = true;
+    const r = await withProgress(onProgress, () => Native!.photoMasks({ image: jpeg(small), url, kind, x, y, here }));
+    if (!r.masks) return null; // (only getting ready, and the model isn't on the phone yet)
+    if (!noted.has(kind)) noteEngine(`ai:${what}`, 'cpu', 'the model does not work on MediaPipe GPU (NativeVisionPlugin.photoMasks); once per tap / photo');
+    noted.add(kind);
+    return r.masks.map((m) => ({ data: Uint8Array.from(atob(m), (c) => c.charCodeAt(0)), w: r.w, h: r.h }));
+  } catch (e) {
+    broken.add(what);
+    noteEngine(`ai:${what}`, 'web', `native MediaPipe failed: ${String(e)}`);
+    return null;
+  }
+}
+
+/** Gets a photo model ready (loading it is the slow part) while the tool opens, so the first tap doesn't wait. */
+export function warmPhotoMasks(kind: 'tap' | 'maps', url: string): Promise<unknown> | undefined {
+  if (!Native) return undefined;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  c.getContext('2d')!.fillRect(0, 0, 64, 64);
+  return nativePhotoMasks(c, kind, url, 0.5, 0.5, undefined, true);
+}
+onToolRelease(() => {
+  if (masksUsed) void releaseNativeVision();
+  masksUsed = warmed = false;
+});

@@ -103,6 +103,7 @@ function EraseEditor({
   onClose: () => void;
 }) {
   useToolMemory();
+  useEffect(() => void import('../ai/magicTouch').then((m) => m.warmMagicTouch()), []);
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as
     MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));

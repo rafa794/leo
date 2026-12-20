@@ -42,6 +42,32 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
   background (see «Where it stands»). Block 5 closed (20 Dec). NEXT = block 6, photos:
   start by measuring web against native (hand-over included) and asking him the scope, see «Native means fluid» in AGENTS.md.**
+- **Block 6, photos — MEASURED on the S22 (20 Dec); parts 1 and 2 done, NEXT = part 4, then 3.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
+  **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
+  28 MP Pexels photo (4111×6870), test project
+  «PRUEBA fotos bloque 6» (may be deleted when the block ends), Leo just started, phone cool.
+  - **Leak (found, not fixed)**: closing a tool terminates the AI worker but nobody sends `op: 'close'`, so the native model stays. Borrar
+    with LaMa 3 times, closing it each time: GPU memory 0.46 → 1.55 GB, Leo 1.0 → 2.1 GB. With ~1.5 GB kept, every slider is ~2× slower.
+  - Masks in the WebView: MagicTouch opening 2.1 s + first tap 4.3 s, then 0.4–0.5 s (28 MP input 0.6–0.8 s); hair / person first 6.3 s, then
+    0.8 s. Smaller input (512) barely helps: 0.62 s, 0.38 s. What hurts is the first time. Native not measured.
+  - Sliders, redraws/s: makeup products 34–43, Cejas 12, Retrato 12–14, Luz 13 (on top of the other retouches). Luz alone: page thread ~67 % idle.
+  - Save: Retrato bake 4.7 s + replace 0.9 s, page peak 0.89 GB; Maquillaje (all products) bake 10.9 s + replace 1.7 s, peak 1.17 GB.
+  - **Part 1 DONE (S22)**: `LeoWorker.terminate` (nativeAi.ts) closes the worker's native models, and each ncnn `Model` (leogpu.cpp) has its own
+    GPU allocators (ncnn's shared pool never gives memory back). Borrar 3 times: 1.55 → 0.29 GB after closing. The other ncnn users
+    (RVM, EfficientTAM, voice, Borrar en vídeo, slow motion) still use the shared pool: not measured.
+  - **Part 2 DONE (S22)**: `photoMasks` (NativeVisionPlugin) ← `nativePhotoMasks` (nativeVision.ts) ← `selectAt` / `portraitMasks`; made ready
+    when the tool opens (only if the model is already downloaded). First tap 6.4 → 0.33 s, then 0.2 s (28 MP 0.38, same as web); hair / person
+    6.3 → 0.34 s, then 0.3 (web 0.48). Same cut-out (IoU 0.997). **On the processor**: MediaPipe's GPU engine can't run the selfie model and
+    can't read MagicTouch's mask back (reasons in the Java comment). Not tried: a real tap in Borrar / Quitar fondo, the first download.
+  - **Parts 3 and 4: NOT started. Proposed design (check it before building):** one native GL runner (EGL + GLES 3, like the passes in
+    `GpuPass`) that gets the page's OWN shader texts + uniforms + small maps (`BILATERAL` / `FINAL` in faceRetouch.ts, makeupGL.ts,
+    portraitLightGL.ts, `warpGL` in liquify.ts), so every look has one source and nothing is written twice. Save (part 4, first): native reads
+    the photo file, runs the passes at full size in tiles on the GPU, writes the JPEG; only maps and the path cross the bridge. What the page
+    still draws on the processor (`faceArt.ts` brows / hand painting, the makeup maps) goes over as small layers. Goal < 8 s, 28 MP.
+    Sliders (part 3): the same runner keeps the preview picture on the GPU and draws all passes in a row with no read-back between them
+    (today: GPU → readPixels → 2D canvas → GPU for each pass). Open question to measure FIRST: how it reaches the screen — a native surface
+    under the WebView as `NativePreview` does, or one WebGL context in the page; he wants ≥ 30/s at today's sharpness, not lower.
+  - **A hot phone (45 °C) doubles these times**: check `dumpsys battery` before comparing runs.
 - **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.
   - **Photo LaMa (Borrar «Avanzado», Expandir)**: `lama` in `GPU_MODELS` = the `lama_fft` files of block 4 through the normal

@@ -57,6 +57,7 @@ export default function CutoutDialog() {
 
 function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'eraser'; onClose: () => void }) {
   useToolMemory();
+  useEffect(() => void import('../ai/magicTouch').then((m) => m.warmMagicTouch()), []);
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const fullRef = useRef<HTMLCanvasElement | null>(null);

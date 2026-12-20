@@ -24,7 +24,7 @@ import { replacePicture, sourceFrame } from '../lib/objectRemoval';
 import { scaleFace, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
-import { portraitMasks } from '../ai/segmenter';
+import { portraitMasks, warmPortraitMasks } from '../ai/segmenter';
 import { useToolMemory } from '../lib/toolMemory';
 import { onToolRelease, releaseToolMemory } from '../lib/toolMemory';
 import { copyCanvas, newCanvas } from '../lib/canvas';
@@ -303,6 +303,7 @@ export default function RetouchDialog() {
 
 function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: RetouchTab; onClose: () => void }) {
   useToolMemory();
+  useEffect(() => warmPortraitMasks(), []);
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const [sec, setSec] = useState<Section>(fromTab(tab0));

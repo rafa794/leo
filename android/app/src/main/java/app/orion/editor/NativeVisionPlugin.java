@@ -42,14 +42,17 @@ public class NativeVisionPlugin extends Plugin {
     private boolean facesGpu;
     private String facesModel;
 
+    private static String modelName(String url) { return url.substring(url.lastIndexOf('/') + 1).replaceAll("[^A-Za-z0-9_.-]", "_"); }
+    /** (pinned URLs carry their version in the path: it is in the file name so a new version is a new file) */
+    private File modelFile(String url) {
+        return new File(new File(getContext().getFilesDir(), "mediapipe"), Integer.toHexString(url.hashCode()) + "-" + modelName(url));
+    }
+
     /** files/mediapipe/<name>, downloaded once from url (progress events "visionProgress" {name, p}). */
     private File model(String url) throws Exception {
-        String name = url.substring(url.lastIndexOf('/') + 1).replaceAll("[^A-Za-z0-9_.-]", "_");
-        // (pinned URLs carry their version in the path: keep it in the file name so a new version is a new file)
-        String key = Integer.toHexString(url.hashCode()) + "-" + name;
-        File dir = new File(getContext().getFilesDir(), "mediapipe");
-        dir.mkdirs();
-        File f = new File(dir, key);
+        String name = modelName(url);
+        File f = modelFile(url);
+        f.getParentFile().mkdirs();
         if (f.exists() && f.length() > 0) return f;
         File part = new File(f.getPath() + ".part");
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
@@ -596,6 +599,92 @@ public class NativeVisionPlugin extends Plugin {
         });
     }
 
+    // ---- photos: «Tocar objeto» (MagicTouch) and the hair / person maps of Luz and Maquillaje ----
+    // On the processor on purpose (S22, MediaPipe 1.2.3): on the GPU the selfie model doesn't load ("Batch size mismatch",
+    // its windowed attention) and MagicTouch's mask can't be read back ("Expected buffer size 313344 got: 626688", half
+    // floats). 100–250 ms, once per tap / photo.
+    private com.google.mediapipe.tasks.vision.interactivesegmenterlegacy.InteractiveSegmenterLegacy tap;
+    private com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter maps;
+
+    private void ensureTap(String url) throws Exception {
+        if (tap != null) return;
+        tap = com.google.mediapipe.tasks.vision.interactivesegmenterlegacy.InteractiveSegmenterLegacy.createFromOptions(getContext(),
+            com.google.mediapipe.tasks.vision.interactivesegmenterlegacy.InteractiveSegmenterLegacy.InteractiveSegmenterLegacyOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath(model(url).getAbsolutePath()).setDelegate(Delegate.CPU).build())
+                .setOutputConfidenceMasks(true).setOutputCategoryMask(false).build());
+    }
+
+    private void ensureMaps(String url) throws Exception {
+        if (maps != null) return;
+        maps = com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter.createFromOptions(getContext(),
+            com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter.ImageSegmenterOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath(model(url).getAbsolutePath()).setDelegate(Delegate.CPU).build())
+                .setRunningMode(RunningMode.IMAGE)
+                .setOutputConfidenceMasks(true).setOutputCategoryMask(false).build());
+    }
+
+    /** The confidence masks of one picture: the object under (x, y), or every class of the selfie model. */
+    private List<MPImage> masksOf(Bitmap bmp, String kind, String url, float x, float y) throws Exception {
+        MPImage mp = new BitmapImageBuilder(bmp).build();
+        if (kind.equals("tap")) {
+            ensureTap(url);
+            return tap.segment(mp, com.google.mediapipe.tasks.vision.interactivesegmenterlegacy.InteractiveSegmenterLegacy.RegionOfInterest.create(
+                com.google.mediapipe.tasks.components.containers.NormalizedKeypoint.create(x, y))).confidenceMasks().get();
+        }
+        ensureMaps(url);
+        return maps.segment(mp).confidenceMasks().get();
+    }
+
+    /** One mask as bytes (0…255). */
+    private static byte[] bytesOf(MPImage m) {
+        java.nio.FloatBuffer f = com.google.mediapipe.framework.image.ByteBufferExtractor.extract(m, MPImage.IMAGE_FORMAT_VEC32F1)
+            .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
+        byte[] b = new byte[m.getWidth() * m.getHeight()];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) Math.round(Math.max(0, Math.min(1, f.get(i))) * 255);
+        return b;
+    }
+
+    /**
+     * {image: base64 JPEG (small), url, kind: "tap" | "maps", x, y (fractions, "tap")} → {w, h, masks: base64 bytes[], ms}.
+     * "tap": one mask, the object. "maps": background, hair (the first two classes of selfie_multiclass).
+     */
+    @PluginMethod
+    public void photoMasks(PluginCall call) {
+        final String img = call.getString("image", ""), url = call.getString("url", ""), kind = call.getString("kind", "tap");
+        final boolean here = Boolean.TRUE.equals(call.getBoolean("here", false));
+        final float x = call.getDouble("x", 0.5).floatValue(), y = call.getDouble("y", 0.5).floatValue();
+        worker.execute(() -> {
+            try {
+                // (getting ready while a tool opens: never a download nobody asked for)
+                if (here && !modelFile(url).exists()) { call.resolve(new JSObject()); return; }
+                byte[] b = Base64.decode(img, Base64.DEFAULT);
+                Bitmap bmp = BitmapFactory.decodeByteArray(b, 0, b.length);
+                if (bmp == null) throw new Exception("bad picture");
+                if (bmp.getConfig() != Bitmap.Config.ARGB_8888) bmp = bmp.copy(Bitmap.Config.ARGB_8888, false);
+                long t = System.currentTimeMillis();
+                int n = kind.equals("tap") ? 1 : 2, w = 0, h = 0;
+                List<MPImage> ms = masksOf(bmp, kind, url, x, y);
+                JSArray out = new JSArray();
+                for (int i = 0; i < n; i++) {
+                    w = ms.get(i).getWidth();
+                    h = ms.get(i).getHeight();
+                    out.put(Base64.encodeToString(bytesOf(ms.get(i)), Base64.NO_WRAP));
+                }
+                long took = System.currentTimeMillis() - t;
+                Log.i(TAG, "photo masks " + kind + " " + w + "x" + h + " in " + took + " ms");
+                JSObject o = new JSObject();
+                o.put("w", w);
+                o.put("h", h);
+                o.put("masks", out);
+                o.put("ms", took);
+                call.resolve(o);
+            } catch (Throwable e) {
+                Log.w(TAG, "photoMasks failed", e);
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
     /** Lets go of the models (the page calls it when the photo tools close). */
     @PluginMethod
     public void release(PluginCall call) {
@@ -603,6 +692,10 @@ public class NativeVisionPlugin extends Plugin {
             if (faces != null) faces.close();
             faces = null;
             facesModel = null;
+            if (tap != null) tap.close();
+            tap = null;
+            if (maps != null) maps.close();
+            maps = null;
             call.resolve();
         });
     }
