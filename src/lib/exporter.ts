@@ -175,7 +175,10 @@ async function createPuller(clip: MediaClip, media0: MediaItem, times: number[],
   if (clip.type === 'image') {
     const img = new Image();
     img.src = media.url;
-    await img.decode();
+    // (two 28 MP pictures at once: decode() can give up for lack of memory; a loaded one still draws)
+    await img.decode().catch((e) => {
+      if (!img.complete || !img.naturalWidth) throw e;
+    });
     const src = { image: img, width: img.naturalWidth, height: img.naturalHeight };
     if (media.avatar) {
       // talking avatar: each moment drawn by code (times are the clip's own seconds), one canvas per layer

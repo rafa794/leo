@@ -1088,7 +1088,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const openDetail = (k: Key) => {
     setPick((o) => ({ ...o, [key]: k }));
     setOpenItem(k);
-    if (k === 'auto' && auto === 0) setAutoAmt(100);
+    if (k === 'auto' && auto === 0) (remember(), setAutoAmt(100)); // (a step like any other: without it, closing lost it)
     if (k === 'faceArt') setStudio({}); // «Maquillar a mano» goes straight to the full-screen studio
   };
   const detail = !compact && sec === 'makeup' && openItem ? items.find((i) => i[0] === openItem) : undefined;
@@ -1256,7 +1256,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             items
             tiles={items.map(([k, label, , Icon]) => ({ id: k, label, icon: <Icon size={24} />, on: valueOf(k) !== 0 }))}
             active={ck}
-            onPick={(k) => (setPick((o) => ({ ...o, [key]: k })), k === 'auto' && auto === 0 && setAutoAmt(100), k === 'faceArt' && setStudio({}))}
+            onPick={(k) => (setPick((o) => ({ ...o, [key]: k })), k === 'auto' && auto === 0 && (remember(), setAutoAmt(100)), k === 'faceArt' && setStudio({}))}
             attr="data-item"
           />
           {sec === 'makeup' && (
