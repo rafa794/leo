@@ -343,8 +343,10 @@ Same evening, second pass (S22; result on screen at once, see `draftPicture.ts`)
 |---|---|---|
 | Close Retrato / Maquillaje with the retouch visible | ~4 s | 0.05–0.08 s (file 5–6 s later on a PNG, web path) |
 | Close Remodelar / Quitar fondo / Borrar | 2.4 / 1.5–2.1 / 3.6 s | 0.05 / 0.1 / 0.23 s (file after ~2 s) |
-| Close Pincel | 0.9 s | 0.84 s; then its screen ink is used (emulator 0.2 → 0.05 s) |
-| Maquillar a mano, lift: first stroke / remover / finger | 0.4 / 0.7 / 0.7 s | 0.14 / 0.15 / 0.24 s |
+| Close Pincel | 0.9 s | 0.06 s (file after 1.2 s) |
+| Open Maquillaje (looks shown) | 0.5 s | 0.5–0.6 s |
+| Open Maquillaje right after saving it | – | **7.6 s** on a PNG photo: it waits for the full-size file. Next thing to fix: open tools on the screen copy |
+| Maquillar a mano, lift: first stroke / remover / finger | 0.4 / 0.7 / 0.7 s | 0.15 / 0.1 / 0.18 s |
 
 Not measured on the phone: resizing a layer by its corner (the script missed the handle), the text style sliders.
 Still under 30/s: the intensity of look 50. Still over 0.1 s: one block of ~0.5 s (faces found again) 1–3 s after closing a tool.
