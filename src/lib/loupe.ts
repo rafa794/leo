@@ -51,8 +51,13 @@ function draw() {
     ctx.save();
     ctx.globalAlpha = Number(cs.opacity) || 1;
     if (cs.filter && cs.filter !== 'none') ctx.filter = cs.filter.replace(/blur\(([\d.]+)px\)/g, (_, b) => `blur(${Number(b) * k}px)`);
-    // the element's whole picture, placed where it is on screen, seen from the loupe
-    ctx.drawImage(l, 0, 0, iw, ih, (rc.left - (x - r)) * k, (rc.top - (y - r)) * k, rc.width * k, rc.height * k);
+    // the element's picture, placed where it is on screen, seen from the loupe: only the part the loupe shows is
+    // drawn (a 28 MP layer drawn whole every frame costs the GPU, or a full upload when it is a CPU canvas)
+    const dx = (rc.left - (x - r)) * k, dy = (rc.top - (y - r)) * k, dw = rc.width * k, dh = rc.height * k;
+    const sx0 = Math.max(0, Math.floor((-dx / dw) * iw) - 2), sy0 = Math.max(0, Math.floor((-dy / dh) * ih) - 2);
+    const sx1 = Math.min(iw, Math.ceil(((px - dx) / dw) * iw) + 2), sy1 = Math.min(ih, Math.ceil(((px - dy) / dh) * ih) + 2);
+    if (sx1 > sx0 && sy1 > sy0)
+      ctx.drawImage(l, sx0, sy0, sx1 - sx0, sy1 - sy0, dx + (sx0 / iw) * dw, dy + (sy0 / ih) * dh, ((sx1 - sx0) / iw) * dw, ((sy1 - sy0) / ih) * dh);
     ctx.restore();
   }
   // opposite top corner from the finger

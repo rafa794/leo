@@ -83,6 +83,20 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     the page until the GPU is done; `perf.mjs` redraws/s are lower than a light counter's. Scripts: side-session-notes/bloque-6-b (`diag.mjs`, `diag2.mjs`).
     Not tried: several faces, hand painting + sliders, a phone without a GPU.
   - **A hot phone (45 °C) doubles these times**: check `dumpsys battery` before comparing runs.
+  - **Rest of the photo editor, GPU pass (20 Dec, afternoon, IN PROGRESS)**: his call: «move every slow point to the GPU, then test it all».
+    Measured on the S22 before (scratchpad `all-s22*.log`, `prof.log`): Borrar first stroke 0.37 s + Leo closed itself in Desenfoque
+    (undo kept a full 112 MB ImageData per stroke, ×20); Perspectiva «Vertical» 22 redraws/s (CPU warp, `warpCanvas`); Ajustar first
+    touch 0.55 s (shader compile); Maquillar a mano 0.4–1.1 s after lifting (CPU `drawFaceArt`: `faceNormal` per pixel + reads);
+    closing Remodelar 8.3 s / Pincel 15.6 s / Quitar fondo 17.2 s (two JPEG `toBlob` + the face makeup redrawn on the CPU after).
+    Done and MEASURED on the S22 (28 MP, phone 30–34 °C): «Vertical» 22 → 85–87 redraws/s (`perspectiveGL.ts`, same map, CPU kept
+    as fall-back; GPU vs CPU pixels NOT compared yet); Borrar first stroke 373 → 180–250 ms and Desenfoque no longer closes Leo
+    (undo = only the 256-px tiles a stroke is about to cover, copied GPU → GPU, no full-size `ImageData`; mask no longer
+    `willReadFrequently`; selections drawn as their box); the loupe draws only the part it shows; hand tools draw only the
+    stroke's box. **Wrong guesses (reverted / not enough)**: pre-compiling the colour pass (`warm`) did not remove Ajustar's first-touch
+    hitch (still ~0.6–1 s gap: profile shows `getShaderParameter` in `ColorPass.init` from `drawMedia`, the warm context was not the
+    one used); Clonar / Mosaico / Desenfoque stay 3–13 redraws/s with the page thread IDLE — the cost is on the GPU / compositor side,
+    not JS and not the full undo copy; next: a GPU trace (Perfetto) of one stroke. NOT started: Maquillar a mano lift (CPU
+    `drawFaceArt`, `faceNormal` per pixel), the three slow closes (Borrar close now 15 s too: profile with `prof2.mjs`).
 - **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.
   - **Photo LaMa (Borrar «Avanzado», Expandir)**: `lama` in `GPU_MODELS` = the `lama_fft` files of block 4 through the normal

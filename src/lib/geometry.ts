@@ -1,5 +1,6 @@
 import type { Geo } from '../types';
 import { newCanvas } from './canvas';
+import { shrinkPerspectiveGL, warpPerspectiveGL } from './perspectiveGL';
 
 /**
  * "Recortar y enderezar" for photos: flips, quarter turns, straighten (any angle), perspective (keystone) and a crop
@@ -234,8 +235,13 @@ export function warpCanvas(src: HTMLCanvasElement, pv: number, ph: number): HTML
   if (!H) return src;
   const w = src.width;
   const h = src.height;
-  const sd = src.getContext('2d')!.getImageData(0, 0, w, h).data;
   const out = newCanvas(w, h);
+  // the GPU first (the same map, ~0.8 s → a few ms a step on phones); the CPU loop when there is no WebGL2
+  if (warpPerspectiveGL(src, H, out)) {
+    if (w * h > 4_000_000) shrinkPerspectiveGL(); // a full-size bake: its GPU copy goes now
+    return out;
+  }
+  const sd = src.getContext('2d')!.getImageData(0, 0, w, h).data;
   const octx = out.getContext('2d')!;
   const img = octx.createImageData(w, h);
   const od = img.data;
