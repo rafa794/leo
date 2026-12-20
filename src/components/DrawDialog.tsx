@@ -4,10 +4,10 @@ import { Eraser, RotateCcw, Type } from 'lucide-react';
 import { ToolHead } from './ToolHead';
 import Range from './Range';
 import { useEditor } from '../store/editor';
-import { draftPicture, screenCopy } from '../lib/draftPicture';
+import { draftPicture } from '../lib/draftPicture';
 import { encodePicture } from '../lib/objectRemoval';
 import { useToolMemory } from '../lib/toolMemory';
-import { newCanvas } from '../lib/canvas';
+import { copyCanvas, newCanvas } from '../lib/canvas';
 import { followPointer } from '../lib/pointer';
 
 let openFn: (() => void) | null = null;
@@ -434,12 +434,11 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       const ink = inkRef.current!;
-      replay(ink, inked, strokes);
       saving.current = true;
       // on the photo at once; its full-size PNG is written meanwhile
       const item = await draftPicture({
-        shown: screenCopy(ink), width: ink.width, height: ink.height, name: 'Dibujo.png', type: 'image/png',
-        make: () => encodePicture(ink, 'image/png', 1, true).finally(() => (ink.width = ink.height = 0)),
+        shown: copyCanvas(viewRef.current!), width: ink.width, height: ink.height, name: 'Dibujo.png', type: 'image/png',
+        make: () => (replay(ink, inked, strokes), encodePicture(ink, 'image/png', 1, true).finally(() => (ink.width = ink.height = 0))),
         failed: (e) => {
           const s = useEditor.getState();
           s.removeMedia(item.id);

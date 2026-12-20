@@ -839,6 +839,8 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
     y1 = y0 + part.area.h;
   }
   const area = part?.area;
+  /** where each layer has paint (with a memo): the finger only rubs those */
+  const inked = new Map<HTMLCanvasElement, { X: number; Y: number; R: number; B: number }>();
 
   for (const s of passes) {
     const { look, rm, blur } = sizeOf(s);
@@ -950,6 +952,9 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
       tmp ??= mk();
       const bx2 = tmp.getContext('2d')!;
       for (const c of layers.values()) {
+        const k = inked.get(c);
+        if (k && (X >= k.R || Y >= k.B || X + BW <= k.X || Y + BH <= k.Y)) continue;
+        if (k) inked.set(c, { X: Math.min(k.X, X), Y: Math.min(k.Y, Y), R: Math.max(k.R, X + BW), B: Math.max(k.B, Y + BH) }); // (it spreads the paint)
         bx2.clearRect(X, Y, BW, BH);
         bx2.save();
         blurTo(bx2, c, Math.max(1, rm * 0.8));
@@ -969,7 +974,8 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
       }
       continue;
     }
-    const lx = layer(CHANNEL[s.tool] ?? 'base').getContext('2d')!;
+    const lc = layer(CHANNEL[s.tool] ?? 'base'), lx = lc.getContext('2d')!, k = inked.get(lc);
+    inked.set(lc, { X: Math.min(k?.X ?? X, X), Y: Math.min(k?.Y ?? Y, Y), R: Math.max(k?.R ?? 0, X + BW), B: Math.max(k?.B ?? 0, Y + BH) });
     lx.save();
     lx.globalAlpha = clamp01(s.alpha);
     put(lx, two);
@@ -1073,9 +1079,9 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
   for (let t = 0; t < rn; t++) {
     if (t % 65536 === 65535) yield;
     const q = t * 4, i = memo ? (ry + Math.floor(t / rw)) * bw + rx + (t % rw) : t; // q: these pixels, i: the maps
-    let any = false, cov = 0;
-    for (const [, L] of got) if (L[q + 3] > 1) (any = true), (cov = Math.max(cov, L[q + 3]));
-    if (!any) {
+    let cov = 0;
+    for (let g = 0; g < got.length; g++) if (got[g][1][q + 3] > cov) cov = got[g][1][q + 3];
+    if (cov <= 1) {
       if (memo) d[q + 3] = 0; // live preview: only the painted pixels go over the sharp photo
       continue;
     }

@@ -11,6 +11,9 @@ import { newCanvas } from './canvas';
  */
 const jobs = new Map<string, Promise<void>>();
 const standIns = new Map<string, ImageBitmap>();
+const made = new Set<string>();
+/** Was this picture made by a tool just now (not in an earlier session)? */
+export const madeNow = (mediaId: string) => made.has(mediaId);
 const PENDING = 'pending:';
 const store = async () => (await import('../store/editor')).useEditor;
 
@@ -58,6 +61,7 @@ export async function draftPicture(o: { shown: HTMLCanvasElement; width: number;
   };
   const task = `picture-${id}`;
   if (o.task !== false) beginTask(task, 'Guardando la foto…');
+  made.add(id);
   const job = (async () => {
     await new Promise((r) => setTimeout(r, 60)); // the tool closes and the result is painted first
     try {

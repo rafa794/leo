@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
 import FaceStudio, { type FacePad } from './FaceStudio';
+import { madeNow } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
@@ -82,7 +83,7 @@ export async function prefetchFaces(clipId: string) {
   wanted = false;
   // an edited photo: she is probably going on with another tool, and opening 28 MP + finding the face again stops the page ~0.5 s
   // on a Galaxy S22: only after a good while without touching (Retrato itself doesn't wait)
-  if (media.generated) {
+  if (madeNow(media.id)) {
     while (performance.now() < lastInput + 8000 || document.querySelector('.m-sheet, .portrait, .modal')) {
       await sleep(500);
       const c = useEditor.getState().clips.find((x) => x.id === clipId) as MediaClip | undefined;
@@ -95,9 +96,8 @@ export async function prefetchFaces(clipId: string) {
     async ({ full, faces }) => {
       await whenQuiet();
       warmMakeupGL();
-      // one face: her look tiles too (same canvas size and keys as the dialog), so Maquillaje opens with them. Not after every
-      // edit: ~10 s of work in the background of whoever goes on editing (a Galaxy S22); the dialog makes them when it opens
-      if (faces.length !== 1 || media.generated) return;
+      // one face: her look tiles too (same canvas size and keys as the dialog), so Maquillaje opens with them
+      if (faces.length !== 1) return;
       const sc = Math.min(1, 1280 / Math.max(full.width, full.height));
       const small = newCanvas(Math.round(full.width * sc), Math.round(full.height * sc));
       const sctx = small.getContext('2d', { willReadFrequently: true })!;
@@ -566,6 +566,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     void (async () => {
       const sig = `look|${clip ? faceKey(clip, media ?? { id: '' }) : ''}|${faces?.indexOf(f0)}|${small.width}`;
       let first = true;
+      // the photo has just been edited: the tiles made before the edit at once, until the new ones are there (~5 s on a phone)
+      const old: Record<string, string> = {};
+      const same = `look|${clip?.id}|`;
+      for (const [key, url] of tileCache.current) if (key.startsWith(same)) old[key.slice(key.lastIndexOf('|') + 1)] = url;
+      if (Object.keys(old).length >= 8 && !tileCache.current.has(`${sig}|${MAKEUP_LOOKS[0].id}`)) (setLookThumbs(old), setLooksReady(true), (first = false));
       await renderTiles(
         lookJobs(small, f0, sig),
         tileCache.current,
