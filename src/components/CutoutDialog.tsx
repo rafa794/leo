@@ -8,7 +8,7 @@ import { MAIN_TRACK, useEditor } from '../store/editor';
 import { player } from '../lib/player';
 import { exportImage } from '../lib/exporter';
 import type { MediaClip } from '../types';
-import { replacePicture, sourceFrame } from '../lib/objectRemoval';
+import { encodePicture, pictureSoon, sourceFrame } from '../lib/objectRemoval';
 import { fetchGpuModel, gpuModelMb } from '../lib/nativeAi';
 import { autoMask, composeCutout, cutoutModelReady, maskCoverage, tapMask, type Backdrop, type Outline } from '../lib/cutout';
 import { CUTOUT_MODELS, type CutoutModel } from '../lib/aiModels';
@@ -645,13 +645,18 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
     if (!clip || !media || !full || !mask) return;
     setBusy(true);
     try {
-      const big = newCanvas(full.width, full.height);
-      const bg2 = big.getContext('2d')!;
-      bg2.imageSmoothingQuality = 'high';
-      bg2.drawImage(mask, 0, 0, big.width, big.height);
-      const out = composeCutout(full, big, outline.width > 0 || outline.shadow ? outline : null, bg);
-      const transparent = bg.kind === 'none' && hasCut;
-      await replacePicture(clip.id, media, out, 'recorte', 'Recorte aplicado', transparent);
+      const line = outline.width > 0 || outline.shadow ? outline : null;
+      const type = (bg.kind === 'none' && hasCut) || /\.png$/i.test(media.name) ? 'image/png' : 'image/jpeg';
+      const make = () => {
+        const big = newCanvas(full.width, full.height);
+        const bg2 = big.getContext('2d')!;
+        bg2.imageSmoothingQuality = 'high';
+        bg2.drawImage(mask, 0, 0, big.width, big.height);
+        return encodePicture(composeCutout(full, big, line, bg), type, 0.95, true);
+      };
+      // closes with the working copy's result; the full-size one is worked out after
+      const work = workRef.current!;
+      await pictureSoon(clip.id, media, composeCutout(work, mask, line, bg), full.width, full.height, type, 'recorte', 'Recorte aplicado', make);
       // a layer moved / turned / resized with two fingers: the same change on the canvas (same undo step)
       const pl = placeRef.current;
       const p0 = placeOrig.current;
