@@ -847,14 +847,8 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
     if (area && (X >= area.x + area.w || Y >= area.y + area.h || X + BW <= area.x || Y + BH <= area.y)) continue;
     if (BW <= 0 || BH <= 0) continue;
     const put = (to: CanvasRenderingContext2D, from: HTMLCanvasElement) => to.drawImage(from, X, Y, BW, BH, X, Y, BW, BH);
-    // the stroke's soft shape on `two` (sharp on `one`, then ONE blur: never a filter per little fill)
-    tx.clearRect(X, Y, BW, BH);
-    const shape = (dx: number, dy: number, k: number, bl: number, a: number, colour: string | CanvasGradient) => {
-      ox.clearRect(X, Y, BW, BH);
-      ox.fillStyle = colour;
-      fillVar(ox, s.pts, s.r.map((v) => v * k), dx, dy);
-      tx.save();
-      tx.globalAlpha = a;
+    /** `from`'s box blurred onto `to` */
+    const blurTo = (to: CanvasRenderingContext2D, from: HTMLCanvasElement, bl: number) => {
       const ds = memo ? Math.max(0.15, Math.min(1, 2.5 / bl)) : 1;
       if (ds < 0.9) {
         // live preview: a wide soft edge blurred at a fraction of the size, then stretched back (the software blur of
@@ -868,17 +862,27 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
         for (const c of sm) if (c.width < sw || c.height < sh) (c.width = Math.max(c.width, sw)), (c.height = Math.max(c.height, sh));
         const s0 = sm[0].getContext('2d')!, s1 = sm[1].getContext('2d')!;
         s0.clearRect(0, 0, sw, sh);
-        s0.drawImage(one, X, Y, BW, BH, 0, 0, sw, sh);
+        s0.drawImage(from, X, Y, BW, BH, 0, 0, sw, sh);
         s1.clearRect(0, 0, sw + 8, sh + 8);
         s1.filter = `blur(${bl * ds}px)`;
         s1.drawImage(sm[0], 0, 0, sw, sh, 0, 0, sw, sh);
         s1.filter = 'none';
-        tx.imageSmoothingQuality = 'high';
-        tx.drawImage(sm[1], 0, 0, sw, sh, X, Y, BW, BH);
+        to.imageSmoothingQuality = 'high';
+        to.drawImage(sm[1], 0, 0, sw, sh, X, Y, BW, BH);
       } else {
-        tx.filter = `blur(${bl}px)`;
-        put(tx, one);
+        to.filter = `blur(${bl}px)`;
+        put(to, from);
       }
+    };
+    // the stroke's soft shape on `two` (sharp on `one`, then ONE blur: never a filter per little fill)
+    tx.clearRect(X, Y, BW, BH);
+    const shape = (dx: number, dy: number, k: number, bl: number, a: number, colour: string | CanvasGradient) => {
+      ox.clearRect(X, Y, BW, BH);
+      ox.fillStyle = colour;
+      fillVar(ox, s.pts, s.r.map((v) => v * k), dx, dy);
+      tx.save();
+      tx.globalAlpha = a;
+      blurTo(tx, one, bl);
       tx.restore();
     };
     const colour = s.tool === 'finger' || s.tool === 'remover' ? '#000' : s.col;
@@ -947,8 +951,7 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
       for (const c of layers.values()) {
         bx2.clearRect(X, Y, BW, BH);
         bx2.save();
-        bx2.filter = `blur(${Math.max(1, rm * 0.8)}px)`;
-        put(bx2, c);
+        blurTo(bx2, c, Math.max(1, rm * 0.8));
         bx2.restore();
         bx2.save();
         bx2.globalCompositeOperation = 'destination-in';
@@ -977,16 +980,18 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
   // ── the pixel pass: every layer put on the skin the way its product works
   const n = bw * bh;
   // the pixels worked on: with a memo only the stroke's box (its maps are whole-canvas, read at an offset), else all
-  if (memo && !memo.d) memo.d = ctx.getImageData(0, 0, W, H).data.slice();
+  const boxOnly = !!memo?.sameSize && sc === 1 && !!memo.ll && !!memo.low; // (the maps are made: the rest of the picture isn't needed)
+  if (memo && !memo.d && !boxOnly) memo.d = ctx.getImageData(0, 0, W, H).data.slice();
   const cut = !!memo && sc === 1; // layer pixels = canvas pixels
   const rx = cut ? Math.max(0, Math.floor(x0) - 4) : 0, ry = cut ? Math.max(0, Math.floor(y0) - 4) : 0;
   const rw = cut ? Math.max(1, Math.min(bw, Math.ceil(x1) + 4) - rx) : bw, rh = cut ? Math.max(1, Math.min(bh, Math.ceil(y1) + 4) - ry) : bh;
   let id: ImageData;
-  if (memo) {
+  if (boxOnly) id = ctx.getImageData(rx, ry, rw, rh);
+  else if (memo) {
     id = new ImageData(rw, rh);
     for (let j = 0; j < rh; j++) id.data.set(memo.d!.subarray(((ry + j) * bw + rx) * 4, ((ry + j) * bw + rx + rw) * 4), j * rw * 4);
   } else id = ctx.getImageData(bx, by, bw, bh);
-  const d = id.data, full = memo ? memo.d! : d; // `full`: the whole picture, for the maps
+  const d = id.data, full = memo?.d ?? d; // `full`: the whole picture, for the maps
   const read = (c: HTMLCanvasElement) => {
     if (memo && c.width === bw && c.height === bh) return c.getContext('2d')!.getImageData(rx, ry, rw, rh).data;
     const t = newCanvas(bw, bh);
