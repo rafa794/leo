@@ -361,7 +361,10 @@ type Req =
   | { rid: number; op: 'run'; sid: number; name: string; ep: string; feeds: { name: string; type: string; dims: number[]; bytes: Uint8Array; q?: string }[]; u8Out?: boolean }
   | { rid: number; op: 'close'; sid: number };
 
-async function serve(port: MessagePort, m: Req) {
+/** The native models a worker has open: closed when it is terminated (nobody else can tell the native side). */
+type Owned = { sids: Set<number>; dead: boolean };
+
+async function serve(port: MessagePort, m: Req, own: Owned) {
   const N = Native!;
   /** downloads done by the native side, told to the worker as they go */
   const telling = async <T,>(parts: Record<string, [number, number]>, run: () => Promise<T>) => {
@@ -384,8 +387,14 @@ async function serve(port: MessagePort, m: Req) {
       const t = performance.now();
       const ep = epFor(m.name, m.key);
       const r = await telling({ [m.key]: [0, 1] }, () => N.open({ key: m.key, ep, gpu: ep.startsWith('gpu') ? gpuFor(m.key) : undefined, url: m.url }));
+      // the worker went away while its model was opening
+      if (own.dead) return void N.close({ sid: r.sid }).catch(() => {});
       // GPU only: a CPU answer means the GPU failed, and there is no ONNX file on that side
-      if (gpuOnly && !r.ep.startsWith('gpu')) return port.postMessage({ rid: m.rid, error: 'no gpu' });
+      if (gpuOnly && !r.ep.startsWith('gpu')) {
+        void N.close({ sid: r.sid }).catch(() => {});
+        return port.postMessage({ rid: m.rid, error: 'no gpu' });
+      }
+      own.sids.add(r.sid);
       nativeAiLog.push({ name: m.name, ep: r.ep, op: 'open', ms: r.ms, total: performance.now() - t });
       console.info(`Leo: ${m.name} nativo (${r.ep}${r.device ? ` · ${r.device}` : ''})`);
       return port.postMessage({ rid: m.rid, ...r });
@@ -408,6 +417,7 @@ async function serve(port: MessagePort, m: Req) {
       return port.postMessage({ rid: m.rid, outputs: outs }, outs.map((o) => o.bytes.buffer as ArrayBuffer));
     }
     if (m.op === 'close') {
+      own.sids.delete(m.sid);
       await N.close({ sid: m.sid });
       return port.postMessage({ rid: m.rid, ok: true });
     }
@@ -422,6 +432,7 @@ export function installNativeAi() {
   (window as { __naiInstalled?: boolean }).__naiInstalled = true;
   const Base = window.Worker;
   class LeoWorker extends Base {
+    private own: Owned = { sids: new Set(), dead: false };
     constructor(url: string | URL, opts?: WorkerOptions) {
       super(url, opts);
       // registered before the caller's onmessage, so it runs first and hides the handshake from it
@@ -429,8 +440,15 @@ export function installNativeAi() {
         const port = (e.data as { __nai?: MessagePort } | null)?.__nai;
         if (!(port instanceof MessagePort)) return;
         e.stopImmediatePropagation();
-        port.onmessage = (ev: MessageEvent<Req>) => void serve(port, ev.data);
+        port.onmessage = (ev: MessageEvent<Req>) => void serve(port, ev.data, this.own);
       });
+    }
+    /** A terminated worker can't close its models: they stayed in the GPU's memory (S22: ~0.5 GB per «Borrar», Dec 2026). */
+    terminate() {
+      super.terminate();
+      this.own.dead = true;
+      for (const sid of this.own.sids) void Native!.close({ sid }).catch(() => {});
+      this.own.sids.clear();
     }
   }
   window.Worker = LeoWorker;

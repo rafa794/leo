@@ -26,7 +26,16 @@ static bool halfMath() { return !strstr(ncnn::get_gpu_info(ncnn::get_default_gpu
 #include <string>
 #include <pipelinecache.h>
 // cache: the compiled shaders, kept in a file (compiling them is most of a model's first load); saved after the first run
-struct Model { ncnn::Net net; ncnn::PipelineCache *cache = nullptr; std::string file; bool saved = true; ~Model() { net.clear(); delete cache; } };
+// blob / staging: the model's own working memory. ncnn's shared pool never gives anything back, so after a model was closed
+// its buffers stayed (S22, LaMa: hundreds of MB). One run at a time per model (NativeAiPlugin's runner).
+struct Model {
+    ncnn::Net net;
+    ncnn::PipelineCache *cache = nullptr;
+    ncnn::VkAllocator *blob = nullptr, *staging = nullptr;
+    std::string file;
+    bool saved = true;
+    ~Model() { net.clear(); delete cache; delete blob; delete staging; }
+};
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_app_orion_editor_NativeAiPlugin_gpuName(JNIEnv *env, jclass) {
@@ -50,6 +59,10 @@ Java_app_orion_editor_NativeAiPlugin_gpuLoad(JNIEnv *env, jclass, jstring param,
     m->cache = new ncnn::PipelineCache(ncnn::get_gpu_device());
     m->saved = m->cache->load_cache(m->file.c_str()) == 0;
     m->net.opt.pipeline_cache = m->cache;
+    m->blob = new ncnn::VkBlobAllocator(ncnn::get_gpu_device());
+    m->staging = new ncnn::VkStagingAllocator(ncnn::get_gpu_device());
+    m->net.opt.blob_vkallocator = m->net.opt.workspace_vkallocator = m->blob;
+    m->net.opt.staging_vkallocator = m->staging;
     if (strstr(p, "lama_fft")) { // as in lama.cpp: half sums are 3x further from the original, one winograd is enough
         m->net.opt.use_fp16_arithmetic = false;
         m->net.opt.use_winograd23_convolution = m->net.opt.use_winograd63_convolution = false;
