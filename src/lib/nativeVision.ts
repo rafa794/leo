@@ -57,10 +57,14 @@ async function withProgress<T>(onProgress: Progress | undefined, run: () => Prom
 export type Landmark = { x: number; y: number; z: number; visibility: number };
 
 /** FaceLandmarker (IMAGE, 5 faces, 0.4 / 0.4) on `img`: landmarks per face, normalised like the web's faceLandmarks. */
+const FACES_HERE = 'orion.nativeFacesHere';
+/** The native face model is on this phone already (looking for faces downloads nothing). */
+export const nativeFacesHere = () => usable('faces') && localStorage.getItem(FACES_HERE) === '1';
 export async function nativeFaceLandmarks(img: Pic, modelUrl: string, onProgress?: Progress): Promise<Landmark[][] | null> {
   if (!usable('faces')) return null;
   try {
     const r = await withProgress(onProgress, () => Native!.faceLandmarks({ image: jpeg(img), url: modelUrl }));
+    localStorage.setItem(FACES_HERE, '1');
     if (!r.gpu) noteEngine('ai:face-landmarker', 'cpu', 'MediaPipe GPU delegate unavailable on this phone');
     return r.faces.map((f) => {
       const out: Landmark[] = [];

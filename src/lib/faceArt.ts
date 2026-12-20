@@ -845,8 +845,16 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
   for (const s of passes) {
     const { look, rm, blur } = sizeOf(s);
     // everything below only touches the stroke's own box (a brow style is ~100 tiny hairs: whole-canvas blurs froze it)
-    const { X, Y, BW, BH } = boxOf(s, rm, blur);
+    let { X, Y, BW, BH } = boxOf(s, rm, blur);
     if (area && (X >= area.x + area.w || Y >= area.y + area.h || X + BW <= area.x || Y + BH <= area.y)) continue;
+    if (area && !ART_TOOLS.has(s.tool)) {
+      // only what can reach the box (its blur included)
+      const m = Math.ceil(blur * 3 + rm) + 2, R = Math.min(X + BW, area.x + area.w + m), B = Math.min(Y + BH, area.y + area.h + m);
+      X = Math.max(X, area.x - m);
+      Y = Math.max(Y, area.y - m);
+      BW = R - X;
+      BH = B - Y;
+    }
     if (BW <= 0 || BH <= 0) continue;
     const put = (to: CanvasRenderingContext2D, from: HTMLCanvasElement) => to.drawImage(from, X, Y, BW, BH, X, Y, BW, BH);
     /** `from`'s box blurred onto `to` */
