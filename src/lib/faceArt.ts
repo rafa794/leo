@@ -1176,9 +1176,16 @@ const browCovers = new WeakMap<HTMLCanvasElement, Map<string, BrowCover | null>>
 const browColours = new WeakMap<HTMLCanvasElement, Map<string, string>>();
 /** shape steps up to 60 % */
 const BROW_STEPS = 10;
-/** ms between two preparations (~30 ms each on a phone): in between, the nearest shape step already prepared */
+/** ms between two preparations while the finger moves (30–100 ms each on a phone, so at most ~1/6 of the time): in between, the
+ *  nearest shape step already prepared */
 const BROW_PAUSE = 150;
-let browAt = 0;
+let browAt = 0, browCost = 0;
+const timedCover = (...a: Parameters<typeof browCover>) => {
+  const t = performance.now(), c = browCover(...a);
+  browAt = performance.now();
+  browCost = browAt - t;
+  return c;
+};
 /** strength the hairs are drawn at to learn their cover */
 const BROW_REF = 0.5;
 
@@ -1330,6 +1337,25 @@ export function quickArt(ctx: Pixels, f: Face, p: MakeupParams, light: [number, 
   return true;
 }
 
+/**
+ * While nobody touches: the next shape step of a shaped brow style made ready for the intensity slider (`f` at `still`'s size), the
+ * nearest to the strength in use first. True = there are more.
+ */
+export function prepareBrows(still: HTMLCanvasElement, f: Face, p: MakeupParams): boolean {
+  const amt = num(p.browMakeup), style = p.browStyle ?? 'natural';
+  if (amt <= 0 || !shapedStyle(BROW_STYLE[style] ?? BROW_STYLE.natural)) return false;
+  let covers = browCovers.get(still);
+  if (!covers) browCovers.set(still, (covers = new Map()));
+  const k = Math.min(1, amt / 0.6) * BROW_STEPS, left: number[] = [];
+  for (let i = 1; i <= BROW_STEPS; i++) if (!covers.has(browKey(f, style, i / BROW_STEPS))) left.push(i);
+  if (!left.length) return false;
+  const i = left.reduce((a, b) => (Math.abs(b - k) < Math.abs(a - k) ? b : a));
+  if (covers.size > 3 * BROW_STEPS) covers.clear();
+  covers.set(browKey(f, style, i / BROW_STEPS), timedCover(still, f, faceFrame(f), style, i / BROW_STEPS));
+  return left.length > 1;
+}
+const browKey = (f: Face, style: BrowStyle, k: number) => `${f.points[0]},${f.points[1]},${f.points[60]}|${style}|${k}`;
+
 /** The brow styles on `ctx`, from their prepared cover. */
 function quickBrows(ctx: Pixels, f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): boolean {
   if (still.width !== ctx.canvas.width || still.height !== ctx.canvas.height) return false;
@@ -1348,16 +1374,15 @@ function quickBrows(ctx: Pixels, f: Face, p: MakeupParams, light: [number, numbe
   for (const [style, amt] of [[p.browStyle ?? 'natural', bm], ['natural', def * 0.8]] as [BrowStyle, number][]) {
     if (amt <= 0) continue;
     const k = shapedStyle(BROW_STYLE[style] ?? BROW_STYLE.natural) ? Math.ceil(Math.min(1, amt / 0.6) * BROW_STEPS) / BROW_STEPS : 1;
-    const name = (q: number) => `${id0}|${style}|${q}`;
+    const name = (q: number) => browKey(f, style, q);
     let ck = name(k);
     if (!covers.has(ck)) {
       let near = 0;
-      if (performance.now() - browAt < BROW_PAUSE) for (let i = 1; i <= BROW_STEPS; i++) if (covers.has(name(i / BROW_STEPS)) && Math.abs(i / BROW_STEPS - k) < Math.abs(near - k)) near = i / BROW_STEPS;
+      if (performance.now() - browAt < Math.max(BROW_PAUSE, browCost * 5)) for (let i = 1; i <= BROW_STEPS; i++) if (covers.has(name(i / BROW_STEPS)) && Math.abs(i / BROW_STEPS - k) < Math.abs(near - k)) near = i / BROW_STEPS;
       if (near) ck = name(near);
       else {
         if (covers.size > 3 * BROW_STEPS) covers.clear();
-        covers.set(ck, browCover(still, f, fr, style, k));
-        browAt = performance.now();
+        covers.set(ck, timedCover(still, f, fr, style, k));
       }
     }
     const cv = covers.get(ck);

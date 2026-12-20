@@ -8,7 +8,7 @@ import {
 import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
 import FaceStudio, { type FacePad } from './FaceStudio';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
-import { drawFaceArt, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
+import { drawFaceArt, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
@@ -488,7 +488,18 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // the full-quality frame in short slices (a tap's frame froze the screen ~350 ms on phones); a newer change drops it
     const drawSoft = async (src: HTMLCanvasElement) => {
       const out = await renderRetouchAsync(() => live, src, used, p, undefined, skinHint());
-      if (out && live) paint(out);
+      if (!out || !live) return;
+      paint(out);
+      // and then, while nobody touches, the brow shapes the intensity slider will go through (~0.1 s each: they were made
+      // under the moving finger)
+      const h = halfRef.current?.src === src ? halfRef.current.c : null;
+      const next = () => {
+        if (!live || !h || fingers.current > 0) return;
+        let more = false;
+        for (const f of used.slice(0, 2)) more = prepareBrows(h, scaleFace(f, h.width, h.height), p) || more;
+        if (more) full = window.setTimeout(next, 80);
+      };
+      full = window.setTimeout(next, 250);
     };
     const paint = (out: HTMLCanvasElement) => {
       ctx.clearRect(0, 0, view.width, view.height);
