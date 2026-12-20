@@ -605,6 +605,8 @@ function drawArt(x: CanvasRenderingContext2D, s: Pass, rm: number) {
  *  skin masks and the face model's lighting, all for the whole canvas, plus a pool of work canvases (software ones: the
  *  GPU read-backs were most of a frame on a Galaxy S22). Make a new one when the picture changes. */
 export interface FaceArtMemo {
+  /** the result goes on a picture of this very size: its pixels whole (a smaller live preview melts its edges into the sharp photo) */
+  sameSize?: boolean;
   d?: Uint8ClampedArray;
   ll?: Float32Array; lb?: Float32Array; vm?: Float32Array; vb?: Float32Array; low?: Float32Array[];
   lit?: Float32Array; spec?: Float32Array;
@@ -1071,7 +1073,7 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
       if (memo) d[q + 3] = 0; // live preview: only the painted pixels go over the sharp photo
       continue;
     }
-    if (memo) d[q + 3] = Math.min(255, cov * 4);
+    if (memo) d[q + 3] = memo.sameSize ? 255 : Math.min(255, cov * 4);
     for (let c = 0; c < 3; c++) col[c] = d[q + c] / 255;
     const vol = Math.max(0.6, Math.min(1.45, vm[i] / Math.max(0.03, vb[i])));
     // fine relief (pores, creases) × the big shapes, for the pigments

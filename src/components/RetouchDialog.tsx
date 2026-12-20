@@ -830,9 +830,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const wx = work.getContext('2d', { willReadFrequently: true })!;
     wx.drawImage(L.pic, 0, 0);
     L.memo.d = undefined; // the picture's pixels changed; its maps, masks and light did not
-    if ('from' in add) {
+    L.memo.sameSize = true;
+    const from = (add as { from?: number }).from;
+    if (from !== undefined) {
       // the finger / the remover: every stroke again, only where it passed, from the face without paint
-      const part: RubbedPart = { from: add.from };
+      const part: RubbedPart = { from };
       wx.drawImage(base.crop, 0, 0);
       drawFaceArt(wx, base.face, { faceArt: q.faceArt ?? 1, faceArtStrokes: q.faceArtStrokes } as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo, part);
       L.memo.d = undefined;
