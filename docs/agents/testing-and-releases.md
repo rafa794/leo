@@ -119,15 +119,21 @@ Set up: Firebase project `leo-pruebas` (id `leo-pruebas-eb6bb`), free Spark plan
 remote phones only show with a project open). Google's Android CLI (`android device remote models | create | connect | remove --project=…`)
 does the same without windows: `remove` the reservation as soon as a run ends, unused minutes come back.
 Android CLI: installed with Homebrew (`android`, use `--no-metrics`), signed in with his personal account, Device Streaming API on; `projects --all`
-says «billing: no» for `leo-pruebas-eb6bb`, whether a reservation works without it is NOT tried yet. Good picks: `tokay/36` (Pixel 9), `e3q/36`
+says «billing: no» for `leo-pruebas-eb6bb` and reservations work all the same. Good picks: `tokay/36` (Pixel 9), `e3q/36`
 (Galaxy S24 Ultra, Snapdragon), `a06/35` (Galaxy A06, cheap). Their S22 (`r0q`) is the Snapdragon one, not his.
 Samsung's lab has S22+ `SM-S906B` (same Exynos chip as his S22, often free): the closest to his phone.
-**Samsung, how to (20 Dec)**: no official API or command line: reserving is done on the web (developer.samsung.com/remotetestlab/devices, his Chrome is
-signed in, 20 credits a day seen; Claude in Chrome can do it). Search `S901B` = his exact model (2 phones, Android 13 and 14; his has Android
-16). Minimum 30 min = 2 credits; there is no pause: **reserve only when there is a finished change to test, close it (✕, tick «Return this device»: unused credits come back) right after**, and
-keep the web client's tab open meanwhile. adb goes through Samsung's `rdb` program for Mac, downloaded from
-`developer.samsung.com/remotetestlab/webclient/assets/macos/rdb.zip` (36 MB) to `~/Library/Application Support/Claude/side-session-notes/samsung-rdb/`;
-**not started: the program is unsigned (Intel binary)**, only start it with the maintainer's OK. Then: run `rdb` in a terminal with adb on the PATH → «Remote Debug Bridge» → Connect → accept the RSA
-box on the phone. Samsung watches the shell and cuts the link on commands it doesn't allow. Uninstall Leo from shared phones at the end.
+**Samsung, how to (tried 20 Dec, works)**: no official API or command line: phones are reserved on the web (developer.samsung.com/remotetestlab/devices; his
+Chrome is signed in, Claude in Chrome does it; ~20 credits a day). There is no pause: **reserve only when there is a finished change to test and
+return it right after** (✕, tick «Return this device»: credits come back).
+1. Start the bridge: `cd ~/Library/Application\ Support/Claude/side-session-notes/samsung-rdb && PATH="$PATH:$HOME/Library/Android/sdk/platform-tools" ./rdb > rdb.log 2>&1`
+   in the background. It is Samsung's, unsigned, and the maintainer approved running it (20 Dec). It listens on every network interface: stop
+   it (`pkill -x rdb`) as soon as the run ends.
+2. Search `S901B` = his exact model and chip (RU4 Android 13, RU5 Android 14; his has 16), 30 min = 2 credits, Start: a «RTL Web Client» tab
+   opens and must stay open. «Remote Debug Bridge» → Connect → `adb devices` shows `localhost:32820` (no box to accept that time).
+3. It works like his phone: install of the 168 MB APK 1 min 36 s, `input`, `forward` and Leo's DevTools. Wake it first
+   (`input keyevent KEYCODE_WAKEUP`); it may be lying sideways, and Leo shows its welcome screens. **Its WebView is Chrome 108**, far older than his:
+   expect other speeds and missing features, compare before / after on the same phone and not against his numbers. Samsung cuts the link on shell
+   commands it doesn't allow.
+**Google, tried too**: `android device remote create tokay/36 --connect=false --project=leo-pruebas-eb6bb` reserves without a card; `remove <id>` gives it back.
 Only free pictures (Pexels) there, never his photos or projects. The screen comes over the network: judge smoothness by the numbers read inside
 Leo, never by the video; the final feel = his S22.
