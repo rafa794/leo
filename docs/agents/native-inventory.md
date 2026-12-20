@@ -42,7 +42,8 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
   background (see «Where it stands»). Block 5 closed (20 Dec). NEXT = block 6, photos:
   start by measuring web against native (hand-over included) and asking him the scope, see «Native means fluid» in AGENTS.md.**
-- **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS DONE, waiting for his try by hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
+- **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS DONE, waiting for his try by hand. NEXT = the rest of the photo editor
+  fluid (his wish, 20 Dec): «Maquillar a mano» first (shares code changed on 20 Dec, NOT re-measured), then every other photo tool (old numbers: performance.md, 8 Dec), look 50's intensity; then block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
   28 MP Pexels photo (4111×6870), test project
   «PRUEBA fotos bloque 6» (may be deleted when the block ends), Leo just started, phone cool.

@@ -103,3 +103,15 @@ Things CapCut keeps behind "Pro" that Leo should offer free (CPU-friendly versio
 
 Rejected: anything that needs a GPU to be usable, generative AI effects / "Sustituir con IA" (need a GPU or a paid
 server), paid services, accounts, tracking.
+
+## Real phones online, free (looked up 20 Dec 2026; none tried with Leo yet)
+
+For GPU / speed checks without the maintainer's S22 (the emulator's GPU says nothing about speed). Each needs HIS account; never upload his
+photos or projects there, only free pictures (Pexels).
+- **Samsung Remote Test Lab** (developer.samsung.com/remotetestlab): real Galaxy phones, free with a Samsung account, daily credits (1 = 15 min; sources
+  say 10 or 20 a day, the panel shows it). «Test > Remote Debug Bridge» gives a port for `adb connect`, so `perf.mjs` / CDP should work. First
+  choice: it may have an S22.
+- **Firebase Android Device Streaming** (Android Studio): 30 free minutes a month per project on the Spark plan, adb included.
+- **Firebase Test Lab** (Spark): a few automatic runs a day on physical phones (5 according to its quota page), no hands-on session: for crash checks.
+The pictures come over the network: judge smoothness by the numbers read inside Leo (redraws/s), never by the video. Phones are shared: other
+temperature, other brands' drivers; final feel = his S22.
