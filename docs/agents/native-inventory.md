@@ -94,8 +94,9 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     `willReadFrequently`; selections drawn as their box); the loupe draws only the part it shows; hand tools draw only the
     stroke's box. **Wrong guesses (reverted / not enough)**: pre-compiling the colour pass (`warm`) did not remove Ajustar's first-touch
     hitch (still ~0.6–1 s gap: profile shows `getShaderParameter` in `ColorPass.init` from `drawMedia`, the warm context was not the
-    one used); Clonar / Mosaico / Desenfoque stay 3–13 redraws/s with the page thread IDLE — the cost is on the GPU / compositor side,
-    not JS and not the full undo copy; next: a GPU trace (Perfetto) of one stroke. NOT started: Maquillar a mano lift (CPU
+    one used); Clonar / Mosaico / Desenfoque: 3–13 → 46–69 redraws/s. A CDP trace (`tr2.mjs`) showed the GPU thread in
+    `DoEndRasterCHROMIUM::Flush` (up to 0.6 s): the clip made of dozens of circles per move. Now one round-capped thick line on a
+    reused small canvas, filled `source-in` (edge: a smooth capsule instead of scalloped circles; not pixel-compared). NOT started: Maquillar a mano lift (CPU
     `drawFaceArt`, `faceNormal` per pixel), the three slow closes (Borrar close now 15 s too: profile with `prof2.mjs`).
 - **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.

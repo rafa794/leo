@@ -164,6 +164,7 @@ function EraseEditor({
     offset?: { x: number; y: number };
   } | null>(null);
   const zoom = useRef(1);
+  const dabRef = useRef<HTMLCanvasElement | null>(null); // a hand stroke's piece, reused (no new canvas per move)
   const handMode = mode !== "erase";
 
   const copy = (c: HTMLCanvasElement) => {
@@ -265,42 +266,46 @@ function EraseEditor({
   ) => {
     const work = workRef.current!.getContext("2d")!;
     const r = (size * scale()) / 2;
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    const steps = Math.max(1, Math.ceil(len / (r / 3)));
-    work.save();
     // the tiles about to change are kept first (undo)
     touch(Math.min(a.x, b.x) - r, Math.min(a.y, b.y) - r, Math.max(a.x, b.x) + r, Math.max(a.y, b.y) + r);
-    work.beginPath();
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const x = a.x + (b.x - a.x) * t;
-      const y = a.y + (b.y - a.y) * t;
-      work.moveTo(x + r, y);
-      work.arc(x, y, r, 0, Math.PI * 2);
-    }
-    work.clip();
-    // only the stroke's box is drawn (the clip keeps the rest as it was): whole 28 MP canvases drawn per move were
-    // 4–13 redraws/s on a Galaxy S22 once these canvases stayed on the GPU
+    // only the stroke's box is drawn. The stroke is ONE thick round-capped line on a small reused canvas, filled with the
+    // source (source-in), then laid on the picture: a clip made of dozens of circles per move cost the GPU up to 0.6 s a
+    // flush on a Galaxy S22 (3–13 redraws/s); the red Borrar brush, drawn the same way, runs at ~110
     const W = workRef.current!.width, H = workRef.current!.height;
     const bx = Math.max(0, Math.floor(Math.min(a.x, b.x) - r - 2)), by = Math.max(0, Math.floor(Math.min(a.y, b.y) - r - 2));
     const bw = Math.min(W, Math.ceil(Math.max(a.x, b.x) + r + 2)) - bx, bh = Math.min(H, Math.ceil(Math.max(a.y, b.y) + r + 2)) - by;
-    if (bw > 0 && bh > 0) {
-      if (mode === "clone" && offset) {
-        const src = frameRef.current!;
-        // the source box, kept inside the picture (what lies outside it drew nothing before either)
-        const sx = Math.max(0, bx - offset.x), sy = Math.max(0, by - offset.y);
-        const sw = Math.min(src.width, bx - offset.x + bw) - sx, sh = Math.min(src.height, by - offset.y + bh) - sy;
-        if (sw > 0 && sh > 0) work.drawImage(src, sx, sy, sw, sh, sx + offset.x, sy + offset.y, sw, sh);
-      } else if (fxRef.current) work.drawImage(fxRef.current, bx, by, bw, bh, bx, by, bw, bh);
-    }
-    work.restore();
-    if (bw > 0 && bh > 0) vctx().drawImage(workRef.current!, bx, by, bw, bh, bx, by, bw, bh);
+    if (bw <= 0 || bh <= 0) return;
+    const t = (dabRef.current ??= document.createElement("canvas"));
+    if (t.width < bw || t.height < bh) (t.width = Math.max(t.width, bw)), (t.height = Math.max(t.height, bh));
+    const tx = t.getContext("2d")!;
+    tx.globalCompositeOperation = "copy";
+    tx.clearRect(0, 0, bw, bh);
+    tx.globalCompositeOperation = "source-over";
+    tx.strokeStyle = "#000";
+    tx.lineCap = "round";
+    tx.lineWidth = 2 * r;
+    tx.beginPath();
+    tx.moveTo(a.x - bx, a.y - by);
+    tx.lineTo(b.x - bx + 0.01, b.y - by);
+    tx.stroke();
+    tx.globalCompositeOperation = "source-in";
+    if (mode === "clone" && offset) {
+      const src = frameRef.current!;
+      // the source box, kept inside the picture (what lies outside it drew nothing before either)
+      const sx = Math.max(0, bx - offset.x), sy = Math.max(0, by - offset.y);
+      const sw = Math.min(src.width, bx - offset.x + bw) - sx, sh = Math.min(src.height, by - offset.y + bh) - sy;
+      if (sw > 0 && sh > 0) tx.drawImage(src, sx, sy, sw, sh, sx + offset.x - bx, sy + offset.y - by, sw, sh);
+      else tx.clearRect(0, 0, bw, bh);
+    } else if (fxRef.current) tx.drawImage(fxRef.current, bx, by, bw, bh, 0, 0, bw, bh);
+    tx.globalCompositeOperation = "source-over";
+    work.drawImage(t, 0, 0, bw, bh, bx, by, bw, bh);
+    vctx().drawImage(workRef.current!, bx, by, bw, bh, bx, by, bw, bh);
   };
 
   /* ---- undo / redo: only the tiles a stroke touched, kept as small canvases ----
-   * Before anything is drawn, the 256-px tiles it will cover are copied (GPU → GPU, no pixel read). A full copy of the
+   * Before anything is drawn, the 512-px tiles it will cover are copied (GPU → GPU, no pixel read). A full copy of the
    * layer per stroke (28 MP: another 112 MB canvas next to five others) pushed the canvases off the GPU on a Galaxy S22. */
-  const TILE = 256;
+  const TILE = 512; // each new canvas is a GPU allocation (~12 ms on a Galaxy S22): few, bigger tiles
   const layer = () => (handMode ? workRef.current! : maskRef.current!);
   /** a stroke starts */
   const begin = (): HTMLCanvasElement | undefined => {
