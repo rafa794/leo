@@ -1397,6 +1397,8 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
     if (once) releaseWarpGL();
     return o;
   }
+  // a moving slider: the caller draws it on the screen, one copy less (~10 ms on phones)
+  if (lagMs > 0 && pic !== src) return pic;
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(pic, 0, 0);
   drop(pic);

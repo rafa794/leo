@@ -40,3 +40,25 @@ export function canvasOf(d: Uint8ClampedArray<ArrayBuffer>, w: number, h: number
   if (still) known.set(c, d);
   return c;
 }
+
+/** What the pixel passes need of a canvas: a whole canvas, or just its pixels in memory (`pixelBoard`). */
+export interface Pixels {
+  canvas: { width: number; height: number };
+  getImageData(x: number, y: number, w: number, h: number): ImageData;
+  putImageData(id: ImageData, x: number, y: number): void;
+}
+/** Pixels in memory read and written like a canvas: passes one after the other without the canvas's read-backs (areas inside it). */
+export function pixelBoard(d: Uint8ClampedArray, w: number, h: number): Pixels {
+  return {
+    canvas: { width: w, height: h },
+    getImageData(x, y, bw, bh) {
+      const id = new ImageData(bw, bh);
+      for (let j = 0; j < bh; j++) id.data.set(d.subarray(((y + j) * w + x) * 4, ((y + j) * w + x + bw) * 4), j * bw * 4);
+      return id;
+    },
+    putImageData(id, x, y) {
+      const bw = id.width;
+      for (let j = 0; j < id.height; j++) d.set(id.data.subarray(j * bw * 4, (j + 1) * bw * 4), ((y + j) * w + x) * 4);
+    },
+  };
+}

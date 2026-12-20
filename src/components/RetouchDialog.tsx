@@ -514,7 +514,14 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       }
       draw(halfRef.current.c, dragging ? 100 : 0); // mid-drag the smoothing may follow in ~100 ms steps
       // full quality as soon as the finger lifts (never while it is still on the screen: no hitch mid-drag)
-      const later = () => (full = window.setTimeout(() => (fingers.current > 0 ? later() : void drawSoft(small)), fingers.current > 0 ? 30 : 0));
+      // (a finger that stops without lifting: a few more quick frames, for the GPU passes that were still on their way)
+      let more = dragging ? 4 : 0;
+      const later = () =>
+        (full = window.setTimeout(() => {
+          if (fingers.current <= 0) return void drawSoft(small);
+          if (more-- > 0) draw(halfRef.current!.c, 100);
+          later();
+        }, fingers.current > 0 ? 40 : 0));
       later();
     };
     drawFrame.current ||= requestAnimationFrame(() => {

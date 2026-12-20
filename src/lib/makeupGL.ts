@@ -263,8 +263,51 @@ function upFloat(g: G, unit: number, w: number, h: number, maps: (Float32Array |
   g.keys[unit] = key;
 }
 
+/** A pass on its way: `take()` = its pixels (of `rect`), null while the GPU works, 'lost' if they won't come. */
+export interface MakeupJob { take(): { px: Uint8Array; rect: number[] } | null | 'lost' }
+/** The pass without waiting for it. null = not possible. */
+export function makeupPixelsJob(inp: MakeupGLInput): MakeupJob | null {
+  if (!drawPass(inp) || !GS) return null;
+  const { gl } = GS, rect = [...inp.rect], rw = rect[2] - rect[0], rh = rect[3] - rect[1];
+  if (rw <= 0 || rh <= 0) return null;
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+  gl.bufferData(gl.PIXEL_PACK_BUFFER, rw * rh * 4, gl.STREAM_READ);
+  gl.readPixels(0, 0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  if (!sync) return null;
+  return {
+    take() {
+      if (gl.isContextLost()) return 'lost';
+      if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) return null;
+      const px = new Uint8Array(rw * rh * 4);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      gl.deleteSync(sync);
+      gl.deleteBuffer(buf);
+      return { px, rect };
+    },
+  };
+}
+
 /** Runs the pass on the GPU, in place on `inp.d`. False = not possible here (the caller runs the CPU loop). */
 export function makeupPixelsGL(inp: MakeupGLInput): boolean {
+  if (!drawPass(inp)) return false;
+  const { gl } = GS!, { w, d } = inp, [x0, y0, x1, y1] = inp.rect, rw = x1 - x0, rh = y1 - y0;
+  if (rw <= 0 || rh <= 0) return true;
+  const px = new Uint8Array(rw * rh * 4);
+  gl.readPixels(0, 0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  for (let j = 0; j < rh; j++) d.set(px.subarray(j * rw * 4, (j + 1) * rw * 4), ((y0 + j) * w + x0) * 4);
+  return true;
+}
+
+/** Draws the pass into its own texture, left bound to be read. */
+function drawPass(inp: MakeupGLInput): boolean {
   const g = setup();
   if (!g) return false;
   const { gl } = g;
@@ -338,12 +381,7 @@ export function makeupPixelsGL(inp: MakeupGLInput): boolean {
   for (const k of ['F', 'skinMean', 'ctR', 'HL', 'L', 'SH', 'LP', 'LL', 'LN', 'LA', 'SM'] as const) gl.uniform3f(u('u' + k[0].toUpperCase() + k.slice(1)), C[k][0], C[k][1], C[k][2]);
   gl.viewport(0, 0, rw, rh);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  if (gl.isContextLost()) return false;
-  const px = new Uint8Array(rw * rh * 4);
-  gl.readPixels(0, 0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  for (let j = 0; j < rh; j++) d.set(px.subarray(j * rw * 4, (j + 1) * rw * 4), ((y0 + j) * w + x0) * 4);
-  return true;
+  return !gl.isContextLost();
 }
 
 /** A closed tool: the whole GPU context goes (set up again on next use). */

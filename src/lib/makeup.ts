@@ -45,9 +45,9 @@ import {
   type Raster,
   type Vec,
 } from './faceMesh';
-import { drawFaceArtSteps, quickBrows, type SkinHint } from './faceArt';
-import { makeupGLReady, makeupPixelsGL } from './makeupGL';
-import { newCanvas, knownPixels } from './canvas';
+import { drawFaceArtSteps, quickArt, type SkinHint } from './faceArt';
+import { makeupGLReady, makeupPixelsGL, makeupPixelsJob, type MakeupJob } from './makeupGL';
+import { newCanvas, knownPixels, pixelBoard, stillPixels } from './canvas';
 import { clamp01, smoothstep } from './util';
 
 // ───────────────────────────── settings ─────────────────────────────
@@ -1016,6 +1016,36 @@ const hash = (x: number, y: number) => {
 
 // ───────────────────────────── the pixel pass ─────────────────────────────
 
+/**
+ * makeupPixelsGL for a frame of a moving slider: puts the newest finished result (a frame or two old) and asks for this one; the
+ * wait for the GPU on the spot was ~13 ms a frame on a Galaxy S22. The first frame waits.
+ */
+let laterPass: { key: string; done: Uint8Array | null; rect: number[]; job: MakeupJob | null } | null = null;
+function pixelsLater(inp: Parameters<typeof makeupPixelsGL>[0]): boolean {
+  const key = `${inp.imgX},${inp.imgY},${inp.w},${inp.h}`;
+  if (laterPass?.key !== key) laterPass = { key, done: null, rect: [], job: null };
+  const L = laterPass, got = L.job?.take();
+  if (got) {
+    if (got !== 'lost') (L.done = got.px), (L.rect = got.rect);
+    L.job = null;
+  }
+  if (!L.done) {
+    const ok = makeupPixelsGL(inp);
+    if (ok) {
+      const [x0, y0, x1, y1] = inp.rect, rw = x1 - x0;
+      L.done = new Uint8Array(rw * (y1 - y0) * 4);
+      L.rect = [...inp.rect];
+      for (let y = y0; y < y1; y++) L.done.set(inp.d.subarray((y * inp.w + x0) * 4, (y * inp.w + x1) * 4), (y - y0) * rw * 4);
+    }
+    return ok;
+  }
+  if (!L.job) L.job = makeupPixelsJob(inp);
+  // (another product came or went: its area isn't in the old result)
+  if (L.rect.some((v, i) => v !== inp.rect[i])) return (L.done = null), (L.job = null), makeupPixelsGL(inp);
+  const [x0, y0, x1, y1] = L.rect, rw = x1 - x0;
+  for (let y = y0; y < y1; y++) inp.d.set(L.done.subarray((y - y0) * rw * 4, (y - y0 + 1) * rw * 4), (y * inp.w + x0) * 4);
+  return true;
+}
 /** Colour products on one face, in place on `img` (RGBA of the face's box). Pure: unit-tested. */
 type PixelMemo = { lr?: Float32Array; lg?: Float32Array; lb?: Float32Array; skinMean?: number[]; light?: [number, number, number]; skinMap?: Float32Array; minL?: Float32Array };
 const pixelMemo = new Map<string, PixelMemo>();
@@ -1027,6 +1057,7 @@ export function forgetMakeupMemos() {
   maskMemo.clear();
   pixelMemo.clear();
   pixPassMemo = null;
+  laterPass = null;
 }
 /**
  * `ref`: the same region of the photo BEFORE the skin / colour pass. The maps that only describe the photo (low
@@ -1047,7 +1078,7 @@ export function runSteps<T>(g: Generator<void, T>): T {
  * makeupFacePixels in steps: it yields between its maps and every few rows of the pixel loop, so a full-size save can
  * pause (one 4.8 s freeze on a Galaxy S22 with every product on, Dec 2026). Same pixels as the sync form.
  */
-function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [number, number, number], ref?: Uint8ClampedArray, fullMaps = false): Generator<void, { fm: FaceMakeup; light: [number, number, number]; skin: number[] }> {
+function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [number, number, number], ref?: Uint8ClampedArray, fullMaps = false, quick = false): Generator<void, { fm: FaceMakeup; light: [number, number, number]; skin: number[] }> {
   const s0 = ref && ref.length === img.d.length ? ref : img.d;
   let fp = 0;
   for (let i = 0; i < s0.length; i += 4 * 61) fp = (Math.imul(fp, 31) + s0[i] * 7 + s0[i + 1] * 3 + s0[i + 2]) | 0;
@@ -1255,7 +1286,7 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
     !makeupDebug.forceCPU &&
     (rx1 - rx0) * (ry1 - ry0) > 40_000 &&
     (mk > 1 || w * h <= 4_000_000) &&
-    makeupPixelsGL({
+    (quick ? pixelsLater : makeupPixelsGL)({
       d, w, h, mk, mw, mh, lash, imgX: img.x, imgY: img.y, rect: [rx0, ry0, rx1, ry1], lr, lg, lb, skinMap, minL,
       g: [gSkin, gUnder, gCt, gHl, gSh, gLp, gLl, gLn, gLa],
       amt: [P.fd, P.cc, P.ct, P.hl, P.sh, P.lp, P.ll, P.ln, P.sm, la],
@@ -1781,16 +1812,29 @@ export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly F
       id.data.set(memo.d);
       ({ light, skin } = memo);
     } else {
-      ({ light, skin } = yield* makeupFacePixelsSteps(img, f, pixelOn(p) ? p : { lips: 0 }, undefined, ref));
-      if (pk) pixPassMemo = { key: pk, src: pixSrc!, d: id.data.slice(), light, skin };
+      ({ light, skin } = yield* makeupFacePixelsSteps(img, f, pixelOn(p) ? p : { lips: 0 }, undefined, ref, false, quick));
+      if (pk && !quick) pixPassMemo = { key: pk, src: pixSrc!, d: id.data.slice(), light, skin };
     }
     lights.push(light);
     if (!handLightMemo || handLightMemo.light !== light) handLightMemo = { light, skin: Array.from(skin as ArrayLike<number>) };
+    if (quick && faceArtOn(p) && base) {
+      // a moving slider: the painted products on the same pixels, then everything to the canvas in one go
+      const board = pixelBoard(f === faces[0] && pixSrc ? stillPixels(pixSrc).slice() : ctx.getImageData(0, 0, W, H).data, W, H);
+      if (pixelOn(p)) board.putImageData(id, x, y);
+      if (quickArt(board, f, p, light, skin, hint ?? null, base)) {
+        const all = board.getImageData(0, 0, W, H);
+        ctx.putImageData(all, 0, 0);
+        for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light);
+        const lipNew = lipArtOn(p) ? p.lipArtStrokes!.filter(isLipArt) : [];
+        if (lipNew.length) drawEyeArt(ctx, mouthGeo(f), lipNew as EyeStroke[], num(p.lipArt ?? 1), (c) => litCss(c, light));
+        continue;
+      }
+    }
     if (pixelOn(p)) ctx.putImageData(id, x, y);
     yield;
     // the full-face studio (sponge, brushes, brow pencil…) and the brow styles: under the liner and the lips
     if (faceArtOn(p)) {
-      if (!(quick && base && quickBrows(ctx, f, p, light, base))) yield* drawFaceArtSteps(ctx, f, p, light, skin, hint ?? null);
+      yield* drawFaceArtSteps(ctx, f, p, light, skin, hint ?? null);
       yield;
     }
     for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light);

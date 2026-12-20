@@ -54,7 +54,7 @@ import {
   type FaceTool,
   type MakeupParams,
 } from './makeup';
-import { newCanvas } from './canvas';
+import { newCanvas, type Pixels } from './canvas';
 import { clamp01, smoothstep } from './util';
 
 /** The selfie model's hair map for the picture being drawn (`rect` = the part of the photo this canvas shows, 0…1). */
@@ -375,7 +375,7 @@ function browMoves(W: number, H: number, f: Face, fr: FaceFrame, S: (typeof BROW
   }
   return out;
 }
-function moveBrow(ctx: CanvasRenderingContext2D, { X, Y, BW, BH, g, gw, gh, DX, DY }: BrowMove) {
+function moveBrow(ctx: Pixels, { X, Y, BW, BH, g, gw, gh, DX, DY }: BrowMove) {
   const id = ctx.getImageData(X, Y, BW, BH), d = id.data, o = d.slice();
   {
     for (let j = 0; j < BH; j++) {
@@ -623,7 +623,7 @@ export function drawFaceArt(ctx: CanvasRenderingContext2D, f: Face, p: MakeupPar
 }
 /** drawFaceArt in steps: yields after each stroke and every few rows, so a full-size save can pause (1.5 s frozen on a
  * Galaxy S22 with brows + «Maquillar a mano»). Same pixels as the sync form. */
-export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, memo?: FaceArtMemo): Generator<void, void> {
+export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, memo?: FaceArtMemo, prep?: { stage?: ArtStage }): Generator<void, void> {
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const fs = faceSpace(f), fr = faceFrame(f), fw = fr.w;
   // every pass first in photo pixels: the work area is then only what they cover (+ room for the blurs), not the
@@ -1015,6 +1015,25 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
   // the face model's light per pixel: kept in the memo (NaN = not worked out yet)
   const litM = memo ? (memo.lit ??= new Float32Array(n).fill(NaN)) : null, specM = memo ? (memo.spec ??= new Float32Array(n)) : null;
   const col = [0, 0, 0], C = [0, 0, 0], t3 = [0, 0, 0], lo3 = [0, 0, 0], ls = [1, 0];
+  if (prep) {
+    // only getting ready (`quickArt`): what each painted pixel needs, nothing drawn
+    const at: number[] = [];
+    for (let i = 0; i < n; i++) if (got.some(([, L]) => L[i * 4 + 3] > 1)) at.push(i);
+    const m = at.length, num1 = () => new Float32Array(m);
+    const st: ArtStage = { x: bx, y: by, w: bw, h: bh, at: Uint32Array.from(at), layers: got.map(([ch]) => [ch, new Uint8ClampedArray(m * 4)]), shade: num1(), vol: num1(), around: num1(), lit: num1(), spec: num1(), low: new Float32Array(low ? m * 3 : 0), skinL };
+    at.forEach((i, t) => {
+      got.forEach(([, L], k) => st.layers[k][1].set(L.subarray(i * 4, i * 4 + 4), t * 4));
+      st.vol[t] = Math.max(0.6, Math.min(1.45, vm[i] / Math.max(0.03, vb[i])));
+      st.shade[t] = (ll[i] / Math.max(0.03, lb[i])) * Math.pow(st.vol[t], 0.8);
+      st.around[t] = vb[i];
+      if (low) for (let c = 0; c < 3; c++) st.low[t * 3 + c] = low[c][i];
+      model.at(bx + (i % bw) + 0.5, by + Math.floor(i / bw) + 0.5, ls);
+      st.lit[t] = ls[0];
+      st.spec[t] = ls[1];
+    });
+    prep.stage = st;
+    return;
+  }
   const rn = rw * rh;
   for (let t = 0; t < rn; t++) {
     if (t % 65536 === 65535) yield;
@@ -1049,48 +1068,54 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
       if (a < 0.004) continue;
       // the base takes the light through its target lightness (below), never twice
       for (let c = 0; c < 3; c++) C[c] = clamp01((Ld[q + c] / 255) * light[c] * (ch === 'glow' || ch === 'base' || ch === 'gem' ? 1 : Math.pow(lit, 0.6)));
-      if (ch === 'base') {
-        for (let c = 0; c < 3; c++) lo3[c] = low![c][i];
-        foundation(col, lo3, C, skinL, Math.min(1, a * 1.1), vb[i] * vol * Math.pow(lit, 0.7));
-        for (let c = 0; c < 3; c++) col[c] += (1 - col[c]) * spec * a * 0.06; // a dewy base: a little shine on the high points
-      } else if (ch === 'contour') {
-        // a cool shadow: the skin a little darker, towards the product's tone (never lighter)
-        const l = lum(col);
-        const k = Math.max(0.55, Math.min(0.93, 0.55 + 0.4 * (lum(C) / Math.max(0.05, skinL))));
-        for (let c = 0; c < 3; c++) t3[c] = col[c] + (C[c] - col[c]) * 0.55;
-        setLum(t3, l * k, t3);
-        // deeper in the hollows the face already makes, softer on the high points
-        const kv = a * (0.8 + 0.4 * (1 - smoothstep(0.85, 1.15, vol)));
-        for (let c = 0; c < 3; c++) col[c] += (t3[c] - col[c]) * Math.min(1, kv);
-      } else if (ch === 'blush') {
-        // translucent: the skin takes the colour, keeping (almost) its lightness
-        const l = lum(col);
-        for (let c = 0; c < 3; c++) t3[c] = col[c] + (C[c] - col[c]) * 0.75;
-        setLum(t3, l * 0.97, t3);
-        for (let c = 0; c < 3; c++) col[c] += (t3[c] - col[c]) * Math.min(1, a * 1.15);
-      } else if (ch === 'glow') {
-        // highlighter: light added like a screen, and a pearly sheen where the face is highest
-        const sheen = Math.max(smoothstep(0.98, 1.2, shade) * (0.6 + 0.4 * smoothstep(0.98, 1.12, vol)), spec);
-        for (let c = 0; c < 3; c++) {
-          col[c] += (1 - col[c]) * C[c] * a * (0.3 + 0.35 * lit + 0.5 * spec); // shimmer: brightest where the light lands
-          col[c] += (C[c] - col[c]) * a * 0.3 * sheen;
-        }
-      } else if (ch === 'shadow') {
-        pigment(col, shade, C, Math.min(1, a * 0.95), 0.8);
-      } else if (ch === 'paint') {
-        // face paint / loose pigment: its own colour (no greying), the skin's relief still shows a little through it
-        const k = Math.max(0.75, Math.min(1.25, 1 + (shade - 1) * 0.5)), aa = Math.min(1, a);
-        for (let c = 0; c < 3; c++) col[c] += (clamp01(C[c] * k) - col[c]) * aa;
-      } else if (ch === 'gem') {
-        // rhinestones and sparkles sit on the skin: their own shading, lit like the photo
-        for (let c = 0; c < 3; c++) col[c] += (C[c] - col[c]) * a;
-      } else {
-        browPixel(col, C, a, shade, vb[i], t3);
-      }
+      if (ch === 'base') for (let c = 0; c < 3; c++) lo3[c] = low![c][i];
+      productPixel(ch, col, C, a, shade, vol, lit, spec, vb[i], lo3, skinL, t3);
     }
     for (let c = 0; c < 3; c++) d[q + c] = clamp01(col[c]) * 255;
   }
   ctx.putImageData(id, bx + rx, by + ry);
+}
+
+/** One product on one pixel (`col`, in place). C: its colour in the photo's light; a: how much; the rest: the photo there
+ *  (`shade` its fine relief, `vol` its volume, `around` its lightness at large, `low` its smooth colour) and the light on it. */
+function productPixel(ch: Channel, col: number[], C: number[], a: number, shade: number, vol: number, lit: number, spec: number, around: number, low: number[], skinL: number, t3: number[]) {
+  if (ch === 'base') {
+    foundation(col, low, C, skinL, Math.min(1, a * 1.1), around * vol * Math.pow(lit, 0.7));
+    for (let c = 0; c < 3; c++) col[c] += (1 - col[c]) * spec * a * 0.06; // a dewy base: a little shine on the high points
+  } else if (ch === 'contour') {
+    // a cool shadow: the skin a little darker, towards the product's tone (never lighter)
+    const l = lum(col);
+    const k = Math.max(0.55, Math.min(0.93, 0.55 + 0.4 * (lum(C) / Math.max(0.05, skinL))));
+    for (let c = 0; c < 3; c++) t3[c] = col[c] + (C[c] - col[c]) * 0.55;
+    setLum(t3, l * k, t3);
+    // deeper in the hollows the face already makes, softer on the high points
+    const kv = a * (0.8 + 0.4 * (1 - smoothstep(0.85, 1.15, vol)));
+    for (let c = 0; c < 3; c++) col[c] += (t3[c] - col[c]) * Math.min(1, kv);
+  } else if (ch === 'blush') {
+    // translucent: the skin takes the colour, keeping (almost) its lightness
+    const l = lum(col);
+    for (let c = 0; c < 3; c++) t3[c] = col[c] + (C[c] - col[c]) * 0.75;
+    setLum(t3, l * 0.97, t3);
+    for (let c = 0; c < 3; c++) col[c] += (t3[c] - col[c]) * Math.min(1, a * 1.15);
+  } else if (ch === 'glow') {
+    // highlighter: light added like a screen, and a pearly sheen where the face is highest
+    const sheen = Math.max(smoothstep(0.98, 1.2, shade) * (0.6 + 0.4 * smoothstep(0.98, 1.12, vol)), spec);
+    for (let c = 0; c < 3; c++) {
+      col[c] += (1 - col[c]) * C[c] * a * (0.3 + 0.35 * lit + 0.5 * spec); // shimmer: brightest where the light lands
+      col[c] += (C[c] - col[c]) * a * 0.3 * sheen;
+    }
+  } else if (ch === 'shadow') {
+    pigment(col, shade, C, Math.min(1, a * 0.95), 0.8);
+  } else if (ch === 'paint') {
+    // face paint / loose pigment: its own colour (no greying), the skin's relief still shows a little through it
+    const k = Math.max(0.75, Math.min(1.25, 1 + (shade - 1) * 0.5)), aa = Math.min(1, a);
+    for (let c = 0; c < 3; c++) col[c] += (clamp01(C[c] * k) - col[c]) * aa;
+  } else if (ch === 'gem') {
+    // rhinestones and sparkles sit on the skin: their own shading, lit like the photo
+    for (let c = 0; c < 3; c++) col[c] += (C[c] - col[c]) * a;
+  } else {
+    browPixel(col, C, a, shade, around, t3);
+  }
 }
 
 /** Brows: her hairs (darker than the skin round them, whose lightness is `around`) take the colour like a tinted gel, keeping
@@ -1150,7 +1175,10 @@ interface BrowCover { x: number; y: number; w: number; h: number; at: Uint32Arra
 const browCovers = new WeakMap<HTMLCanvasElement, Map<string, BrowCover | null>>();
 const browColours = new WeakMap<HTMLCanvasElement, Map<string, string>>();
 /** shape steps up to 60 % */
-const BROW_STEPS = 16;
+const BROW_STEPS = 10;
+/** ms between two preparations (~30 ms each on a phone): in between, the nearest shape step already prepared */
+const BROW_PAUSE = 150;
+let browAt = 0;
 /** strength the hairs are drawn at to learn their cover */
 const BROW_REF = 0.5;
 
@@ -1234,12 +1262,76 @@ function browCover(still: HTMLCanvasElement, f: Face, fr: FaceFrame, style: Brow
   return c;
 }
 
+/** Painted products (a look's face art, «Maquillar a mano») ready to be mixed: only the pixels they cover. */
+interface ArtStage {
+  x: number; y: number; w: number; h: number;
+  at: Uint32Array;
+  layers: [Channel, Uint8ClampedArray][];
+  shade: Float32Array; vol: Float32Array; around: Float32Array; lit: Float32Array; spec: Float32Array;
+  /** smooth colour of the skin, 3 per pixel (empty without a base) */
+  low: Float32Array;
+  skinL: number;
+}
+const artStages = new WeakMap<HTMLCanvasElement, Map<string, ArtStage | null>>();
+const strokeIds = new WeakMap<object, number>();
+let strokeSeq = 0;
+/** the strength a look's face art is prepared at */
+const ART_REF = 0.6;
+
+function mixStage(ctx: Pixels, S: ArtStage, scale: number, light: [number, number, number]) {
+  const id = ctx.getImageData(S.x, S.y, S.w, S.h), d = id.data;
+  // strokes over each other: 1 − (1 − a)^scale is what many faint ones make at another strength
+  const cover = new Float32Array(256);
+  for (let i = 0; i < 256; i++) cover[i] = scale === 1 ? i / 255 : 1 - Math.pow(1 - Math.min(0.996, i / 255), scale);
+  const col = [0, 0, 0], C = [0, 0, 0], t3 = [0, 0, 0], lo = [0, 0, 0];
+  for (let t = 0; t < S.at.length; t++) {
+    const q = S.at[t] * 4, j = t * 4, lit = S.lit[t], tint = Math.pow(lit, 0.6);
+    for (let c = 0; c < 3; c++) col[c] = d[q + c] / 255;
+    for (const [ch, L] of S.layers) {
+      const a = cover[L[j + 3]];
+      if (a < 0.004) continue;
+      const own = ch === 'glow' || ch === 'base' || ch === 'gem' ? 1 : tint;
+      for (let c = 0; c < 3; c++) C[c] = clamp01((L[j + c] / 255) * light[c] * own);
+      if (ch === 'base') for (let c = 0; c < 3; c++) lo[c] = S.low[t * 3 + c];
+      productPixel(ch, col, C, a, S.shade[t], S.vol[t], lit, S.spec[t], S.around[t], lo, S.skinL, t3);
+    }
+    for (let c = 0; c < 3; c++) d[q + c] = clamp01(col[c]) * 255;
+  }
+  ctx.putImageData(id, S.x, S.y);
+}
+
 /**
- * The brow styles on `ctx` for a frame of a moving slider. `still`: the photo `ctx` comes from (same size). false = there is
- * more than brows to draw (hand painting, a look's face art): drawFaceArt.
+ * drawFaceArt for a frame of a moving slider: the brows, a look's face art and the hand-painted strokes, each prepared once on
+ * `still` (the photo `ctx` comes from, same size) and only mixed here. false = not possible, drawFaceArt.
  */
-export function quickBrows(ctx: CanvasRenderingContext2D, f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): boolean {
-  if ((num(p.faceArt ?? 1) > 0 && p.faceArtStrokes?.length) || (num(p.art) > 0 && p.artStyle)) return false;
+export function quickArt(ctx: Pixels, f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, still: HTMLCanvasElement): boolean {
+  if (!quickBrows(ctx, f, p, light, still)) return false;
+  let all = artStages.get(still);
+  if (!all) artStages.set(still, (all = new Map()));
+  const run = (key: string, q: MakeupParams, scale: number) => {
+    const k = `${f.points[0]},${f.points[1]},${f.points[60]}|${light}|${!!hint}|${key}`;
+    if (!all.has(k)) {
+      if (all.size > 5) all.clear();
+      const prep: { stage?: ArtStage } = {};
+      const g = drawFaceArtSteps(still.getContext('2d', { willReadFrequently: true })!, f, q, light, skinMean, hint, undefined, prep);
+      while (!g.next().done);
+      all.set(k, prep.stage ?? null);
+    }
+    const st = all.get(k);
+    if (st) mixStage(ctx, st, scale, light);
+  };
+  const art = num(p.art), hand = num(p.faceArt ?? 1), strokes = p.faceArtStrokes;
+  if (art > 0 && p.artStyle) run(`look ${p.artStyle}`, { art: ART_REF, artStyle: p.artStyle, faceArt: 0 }, art / ART_REF);
+  if (hand > 0 && strokes?.length) {
+    let id = strokeIds.get(strokes);
+    if (!id) strokeIds.set(strokes, (id = ++strokeSeq));
+    run(`hand ${id} ${strokes.length}`, { faceArt: 1, faceArtStrokes: strokes }, hand);
+  }
+  return true;
+}
+
+/** The brow styles on `ctx`, from their prepared cover. */
+function quickBrows(ctx: Pixels, f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): boolean {
   if (still.width !== ctx.canvas.width || still.height !== ctx.canvas.height) return false;
   const fr = faceFrame(f), bm = num(p.browMakeup), def = num(p.brows), id0 = `${f.points[0]},${f.points[1]},${f.points[60]}`;
   let covers = browCovers.get(still), colours = browColours.get(still);
@@ -1256,10 +1348,17 @@ export function quickBrows(ctx: CanvasRenderingContext2D, f: Face, p: MakeupPara
   for (const [style, amt] of [[p.browStyle ?? 'natural', bm], ['natural', def * 0.8]] as [BrowStyle, number][]) {
     if (amt <= 0) continue;
     const k = shapedStyle(BROW_STYLE[style] ?? BROW_STYLE.natural) ? Math.ceil(Math.min(1, amt / 0.6) * BROW_STEPS) / BROW_STEPS : 1;
-    const ck = `${id0}|${style}|${k}`;
+    const name = (q: number) => `${id0}|${style}|${q}`;
+    let ck = name(k);
     if (!covers.has(ck)) {
-      if (covers.size > 3 * BROW_STEPS) covers.clear();
-      covers.set(ck, browCover(still, f, fr, style, k));
+      let near = 0;
+      if (performance.now() - browAt < BROW_PAUSE) for (let i = 1; i <= BROW_STEPS; i++) if (covers.has(name(i / BROW_STEPS)) && Math.abs(i / BROW_STEPS - k) < Math.abs(near - k)) near = i / BROW_STEPS;
+      if (near) ck = name(near);
+      else {
+        if (covers.size > 3 * BROW_STEPS) covers.clear();
+        covers.set(ck, browCover(still, f, fr, style, k));
+        browAt = performance.now();
+      }
     }
     const cv = covers.get(ck);
     if (!cv) continue;

@@ -42,7 +42,7 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
   background (see «Where it stands»). Block 5 closed (20 Dec). NEXT = block 6, photos:
   start by measuring web against native (hand-over included) and asking him the scope, see «Native means fluid» in AGENTS.md.**
-- **Block 6, photos — MEASURED on the S22 (20 Dec); parts 1, 2 and 4 done, part 3 (sliders) in progress.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
+- **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS DONE, waiting for his try by hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
   28 MP Pexels photo (4111×6870), test project
   «PRUEBA fotos bloque 6» (may be deleted when the block ends), Leo just started, phone cool.
@@ -69,12 +69,18 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
     face, so above 1.3 MP they are worked out every `mk` pixels and read smoothly by the shader (makeup.ts `MAP_PIXELS`, makeupGL.ts `map`); the
     mascara map keeps full detail, only round the eyes. Not tried: Luz + makeup together, several faces, hand painting + eraser, a
     sideways (EXIF) photo, a small face in a big photo. Test hook: `window.__orionPhoto` (r, n, m) with `orion.debug = 1`.
-  - **Part 3 (sliders), IN PROGRESS, not proven**: redraws/s of the photo with real swipes: makeup 48, Cejas 20, Retrato / Luz ~16, yet the
-    page thread is ~67 % idle and a frame costs it < 1 ms. One run of Automático gave 47/s (every finger move drawn), the next ones 15: what
-    differs is not known yet (the maintainer may have been using the phone). Written and NOT committed as a gain: no read-back between passes when
-    there is no makeup (`shown` in `colourGL`), Luz on a GPU canvas with its coarse maps taken once (`still`), one draw per frame instead of
-    cancelling (`drawNext`). They did not change the numbers by themselves. Cejas IS page work: `drawFaceArt` read-backs (~45 % of a frame) and
-    the software filters. Next: the same script with the phone untouched; then Cejas.
+  - **Part 3 DONE (S22, 20 Dec): every slider ≥ 25 redraws/s but one.** Photo redraws/s with real swipes, before → after: Automático 10 → 40, Suavizar 8 → 43,
+    Cara 11 → 75–86, Luz 11 → 40, Cejas 14 → 43, Labios 44 → 48; a whole look on + any product 8–15 → 26–45; intensity of a look 25 → 30–35;
+    **intensity of look 50 (face art + shaped brows) 14–23: the slow one left** (a brow shape step ~30 ms, `browCover`). ~45 is the slider's own
+    limit (one redraw per unit). Same sharpness while moving; a moving frame and the final one differ by ≥ 64 dB (brow styles 42–63 dB).
+    **It stayed in the WebView on purpose**: the passes were on the GPU already; what cost was redrawing and reading back, not the maths.
+    Why it was slow: «Automático» has a touch of brows, and ~100 blurred hairs were drawn again on every frame, for every slider. Now, only for moving
+    frames (`lagMs > 0`; the frame after the finger lifts is the old exact one): `quickArt` / `browCover` / `mixStage` (faceArt.ts) prepare brows, face
+    art and hand painting once and only mix their pixels; all passes share pixels in memory (`pixelBoard`, `stillPixels` in canvas.ts);
+    the GPU passes are collected when ready (`ColourJob`, `MakeupJob`: pixel buffer + fence), never waited for; the shape field is kept and coarser.
+    **Traps**: reading a canvas somebody has just drawn on costs 5–20 ms on the S22 even when it is a software one; `getError` and `readPixels` stop
+    the page until the GPU is done; `perf.mjs` redraws/s are lower than a light counter's. Scripts: side-session-notes/bloque-6-b (`diag.mjs`, `diag2.mjs`).
+    Not tried: several faces, hand painting + sliders, a phone without a GPU.
   - **A hot phone (45 °C) doubles these times**: check `dumpsys battery` before comparing runs.
 - **Block 5, Traducir vídeo + photo LaMa + music phrase search — DONE (19 Dec), measured on the S22.**
   His choices: all of it, «Avanzado» first in Borrar, compare the two translators, the phonemizer of Texto a voz stays web.
