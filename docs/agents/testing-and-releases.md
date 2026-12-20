@@ -124,10 +124,10 @@ says «billing: no» for `leo-pruebas-eb6bb`, whether a reservation works withou
 Samsung's lab has S22+ `SM-S906B` (same Exynos chip as his S22, often free): the closest to his phone.
 **Samsung, how to (20 Dec)**: no official API or command line: reserving is done on the web (developer.samsung.com/remotetestlab/devices, his Chrome is
 signed in, 20 credits a day seen; Claude in Chrome can do it). Search `S901B` = his exact model (2 phones, Android 13 and 14; his has Android
-16). Minimum 30 min = 2 credits; there is no pause: **reserve only when there is a finished change to test, close it (✕) right after**, and
+16). Minimum 30 min = 2 credits; there is no pause: **reserve only when there is a finished change to test, close it (✕, tick «Return this device»: unused credits come back) right after**, and
 keep the web client's tab open meanwhile. adb goes through Samsung's `rdb` program for Mac, downloaded from
 `developer.samsung.com/remotetestlab/webclient/assets/macos/rdb.zip` (36 MB) to `~/Library/Application Support/Claude/side-session-notes/samsung-rdb/`;
-**not started yet** (needs the maintainer's OK). Then: run `rdb` in a terminal with adb on the PATH → «Remote Debug Bridge» → Connect → accept the RSA
+**not started: the program is unsigned (Intel binary)**, only start it with the maintainer's OK. Then: run `rdb` in a terminal with adb on the PATH → «Remote Debug Bridge» → Connect → accept the RSA
 box on the phone. Samsung watches the shell and cuts the link on commands it doesn't allow. Uninstall Leo from shared phones at the end.
 Only free pictures (Pexels) there, never his photos or projects. The screen comes over the network: judge smoothness by the numbers read inside
 Leo, never by the video; the final feel = his S22.
