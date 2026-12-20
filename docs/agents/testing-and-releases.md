@@ -108,7 +108,7 @@ server), paid services, accounts, tracking.
 
 Why: he wants Leo tested on several Android phones, not only his S22 (the emulator's GPU says nothing about speed). **Order (his decision)**:
 1. While developing: **Samsung Remote Test Lab** (developer.samsung.com/remotetestlab; daily credits, 1 = 15 min, sources say 10 or 20 a day; only
-   Galaxy phones; «Test > Remote Debug Bridge» gives a port for `adb connect`). Not set up yet: needs his Samsung sign-in.
+   Galaxy phones). Details below.
 2. At the end of each block: one automatic run of 5–7 min on a **Pixel** (Mali / PowerVR GPU), a **Snapdragon** (Adreno) and a **cheap phone** with
    **Android Device Streaming** (real phones in Google's and Samsung / Xiaomi / OPPO… labs, adb included). **30 free minutes a month**
    = 4–6 phone runs = one or two blocks a month, so have the script ready and tried on the S22 first.
@@ -122,5 +122,12 @@ Android CLI: installed with Homebrew (`android`, use `--no-metrics`), signed in 
 says «billing: no» for `leo-pruebas-eb6bb`, whether a reservation works without it is NOT tried yet. Good picks: `tokay/36` (Pixel 9), `e3q/36`
 (Galaxy S24 Ultra, Snapdragon), `a06/35` (Galaxy A06, cheap). Their S22 (`r0q`) is the Snapdragon one, not his.
 Samsung's lab has S22+ `SM-S906B` (same Exynos chip as his S22, often free): the closest to his phone.
+**Samsung, how to (20 Dec)**: no official API or command line: reserving is done on the web (developer.samsung.com/remotetestlab/devices, his Chrome is
+signed in, 20 credits a day seen; Claude in Chrome can do it). Search `S901B` = his exact model (2 phones, Android 13 and 14; his has Android
+16). Minimum 30 min = 2 credits; there is no pause: **reserve only when there is a finished change to test, close it (✕) right after**, and
+keep the web client's tab open meanwhile. adb goes through Samsung's `rdb` program for Mac, downloaded from
+`developer.samsung.com/remotetestlab/webclient/assets/macos/rdb.zip` (36 MB) to `~/Library/Application Support/Claude/side-session-notes/samsung-rdb/`;
+**not started yet** (needs the maintainer's OK). Then: run `rdb` in a terminal with adb on the PATH → «Remote Debug Bridge» → Connect → accept the RSA
+box on the phone. Samsung watches the shell and cuts the link on commands it doesn't allow. Uninstall Leo from shared phones at the end.
 Only free pictures (Pexels) there, never his photos or projects. The screen comes over the network: judge smoothness by the numbers read inside
 Leo, never by the video; the final feel = his S22.
