@@ -118,5 +118,9 @@ Why: he wants Leo tested on several Android phones, not only his S22 (the emulat
 Set up: Firebase project `leo-pruebas` (id `leo-pruebas-eb6bb`), free Spark plan, no card, no Analytics; Android Studio 2026.2.3 in /Applications (its
 remote phones only show with a project open). Google's Android CLI (`android device remote models | create | connect | remove --project=…`)
 does the same without windows: `remove` the reservation as soon as a run ends, unused minutes come back.
+Android CLI: installed with Homebrew (`android`, use `--no-metrics`), signed in with his personal account, Device Streaming API on; `projects --all`
+says «billing: no» for `leo-pruebas-eb6bb`, whether a reservation works without it is NOT tried yet. Good picks: `tokay/36` (Pixel 9), `e3q/36`
+(Galaxy S24 Ultra, Snapdragon), `a06/35` (Galaxy A06, cheap). Their S22 (`r0q`) is the Snapdragon one, not his.
+Samsung's lab has S22+ `SM-S906B` (same Exynos chip as his S22, often free): the closest to his phone.
 Only free pictures (Pexels) there, never his photos or projects. The screen comes over the network: judge smoothness by the numbers read inside
 Leo, never by the video; the final feel = his S22.
