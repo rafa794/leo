@@ -330,12 +330,15 @@ Redraws/s with a real finger; «lift» = finger up → result. How each was fixe
 | Borrar: first stroke | 0.37 s | ~0.2 s |
 | Retrato: Automático, Suavizar, Luz, Cejas / Cara | 40–48 / 75–86/s | 40–48 (the slider's limit) / 85–88/s |
 | Look + any product | 26–45/s | 28–42/s |
-| Intensity of looks 6 / 30 / 50 | 30–35 / – / 14–23/s | 36 / 25–30 / 15–19/s (then `prepareBrows`, not measured on the phone) |
+| Intensity of looks 6 / 30 / 50 | 30–35 / – / 14–23/s | 37 / 31–33 / 25–27/s (19/s in a drag started < 2 s after tapping look 50) |
+| A 28 MP photo as a layer: move | – | 108–114/s |
+| Work in the background after closing a tool | 10–15 s, blocks up to 0.75 s | 3–4 s, blocks up to 0.5 s |
 | Ajustar, Niveles, Curvas / Cambiar color, Pincel de ajustes | 47–113 / 47–57/s | not touched |
 | Filtros, Efectos, Texturas, Marco / Efectos IA | 39–48 / 37–47/s | not touched |
 | Enderezar, Girar, Recortar, Lienzo / texts, stickers | 36–111 / 63–101/s | not touched |
 
-Not measured on the phone: a photo added as a layer (emulator: 58/s), the background work after closing (was ~10 s), the text style sliders.
+Not measured on the phone: resizing a layer by its corner (the script missed the handle), the text style sliders.
+Still under 30/s: the intensity of look 50. Still over 0.1 s: one block of ~0.5 s (faces found again) 1–3 s after closing a tool.
 
 ## Proxies (item 25, Dec 2026)
 
