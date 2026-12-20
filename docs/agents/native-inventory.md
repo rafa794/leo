@@ -93,6 +93,15 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
       replaces it in the SAME media item when written (opened first: an empty file once hid behind the copy). **Whoever needs the real pixels must
       await**: `settled(media)`, `settledUrl(url)` (already in `sourceFrame`, `loadPicture`, the exports) or `picturesSettled()` (`saveNow`: a copy
       is never stored). Never read `media.file` / `media.url` of a photo without it. S22: tools close in 0.05–0.23 s; file there 2–6 s later.
+    - **Tools open at once after another one, and the full-size photos queue behind (his idea, 20 Dec: nobody waits while editing; an export may)**:
+      `openFrame` (objectRemoval.ts) gives the screen copy + the photo's REAL size while its file is pending (`draft`). A tool must then work in
+      fractions / real-size units and repeat its work on `sourceFrame(clip, media, 0)` inside `make` (it awaits the tool before, so they run in order):
+      Remodelar (its field), Quitar fondo (its mask), Retrato / Maquillaje (its settings; the pad swaps to the real pixels when they come),
+      Recortar / Girar (the geometry), Borrar (`Done` steps: strokes as segments, «Eliminar» as mask + quality, `redoOn`). Still waiting for the file:
+      Pincel de ajustes, Mejorar, Ampliar IA, Integrar, Ajuste automático. Faces are kept through edits that move nothing (`sameLayout`, `shapeChanged`).
+    - **Stepping aside**: `freeHands()` (hands.ts) between short pieces of work waits (≤ 0.4 s each time) while the screen is touched; `inAHurry` (exports,
+      leaving the project) turns it off. The autosave waits for the files without hurrying them: an edit isn't stored until then.
+    - PNG photos retouched natively too (`PhotoSave.save({png})`, bands on all cores). Lashes on a see-through photo filled the background: fixed.
     - **Finger / remover / first stroke**: `RubbedPart` (faceArt.ts) redraws only the rubbed box from the face without paint, only when the face has
       nothing but hand painting (else: full render in slices); the face model's light every 4 px (`lightMap`).
     - After an edit the faces are looked for again only after 8 s without touching (`madeNow`); the look tiles of before the edit show meanwhile.
