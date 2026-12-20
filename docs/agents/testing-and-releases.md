@@ -104,14 +104,19 @@ Things CapCut keeps behind "Pro" that Leo should offer free (CPU-friendly versio
 Rejected: anything that needs a GPU to be usable, generative AI effects / "Sustituir con IA" (need a GPU or a paid
 server), paid services, accounts, tracking.
 
-## Real phones online, free (looked up 20 Dec 2026; none tried with Leo yet)
+## Real phones online, free (his plan, 20 Dec 2026)
 
-For GPU / speed checks without the maintainer's S22 (the emulator's GPU says nothing about speed). Each needs HIS account; never upload his
-photos or projects there, only free pictures (Pexels).
-- **Samsung Remote Test Lab** (developer.samsung.com/remotetestlab): real Galaxy phones, free with a Samsung account, daily credits (1 = 15 min; sources
-  say 10 or 20 a day, the panel shows it). «Test > Remote Debug Bridge» gives a port for `adb connect`, so `perf.mjs` / CDP should work. First
-  choice: it may have an S22.
-- **Firebase Android Device Streaming** (Android Studio): 30 free minutes a month per project on the Spark plan, adb included.
-- **Firebase Test Lab** (Spark): a few automatic runs a day on physical phones (5 according to its quota page), no hands-on session: for crash checks.
-The pictures come over the network: judge smoothness by the numbers read inside Leo (redraws/s), never by the video. Phones are shared: other
-temperature, other brands' drivers; final feel = his S22.
+Why: he wants Leo tested on several Android phones, not only his S22 (the emulator's GPU says nothing about speed). **Order (his decision)**:
+1. While developing: **Samsung Remote Test Lab** (developer.samsung.com/remotetestlab; daily credits, 1 = 15 min, sources say 10 or 20 a day; only
+   Galaxy phones; «Test > Remote Debug Bridge» gives a port for `adb connect`). Not set up yet: needs his Samsung sign-in.
+2. At the end of each block: one automatic run of 5–7 min on a **Pixel** (Mali / PowerVR GPU), a **Snapdragon** (Adreno) and a **cheap phone** with
+   **Android Device Streaming** (real phones in Google's and Samsung / Xiaomi / OPPO… labs, adb included). **30 free minutes a month**
+   = 4–6 phone runs = one or two blocks a month, so have the script ready and tried on the S22 first.
+3. Before a release: **Firebase Test Lab**, a few automatic runs a day (5 on physical phones on its quota page), to see whether Leo crashes.
+4. **When the free quota is used up: his S22** (ask him when it is free). Never turn on billing (Blaze) without asking.
+
+Set up: Firebase project `leo-pruebas` (id `leo-pruebas-eb6bb`), free Spark plan, no card, no Analytics; Android Studio 2026.2.3 in /Applications (its
+remote phones only show with a project open). Google's Android CLI (`android device remote models | create | connect | remove --project=…`)
+does the same without windows: `remove` the reservation as soon as a run ends, unused minutes come back.
+Only free pictures (Pexels) there, never his photos or projects. The screen comes over the network: judge smoothness by the numbers read inside
+Leo, never by the video; the final feel = his S22.
