@@ -80,6 +80,15 @@ export async function prefetchFaces(clipId: string) {
   if (facePrefetch.has(k) || !(await isFaceModelCached())) return;
   if (facePrefetch.size > 3) facePrefetch.clear();
   wanted = false;
+  // an edited photo: she is probably going on with another tool, and opening 28 MP + finding the face again stops the page ~0.5 s
+  // on a Galaxy S22: only after a good while without touching (Retrato itself doesn't wait)
+  if (media.generated) {
+    while (performance.now() < lastInput + 8000 || document.querySelector('.m-sheet, .portrait, .modal')) {
+      await sleep(500);
+      const c = useEditor.getState().clips.find((x) => x.id === clipId) as MediaClip | undefined;
+      if (c?.mediaId !== media.id || facePrefetch.has(k)) return;
+    }
+  }
   const job = sourceFrame(clip, media, 0).then(async (full) => (await whenQuiet(), { full, faces: await detectFaces(full) }));
   facePrefetch.set(k, job);
   job.then(
