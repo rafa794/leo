@@ -22,7 +22,7 @@ import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
 import { openEraser } from './EraseDialog';
 import { STAB_DEFAULT, analyzeClip, cancelAnalysis, onStabJobs, stabCovers, stabJob, stabPath } from '../lib/stabilize';
-import { onSegmenterChange, segmenterState, segmenterProgress, ensureSegmenter, segmenterDownloaded, lastPersonCoverage } from '../ai/segmenter';
+import { onSegmenterChange, segmenterState, segmenterProgress, ensurePeople, ensureSegmenter, segmenterDownloaded, lastPersonCoverage } from '../ai/segmenter';
 import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
 import { isMediaClip, type AudioFx } from '../types';
@@ -791,7 +791,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
   );
   // turned on in an earlier session: load the model now so the progress shows here
   useEffect(() => {
-    if (clip.removeBg && !object && segmenterState() === 'idle') ensureSegmenter().catch(() => {});
+    if (clip.removeBg && !object && segmenterState() === 'idle') ensurePeople(clip.type !== 'video').catch(() => {});
   }, [clip.removeBg, object]);
   const [picking, setPicking] = useState(isPickingColor());
   useEffect(() => onColorPickChange(() => setPicking(isPickingColor())), []);
@@ -807,7 +807,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
         badge="IA"
         hint={video ? 'Deja solo a la persona, o el animal u objeto que toques (gratis, en tu equipo)' : 'Detecta a las personas y elimina lo que hay detrás (gratis, en tu equipo)'}
         onClick={() => {
-          if (!clip.removeBg && (!clip.cutObject || clip.cutObject.off)) ensureSegmenter().catch(() => {});
+          if (!clip.removeBg && (!clip.cutObject || clip.cutObject.off)) ensurePeople(clip.type !== 'video').catch(() => {});
           store.updateClip(clip.id, { removeBg: !clip.removeBg });
         }}
       />
@@ -821,7 +821,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
       {clip.removeBg && !object && segState === 'error' && (
         <p className="hint text-danger">
           No se pudo cargar el modelo (¿sin conexión?).{' '}
-          <button className="btn small" onClick={() => ensureSegmenter().catch(() => {})}>
+          <button className="btn small" onClick={() => ensurePeople(clip.type !== 'video').catch(() => {})}>
             Reintentar
           </button>
         </p>
@@ -1715,7 +1715,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
     [],
   );
   useEffect(() => {
-    if (clip.aiFx && segmenterState() === 'idle') ensureSegmenter().catch(() => {});
+    if (clip.aiFx && segmenterState() === 'idle') ensurePeople(clip.type !== 'video').catch(() => {});
   }, [clip.aiFx]);
   // the model downloads once: until then every tile shows the usual cloud; the tapped one fills a ring
   const [onDevice, setOnDevice] = useState(segmenterState() === 'ready');
@@ -1739,7 +1739,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
   const choose = (id: string) => {
     if (!id) return store.updateClip(clip.id, { aiFx: undefined, keyframes: stripKeys(clip, ['aiFx.intensity']) });
     const d = aiFxDef(id)!;
-    ensureSegmenter().catch(() => {});
+    ensurePeople(clip.type !== 'video').catch(() => {});
     store.updateClip(clip.id, { aiFx: { id, intensity: fx?.id === id ? fx.intensity : d.intensity, color: d.color } });
   };
   return (
@@ -1781,7 +1781,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
       {fx && segState === 'error' && (
         <p className="hint text-danger">
           No se pudo cargar el modelo (¿sin conexión?).{' '}
-          <button className="link" onClick={() => ensureSegmenter().catch(() => {})}>
+          <button className="link" onClick={() => ensurePeople(clip.type !== 'video').catch(() => {})}>
             Reintentar
           </button>
         </p>

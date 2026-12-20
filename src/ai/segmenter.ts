@@ -4,7 +4,7 @@
  */
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { AI_CACHE, fetchModel } from '../lib/modelCache';
-import { nativePhotoMasks, warmPhotoMasks, type ByteMask } from '../lib/nativeVision';
+import { nativePhotoMasks, nativePhotos, warmPhotoMasks, type ByteMask } from '../lib/nativeVision';
 
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
@@ -31,7 +31,29 @@ export async function segmenterDownloaded(): Promise<boolean> {
 let lastPerson = -1;
 export const lastPersonCoverage = () => lastPerson;
 
-export const segmenterState = () => (segmenter ? 'ready' : failed ? 'error' : loading ? 'loading' : 'idle');
+// Android, photos: the same model run natively, off the page (loading it in the page froze the first «Efectos IA» 1.4 s on a
+// Galaxy S22). Videos keep the one in the page (or lib/nativeVideo's own).
+let photoState: 'idle' | 'loading' | 'ready' = 'idle';
+let preparing: Promise<boolean> | null = null;
+function preparePhotos(): Promise<boolean> {
+  return (preparing ??= (async () => {
+    photoState = 'loading';
+    progress = 0;
+    listeners.forEach((l) => l());
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ok = !!(await nativePhotoMasks(c, 'maps', MODEL_URL, 0.5, 0.5, (q) => ((progress = q), listeners.forEach((l) => l()))));
+    photoState = ok ? 'ready' : 'idle';
+    if (!ok) preparing = null; // (native gave up: `nativePhotos` says no from now on)
+    listeners.forEach((l) => l());
+    return ok;
+  })());
+}
+/** Gets ready to find the people of a picture (`photo`) or a video: the model is downloaded and loaded. */
+export const ensurePeople = (photo: boolean): Promise<unknown> =>
+  photo && nativePhotos('maps') ? preparePhotos().then((ok) => (ok ? undefined : ensureSegmenter())) : ensureSegmenter();
+
+export const segmenterState = () => (segmenter || photoState === 'ready' ? 'ready' : photoState === 'loading' ? 'loading' : failed ? 'error' : loading ? 'loading' : 'idle');
 export const segmenterProgress = () => progress;
 export const onSegmenterChange = (fn: () => void) => {
   listeners.add(fn);
@@ -174,9 +196,18 @@ export function cutout(source: TexImageSource, width: number, height: number, ke
     outPic = native.pic;
     return keep(native.pic ?? source, native.mask, width, height, key);
   }
+  const still = isStill(source);
+  const found = still && photoMasks.get(source as object);
+  if (found) {
+    lastPerson = found.person;
+    return keep(source, found.mask, width, height, key);
+  }
+  if (still && nativePhotos('maps')) {
+    void findInPhoto(source, width, height).then(() => listeners.forEach((l) => l())); // (drawn again when it is there)
+    return null;
+  }
   if (!segmenter && !failed) ensureSegmenter().catch(() => {});
   if (!segmenter) return null;
-  const still = typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap || source instanceof HTMLImageElement;
   if (!(still && source === stillSrc)) {
     stillSrc = null;
     const k = Math.min(1, SEG_MAX / Math.max(width, height));
@@ -223,6 +254,47 @@ export function cutout(source: TexImageSource, width: number, height: number, ke
     if (still) stillSrc = source;
   }
   return keep(source, maskCanvas, width, height, key);
+}
+
+const isStill = (s: TexImageSource) => (typeof ImageBitmap !== 'undefined' && s instanceof ImageBitmap) || s instanceof HTMLImageElement;
+/** the people of each photo, found natively */
+const photoMasks = new WeakMap<object, { mask: HTMLCanvasElement; person: number }>();
+const finding = new WeakMap<object, Promise<void>>();
+function findInPhoto(source: TexImageSource, width: number, height: number): Promise<void> {
+  const had = finding.get(source as object);
+  if (had) return had;
+  const job = (async () => {
+    const k = Math.min(1, SEG_MAX / Math.max(width, height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(width * k));
+    c.height = Math.max(1, Math.round(height * k));
+    c.getContext('2d')!.drawImage(source as CanvasImageSource, 0, 0, c.width, c.height);
+    const bg = (await preparePhotos()) ? (await nativePhotoMasks(c, 'maps', MODEL_URL))?.[0] : null;
+    if (!bg) return; // (the page's model does it on the next draw)
+    const mask = document.createElement('canvas');
+    mask.width = bg.w;
+    mask.height = bg.h;
+    const g = mask.getContext('2d')!, id = g.createImageData(bg.w, bg.h);
+    let sum = 0;
+    for (let i = 0; i < bg.data.length; i++) {
+      const a = smooth(0.25, 0.75, 1 - bg.data[i] / 255);
+      sum += a;
+      id.data.set([255, 255, 255, a * 255], i * 4);
+    }
+    g.putImageData(id, 0, 0);
+    photoMasks.set(source as object, { mask, person: sum / bg.data.length });
+  })();
+  finding.set(source as object, job);
+  void job.finally(() => photoMasks.has(source as object) || finding.delete(source as object));
+  return job;
+}
+/** Before a picture is exported (it is drawn once): its people found, or the model at hand. */
+export async function peopleReady(source: TexImageSource, width: number, height: number) {
+  if (isStill(source) && nativePhotos('maps')) {
+    await findInPhoto(source, width, height);
+    if (photoMasks.has(source as object)) return;
+  }
+  await ensureSegmenter().catch(() => {});
 }
 
 /** The same with a mask made elsewhere (lib/objectMask.ts). */

@@ -188,6 +188,9 @@ export async function nativePhotoMasks(img: HTMLCanvasElement, kind: 'tap' | 'ma
   }
 }
 
+/** Are photos looked at natively? (Android, and it hasn't failed) */
+export const nativePhotos = (kind: 'tap' | 'maps') => !!Native && localStorage.getItem('orion.nativeVision') !== '0' && !broken.has(`masks-${kind}`);
+
 /** Gets a photo model ready (loading it is the slow part) while the tool opens, so the first tap doesn't wait. */
 export function warmPhotoMasks(kind: 'tap' | 'maps', url: string): Promise<unknown> | undefined {
   if (!Native) return undefined;

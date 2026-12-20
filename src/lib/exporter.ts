@@ -1,3 +1,4 @@
+import { peopleReady } from '../ai/segmenter';
 import { prefs } from '../store/prefs';
 import { textAssetsReady } from './textDraw';
 import { glAssetsReady } from './glTransition';
@@ -517,7 +518,10 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
       const t = Math.max(0, Math.min(m.duration - 0.001, l.src0 + (time - l.t0) * l.rate));
       const p = await createPuller(l.clip, m, [t]);
       pullers.push(p);
-      current.set(l.key, await p.next());
+      const f = await p.next();
+      current.set(l.key, f);
+      const c = l.clip;
+      if (f && (c.aiFx || c.removeBg)) await peopleReady(f.image as TexImageSource, f.width, f.height);
     }
     const canvas = newCanvas(width, height);
     const ctx = canvas.getContext('2d', { alpha: format === 'png' })!;
