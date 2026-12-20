@@ -908,26 +908,62 @@ class ColorPass {
   private u: Record<string, WebGLUniformLocation | null> = {};
   failed = false;
 
-  private init() {
-    if (this.gl || this.failed) return !!this.gl;
+  /** The program being compiled (without waiting for it), see `warm`. */
+  private begun: { canvas: HTMLCanvasElement; gl: WebGL2RenderingContext; prog: WebGLProgram; shaders: WebGLShader[] } | null = null;
+  private begin() {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true, antialias: false });
-    if (!gl) {
-      this.failed = true;
-      return false;
-    }
-    const sh = (type: number, src: string) => {
+    if (!gl) return null;
+    const prog = gl.createProgram()!;
+    const shaders = ([[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]] as const).map(([type, src]) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader');
+      gl.attachShader(prog, s);
       return s;
-    };
-    const prog = gl.createProgram()!;
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+    });
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link');
+    return { canvas, gl, prog, shaders };
+  }
+
+  private warmed = false;
+  /**
+   * Phones: the colour pass made ready while nobody is touching, right after a photo opens. The program compiles on the
+   * side; the driver only finishes its work on the first real draw (~0.7 s on a Galaxy S22: the first slider moved in
+   * «Ajustar» stood still), so `draw` has to be one.
+   */
+  private warm(draw: () => void) {
+    if (this.warmed || this.gl || this.failed || !VIA_2D) return;
+    this.warmed = true;
+    let last = performance.now();
+    const note = () => (last = performance.now());
+    const KINDS = ['pointerdown', 'pointermove', 'touchmove'] as const;
+    for (const k of KINDS) window.addEventListener(k, note, { capture: true, passive: true });
+    const step = () => {
+      const b = this.begun, ext = b?.gl.getExtension('KHR_parallel_shader_compile');
+      if (this.gl || this.failed) {
+        for (const k of KINDS) window.removeEventListener(k, note, true);
+        return;
+      }
+      if (performance.now() - last > 600) {
+        if (!b) this.begun = this.begin();
+        else if (!ext || b.gl.isContextLost() || b.gl.getProgramParameter(b.prog, ext.COMPLETION_STATUS_KHR)) draw();
+      }
+      setTimeout(step, 100);
+    };
+    setTimeout(step, 300);
+  }
+
+  private init() {
+    if (this.gl || this.failed) return !!this.gl;
+    const b = this.begun && !this.begun.gl.isContextLost() ? this.begun : this.begin();
+    this.begun = null;
+    if (!b) {
+      this.failed = true;
+      return false;
+    }
+    const { canvas, gl, prog } = b;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(b.shaders.map((s) => gl.getShaderInfoLog(s)).join(' ') || gl.getProgramInfoLog(prog) || 'link');
     gl.useProgram(prog);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -983,7 +1019,7 @@ class ColorPass {
    * Starts (once) a screen-size copy of a still photo shown at outW × outH, made off the main thread by
    * createImageBitmap, so `run` can upload that instead of the full picture. Cheap to call on every redraw.
    */
-  prepare(image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number) {
+  prepare(image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, clip?: MediaClip) {
     if (!isStill(image) || typeof createImageBitmap === 'undefined') return;
     const have = this.small.get(image as object);
     // 1.5× headroom for zooming the viewer a little; never more than the source
@@ -998,6 +1034,7 @@ class ColorPass {
         const old = this.small.get(image as object);
         if (old && old !== 'pending') old.close();
         this.small.set(image as object, b);
+        if (clip) this.warm(() => void this.run(clip, image, srcW, srcH, outW, outH));
       },
       () => this.small.delete(image as object),
     );

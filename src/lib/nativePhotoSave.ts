@@ -16,6 +16,9 @@ interface Api {
     layers: { id: number; w: number; h: number; rect: number[] }[];
     field?: { id: number; gw: number; gh: number; cell: number };
   }): Promise<{ path: string; ms: { wait: number; gpu: number; jpeg: number } }>;
+  encodeOpen(o: { width: number; height: number; band: number; png: boolean }): Promise<void>;
+  encodeBand(o: { i: number; id?: number }): Promise<void>;
+  encodeEnd(o: { quality: number }): Promise<{ path: string; ms: number }>;
 }
 const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<Api>('PhotoSave') : null;
 const channel = () => (window as unknown as { leoBytes?: { postMessage(b: ArrayBuffer): void } }).leoBytes;
@@ -27,6 +30,47 @@ let broken = false;
 export const nativePhotoSave = () => !!Native && !!channel() && !broken && localStorage.getItem('orion.nativePhoto') !== '0';
 
 let seq = 0;
+let encoding: Promise<unknown> = Promise.resolve();
+/**
+ * A finished canvas → PNG / JPEG file, compressed by the phone's cores (photoencode.cpp); same pixels as `toBlob`, which
+ * takes ~10 s for a 28 MP PNG on one core. Null = not here or it failed (the canvas is untouched: encode it the web way).
+ */
+export async function encodeOnPhone(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
+  const png = type === 'image/png';
+  if (!nativePhotoSave() || (!png && type !== 'image/jpeg') || canvas.width * canvas.height < 4_000_000) return null;
+  const run = encoding.then(async () => {
+    const { width: w, height: h } = canvas, BAND = 512;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    await Native!.encodeOpen({ width: w, height: h, band: BAND, png });
+    const way = new Set<Promise<void>>();
+    let failed: unknown = null;
+    for (let i = 0; i * BAND < h && !failed; i++) {
+      const d = ctx.getImageData(0, i * BAND, w, Math.min(BAND, h - i * BAND)).data;
+      // an empty band (most of a drawing) isn't worth sending
+      const q = png ? new Uint32Array(d.buffer) : null;
+      let k = 0;
+      if (q) while (k < q.length && !q[k]) k++;
+      const one: Promise<void> = Native!.encodeBand({ i, id: q && k === q.length ? undefined : send(d) }).catch((e) => void (failed = e)).finally(() => way.delete(one));
+      way.add(one);
+      if (way.size >= 4) await Promise.race(way);
+    }
+    await Promise.all(way);
+    if (failed) throw failed;
+    const r = await Native!.encodeEnd({ quality: Math.round(quality * 100) });
+    return (await fetch(Capacitor.convertFileSrc(r.path))).blob();
+  });
+  encoding = run.catch(() => null);
+  try {
+    const b = await run;
+    return b && new Blob([b], { type });
+  } catch (e) {
+    void Native?.cancel().catch(() => {});
+    noteEngine('photo:encode', 'web', `native encode failed: ${String(e)}`);
+    return null;
+  }
+}
+
 function send(b: ArrayBufferView): number {
   const id = ++seq;
   const a = new Uint8Array(4 + b.byteLength);

@@ -387,7 +387,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     const lit = relightFrame(clip, image, src.width, src.height, fit, clip.trimStart + (time - clip.start) * clip.speed);
     if (lit) image = lit;
   }
-  colorPass.prepare(image, src.width, src.height, w, h);
+  colorPass.prepare(image, src.width, src.height, w, h, clip);
   if (needsColorPass(clip)) {
     const out = colorPass.run(clip, image, src.width, src.height, w, h, time - clip.start);
     if (out) image = out;

@@ -5,6 +5,7 @@ import { importFile, loadThumbnails, loadWaveform, openInput } from './media';
 import { syncTasks } from './busy';
 import { onToolRelease } from './toolMemory';
 import { canvasBlob } from './canvas';
+import { encodeOnPhone } from './nativePhotoSave';
 import { isNative } from './platform';
 import { fillSide, regionChange, REUSE_THRESHOLD, STILL_SIDE, videoEraseAllowed } from './videoErase';
 import { fetchGpuModel, freeEraseNative, gpuModelMb, gpuModelReady, nativeErase, nativeTimes, toB64, type ErasePlan } from './nativeAi';
@@ -386,7 +387,9 @@ export async function sourceFrame(clip: MediaClip, media: MediaItem, time: numbe
  * canvas → file. A big canvas we may free goes to a worker as an ImageBitmap and is freed at once: toBlob read a
  * 28 MP picture back on the main thread (part of the freeze after Retrato's save). Same encoder, same settings.
  */
-async function encodePicture(canvas: HTMLCanvasElement, type: string, q: number, free: boolean): Promise<Blob> {
+export async function encodePicture(canvas: HTMLCanvasElement, type: string, q: number, free: boolean): Promise<Blob> {
+  const native = await encodeOnPhone(canvas, type, q);
+  if (native) return native;
   const viaCanvas = () => canvasBlob(canvas, type, q) as Promise<Blob>;
   if (!free || canvas.width * canvas.height < 4_000_000 || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return viaCanvas();
   let bmp: ImageBitmap;
@@ -413,11 +416,19 @@ async function encodePicture(canvas: HTMLCanvasElement, type: string, q: number,
 export async function replacePicture(clipId: string, media: MediaItem, canvas: HTMLCanvasElement, suffix: string, status: string, forcePng = false, patch: Partial<MediaClip> = {}, freeCanvas = false) {
   const png = forcePng || /\.png$/i.test(media.name);
   const type = png ? 'image/png' : 'image/jpeg';
+  const t0 = performance.now();
   const blob = await encodePicture(canvas, type, 0.95, freeCanvas);
+  pictureTimes.encode = Math.round(performance.now() - t0);
   // a big photo's pixels go before the new file is decoded again on import (two 28 MP copies at once crashed phones)
   if (freeCanvas) canvas.width = canvas.height = 0;
-  return usePictureFile(clipId, media, blob, suffix, status, patch);
+  const t1 = performance.now();
+  const item = await usePictureFile(clipId, media, blob, suffix, status, patch);
+  pictureTimes.import = Math.round(performance.now() - t1);
+  return item;
 }
+/** (where the time of the last replaced picture went, ms: for the measuring scripts, `window.__orionPicTimes`) */
+export const pictureTimes: Record<string, number> = {};
+if (typeof window !== 'undefined') (window as unknown as { __orionPicTimes: typeof pictureTimes }).__orionPicTimes = pictureTimes;
 
 /** A finished picture file becomes media of the project and the clip switches to it (one undo step). */
 export async function usePictureFile(clipId: string, media: MediaItem, blob: Blob, suffix: string, status: string, patch: Partial<MediaClip> = {}) {

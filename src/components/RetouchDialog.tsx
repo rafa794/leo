@@ -7,8 +7,9 @@ import {
 } from 'lucide-react';
 import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADOW_STYLES, STUDIO_PALETTES, type Brush as MkBrush, type MakeupItem } from './MakeupOptions';
 import FaceStudio, { type FacePad } from './FaceStudio';
+import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
-import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
+import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
@@ -710,28 +711,41 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     editUntil.current = performance.now() + 300;
     let alive = true;
     let refineT = 0;
+    // a slow render still on its way when one more stroke comes: it goes on to the end and the new stroke is put on it (painting
+    // quickly after the finger / the remover would drop every render and show nothing until she rests)
+    const before = padRun.current;
+    if (before && strokesAdded(before.p, p)) before.keep = true;
+    const run = { p, keep: false, done: Promise.resolve() };
     const raf = requestAnimationFrame(async () => {
+      if (before?.keep) await before.done;
       const base = padBase.current;
-      if (!base) return;
+      if (!base || !alive) return;
       // JPEG encoded off the main thread (toBlob), not toDataURL: the finger keeps its frames on phones
       const t0 = performance.now();
       const fast = padStroke(base, p);
-      // opening the studio (its loader is up) and undo: in short slices, no freeze (it was ~1 s / 0.5 s on a Galaxy S22)
-      const L = padLast.current?.key === base.key ? padLast.current : null;
-      const soft = !!studio && !fast && (!L || !pad?.pic || (p.faceArtStrokes?.length ?? 0) < (L.p.faceArtStrokes?.length ?? 0));
+      // opening the studio (its loader is up), undo, finger / remover: in short slices, no freeze (it was ~1 s on a Galaxy S22)
+      const soft = !!studio && !fast;
       const args = [base.crop, oneFace(base.face), p, document.createElement('canvas'), skinHint(base.rect)] as const;
-      let pic = fast;
+      let pic = fast, ended = () => {};
       try {
-        pic ??= soft ? await renderRetouchAsync(() => alive, ...args) : renderRetouch(...args);
+        if (!pic && soft) {
+          let end = () => {};
+          run.done = new Promise<void>((r) => (end = r));
+          padRun.current = run;
+          ended = () => (end(), padRun.current === run && (padRun.current = null));
+          pic = await renderRetouchAsync(() => alive || run.keep, ...args);
+        } else pic ??= renderRetouch(...args);
       } catch (e) {
+        ended();
         if (!alive) return;
         setStudio(null); // never left behind a loader that can't end
         return setStatus(e instanceof Error ? e.message : 'No se pudo preparar la cara');
       }
-      if (!pic || !alive) return; // a newer change draws its own
+      if (!pic || !(alive || run.keep)) return ended(); // a newer change draws its own
       padLast.current = { pic, p, key: base.key, memo: padLast.current?.key === base.key ? padLast.current.memo : {} };
       if (studio && !padLast.current.memo.ll) primePadMemo();
-      if (studio && fast && refineWanted(p)) {
+      if (!fast) padRough.current = false;
+      if (studio && fast && padRough.current) {
         // the quick stroke lands over liner / lips drawn before it; once the finger rests, the real order comes back
         // (full render in slices, dropped as soon as a finger touches or anything changes)
         const q = p;
@@ -740,6 +754,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
           const out = await renderRetouchAsync(ok, base.crop, oneFace(base.face), q, document.createElement('canvas'), skinHint(base.rect));
           if (!out || !ok()) return;
           if (padLast.current) padLast.current.pic = out;
+          padRough.current = false;
           setPad((o) => {
             if (o?.pic && o.pic !== out) o.pic.width = o.pic.height = 0;
             return o ? { ...o, url: `live:${++padN.current}`, pic: out } : o;
@@ -754,6 +769,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         if (o?.pic && o.pic !== pic) o.pic.width = o.pic.height = 0;
         return o ? { ...o, url: studio ? `live:${++padN.current}` : o.url, pic, orig: base.crop, hint: skinHint(base.rect) } : o;
       });
+      ended();
       if (studio) return;
       pic.toBlob(
         (blob) => {
@@ -778,14 +794,13 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   // Galaxy S22 after every lift). The same engine and memo as the studio's live preview (drawFaceArt + FaceArtMemo,
   // only the stroke's box), at the pad's full size: what the finger saw is what stays. Anything else changed (undo, a
   // slider, a look) → the full render.
+  const padRun = useRef<{ p: RetouchParams; keep: boolean; done: Promise<void> } | null>(null);
   const padLast = useRef<{ pic: HTMLCanvasElement; p: RetouchParams; key: string; memo: FaceArtMemo } | null>(null);
   const padStroke = (base: { crop: HTMLCanvasElement; face: Face; rect: SkinHint['rect']; key: string }, q: RetouchParams): HTMLCanvasElement | null => {
     const L = padLast.current;
     if (!L || L.key !== base.key || !L.pic.width) return null;
-    const a = L.p.faceArtStrokes ?? [], b = q.faceArtStrokes ?? [];
-    if (b.length <= a.length || a.some((s, i) => s !== b[i])) return null;
-    const ka = Object.keys(L.p) as (keyof RetouchParams)[], kb = Object.keys(q) as (keyof RetouchParams)[];
-    if (ka.length !== kb.length || kb.some((k) => k !== 'faceArtStrokes' && q[k] !== L.p[k])) return null;
+    const add = strokesOnTop(L.p, q);
+    if (!add || add.lip.some((s) => !s.k || s.k === 'fill' || s.k === 'line')) return null; // (old lip strokes: the paint engine)
     const hl = handLight();
     if (!hl) return null;
     const W = L.pic.width, H = L.pic.height;
@@ -798,13 +813,21 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const wx = work.getContext('2d', { willReadFrequently: true })!;
     wx.drawImage(L.pic, 0, 0);
     L.memo.d = undefined; // the picture's pixels changed; its maps, masks and light did not
-    drawFaceArt(wx, base.face, { faceArt: q.faceArt ?? 1, faceArtStrokes: b.slice(a.length) } as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo);
-    ox.drawImage(work, 0, 0); // only the painted pixels (alpha = coverage), like the live preview
+    if (add.face.length) {
+      drawFaceArt(wx, base.face, { faceArt: q.faceArt ?? 1, faceArtStrokes: add.face } as MakeupParams, hl.light, hl.skin, skinHint(base.rect), L.memo);
+      ox.drawImage(work, 0, 0); // only the painted pixels (alpha = coverage), like the live preview
+    }
+    // liner and lips are the last things the real render draws: the same strokes on top are the same picture
+    drawNewHandArt(ox, base.face, q, add.eye, add.lip, hl.light);
+    // a brush over something that goes above it (liner, lips, the face's shape): the real order comes back when she rests
+    if (refineWanted(q, add.face.length > 0)) padRough.current = true;
     return out;
   };
   const padWork = useRef<HTMLCanvasElement | null>(null);
   /** anything else drawn (it may sit over the new stroke in the real render) */
-  const refineWanted = (q: RetouchParams) => Object.entries(q).some(([k, v]) => k !== 'faceArtStrokes' && k !== 'faceArt' && (Array.isArray(v) ? v.length > 0 : !!v));
+  const HAND = new Set(['faceArtStrokes', 'faceArt', 'eyeArtStrokes', 'eyeArt', 'lipArtStrokes', 'lipArt']);
+  const refineWanted = (q: RetouchParams, brush: boolean) => (brush && !!(q.eyeArtStrokes?.length || q.lipArtStrokes?.length)) || Object.entries(q).some(([k, v]) => !HAND.has(k) && (Array.isArray(v) ? v.length > 0 : !!v));
+  const padRough = useRef(false);
   /** the full-size maps worked out while nothing happens (one invisible stroke over the face), not on the first lift */
   const primePadMemo = () =>
     window.setTimeout(() => {

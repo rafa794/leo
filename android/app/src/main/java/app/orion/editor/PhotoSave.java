@@ -38,6 +38,10 @@ import java.util.concurrent.Future;
 public class PhotoSave extends Plugin {
     private static final String TAG = "LeoPhoto";
     private static native String compose(Bitmap b, Object[] layers, int[] sizes, float[] rects, ByteBuffer field, int gw, int gh, float cell);
+    private static native long pngOpen(int w, int h, int band);
+    private static native boolean pngBand(long png, int i, ByteBuffer rows);
+    private static native boolean pngClose(long png, String path);
+    private static native boolean putRows(Bitmap b, int y, int rows, ByteBuffer d);
     private static boolean lib;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -128,8 +132,7 @@ public class PhotoSave extends Plugin {
             Bitmap bmp = null;
             try {
                 long t0 = System.currentTimeMillis();
-                if (!lib) System.loadLibrary("leophoto");
-                lib = true;
+                useLib();
                 bmp = p.get();
                 int W = call.getInt("width", 0), H = call.getInt("height", 0);
                 if (bmp.getWidth() != W || bmp.getHeight() != H) throw new Exception("the photo is " + bmp.getWidth() + "x" + bmp.getHeight() + ", not " + W + "x" + H);
@@ -150,11 +153,7 @@ public class PhotoSave extends Plugin {
                 String err = compose(bmp, layers, sizes, rects, fb, f == null ? 0 : f.getInt("gw"), f == null ? 0 : f.getInt("gh"), f == null ? 0 : (float) f.getDouble("cell"));
                 if (!err.isEmpty()) throw new Exception(err);
                 long t2 = System.currentTimeMillis();
-                File dir = new File(getContext().getCacheDir(), "photosave");
-                dir.mkdirs();
-                File[] old = dir.listFiles();
-                if (old != null) for (File o : old) o.delete(); // (the page has read it long ago)
-                File out = new File(dir, System.currentTimeMillis() + ".jpg");
+                File out = newFile(".jpg");
                 try (BufferedOutputStream os = new BufferedOutputStream(new FileOutputStream(out), 1 << 16)) {
                     if (!bmp.compress(Bitmap.CompressFormat.JPEG, call.getInt("quality", 95), os)) throw new Exception("jpeg");
                 }
@@ -175,5 +174,117 @@ public class PhotoSave extends Plugin {
                 if (bmp != null) bmp.recycle();
             }
         });
+    }
+
+    private static synchronized void useLib() {
+        if (!lib) System.loadLibrary("leophoto");
+        lib = true;
+    }
+
+    private File newFile(String ext) {
+        File dir = new File(getContext().getCacheDir(), "photosave");
+        dir.mkdirs();
+        File[] old = dir.listFiles();
+        if (old != null) for (File o : old) o.delete(); // (the page has read it long ago)
+        return new File(dir, System.currentTimeMillis() + ext);
+    }
+
+    // ── a picture the page has finished → file (cpp/photoencode.cpp): its rows come in bands, each compressed on its own core
+
+    /** One picture being written. */
+    private static final class Job {
+        long png;
+        Bitmap jpeg;
+        int w, h, band, done;
+        boolean failed;
+    }
+    private final ExecutorService cores = Executors.newFixedThreadPool(Math.max(2, Math.min(6, Runtime.getRuntime().availableProcessors() - 2)));
+    private Job job;
+
+    /** {width, height, band: rows per message, png} */
+    @PluginMethod
+    public synchronized void encodeOpen(PluginCall call) {
+        if (!channel) { call.reject("needs a WebView with binary messages"); return; }
+        try {
+            useLib();
+            closeJob(job, null);
+            Job j = new Job();
+            j.w = call.getInt("width", 0);
+            j.h = call.getInt("height", 0);
+            j.band = call.getInt("band", 512);
+            if (call.getBoolean("png", false)) j.png = pngOpen(j.w, j.h, j.band);
+            else j.jpeg = Bitmap.createBitmap(j.w, j.h, Bitmap.Config.ARGB_8888);
+            job = j;
+            call.resolve();
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e));
+        }
+    }
+
+    /** {i: band number, id?: its bytes (RGBA), none = empty}. Resolves when it is done: the page keeps only a few on the way. */
+    @PluginMethod
+    public void encodeBand(PluginCall call) {
+        final Job j;
+        synchronized (this) { j = job; }
+        if (j == null) { call.reject("no picture open"); return; }
+        cores.execute(() -> {
+            boolean ok = false;
+            try {
+                int i = call.getInt("i", 0), id = call.getInt("id", 0);
+                ByteBuffer b = id == 0 ? null : take(id);
+                synchronized (j) { if (j.failed) throw new Exception("given up"); j.done++; }
+                try {
+                    if (j.jpeg == null) ok = pngBand(j.png, i, b);
+                    else ok = b == null || putRows(j.jpeg, i * j.band, Math.min(j.band, j.h - i * j.band), b);
+                } finally {
+                    synchronized (j) { j.done--; j.notifyAll(); }
+                }
+                if (!ok) throw new Exception("band " + i);
+                call.resolve();
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    /** {quality} (every band done) → {path, ms}. */
+    @PluginMethod
+    public void encodeEnd(PluginCall call) {
+        final Job j;
+        synchronized (this) { j = job; job = null; }
+        if (j == null) { call.reject("no picture open"); return; }
+        worker.execute(() -> {
+            long t = System.currentTimeMillis();
+            File out = newFile(j.jpeg == null ? ".png" : ".jpg");
+            try {
+                if (j.jpeg != null) {
+                    try (BufferedOutputStream os = new BufferedOutputStream(new FileOutputStream(out), 1 << 16)) {
+                        if (!j.jpeg.compress(Bitmap.CompressFormat.JPEG, call.getInt("quality", 95), os)) throw new Exception("jpeg");
+                    }
+                    closeJob(j, null);
+                } else if (!closeJob(j, out.getAbsolutePath())) throw new Exception("png");
+                JSObject o = new JSObject();
+                o.put("path", out.getAbsolutePath());
+                o.put("ms", System.currentTimeMillis() - t);
+                call.resolve(o);
+            } catch (Throwable e) {
+                closeJob(j, null);
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    /** Frees a job once no core is on it; writes its PNG when there is a path. */
+    private static boolean closeJob(Job j, String path) {
+        if (j == null) return false;
+        synchronized (j) {
+            j.failed = true;
+            while (j.done > 0) try { j.wait(); } catch (InterruptedException ignored) {}
+            boolean ok = j.png != 0 && pngClose(j.png, path);
+            j.png = 0;
+            if (j.jpeg != null) j.jpeg.recycle();
+            j.jpeg = null;
+            return ok;
+        }
     }
 }

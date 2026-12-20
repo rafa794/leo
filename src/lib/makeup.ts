@@ -1569,6 +1569,12 @@ export function mouthGeo(f: Face): EyeGeo {
   return { up, lo, brow: up, I, O: up[24], ax, upDir, ew };
 }
 
+/** New hand-drawn eye / lip strokes over an already rendered face, the way `applyMakeup` draws them (they are its last things). */
+export function drawNewHandArt(ctx: Ctx, f: Face, p: MakeupParams, eye: EyeStroke[], lip: LipStroke[], light: [number, number, number]) {
+  if (eye.length) for (const side of ['right', 'left'] as const) drawEyeArt(ctx, eyeGeo(f, side), eye, num(p.eyeArt ?? 1), (c) => litCss(c, light));
+  if (lip.length) drawEyeArt(ctx, mouthGeo(f), lip as EyeStroke[], num(p.lipArt ?? 1), (c) => litCss(c, light));
+}
+
 /** Draws the user's liner strokes on a layer round the eye (smudge / erase work on what was drawn before them), then
  *  puts the layer on the picture, never inside the open eye. */
 function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colour: (hex: string) => string) {

@@ -5,8 +5,9 @@ import { ToolHead } from './ToolHead';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import { importFile } from '../lib/media';
+import { encodePicture } from '../lib/objectRemoval';
 import { useToolMemory } from '../lib/toolMemory';
-import { canvasBlob, newCanvas } from '../lib/canvas';
+import { newCanvas } from '../lib/canvas';
 import { followPointer } from '../lib/pointer';
 
 let openFn: (() => void) | null = null;
@@ -432,7 +433,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       replay(inkRef.current!, inked, strokes);
-      const blob = (await canvasBlob(inkRef.current!))!;
+      const blob = await encodePicture(inkRef.current!, 'image/png', 1, false);
       const item = await importFile(new File([blob], 'Dibujo.png', { type: 'image/png' }));
       item.generated = true;
       const st = useEditor.getState();
