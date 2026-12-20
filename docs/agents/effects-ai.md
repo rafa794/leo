@@ -98,6 +98,12 @@ Studio voice, offered in two strengths. Phone: the «Mejorar voz» tool in the b
   (audio 0.8 s, model load 2.5 s, transcription 31 s, 38 captions, very good text); CapCut ≈ 10 s (his timing; CapCut
   transcribes on its servers, Leo on the phone). Ideas not tried yet: whisper.cpp VAD (skip silence / music), flash
   attention / q8 vs q5 on Vulkan, showing captions as segments come out.
+- **Parakeet TDT 0.6b v3 tried and rejected (20 Dec 2026)** (NVIDIA, CC BY 4.0, ONNX of istupakov, greedy decoding of our
+  own, on the Mac). Same 76.8 s talking head as below: cut like Leo does (≤ 28 s) the first and last pieces are good, but
+  the middle 25 s come out EMPTY; whole, or in 20 / 14 / 10 s pieces, parts come out half translated into English. The
+  full 32-bit model does the same, so it isn't the int8. The language can't be fixed (no language input). Not timed on
+  the phone, not checked against NVIDIA's own NeMo. Whisper turbo that day on the S22: 3.8 s opening + 27.0 s, whole
+  text in Spanish. Published word error rates don't show this: test any new engine on this clip.
 - **Speed pass (14 Dec)**, his new 76.8 s talking-head project on the S22, turbo q5 Vulkan, whisper's own timings
   (`options: "log=1"` on `run` prints them to logcat, tag LeoWhisper): before 33–36 s = encoder 8.6–10 s per 30 s window
   × 3 + decoder 6 s (15 ms/token) + load 1.6 s. Now **~25 s, same text**: (1) flash attention off (`wLoad` options,
