@@ -849,7 +849,8 @@ export function* drawFaceArtSteps(ctx: CanvasRenderingContext2D, f: Face, p: Mak
     const put = (to: CanvasRenderingContext2D, from: HTMLCanvasElement) => to.drawImage(from, X, Y, BW, BH, X, Y, BW, BH);
     /** `from`'s box blurred onto `to` */
     const blurTo = (to: CanvasRenderingContext2D, from: HTMLCanvasElement, bl: number) => {
-      const ds = memo ? Math.max(0.15, Math.min(1, 2.5 / bl)) : 1;
+      // (what stays on the picture: only the wide blurs, and less small, so it is the final render's)
+      const ds = memo ? Math.max(0.15, Math.min(1, (memo.sameSize ? 5 : 2.5) / bl)) : 1;
       if (ds < 0.9) {
         // live preview: a wide soft edge blurred at a fraction of the size, then stretched back (the software blur of
         // the whole stroke box was most of a frame on a Galaxy S22; at this softness the difference doesn't show)
