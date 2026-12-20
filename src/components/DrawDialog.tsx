@@ -335,7 +335,8 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     viewed.current = [];
   }, [box.w, W, H]);
   const ink = inkRef.current;
-  useEffect(() => () => void ((ink.width = 0), (ink.height = 0)), [ink]);
+  const saving = useRef(false); // (still being written when the tool is gone: freed after)
+  useEffect(() => () => void (saving.current || (ink.width = ink.height = 0)), [ink]);
 
   // replay the strokes: only the new one when a stroke was just added (lifting stays instant), all of them otherwise
   const inked = useRef<Stroke[]>([]);
@@ -434,10 +435,11 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
     try {
       const ink = inkRef.current!;
       replay(ink, inked, strokes);
+      saving.current = true;
       // on the photo at once; its full-size PNG is written meanwhile
       const item = await draftPicture({
         shown: screenCopy(ink), width: ink.width, height: ink.height, name: 'Dibujo.png', type: 'image/png',
-        make: () => encodePicture(ink, 'image/png', 1, false),
+        make: () => encodePicture(ink, 'image/png', 1, true).finally(() => (ink.width = ink.height = 0)),
         failed: (e) => {
           const s = useEditor.getState();
           s.removeMedia(item.id);

@@ -61,7 +61,11 @@ export async function draftPicture(o: { shown: HTMLCanvasElement; width: number;
   const job = (async () => {
     await new Promise((r) => setTimeout(r, 60)); // the tool closes and the result is painted first
     try {
-      const file = new File([await o.make()], o.name, { type: o.type });
+      const blob = await o.make();
+      // (it must open and be the picture: the small copy on screen would hide a broken file)
+      const b = await createImageBitmap(blob, { resizeWidth: 16, resizeHeight: 16 });
+      b.close();
+      const file = new File([blob], o.name, { type: o.type });
       (await store()).getState().updateMedia(id, { file, url: URL.createObjectURL(file) });
     } catch (e) {
       dropStandIn(id);

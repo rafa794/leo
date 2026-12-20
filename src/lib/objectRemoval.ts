@@ -390,6 +390,7 @@ export async function sourceFrame(clip: MediaClip, media0: MediaItem, time: numb
  * 28 MP picture back on the main thread (part of the freeze after Retrato's save). Same encoder, same settings.
  */
 export async function encodePicture(canvas: HTMLCanvasElement, type: string, q: number, free: boolean): Promise<Blob> {
+  if (!canvas.width || !canvas.height) throw new Error('No se pudo guardar la foto');
   const native = await encodeOnPhone(canvas, type, q);
   if (native) return native;
   const viaCanvas = () => canvasBlob(canvas, type, q) as Promise<Blob>;
