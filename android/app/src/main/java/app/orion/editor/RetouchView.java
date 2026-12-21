@@ -48,9 +48,53 @@ public class RetouchView extends Plugin {
     private static final String PLAIN = "#version 300 es\nprecision highp float;\nuniform sampler2D uBase;\nout vec4 o;\nvoid main() { o = texelFetch(uBase, ivec2(gl_FragCoord.xy), 0); }";
 
     /** browPixel as a shader, with makeupGL's own lum / ss / setLum / pigment */
-    private static String browShader(String fs) {
+    private static String fns(String fs) {
         int a = fs.indexOf("float lum("), b = fs.indexOf("vec3 lipstick(");
-        String fns = a >= 0 && b > a ? fs.substring(a, b) : "";
+        return a >= 0 && b > a ? fs.substring(a, b) : "";
+    }
+
+    /** a prepared face art stage (faceArt.ts ArtStage): textures aux1 (shade, vol, around, lit), aux2 (spec, low), one per layer */
+    private static final class Art { int[] tex; int[] ch; int x, y, w, h; float skinL; }
+    private final java.util.LinkedHashMap<Integer, Art> arts = new java.util.LinkedHashMap<>(16, 0.75f, true);
+    private int pArt;
+
+    /** faceArt.ts productPixel as a shader, one layer per pass (channel uCh, strength scale uScale as mixStage) */
+    private static String artShader(String fs) {
+        return "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uA1, uA2, uL;\nuniform ivec2 uBox;\nuniform int uCh;\nuniform float uScale, uSkinL;\nuniform vec3 uLight;\nout vec4 o;\n" + fns(fs)
+            + "vec3 found(vec3 col, vec3 low, vec3 F, float skinL, float amt, float shape) {\n"
+            + "  if (amt <= 0.0) return col;\n"
+            + "  float r0 = lum(F) / max(0.05, skinL) - 1.0;\n"
+            + "  float k = 1.0 + sign(r0) * max(0.0, abs(r0) - 0.12) * 0.75;\n"
+            + "  float tl = clamp((shape + (lum(low) - shape) * 0.3) * k, 0.0, 1.0);\n"
+            + "  vec3 t = setLum(F, tl);\n"
+            + "  float ratio = min(1.2, tl / max(0.05, lum(low)));\n"
+            + "  vec3 det = clamp((col - low) * 0.8 * ratio, -0.07, 0.05);\n"
+            + "  return col + (t + det - col) * amt * 0.9;\n"
+            + "}\n"
+            + "void main() {\n"
+            + "  ivec2 q = ivec2(gl_FragCoord.xy), b = q - uBox;\n"
+            + "  vec4 px = texelFetch(uPic, q, 0), L = texelFetch(uL, b, 0);\n"
+            + "  float a = uScale == 1.0 ? L.a : 1.0 - pow(1.0 - min(0.996, L.a), uScale);\n"
+            + "  if (a < 0.004) { o = px; return; }\n"
+            + "  vec4 a1 = texelFetch(uA1, b, 0), a2 = texelFetch(uA2, b, 0);\n"
+            + "  float shade = a1.x, vol = a1.y, around = a1.z, lit = a1.w, spec = a2.x; vec3 low = a2.yzw;\n"
+            + "  float own = (uCh == 0 || uCh == 3 || uCh == 6) ? 1.0 : pow(lit, 0.6);\n"
+            + "  vec3 C = clamp(L.rgb * uLight * own, 0.0, 1.0), col = px.rgb;\n"
+            + "  if (uCh == 0) { col = found(col, low, C, uSkinL, min(1.0, a * 1.1), around * vol * pow(lit, 0.7)); col += (1.0 - col) * spec * a * 0.06; }\n"
+            + "  else if (uCh == 1) { float l = lum(col); float k = clamp(0.55 + 0.4 * (lum(C) / max(0.05, uSkinL)), 0.55, 0.93); vec3 t = setLum(col + (C - col) * 0.55, l * k); col += (t - col) * min(1.0, a * (0.8 + 0.4 * (1.0 - ss(0.85, 1.15, vol)))); }\n"
+            + "  else if (uCh == 2) { float l = lum(col); vec3 t = setLum(col + (C - col) * 0.75, l * 0.97); col += (t - col) * min(1.0, a * 1.15); }\n"
+            + "  else if (uCh == 3) { float sheen = max(ss(0.98, 1.2, shade) * (0.6 + 0.4 * ss(0.98, 1.12, vol)), spec); col += (1.0 - col) * C * a * (0.3 + 0.35 * lit + 0.5 * spec); col += (C - col) * a * 0.3 * sheen; }\n"
+            + "  else if (uCh == 4) col = pigment(col, shade, C, min(1.0, a * 0.95), 0.8);\n"
+            + "  else if (uCh == 5) { float k = clamp(1.0 + (shade - 1.0) * 0.5, 0.75, 1.25); col += (clamp(C * k, 0.0, 1.0) - col) * min(1.0, a); }\n"
+            + "  else if (uCh == 6) col += (C - col) * a;\n"
+            + "  else { float hair = 1.0 - ss(0.62, 0.9, lum(col) / max(0.05, around)); col = pigment(col, shade, C, min(1.0, a * 0.9) * (1.0 - hair * 0.6), 0.45);\n"
+            + "    if (hair > 0.01) { vec3 t = setLum(C, clamp(lum(C) * (0.55 + 0.45 * min(1.6, shade)), 0.0, 1.0)); col += (t - col) * min(1.0, a * 1.3) * hair; } }\n"
+            + "  o = vec4(clamp(col, 0.0, 1.0), px.a);\n"
+            + "}";
+    }
+
+    private static String browShader(String fs) {
+        String fns = fns(fs);
         return "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uCov, uLit;\nuniform ivec2 uBox;\nuniform float uAmt;\nuniform vec3 uC;\nout vec4 o;\n" + fns
             + "void main() {\n"
             + "  ivec2 q = ivec2(gl_FragCoord.xy);\n"
@@ -131,6 +175,8 @@ public class RetouchView extends Plugin {
         pCopy = program(VS, COPY);
         pShow = program(VS, SHOW);
         pBrow = program(PLAIN_VS, browShader(fs));
+        pArt = program(PLAIN_VS, artShader(fs));
+        arts.clear();
         pPlain = program(PLAIN_VS, PLAIN);
         int[] t2 = new int[1], f2 = new int[1];
         GLES30.glGenTextures(1, t2, 0);
@@ -341,6 +387,33 @@ public class RetouchView extends Plugin {
             GLES30.glViewport(t[2], t[3], t[4], t[5]);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
         }
+        JSONArray al = d.optJSONArray("arts"), lt = d.optJSONArray("light");
+        for (int i = 0; al != null && i < al.length(); i++) {
+            JSONObject a = al.getJSONObject(i);
+            Art s = arts.get(a.getInt("id"));
+            if (s == null) continue;
+            for (int k = 0; k < s.ch.length; k++) {
+                snapshot();
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+                GLES30.glUseProgram(pArt);
+                int[][] units = {{0, fboTex2}, {1, s.tex[0]}, {2, s.tex[1]}, {3, s.tex[2 + k]}};
+                for (int[] u : units) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + u[0]);
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, u[1]);
+                }
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pArt, "uPic"), 0);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pArt, "uA1"), 1);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pArt, "uA2"), 2);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pArt, "uL"), 3);
+                GLES30.glUniform2i(GLES30.glGetUniformLocation(pArt, "uBox"), s.x, s.y);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pArt, "uCh"), s.ch[k]);
+                GLES30.glUniform1f(GLES30.glGetUniformLocation(pArt, "uScale"), (float) a.getDouble("scale"));
+                GLES30.glUniform1f(GLES30.glGetUniformLocation(pArt, "uSkinL"), s.skinL);
+                GLES30.glUniform3f(GLES30.glGetUniformLocation(pArt, "uLight"), lt == null ? 1f : (float) lt.getDouble(0), lt == null ? 1f : (float) lt.getDouble(1), lt == null ? 1f : (float) lt.getDouble(2));
+                GLES30.glViewport(s.x, s.y, s.w, s.h);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+            }
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         GLES30.glClearColor(0, 0, 0, 0);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
@@ -468,6 +541,57 @@ public class RetouchView extends Plugin {
         ByteBuffer px = buf(call.getString("pix"));
         onGL(call, () -> {
             setBase(w, h, px);
+            return false;
+        });
+    }
+
+    /** the picture as it is now, copied to fboTex2 (a pass reads it while writing its box back) */
+    private void snapshot() {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo2);
+        GLES30.glViewport(0, 0, W, H);
+        GLES30.glUseProgram(pPlain);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pPlain, "uBase"), 0);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    @PluginMethod
+    public void art(PluginCall call) {
+        int id = call.getInt("id");
+        Art s = new Art();
+        s.x = call.getInt("x");
+        s.y = call.getInt("y");
+        s.w = call.getInt("w");
+        s.h = call.getInt("h");
+        s.skinL = call.getFloat("skinL", 0.5f);
+        ByteBuffer a1 = buf(call.getString("aux1")), a2 = buf(call.getString("aux2"));
+        JSONArray ls = call.getArray("layers");
+        int n = ls.length();
+        ByteBuffer[] px = new ByteBuffer[n];
+        s.ch = new int[n];
+        try {
+            for (int k = 0; k < n; k++) {
+                JSONObject l = ls.getJSONObject(k);
+                s.ch[k] = l.getInt("ch");
+                px[k] = buf(l.getString("px"));
+            }
+        } catch (Exception e) {
+            call.reject(String.valueOf(e));
+            return;
+        }
+        onGL(call, () -> {
+            s.tex = new int[2 + n];
+            GLES30.glGenTextures(2 + n, s.tex, 0);
+            upload(s.tex[0], 6, s.w, s.h, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, a1, false);
+            upload(s.tex[1], 6, s.w, s.h, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, a2, false);
+            for (int k = 0; k < n; k++) upload(s.tex[2 + k], 6, s.w, s.h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px[k], false);
+            arts.put(id, s);
+            while (arts.size() > 8) {
+                java.util.Map.Entry<Integer, Art> e = arts.entrySet().iterator().next();
+                GLES30.glDeleteTextures(e.getValue().tex.length, e.getValue().tex, 0);
+                arts.remove(e.getKey());
+            }
             return false;
         });
     }

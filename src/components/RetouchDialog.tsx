@@ -9,7 +9,7 @@ import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADO
 import FaceStudio, { type FacePad } from './FaceStudio';
 import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
-import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
+import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, type MakeupParams } from '../lib/makeup';
 import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch } from '../lib/nativeRetouch';
 import Range from './Range';
@@ -513,8 +513,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         const colour = retouchNative(src, used, p);
         const mi = colour && used.length === 1 ? makeupInputs(src, used, p, src) : null;
         // the brows from their prepared covers, mixed natively (step 2)
-        const brows = mi ? browLayers(scaleFace(used[0], src.width, src.height), p, mi.lights[0] ?? [1, 1, 1], src) : [];
-        if (colour && mi && nativeRetouchFrame(view, src, colour, mi.inps, brows)) return;
+        const f0 = mi ? scaleFace(used[0], src.width, src.height) : null, light0 = mi?.lights[0] ?? ([1, 1, 1] as [number, number, number]);
+        const brows = f0 ? browLayers(f0, p, light0, src) : [];
+        // a look's face art and the hand-painted strokes, from their prepared stages (step 2b)
+        const arts = f0 && mi ? artLayers(f0, p, light0, mi.skins[0] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src) : [];
+        if (colour && mi && nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0)) return;
       }
       paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
     };

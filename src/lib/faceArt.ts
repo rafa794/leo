@@ -1411,6 +1411,59 @@ export function quickArt(ctx: Pixels, f: Face, p: MakeupParams, light: [number, 
   return true;
 }
 
+/** Channel numbers of the native art shader (RetouchView.java ART). */
+const CH_ID: Record<Channel, number> = { base: 0, contour: 1, blush: 2, glow: 3, shadow: 4, paint: 5, gem: 6, brow: 7 };
+const denseArts = new WeakMap<ArtStage, { aux1: Float32Array; aux2: Float32Array; layers: { ch: number; px: Uint8Array }[] }>();
+export interface ArtLayer { key: object; x: number; y: number; w: number; h: number; skinL: number; scale: number; dense: () => { aux1: Float32Array; aux2: Float32Array; layers: { ch: number; px: Uint8Array }[] } }
+/**
+ * A look's face art and the hand-painted strokes of a slider frame for the native picture (step 2b): each prepared stage
+ * (as quickArt makes them) at its strength, as dense box textures, mixed there with productPixel's maths.
+ */
+export function artLayers(f: Face, p: MakeupParams, light: [number, number, number], skinMean: ArrayLike<number>, hint: SkinHint | null, still: HTMLCanvasElement): ArtLayer[] {
+  let all = artStages.get(still);
+  if (!all) artStages.set(still, (all = new Map()));
+  const out: ArtLayer[] = [];
+  const run = (key: string, q: MakeupParams, scale: number) => {
+    const k = `${f.points[0]},${f.points[1]},${f.points[60]}|${light}|${!!hint}|${key}`;
+    if (!all.has(k)) {
+      if (all.size > 5) all.clear();
+      const prep: { stage?: ArtStage } = {};
+      const g = drawFaceArtSteps(still.getContext('2d', { willReadFrequently: true })!, f, q, light, skinMean, hint, undefined, prep);
+      while (!g.next().done);
+      all.set(k, prep.stage ?? null);
+    }
+    const S = all.get(k);
+    if (!S) return;
+    out.push({
+      key: S, x: S.x, y: S.y, w: S.w, h: S.h, skinL: S.skinL, scale,
+      dense: () => {
+        let d = denseArts.get(S);
+        if (!d) {
+          const n = S.w * S.h, aux1 = new Float32Array(n * 4), aux2 = new Float32Array(n * 4);
+          const layers = S.layers.map(([ch]) => ({ ch: CH_ID[ch], px: new Uint8Array(n * 4) }));
+          for (let t = 0; t < S.at.length; t++) {
+            const i = S.at[t];
+            (aux1[i * 4] = S.shade[t]), (aux1[i * 4 + 1] = S.vol[t]), (aux1[i * 4 + 2] = S.around[t]), (aux1[i * 4 + 3] = S.lit[t]);
+            aux2[i * 4] = S.spec[t];
+            if (S.low.length) for (let c = 0; c < 3; c++) aux2[i * 4 + 1 + c] = S.low[t * 3 + c];
+            S.layers.forEach(([, L], g) => layers[g].px.set(L.subarray(t * 4, t * 4 + 4), i * 4));
+          }
+          denseArts.set(S, (d = { aux1, aux2, layers }));
+        }
+        return d;
+      },
+    });
+  };
+  const art = num(p.art), hand = num(p.faceArt ?? 1), strokes = p.faceArtStrokes;
+  if (art > 0 && p.artStyle) run(`look ${p.artStyle}`, { art: ART_REF, artStyle: p.artStyle, faceArt: 0 }, art / ART_REF);
+  if (hand > 0 && strokes?.length) {
+    let id = strokeIds.get(strokes);
+    if (!id) strokeIds.set(strokes, (id = ++strokeSeq));
+    run(`hand ${id} ${strokes.length}`, { faceArt: 1, faceArtStrokes: strokes }, hand);
+  }
+  return out;
+}
+
 /**
  * While nobody touches: the next shape step of a shaped brow style made ready for the intensity slider (`f` at `still`'s size), the
  * nearest to the strength in use first. True = there are more.

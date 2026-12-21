@@ -1870,8 +1870,8 @@ let collectPass: ((inp: PassInput) => void) | null = null;
  * it (nativeRetouch.ts). The region pixels come from `canvas`'s memoised read, so an unchanged picture gives the same
  * arrays (native then only gets new strengths). null = a face it can't take (too small: the CPU loop).
  */
-export function makeupInputs(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, base?: HTMLCanvasElement): { inps: PassInput[]; lights: [number, number, number][] } | null {
-  const W = canvas.width, H = canvas.height, out: PassInput[] = [], lights: [number, number, number][] = [];
+export function makeupInputs(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, base?: HTMLCanvasElement): { inps: PassInput[]; lights: [number, number, number][]; skins: ArrayLike<number>[] } | null {
+  const W = canvas.width, H = canvas.height, out: PassInput[] = [], lights: [number, number, number][] = [], skins: ArrayLike<number>[] = [];
   const on = pixelOn(p);
   collectPass = (inp) => on && out.push(inp);
   try {
@@ -1885,12 +1885,13 @@ export function makeupInputs(canvas: HTMLCanvasElement, facesIn: readonly Face[]
       // (no pixel products: run for the face's light only, as applyMakeupSteps does)
       const r = runSteps(makeupFacePixelsSteps({ d: regionOf(canvas, x, y, w, h), x, y, w, h }, f, on ? p : { lips: 0 }, undefined, ref, false, true));
       lights.push(r.light);
+      skins.push(r.skin);
       if (on && out.length === n) return null;
     }
   } finally {
     collectPass = null;
   }
-  return { inps: out, lights };
+  return { inps: out, lights, skins };
 }
 
 /** The makeup on `canvas`, in steps (yields between its passes, see makeupFacePixelsSteps; `runSteps` runs it in one go).

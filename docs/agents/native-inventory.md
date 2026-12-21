@@ -70,6 +70,13 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   and runs for looks without pixel products. S22, look 50: 69 / 73 values drawn, 1.2 ms; 5 shape steps sent in the swipe.
   NOT native yet: shaped styles' hair moves (`moveBrow`), face art (`mixStage`), lashes / liner (`drawEyeVectors`), lip art.
   NEXT = 2b face art (ArtStage layers + productPixel), 2c lashes / liner.
+  **Step 2b DONE (21 Dec): face art + hand-painted strokes natively.** `faceArt.ts artLayers` (quickArt's stages, dense: aux1
+  shade/vol/around/lit, aux2 spec/low, one RGBA8 per layer + channel id `CH_ID`), sent once by id (`art`); `RetouchView`
+  `artShader` = productPixel per channel (base uses makeup.ts's own `foundation` with the ±12 % rule, not makeupGL's), one pass
+  per layer reading a snapshot (`snapshot()`), mixStage's strength curve. `makeupInputs` also gives each face's skin mean.
+  S22 (wifi adb 192.168.1.129:44839), look 50: 67 / 69 values drawn, 1.2 ms; 7 covers / stages sent in the swipe.
+  NEXT = 2c lashes / liner (`drawEyeVectors`: quickLashes' log layer can go as a texture; the liner is vector strokes), lip art;
+  then shaped brows' hair moves, then step 3 (shape changes, Luz). Not looked at by eye yet.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
