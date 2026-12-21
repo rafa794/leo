@@ -1438,9 +1438,10 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
     const lw = Math.max(1, x1 - x0), lh = Math.max(1, y1 - y0), blurPx = Math.max(0.35, g.ew * 0.004);
     const colour = css(lit(p.lashColor, MAKEUP_DEFAULTS.lashColor));
     const hairs = (layer: HTMLCanvasElement, s: number) => drawLashHairs(layer, g, p, x0, y0, colour, s);
-    // a moving slider (`under` given): the blurred layer at full strength is made once; any strength is its power (faint
-    // hairs over each other multiply: their logarithms add up), so no blur filter runs per frame (~7 ms on a phone)
-    const quick = under !== undefined ? quickLashes(`${x0},${y0},${lw},${lh},${colour},${p.lashStyle},${g.ew}`, lw, lh, lashes, blurPx, (c) => hairs(c, 1)) : null;
+    // the blurred layer at full strength is made once; any strength is its power (faint hairs over each other multiply: their
+    // logarithms add up), so no blur filter runs per frame (~7 ms on a phone). Every frame, the exact one and the save too:
+    // what a moving slider shows (natively as well) is then the very picture that is kept (his wish, 21 Dec 2026)
+    const quick = quickLashes(`${x0},${y0},${lw},${lh},${colour},${p.lashStyle},${g.ew}`, lw, lh, lashes, blurPx, (c) => hairs(c, 1));
     let layer = quick;
     if (!layer) hairs((layer = newCanvas(lw, lh)), lashes);
     // a see-through photo (Quitar fondo): the white layer would fill the empty background round the eye, so what is there

@@ -11,7 +11,7 @@ import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture'
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, preparedBrowLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, paintLayers, type MakeupParams } from '../lib/makeup';
-import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch, setExactFrame } from '../lib/nativeRetouch';
+import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
@@ -93,7 +93,14 @@ export async function prefetchFaces(clipId: string) {
       if (c?.mediaId !== media.id || facePrefetch.has(k)) return;
     }
   }
-  const job = sourceFrame(clip, media, 0).then(async (full) => (await whenQuiet(), { full, faces: await detectFaces(full) }));
+  const job = sourceFrame(clip, media, 0).then(async (full) => {
+    // an edit that moved nothing (colour, makeup…): the faces found before it, no new search (it stopped the page ~0.5 s
+    // a little after closing a tool, Galaxy S22)
+    const known = sameLayout(media.id).map((id) => facesOf.get(id)).find((f) => f?.length);
+    if (known) return { full, faces: known.map((f) => scaleFace(f, full.width, full.height)) };
+    await whenQuiet();
+    return { full, faces: await detectFaces(full) };
+  });
   facePrefetch.set(k, job);
   job.then(
     async ({ full, faces }) => {
@@ -510,15 +517,20 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       if (!used.length || !nativeRetouchOn()) return false;
       // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
       const colour = retouchNative(src, used, p);
-      const mi = colour && used.length === 1 ? makeupInputs(src, used, p, src) : null;
+      const mi = colour ? makeupInputs(src, used, p, src) : null;
       if (!colour || !mi) return false;
-      // the brows from their prepared covers, mixed natively (step 2)
-      const f0 = scaleFace(used[0], src.width, src.height), light0 = mi.lights[0] ?? ([1, 1, 1] as [number, number, number]);
-      const brows = warm ? [...browLayers(f0, p, light0, src), ...preparedBrowLayers(f0, src)] : browLayers(f0, p, light0, src);
-      // a look's face art and the hand-painted strokes, from their prepared stages (step 2b)
-      const arts = artLayers(f0, p, light0, mi.skins[0] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src);
-      // liner and lashes (step 2c)
-      const eyes = [...eyeLayers(f0, p, light0), ...paintLayers([f0], p, src.width, src.height, light0)];
+      // every face: its brows (prepared covers, step 2), its face art / hand strokes (step 2b), its liner / lashes (2c)
+      const fs = used.map((f) => scaleFace(f, src.width, src.height));
+      const light0 = mi.lights[0] ?? ([1, 1, 1] as [number, number, number]);
+      const brows: ReturnType<typeof browLayers> = [], arts: ReturnType<typeof artLayers> = [], eyes: ReturnType<typeof eyeLayers> = [];
+      fs.forEach((f, i) => {
+        const L = mi.lights[i] ?? light0;
+        brows.push(...browLayers(f, p, L, src), ...(warm ? preparedBrowLayers(f, src) : []));
+        arts.push(...artLayers(f, p, L, mi.skins[i] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src));
+        eyes.push(...eyeLayers(f, p, L));
+      });
+      // «Maquillar a mano» / lip pencil / eraser over all of them (lit by the first face, as the page)
+      eyes.push(...paintLayers(fs, p, src.width, src.height, light0));
       // Luz: the page's own shader inputs (maps, faces), run natively last (as paint does)
       const hairs = hairRef.current;
       const lux = hasLight(p) ? lightInputs(src.width, src.height, used, p, hairs?.small ?? null, hairs?.person ?? null, small) : null;
@@ -537,7 +549,14 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const draw = (webSrc: HTMLCanvasElement, lagMs = 0, nativeSrc = webSrc) => {
       // a dragged slider on Android: the native picture over the photo (lib/nativeRetouch.ts, behind `orion.nativeRetouch`);
       // Luz / shape changes / several faces stay on the web for now
-      if (lagMs > 0 && toNative(nativeSrc)) return;
+      if (lagMs > 0) {
+        try {
+          if (toNative(nativeSrc)) return;
+        } catch (e) {
+          // never a broken frame: the page draws it, and the reason is kept for the test scripts
+          nativeRetouchStats.err = `toNative: ${String(e)}`;
+        }
+      }
       paint(renderRetouch(webSrc, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
     };
     // the full-quality frame in short slices (a tap's frame froze the screen ~350 ms on phones); a newer change drops it
@@ -557,7 +576,12 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         let more = false;
         for (const f of used.slice(0, 2)) more = prepareBrows(h, scaleFace(f, h.width, h.height), p) || more;
         // the native picture gets what is ready so far (and, the first time, the photo, masks, art, eyes), off the finger
-        if (nativeRetouchOn()) toNative(small, true);
+        if (nativeRetouchOn())
+          try {
+            toNative(small, true);
+          } catch (e) {
+            nativeRetouchStats.err = `warm: ${String(e)}`;
+          }
         if (more && --left > 0) full = window.setTimeout(next, 120);
       };
       full = window.setTimeout(next, 250);

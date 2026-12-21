@@ -32,13 +32,15 @@ interface Api {
   field(o: { gw: number; gh: number; cell: number; x: number; y: number; w: number; h: number; d: string; fresh: boolean }): Promise<void>;
   lightMap(o: { k: number; w: number; h: number; px: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
-  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean; lux: Record<string, unknown> | null }): Promise<{ ms: number; drawn: number }>;
+  draw(o: { passes: { idx: number; ints: Record<string, number[]>; floats: Record<string, number[]>; rect: number[]; img: number[] }[]; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean; lux: Record<string, unknown> | null }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
 }
 const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<Api>('RetouchView') : null;
 let broken = false;
-export const nativeRetouchOn = () => !!Native && !broken && localStorage.getItem('orion.nativeRetouch') === '1';
+// on by default on Android (his choice, 21 Dec 2026, after testing it by eye); `orion.nativeRetouch = '0'` turns it off, and
+// any failure sends the rest of the session back to the page (noted in the engine log)
+export const nativeRetouchOn = () => !!Native && !broken && localStorage.getItem('orion.nativeRetouch') !== '0';
 
 function b64(a: ArrayBufferView) {
   const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -53,7 +55,7 @@ let sentMasks: unknown = null;
 let sentWarp: unknown = null;
 let warpBox: number[] | null = null;
 let sentLight: unknown[] = [];
-let sentMaps: unknown[] = [];
+let sentMapsBy: unknown[][] = [];
 let placed = '';
 let shown = false;
 let busy = false;
@@ -80,9 +82,9 @@ function clipOf(el: HTMLElement) {
  * caller draws it on the web. `base` = the photo after the skin pass (same canvas while only the makeup moves).
  */
 export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[], brows: BrowLayer[] = [], arts: ArtLayer[] = [], light: number[] = [1, 1, 1], eyes: EyeLayer[] = [], warm = false, lightIn: LightInputs | null = null): boolean {
-  if (!nativeRetouchOn() || inps.length > 1) return false;
+  if (!nativeRetouchOn()) return false;
   if (!warm) nativeRetouchStats.calls++;
-  const inp = inps[0] ?? null, g = gen;
+  const g = gen;
   const job = async () => {
     if (g !== gen && !warm) return;
     opened ??= Native!.open({ fs: MAKEUP_FS, bil: RETOUCH_SHADERS.bil(), fin: RETOUCH_SHADERS.fin(), light: LIGHT_FS });
@@ -103,7 +105,7 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       }
       await Native!.base({ w: src.width, h: src.height, pix: b64(px) });
       sentBase = src;
-      sentMaps = [];
+      sentMapsBy = [];
       nativeRetouchStats.sent++;
     }
     if (colour.masks !== sentMasks) {
@@ -112,19 +114,24 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       sentMasks = m;
       nativeRetouchStats.sent++;
     }
-    if (inp && !sameKey(mapsKey(inp, sentBase), sentMaps)) {
+    // each face's makeup pass: its maps when they change (native keeps one texture set per face)
+    for (let fi = 0; fi < inps.length; fi++) {
+      const inp = inps[fi];
       const nk = mapsKey(inp, sentBase);
-      nativeRetouchStats.why.push(sentMaps.length ? nk.findIndex((v, k) => v !== sentMaps[k]) : -1);
+      if (sameKey(nk, sentMapsBy[fi] ?? [])) continue;
       const t = passTextures(inp);
       await Native!.pass({
-        w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh,
+        idx: fi, w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh,
         t1: b64(t.t[0]), t2: b64(t.t[1]), t3: b64(t.t[2]), t4: b64(t.t[3]),
         hash: b64(t.hash), hw: t.hw, hh: t.hh, lash: t.lash ? b64(t.lash.a) : '', lw: t.lash?.w ?? 0, lh: t.lash?.h ?? 0,
       });
-      sentMaps = nk;
+      sentMapsBy[fi] = nk;
       nativeRetouchStats.sent++;
     }
-    const u = inp ? passUniforms(inp) : null;
+    const passes = inps.map((inp, fi) => {
+      const u = passUniforms(inp);
+      return { idx: fi, ints: u.i, floats: u.f, rect: [...inp.rect], img: [inp.imgX, inp.imgY] };
+    });
     // the brow covers native doesn't have yet (one per style and shape step; kept there by id)
     const bl: { id: number; amt: number; C: number[] }[] = [];
     for (const b of brows) {
@@ -211,7 +218,7 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       lu = { flash: lightIn.flash, back: lightIn.back, glow: lightIn.glow, n: lightIn.faces.length, hair: !!lightIn.hair, person: !!lightIn.person, A, B, C };
     }
     if (warm) return; // everything is there for the next drag
-    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl, arts: al, light, eyes: el, warp: !!wp, lux: lu });
+    const res = await Native!.draw({ passes, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl, arts: al, light, eyes: el, warp: !!wp, lux: lu });
     nativeRetouchStats.frames++;
     nativeRetouchStats.ms += res.ms;
     nativeRetouchStats.drawn = res.drawn;
@@ -301,7 +308,7 @@ export async function closeNativeRetouch() {
   sentLight = [];
   browIds = new WeakMap();
   eyeIds.clear();
-  sentMaps = [];
+  sentMapsBy = [];
   placed = '';
   shown = false;
   await Native.close().catch(() => {});

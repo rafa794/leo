@@ -110,6 +110,15 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   mask. `RetouchView.paintPass`: the frame's lightness in the box blurred like boxBlur (triangle of radius 2r, two passes,
   clamped to the box), pigment(col, lum/lr, C·light, a, 0.7); the eraser puts colTex (pre-makeup) back. `webOnlyPaint` no
   longer used. Left: several faces, the eyes' small difference, his by-eye test (strokes!), then on by default.
+  **21 Dec, evening — ON BY DEFAULT on Android** (he tested it by eye and liked it; `orion.nativeRetouch = '0'` turns it off,
+  any failure → the page for the session, noted in the engine log). Also done: several faces (native keeps a makeup texture
+  set per face, `pass({idx})` / `draw({passes})`; overlapping faces' regions may differ slightly), lashes identical on release
+  (drawEyeVectors now ALWAYS uses quickLashes' log layer, the save too: look 6 max 8, look 20 mean 0.34 → 0.02), toNative
+  wrapped in try/catch (an exception = the page draws the frame, reason in `__orionNativeRetouch.err`). Not done, on purpose:
+  Mejorar / Ampliar IA / Integrar opening at once (they are AI actions on the real pixels: doing them on the screen copy too
+  would double their cost; they wait for the previous tool's file, then run once). The «faces found again» block after a
+  tool: prefetchFaces now reuses the faces of an edit that moved nothing (`sameLayout`), as the dialog already did.
+  Next for photos: his test of drawn strokes (brush, eraser, liner, lips) and several faces; then block 7.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.

@@ -187,9 +187,8 @@ public class RetouchView extends Plugin {
             + "  o = vec4(clamp(col, 0.0, 1.0), px.a);\n"
             + "}";
     }
-    private final int[] tex = new int[8];
-    private boolean hasPass;
-    private int regionW, regionH;
+    /** each face's makeup pass textures (units 1-5, 7), by face index */
+    private final java.util.HashMap<Integer, int[]> passTex = new java.util.HashMap<>();
     // where the picture is, in px of the view (set on the UI thread, read on the GL thread)
     private volatile int vx, vy, vw, vh, viewH;
 
@@ -302,7 +301,7 @@ public class RetouchView extends Plugin {
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, 32, quad, GLES30.GL_STATIC_DRAW);
         GLES30.glEnableVertexAttribArray(0);
         GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0);
-        GLES30.glGenTextures(8, tex, 0);
+        passTex.clear(); // (each face's set is made when its pass first comes)
         int[] t = new int[6];
         GLES30.glGenTextures(6, t, 0);
         baseTex = t[0];
@@ -322,7 +321,7 @@ public class RetouchView extends Plugin {
         String[] names = {"uPix", "uLow", "uM1", "uM2", "uM3", "uHash"};
         for (int i = 0; i < names.length; i++) GLES30.glUniform1i(GLES30.glGetUniformLocation(pMakeup, names[i]), i);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pMakeup, "uLash"), 7);
-        hasPass = false;
+        passTex.clear();
         W = H = 0;
     }
 
@@ -347,7 +346,7 @@ public class RetouchView extends Plugin {
             W = w;
             H = h;
         }
-        hasPass = false;
+        passTex.clear();
     }
 
     private void setMasks(int w, int h, ByteBuffer a, ByteBuffer b) {
@@ -403,7 +402,13 @@ public class RetouchView extends Plugin {
     }
 
     private void setPass(JSObject d) throws Exception {
-        int w = d.getInt("w"), h = d.getInt("h"), mw = d.getInt("mw"), mh = d.getInt("mh");
+        int mw = d.getInt("mw"), mh = d.getInt("mh"), idx = d.optInt("idx", 0);
+        int[] tex = passTex.get(idx);
+        if (tex == null) {
+            tex = new int[8];
+            GLES30.glGenTextures(8, tex, 0);
+            passTex.put(idx, tex);
+        }
         upload(tex[1], 1, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t1")), false);
         upload(tex[2], 2, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t2")), false);
         upload(tex[3], 3, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t3")), false);
@@ -412,9 +417,6 @@ public class RetouchView extends Plugin {
         String lash = d.getString("lash");
         if (lash != null && !lash.isEmpty()) upload(tex[7], 7, d.getInt("lw"), d.getInt("lh"), GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, buf(lash), false);
         else upload(tex[7], 7, 1, 1, GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()), false);
-        regionW = w;
-        regionH = h;
-        hasPass = true;
     }
 
     private void uniforms(JSONObject ints, JSONObject floats, int imgX, int imgY) throws Exception {
@@ -451,16 +453,19 @@ public class RetouchView extends Plugin {
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pCopy, "uBase"), 6);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pCopy, "uH"), H);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
-        JSONArray rect = d.optJSONArray("rect"), img = d.optJSONArray("img");
-        if (hasPass && rect != null && img != null) {
+        JSONArray ps = d.optJSONArray("passes");
+        for (int pi = 0; ps != null && pi < ps.length(); pi++) {
+            JSONObject pp = ps.getJSONObject(pi);
+            int[] tex = passTex.get(pp.getInt("idx"));
+            JSONArray rect = pp.getJSONArray("rect"), img = pp.getJSONArray("img");
             int x0 = rect.getInt(0), y0 = rect.getInt(1), x1 = rect.getInt(2), y1 = rect.getInt(3), ix = img.getInt(0), iy = img.getInt(1);
-            if (x1 > x0 && y1 > y0) {
+            if (tex != null && x1 > x0 && y1 > y0) {
                 GLES30.glUseProgram(pMakeup);
                 for (int i : new int[]{0, 1, 2, 3, 4, 5, 7}) {
                     GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i);
                     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, i == 0 ? colTex : tex[i]);
                 }
-                uniforms(d.getJSONObject("ints"), d.getJSONObject("floats"), ix, iy);
+                uniforms(pp.getJSONObject("ints"), pp.getJSONObject("floats"), ix, iy);
                 GLES30.glUniform2i(GLES30.glGetUniformLocation(pMakeup, "uImgI"), ix, iy);
                 GLES30.glUniform1i(GLES30.glGetUniformLocation(pMakeup, "uPicH"), H);
                 GLES30.glViewport(ix + x0, iy + y0, x1 - x0, y1 - y0);
