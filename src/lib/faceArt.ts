@@ -1242,6 +1242,7 @@ function faceLight(ctx: CanvasRenderingContext2D, fs: ReturnType<typeof faceSpac
 interface BrowCover { x: number; y: number; w: number; h: number; at: Uint32Array; fill: Float32Array; hairs: Float32Array; shade: Float32Array; around: Float32Array; lit: Float32Array; moves: BrowMove[] }
 const browCovers = new WeakMap<HTMLCanvasElement, Map<string, BrowCover | null>>();
 const browColours = new WeakMap<HTMLCanvasElement, Map<string, string>>();
+const browDirs = new WeakMap<HTMLCanvasElement, Map<string, number[]>>();
 /** shape steps up to 60 % */
 const BROW_STEPS = 10;
 /** ms between two preparations while the finger moves (30–100 ms each on a phone, so at most ~1/6 of the time): in between, the
@@ -1322,7 +1323,12 @@ function browCover(still: HTMLCanvasElement, f: Face, fr: FaceFrame, style: Brow
     return a;
   };
   const lb = blurred(0.012, 1), vm = blurred(0.04, 1), vb = blurred(0.15, 2);
-  const model = faceLight(ctx, faceSpace(f), fw), ls = [1, 0], m = at.length;
+  // where the light comes from: the same for every shape step of this photo and face (4 read-backs of the canvas each time)
+  let dirs = browDirs.get(still);
+  if (!dirs) browDirs.set(still, (dirs = new Map()));
+  const dk = `${f.points[0]},${f.points[1]},${f.points[60]}`;
+  const model = faceLight(ctx, faceSpace(f), fw, dirs.get(dk)), ls = [1, 0], m = at.length;
+  dirs.set(dk, model.dir);
   const c: BrowCover = { x, y, w, h, at: Uint32Array.from(at), fill: new Float32Array(m), hairs: new Float32Array(m), shade: new Float32Array(m), around: new Float32Array(m), lit: new Float32Array(m), moves: browMoves(W, H, f, fr, S, k) };
   at.forEach((i, t) => {
     const vol = Math.max(0.6, Math.min(1.45, vm[i] / Math.max(0.03, vb[i])));
