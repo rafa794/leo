@@ -62,6 +62,26 @@ public class RetouchView extends Plugin {
     private static final class Move { int tex, X, Y, BW, BH, gw, gh; float g; }
     private final java.util.HashMap<Integer, Move[]> browMoves = new java.util.HashMap<>();
     private int pMove;
+    // liquify.ts warpPixels (the face shape changes): output pixel centre p → the picture at p + d(p), d bilinear on the
+    // grid (nodes every uCell px, clamped), the picture bilinear and clamped to its edges
+    private int pWarp, fieldTex, fieldW, fieldH;
+    private float fieldCell;
+    private boolean hasField;
+    private static final String WARP = "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uD;\nuniform ivec2 uGN, uSize;\nuniform float uCell;\nout vec4 o;\n"
+        + "vec2 dAt(int i, int j) { return texelFetch(uD, ivec2(i, j), 0).rg; }\n"
+        + "vec4 at(int x, int y) { return texelFetch(uPic, ivec2(x, y), 0); }\n"
+        + "void main() {\n"
+        + "  vec2 p = gl_FragCoord.xy;\n"
+        + "  float gx = clamp(p.x / uCell, 0.0, float(uGN.x - 1)), gy = clamp(p.y / uCell, 0.0, float(uGN.y - 1));\n"
+        + "  int i = min(uGN.x - 2, int(floor(gx))), j = min(uGN.y - 2, int(floor(gy)));\n"
+        + "  vec2 d;\n"
+        + "  if (i < 0 || j < 0) d = dAt(max(0, i), max(0, j));\n"
+        + "  else { float tx = gx - float(i), ty = gy - float(j); d = mix(mix(dAt(i, j), dAt(i + 1, j), tx), mix(dAt(i, j + 1), dAt(i + 1, j + 1), tx), ty); }\n"
+        + "  vec2 s = clamp(p + d - 0.5, vec2(0.0), vec2(uSize - 1));\n"
+        + "  int x0 = int(floor(s.x)), y0 = int(floor(s.y)), x1 = min(uSize.x - 1, x0 + 1), y1 = min(uSize.y - 1, y0 + 1);\n"
+        + "  vec2 t = s - vec2(x0, y0);\n"
+        + "  o = mix(mix(at(x0, y0), at(x1, y0), t.x), mix(at(x0, y1), at(x1, y1), t.x), t.y);\n"
+        + "}";
     // faceArt.ts moveBrow: the box's pixels resampled through a displacement grid (one value every g px, bilinear)
     private static final String MOVE = "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uD;\nuniform ivec4 uM;\nuniform ivec2 uGN;\nuniform float uG;\nout vec4 o;\n"
         + "vec2 dAt(int i, int j) { return texelFetch(uD, ivec2(i, j), 0).rg; }\n"
@@ -216,6 +236,11 @@ public class RetouchView extends Plugin {
         pArt = program(PLAIN_VS, artShader(fs));
         pEye = program(PLAIN_VS, EYE);
         pMove = program(PLAIN_VS, MOVE);
+        pWarp = program(PLAIN_VS, WARP);
+        int[] ft = new int[1];
+        GLES30.glGenTextures(1, ft, 0);
+        fieldTex = ft[0];
+        hasField = false;
         browMoves.clear();
         eyeTex.clear();
         arts.clear();
@@ -499,6 +524,23 @@ public class RetouchView extends Plugin {
             GLES30.glViewport(t[1], t[2], t[3], t[4]);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
         }
+        // the face shape changes last, over everything (as renderRetouchSteps: makeup, then the warp)
+        if (hasField && d.optBoolean("warp", false)) {
+            snapshot();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+            GLES30.glViewport(0, 0, W, H);
+            GLES30.glUseProgram(pWarp);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex2);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fieldTex);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pWarp, "uPic"), 0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pWarp, "uD"), 1);
+            GLES30.glUniform2i(GLES30.glGetUniformLocation(pWarp, "uGN"), fieldW, fieldH);
+            GLES30.glUniform2i(GLES30.glGetUniformLocation(pWarp, "uSize"), W, H);
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pWarp, "uCell"), fieldCell);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         GLES30.glClearColor(0, 0, 0, 0);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
@@ -661,6 +703,27 @@ public class RetouchView extends Plugin {
             r.put("h", H);
             r.put("px", Base64.encodeToString(a, Base64.NO_WRAP));
             call.resolve(r);
+        });
+    }
+
+    @PluginMethod
+    public void field(PluginCall call) {
+        int gw = call.getInt("gw"), gh = call.getInt("gh"), x = call.getInt("x"), y = call.getInt("y"), w = call.getInt("w"), h = call.getInt("h");
+        float cell = call.getFloat("cell", 1f);
+        boolean fresh = call.getBoolean("fresh", true);
+        ByteBuffer dd = buf(call.getString("d"));
+        onGL(call, () -> {
+            // a new grid: all zero first; then only the box of nodes that move (or moved) is written
+            if (fresh || gw != fieldW || gh != fieldH) upload(fieldTex, 6, gw, gh, GLES30.GL_RG32F, GLES30.GL_RG, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(gw * gh * 8).order(ByteOrder.nativeOrder()), false);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE6);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fieldTex);
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, x, y, w, h, GLES30.GL_RG, GLES30.GL_FLOAT, dd);
+            fieldW = gw;
+            fieldH = gh;
+            fieldCell = cell;
+            hasField = true;
+            return false;
         });
     }
 

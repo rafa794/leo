@@ -1540,13 +1540,13 @@ export interface BrowLayer { key: object; x: number; y: number; w: number; h: nu
 export function browLayers(f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): BrowLayer[] {
   if (num(p.browMakeup) <= 0 && num(p.brows) <= 0) return [];
   const { layers, C0 } = pickBrows(f, p, light, still);
-  return layers.map(({ cv, amt }) => ({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt, C: C0, dense: () => denseBrow(cv) }));
+  return layers.map(({ cv, amt }) => ({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt, C: C0, dense: () => denseBrow(cv), moves: cv.moves }));
 }
 
 /** Every brow cover prepared so far for this face (all shape steps), to send to the native picture ahead of a drag. */
 export function preparedBrowLayers(f: Face, still: HTMLCanvasElement): BrowLayer[] {
   const covers = browCovers.get(still), id0 = `${f.points[0]},${f.points[1]},${f.points[60]}|`, out: BrowLayer[] = [];
-  covers?.forEach((cv, k) => cv && k.startsWith(id0) && out.push({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt: 0, C: [0, 0, 0], dense: () => denseBrow(cv) }));
+  covers?.forEach((cv, k) => cv && k.startsWith(id0) && out.push({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt: 0, C: [0, 0, 0], dense: () => denseBrow(cv), moves: cv.moves }));
   return out;
 }
 

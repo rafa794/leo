@@ -1320,14 +1320,16 @@ export const RETOUCH_SHADERS = { bil: () => BILATERAL, fin: () => FINAL };
  */
 export function retouchNative(src: HTMLCanvasElement, faces: Face[], p: RetouchParams) {
   const w = src.width, h = src.height;
-  const fd = faces.length ? fieldFor(src, faces, p, w, h, true) : null;
-  if (fd && !fd.isIdentity()) return null;
+  // a shape change: the same full grid as the exact frame (not the quick one), drawn natively after the makeup
+  const fd = faces.length ? fieldFor(src, faces, p, w, h, false) : null;
+  const warp = fd && !fd.isIdentity() ? fd : null;
   const masks = faces.length ? buildMasks(faces) : null;
   if (!masks) return null;
   const P = shadeParams(hasColour(p) ? p : { ...p, ...Object.fromEntries(COLOUR.map((k) => [k, 0])) });
   const ss = smallScaleFor(masks.maxFace, w);
   return {
     masks,
+    warp,
     sw: Math.max(1, Math.ceil(w * ss)),
     sh: Math.max(1, Math.ceil(h * ss)),
     uni: {

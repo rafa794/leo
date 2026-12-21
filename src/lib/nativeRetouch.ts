@@ -28,8 +28,9 @@ interface Api {
   brow(o: { id: number; x: number; y: number; w: number; h: number; cov: string; lit: string; moves: { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; d: string }[] }): Promise<void>;
   art(o: { id: number; x: number; y: number; w: number; h: number; skinL: number; aux1: string; aux2: string; layers: { ch: number; px: string }[] }): Promise<void>;
   eye(o: { id: number; x: number; y: number; w: number; h: number; data: string }): Promise<void>;
+  field(o: { gw: number; gh: number; cell: number; x: number; y: number; w: number; h: number; d: string; fresh: boolean }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
-  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[] }): Promise<{ ms: number; drawn: number }>;
+  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
 }
@@ -47,6 +48,8 @@ function b64(a: ArrayBufferView) {
 let opened: Promise<void> | null = null;
 let sentBase: HTMLCanvasElement | null = null;
 let sentMasks: unknown = null;
+let sentWarp: unknown = null;
+let warpBox: number[] | null = null;
 let sentMaps: unknown[] = [];
 let placed = '';
 let shown = false;
@@ -164,8 +167,28 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       }
       el.push({ id, kind: e.kind, amt: e.amt, C: e.C, ks: e.ks });
     }
+    // a shape change: its displacement grid, sent when it changes (the exact frame's own, full precision)
+    const wp = colour.warp;
+    if (wp && wp !== sentWarp) {
+      // only the nodes that move (and those that moved last time, back to 0): the rest of the grid is zero
+      const { gw, gh, d } = wp;
+      let i0 = gw, j0 = gh, i1 = -1, j1 = -1;
+      for (let j = 0; j < gh; j++)
+        for (let i = 0; i < gw; i++) {
+          const k = (j * gw + i) * 2;
+          if (d[k] !== 0 || d[k + 1] !== 0) (i0 = Math.min(i0, i)), (i1 = Math.max(i1, i)), (j0 = Math.min(j0, j)), (j1 = Math.max(j1, j));
+        }
+      const fresh = !warpBox || warpBox[4] !== gw || warpBox[5] !== gh;
+      if (!fresh && warpBox) (i0 = Math.min(i0, warpBox[0])), (j0 = Math.min(j0, warpBox[1])), (i1 = Math.max(i1, warpBox[2])), (j1 = Math.max(j1, warpBox[3]));
+      if (i1 < i0) (i0 = j0 = 0), (i1 = j1 = 0);
+      const bw = i1 - i0 + 1, bh = j1 - j0 + 1, sub = new Float32Array(bw * bh * 2);
+      for (let j = 0; j < bh; j++) sub.set(d.subarray(((j0 + j) * gw + i0) * 2, ((j0 + j) * gw + i1 + 1) * 2), j * bw * 2);
+      await Native!.field({ gw, gh, cell: wp.cell, x: i0, y: j0, w: bw, h: bh, d: b64(sub), fresh });
+      warpBox = [i0, j0, i1, j1, gw, gh];
+      sentWarp = wp;
+    }
     if (warm) return; // everything is there for the next drag
-    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl, arts: al, light, eyes: el });
+    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl, arts: al, light, eyes: el, warp: !!wp });
     nativeRetouchStats.frames++;
     nativeRetouchStats.ms += res.ms;
     nativeRetouchStats.drawn = res.drawn;
@@ -250,6 +273,8 @@ export async function closeNativeRetouch() {
   opened = null;
   sentBase = null;
   sentMasks = null;
+  sentWarp = null;
+  warpBox = null;
   browIds = new WeakMap();
   eyeIds.clear();
   sentMaps = [];
