@@ -10,7 +10,7 @@ import FaceStudio, { type FacePad } from './FaceStudio';
 import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
-import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, type MakeupParams } from '../lib/makeup';
+import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, type MakeupParams } from '../lib/makeup';
 import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
@@ -517,7 +517,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         const brows = f0 ? browLayers(f0, p, light0, src) : [];
         // a look's face art and the hand-painted strokes, from their prepared stages (step 2b)
         const arts = f0 && mi ? artLayers(f0, p, light0, mi.skins[0] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src) : [];
-        if (colour && mi && nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0)) return;
+        // liner and lashes (step 2c)
+        const eyes = f0 ? eyeLayers(f0, p, light0) : [];
+        if (colour && mi && nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0, eyes)) return;
       }
       paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
     };

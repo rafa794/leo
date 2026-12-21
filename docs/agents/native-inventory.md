@@ -77,6 +77,12 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   S22 (wifi adb 192.168.1.129:44839), look 50: 67 / 69 values drawn, 1.2 ms; 7 covers / stages sent in the swipe.
   NEXT = 2c lashes / liner (`drawEyeVectors`: quickLashes' log layer can go as a texture; the liner is vector strokes), lip art;
   then shaped brows' hair moves, then step 3 (shape changes, Luz). Not looked at by eye yet.
+  **Step 2c DONE (21 Dec): liner + lashes natively.** `makeup.ts eyeLayers` (both eyes): liner = each shape's blurred coverage
+  (clipped off the eye, up to 4 shapes, one per channel, strengths `ks`), laid over in the liner colour at liner·k; lashes =
+  `lashLog` (quickLashes' blurred full-strength layer as logs; `drawLashHairs` shared with drawEyeVectors), the picture ×
+  exp(log·strength). Sent once by key (`eye`), `RetouchView` EYE shader. S22 look 50: 68 / 70 drawn, 1.4 ms.
+  Left before switching it on: «Dibujar delineado» / «Dibujar labios» strokes, shaped brows' hair moves (`moveBrow`), the
+  eraser of «Maquillar a mano», several faces, step 3 (shape, Luz); and a by-eye comparison with the web frame.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.

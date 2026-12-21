@@ -58,6 +58,22 @@ public class RetouchView extends Plugin {
     private final java.util.LinkedHashMap<Integer, Art> arts = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private int pArt;
 
+    /** liner / lashes (makeup.ts drawEyeVectors): {tex, x, y, w, h} by id */
+    private final java.util.LinkedHashMap<Integer, int[]> eyeTex = new java.util.LinkedHashMap<>(16, 0.75f, true);
+    private int pEye;
+    // kind 0 liner: each shape's coverage (one per channel) laid over in its colour at strength uAmt·uK; kind 1 lashes: the
+    // picture × the white-and-hairs layer at strength uAmt (its logarithms × uAmt)
+    private static final String EYE = "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uT;\nuniform ivec2 uBox;\nuniform int uKind;\nuniform float uAmt;\nuniform vec3 uC;\nuniform vec4 uK;\nout vec4 o;\n"
+        + "void main() {\n"
+        + "  ivec2 q = ivec2(gl_FragCoord.xy);\n"
+        + "  vec4 px = texelFetch(uPic, q, 0), t = texelFetch(uT, q - uBox, 0);\n"
+        + "  vec3 col = px.rgb;\n"
+        + "  if (uKind == 1) col *= exp(t.rgb * uAmt);\n"
+        + "  else { col = mix(col, uC, clamp(uAmt * uK.x * t.r, 0.0, 1.0)); col = mix(col, uC, clamp(uAmt * uK.y * t.g, 0.0, 1.0));\n"
+        + "    col = mix(col, uC, clamp(uAmt * uK.z * t.b, 0.0, 1.0)); col = mix(col, uC, clamp(uAmt * uK.w * t.a, 0.0, 1.0)); }\n"
+        + "  o = vec4(clamp(col, 0.0, 1.0), px.a);\n"
+        + "}";
+
     /** faceArt.ts productPixel as a shader, one layer per pass (channel uCh, strength scale uScale as mixStage) */
     private static String artShader(String fs) {
         return "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uA1, uA2, uL;\nuniform ivec2 uBox;\nuniform int uCh;\nuniform float uScale, uSkinL;\nuniform vec3 uLight;\nout vec4 o;\n" + fns(fs)
@@ -176,6 +192,8 @@ public class RetouchView extends Plugin {
         pShow = program(VS, SHOW);
         pBrow = program(PLAIN_VS, browShader(fs));
         pArt = program(PLAIN_VS, artShader(fs));
+        pEye = program(PLAIN_VS, EYE);
+        eyeTex.clear();
         arts.clear();
         pPlain = program(PLAIN_VS, PLAIN);
         int[] t2 = new int[1], f2 = new int[1];
@@ -414,6 +432,31 @@ public class RetouchView extends Plugin {
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
             }
         }
+        JSONArray el = d.optJSONArray("eyes");
+        for (int i = 0; el != null && i < el.length(); i++) {
+            JSONObject e = el.getJSONObject(i);
+            int[] t = eyeTex.get(e.getInt("id"));
+            if (t == null) continue;
+            snapshot();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+            GLES30.glUseProgram(pEye);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex2);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0]);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pEye, "uPic"), 0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pEye, "uT"), 1);
+            GLES30.glUniform2i(GLES30.glGetUniformLocation(pEye, "uBox"), t[1], t[2]);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pEye, "uKind"), e.getInt("kind"));
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(pEye, "uAmt"), (float) e.getDouble("amt"));
+            JSONArray C = e.getJSONArray("C"), K = e.getJSONArray("ks");
+            GLES30.glUniform3f(GLES30.glGetUniformLocation(pEye, "uC"), (float) C.getDouble(0), (float) C.getDouble(1), (float) C.getDouble(2));
+            float[] k = new float[4];
+            for (int j = 0; j < 4 && j < K.length(); j++) k[j] = (float) K.getDouble(j);
+            GLES30.glUniform4f(GLES30.glGetUniformLocation(pEye, "uK"), k[0], k[1], k[2], k[3]);
+            GLES30.glViewport(t[1], t[2], t[3], t[4]);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         GLES30.glClearColor(0, 0, 0, 0);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
@@ -554,6 +597,24 @@ public class RetouchView extends Plugin {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pPlain, "uBase"), 0);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    @PluginMethod
+    public void eye(PluginCall call) {
+        int id = call.getInt("id"), x = call.getInt("x"), y = call.getInt("y"), w = call.getInt("w"), h = call.getInt("h");
+        ByteBuffer data = buf(call.getString("data"));
+        onGL(call, () -> {
+            int[] t = new int[1];
+            GLES30.glGenTextures(1, t, 0);
+            upload(t[0], 6, w, h, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, data, false);
+            eyeTex.put(id, new int[]{t[0], x, y, w, h});
+            while (eyeTex.size() > 24) {
+                java.util.Map.Entry<Integer, int[]> e = eyeTex.entrySet().iterator().next();
+                GLES30.glDeleteTextures(1, e.getValue(), 0);
+                eyeTex.remove(e.getKey());
+            }
+            return false;
+        });
     }
 
     @PluginMethod
