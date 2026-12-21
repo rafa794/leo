@@ -1,7 +1,19 @@
 import { faceFrame, type Face } from "./faceMesh";
 import type { RetouchParams } from "./faceRetouch";
 import { onToolRelease } from "./toolMemory";
-import { dropLightGL, lightGL, type Map1 } from "./portraitLightGL";
+import { dropLightGL, lightGL, captureLight, type Map1, type LightInputs } from "./portraitLightGL";
+
+/** Luz's shader inputs for a W × H frame from `still` (the native picture runs the shader itself). null = no Luz / not possible. */
+const shape = document.createElement("canvas");
+export function lightInputs(W: number, H: number, faces: readonly Face[], p: RetouchParams, hair: Hair | null, person: Hair | null, still: HTMLCanvasElement): LightInputs | null {
+  if (!hasLight(p)) return null;
+  // (applyLight only reads the canvas' size: an empty one of that size)
+  if (shape.width !== W) shape.width = W;
+  if (shape.height !== H) shape.height = H;
+  let got: LightInputs | null = null;
+  captureLight((L) => (got = L), () => void applyLight(shape, faces, p, hair, person, still));
+  return got;
+}
 
 /**
  * "Luz IA" of the portrait tools (like phone editors): Flash lights the faces from the front, Contraluz lifts the

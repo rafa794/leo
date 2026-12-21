@@ -4,6 +4,7 @@ import { stillPixels } from './canvas';
 import { RETOUCH_SHADERS, type retouchNative } from './faceRetouch';
 import type { ArtLayer, BrowLayer } from './faceArt';
 import type { EyeLayer } from './makeup';
+import { LIGHT_FS, type LightInputs } from './portraitLightGL';
 const eyeIds = new Map<string, number>();
 
 /** brow covers native holds, by id (a new view starts empty: see closeNativeRetouch) */
@@ -21,7 +22,7 @@ import { noteEngine } from './engineLog';
  */
 type Input = Parameters<typeof passUniforms>[0];
 interface Api {
-  open(o: { fs: string; bil: string; fin: string }): Promise<void>;
+  open(o: { fs: string; bil: string; fin: string; light: string }): Promise<void>;
   place(o: { x: number; y: number; w: number; h: number; cx: number; cy: number; cw: number; ch: number }): Promise<void>;
   base(o: { w: number; h: number; pix: string }): Promise<void>;
   masks(o: { w: number; h: number; a: string; b: string }): Promise<void>;
@@ -29,8 +30,9 @@ interface Api {
   art(o: { id: number; x: number; y: number; w: number; h: number; skinL: number; aux1: string; aux2: string; layers: { ch: number; px: string }[] }): Promise<void>;
   eye(o: { id: number; x: number; y: number; w: number; h: number; data: string }): Promise<void>;
   field(o: { gw: number; gh: number; cell: number; x: number; y: number; w: number; h: number; d: string; fresh: boolean }): Promise<void>;
+  lightMap(o: { k: number; w: number; h: number; px: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
-  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean }): Promise<{ ms: number; drawn: number }>;
+  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean; lux: Record<string, unknown> | null }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
 }
@@ -50,6 +52,7 @@ let sentBase: HTMLCanvasElement | null = null;
 let sentMasks: unknown = null;
 let sentWarp: unknown = null;
 let warpBox: number[] | null = null;
+let sentLight: unknown[] = [];
 let sentMaps: unknown[] = [];
 let placed = '';
 let shown = false;
@@ -76,13 +79,13 @@ function clipOf(el: HTMLElement) {
  * Draws this slider frame natively. false = not taken (more than one face, nothing native can draw it with): the
  * caller draws it on the web. `base` = the photo after the skin pass (same canvas while only the makeup moves).
  */
-export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[], brows: BrowLayer[] = [], arts: ArtLayer[] = [], light: number[] = [1, 1, 1], eyes: EyeLayer[] = [], warm = false): boolean {
+export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[], brows: BrowLayer[] = [], arts: ArtLayer[] = [], light: number[] = [1, 1, 1], eyes: EyeLayer[] = [], warm = false, lightIn: LightInputs | null = null): boolean {
   if (!nativeRetouchOn() || inps.length > 1) return false;
   if (!warm) nativeRetouchStats.calls++;
   const inp = inps[0] ?? null, g = gen;
   const job = async () => {
     if (g !== gen && !warm) return;
-    opened ??= Native!.open({ fs: MAKEUP_FS, bil: RETOUCH_SHADERS.bil(), fin: RETOUCH_SHADERS.fin() });
+    opened ??= Native!.open({ fs: MAKEUP_FS, bil: RETOUCH_SHADERS.bil(), fin: RETOUCH_SHADERS.fin(), light: LIGHT_FS });
     await opened;
     const r = view.getBoundingClientRect(), c = clipOf(view);
     const pk = [r.left, r.top, r.width, r.height, c.left, c.top, c.width, c.height].map(Math.round).join();
@@ -187,8 +190,28 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       warpBox = [i0, j0, i1, j1, gw, gh];
       sentWarp = wp;
     }
+    // Luz (last, over everything, as the page's paint): its maps when they change, then only the sliders and the faces
+    let lu: Record<string, unknown> | null = null;
+    if (lightIn) {
+      const maps = [lightIn.hair, lightIn.person, lightIn.softPerson, lightIn.low, lightIn.mean];
+      for (let k = 0; k < maps.length; k++) {
+        const m = maps[k];
+        if (sentLight[k] === m) continue;
+        let px = '', w = 0, h = 0;
+        if (m) {
+          const b = new Uint8Array(m.w * m.h);
+          for (let i = 0; i < b.length; i++) b[i] = Math.round(Math.max(0, Math.min(1, m.data[i])) * 255);
+          (px = b64(b)), (w = m.w), (h = m.h);
+        }
+        await Native!.lightMap({ k, w, h, px });
+        sentLight[k] = m;
+      }
+      const A: number[] = [], B: number[] = [], C: number[] = [];
+      for (const f of lightIn.faces) A.push(f.ox, f.oy, f.rx, f.ry), B.push(f.right.x, f.right.y, f.down.x, f.down.y), C.push(f.cx, f.cy, f.r);
+      lu = { flash: lightIn.flash, back: lightIn.back, glow: lightIn.glow, n: lightIn.faces.length, hair: !!lightIn.hair, person: !!lightIn.person, A, B, C };
+    }
     if (warm) return; // everything is there for the next drag
-    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl, arts: al, light, eyes: el, warp: !!wp });
+    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl, arts: al, light, eyes: el, warp: !!wp, lux: lu });
     nativeRetouchStats.frames++;
     nativeRetouchStats.ms += res.ms;
     nativeRetouchStats.drawn = res.drawn;
@@ -275,6 +298,7 @@ export async function closeNativeRetouch() {
   sentMasks = null;
   sentWarp = null;
   warpBox = null;
+  sentLight = [];
   browIds = new WeakMap();
   eyeIds.clear();
   sentMaps = [];

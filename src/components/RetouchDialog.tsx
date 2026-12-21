@@ -27,7 +27,7 @@ import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objec
 import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
-import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
+import { applyLight, hasLight, lightInputs, type Hair } from '../lib/portraitLight';
 import { portraitMasks, warmPortraitMasks } from '../ai/segmenter';
 import { useToolMemory } from '../lib/toolMemory';
 import { onToolRelease, releaseToolMemory } from '../lib/toolMemory';
@@ -507,7 +507,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     let live = true;
     // what the native picture draws (or, `warm`, gets ahead of a drag: every brow shape step too) on `src`. false = not native
     const toNative = (src: HTMLCanvasElement, warm = false) => {
-      if (!used.length || !nativeRetouchOn() || hasLight(p) || webOnlyPaint(p)) return false;
+      if (!used.length || !nativeRetouchOn() || webOnlyPaint(p)) return false;
       // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
       const colour = retouchNative(src, used, p);
       const mi = colour && used.length === 1 ? makeupInputs(src, used, p, src) : null;
@@ -519,10 +519,18 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const arts = artLayers(f0, p, light0, mi.skins[0] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src);
       // liner and lashes (step 2c)
       const eyes = eyeLayers(f0, p, light0);
-      if (!nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0, eyes, warm)) return false;
+      // Luz: the page's own shader inputs (maps, faces), run natively last (as paint does)
+      const hairs = hairRef.current;
+      const lux = hasLight(p) ? lightInputs(src.width, src.height, used, p, hairs?.small ?? null, hairs?.person ?? null, small) : null;
+      if (hasLight(p) && !lux) return false;
+      if (!nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0, eyes, warm, lux)) return false;
       if (!warm) {
         const p0 = p;
-        setExactFrame(() => renderRetouch(src, used, p0, undefined, skinHint(), 0));
+        setExactFrame(() => {
+          const c = copyCanvas(renderRetouch(src, used, p0, undefined, skinHint(), 0), true);
+          if (hasLight(p0)) applyLight(c, used, p0, hairs?.small ?? null, hairs?.person ?? null, small);
+          return c;
+        });
       }
       return true;
     };

@@ -62,6 +62,10 @@ public class RetouchView extends Plugin {
     private static final class Move { int tex, X, Y, BW, BH, gw, gh; float g; }
     private final java.util.HashMap<Integer, Move[]> browMoves = new java.util.HashMap<>();
     private int pMove;
+    // Luz (portraitLightGL.ts's shader as it is, reading / writing top-down rows here): maps hair, person, soft, low, mean
+    private int pLight;
+    private String lightFs;
+    private final int[] lightTex = new int[5];
     // liquify.ts warpPixels (the face shape changes): output pixel centre p → the picture at p + d(p), d bilinear on the
     // grid (nodes every uCell px, clamped), the picture bilinear and clamped to its edges
     private int pWarp, fieldTex, fieldW, fieldH;
@@ -237,6 +241,9 @@ public class RetouchView extends Plugin {
         pEye = program(PLAIN_VS, EYE);
         pMove = program(PLAIN_VS, MOVE);
         pWarp = program(PLAIN_VS, WARP);
+        pLight = lightFs == null ? 0 : program(PLAIN_VS, lightFs.replace("int(size.y) - 1 - int(gl_FragCoord.y)", "int(gl_FragCoord.y)"));
+        GLES30.glGenTextures(5, lightTex, 0);
+        for (int k = 0; k < 5; k++) upload(lightTex[k], 6, 1, 1, GLES30.GL_R8, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(1), false);
         int[] ft = new int[1];
         GLES30.glGenTextures(1, ft, 0);
         fieldTex = ft[0];
@@ -541,6 +548,40 @@ public class RetouchView extends Plugin {
             GLES30.glUniform1f(GLES30.glGetUniformLocation(pWarp, "uCell"), fieldCell);
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
         }
+        // Luz last, over everything (the page's paint lights what renderRetouch made)
+        JSONObject lx = d.optJSONObject("lux");
+        if (lx != null && pLight != 0) {
+            snapshot();
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+            GLES30.glViewport(0, 0, W, H);
+            int p = pLight;
+            GLES30.glUseProgram(p);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex2);
+            String[] names = {"src", "hairT", "personT", "softT", "lowT", "meanT"};
+            for (int k = 0; k < 5; k++) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1 + k);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, lightTex[k]);
+            }
+            for (int k = 0; k < 6; k++) GLES30.glUniform1i(GLES30.glGetUniformLocation(p, names[k]), k);
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "size"), W, H);
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "flash"), (float) lx.optDouble("flash", 0));
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "back"), (float) lx.optDouble("back", 0));
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "glow"), (float) lx.optDouble("glow", 0));
+            int n = lx.optInt("n", 0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "nFaces"), n);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "hasHair"), lx.optBoolean("hair") ? 1 : 0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "hasPerson"), lx.optBoolean("person") ? 1 : 0);
+            float[] A = new float[16], B = new float[16], C = new float[12];
+            JSONArray ja = lx.optJSONArray("A"), jb = lx.optJSONArray("B"), jc = lx.optJSONArray("C");
+            for (int k = 0; ja != null && k < Math.min(16, ja.length()); k++) A[k] = (float) ja.getDouble(k);
+            for (int k = 0; jb != null && k < Math.min(16, jb.length()); k++) B[k] = (float) jb.getDouble(k);
+            for (int k = 0; jc != null && k < Math.min(12, jc.length()); k++) C[k] = (float) jc.getDouble(k);
+            GLES30.glUniform4fv(GLES30.glGetUniformLocation(p, "fA"), 4, A, 0);
+            GLES30.glUniform4fv(GLES30.glGetUniformLocation(p, "fB"), 4, B, 0);
+            GLES30.glUniform3fv(GLES30.glGetUniformLocation(p, "fC"), 4, C, 0);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         GLES30.glClearColor(0, 0, 0, 0);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
@@ -589,6 +630,7 @@ public class RetouchView extends Plugin {
         fs = call.getString("fs");
         bilFs = call.getString("bil");
         finFs = call.getString("fin");
+        lightFs = call.getString("light");
         getActivity().runOnUiThread(() -> {
             if (view != null) {
                 call.resolve();
@@ -703,6 +745,18 @@ public class RetouchView extends Plugin {
             r.put("h", H);
             r.put("px", Base64.encodeToString(a, Base64.NO_WRAP));
             call.resolve(r);
+        });
+    }
+
+    @PluginMethod
+    public void lightMap(PluginCall call) {
+        int k = call.getInt("k"), w = call.getInt("w"), h = call.getInt("h");
+        String px = call.getString("px");
+        ByteBuffer b = px == null || px.isEmpty() ? ByteBuffer.allocateDirect(1) : buf(px);
+        onGL(call, () -> {
+            if (w < 1) upload(lightTex[k], 6, 1, 1, GLES30.GL_R8, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(1), false);
+            else upload(lightTex[k], 6, w, h, GLES30.GL_R8, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, b, false);
+            return false;
         });
     }
 

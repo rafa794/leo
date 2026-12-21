@@ -206,8 +206,28 @@ function upload(g: G, i: number, m: Map1 | null) {
 /** The maps uploaded last time (they don't change while a slider moves). */
 const sent: (Map1 | null)[] = [];
 
+/** The native picture (nativeRetouch.ts): the shader as it is, and a hook that takes the inputs instead of running. */
+export const LIGHT_FS = FS;
+export const LIGHT_MAX_FACES = MAX_FACES;
+let capture: ((L: LightInputs) => void) | null = null;
+export type { LightInputs };
+/** Runs `run` with lightGL only handing its inputs to `take` (nothing drawn). */
+export function captureLight(take: (L: LightInputs) => void, run: () => void) {
+  capture = take;
+  try {
+    run();
+  } finally {
+    capture = null;
+  }
+}
+
 /** Luz on `canvas` in place on the GPU; false = not done (use the CPU loop). */
 export function lightGL(canvas: HTMLCanvasElement, L: LightInputs): boolean {
+  if (capture) {
+    if (L.faces.length > MAX_FACES) return false;
+    capture(L);
+    return true;
+  }
   const W = canvas.width, H = canvas.height;
   if (L.faces.length > MAX_FACES || W * H > 4e6 || W < 2 || H < 2) return false;
   const g = setup();

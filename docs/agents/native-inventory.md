@@ -97,6 +97,13 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   drawn by the page, so a snap on release): «Maquillar a mano» brush / eraser and the lip pencil / fill strokes
   (`webOnlyPaint`; paintLayer + pigment needs the blurred lightness of the frame, the eraser the pre-makeup picture =
   native colTex), several faces, shape changes, Luz.
+  **Shape changes + Luz native (21 Dec).** Shape: `retouchNative` gives the exact frame's own warp grid (fieldFor, full
+  precision), sent as the box of moving nodes only (`field`, texSubImage), `WARP` shader = liquify warpPixels, last before
+  Luz. Luz: `portraitLight.lightInputs` runs applyLight with `captureLight` (lightGL hands over its inputs), the native view
+  compiles portraitLightGL's FS with its row flip removed; maps sent when they change (`lightMap`), applied last. Test
+  `cmpr.mjs` (Retrato items; `SEC=Luz` for the Luz tab): Papada 55 / 61 frames, Luz de cara 62 / 62, Contraluz 60 / 62, all
+  max difference 1 / 255 against the web's exact frame (+ Luz). Left: «Maquillar a mano» brush / eraser + lip pencil
+  (`webOnlyPaint`), several faces, the eyes' small difference, then on by default.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
