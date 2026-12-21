@@ -2,6 +2,11 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { MAKEUP_FS, passTextures, passUniforms } from './makeupGL';
 import { stillPixels } from './canvas';
 import { RETOUCH_SHADERS, type retouchNative } from './faceRetouch';
+import type { BrowLayer } from './faceArt';
+
+/** brow covers native holds, by id (a new view starts empty: see closeNativeRetouch) */
+let browIds = new WeakMap<object, number>();
+let browSeq = 0;
 import { noteEngine } from './engineLog';
 
 /**
@@ -18,8 +23,9 @@ interface Api {
   place(o: { x: number; y: number; w: number; h: number; cx: number; cy: number; cw: number; ch: number }): Promise<void>;
   base(o: { w: number; h: number; pix: string }): Promise<void>;
   masks(o: { w: number; h: number; a: string; b: string }): Promise<void>;
+  brow(o: { id: number; x: number; y: number; w: number; h: number; cov: string; lit: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
-  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number }): Promise<{ ms: number; drawn: number }>;
+  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[] }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
 }
@@ -63,7 +69,7 @@ function clipOf(el: HTMLElement) {
  * Draws this slider frame natively. false = not taken (more than one face, nothing native can draw it with): the
  * caller draws it on the web. `base` = the photo after the skin pass (same canvas while only the makeup moves).
  */
-export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[]): boolean {
+export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[], brows: BrowLayer[] = []): boolean {
   if (!nativeRetouchOn() || inps.length > 1) return false;
   nativeRetouchStats.calls++;
   const inp = inps[0] ?? null, g = gen;
@@ -109,7 +115,20 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       nativeRetouchStats.sent++;
     }
     const u = inp ? passUniforms(inp) : null;
-    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh });
+    // the brow covers native doesn't have yet (one per style and shape step; kept there by id)
+    const bl: { id: number; amt: number; C: number[] }[] = [];
+    for (const b of brows) {
+      let id = browIds.get(b.key);
+      if (!id) {
+        id = ++browSeq;
+        const d = b.dense();
+        await Native!.brow({ id, x: b.x, y: b.y, w: b.w, h: b.h, cov: b64(d.cov), lit: b64(d.lit) });
+        browIds.set(b.key, id);
+        nativeRetouchStats.sent++;
+      }
+      bl.push({ id, amt: b.amt, C: b.C });
+    }
+    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl });
     nativeRetouchStats.frames++;
     nativeRetouchStats.ms += res.ms;
     nativeRetouchStats.drawn = res.drawn;
@@ -161,6 +180,7 @@ export async function closeNativeRetouch() {
   opened = null;
   sentBase = null;
   sentMasks = null;
+  browIds = new WeakMap();
   sentMaps = [];
   placed = '';
   shown = false;

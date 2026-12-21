@@ -1430,9 +1430,8 @@ export function prepareBrows(still: HTMLCanvasElement, f: Face, p: MakeupParams)
 }
 const browKey = (f: Face, style: BrowStyle, k: number) => `${f.points[0]},${f.points[1]},${f.points[60]}|${style}|${k}`;
 
-/** The brow styles on `ctx`, from their prepared cover. */
-function quickBrows(ctx: Pixels, f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): boolean {
-  if (still.width !== ctx.canvas.width || still.height !== ctx.canvas.height) return false;
+/** Which prepared brow covers this frame uses (the style's shape step, and the touch of «Cejas»), at what strength, in what colour. */
+function pickBrows(f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement) {
   const fr = faceFrame(f), bm = num(p.browMakeup), def = num(p.brows), id0 = `${f.points[0]},${f.points[1]},${f.points[60]}`;
   let covers = browCovers.get(still), colours = browColours.get(still);
   if (!covers) browCovers.set(still, (covers = new Map()));
@@ -1444,7 +1443,8 @@ function quickBrows(ctx: Pixels, f: Face, p: MakeupParams, light: [number, numbe
     hex = colours.get(ck);
     if (!hex) colours.set(ck, (hex = browColourOf(still.getContext('2d', { willReadFrequently: true })!, f, light, toneK)));
   }
-  const C0 = rgbOf(hex, '#4a3020').map((v, c) => v * light[c]), C = [0, 0, 0], col = [0, 0, 0], t3 = [0, 0, 0];
+  const C0 = rgbOf(hex, '#4a3020').map((v, c) => v * light[c]);
+  const layers: { cv: BrowCover; amt: number }[] = [];
   for (const [style, amt] of [[p.browStyle ?? 'natural', bm], ['natural', def * 0.8]] as [BrowStyle, number][]) {
     if (amt <= 0) continue;
     const k = shapedStyle(BROW_STYLE[style] ?? BROW_STYLE.natural) ? Math.ceil(Math.min(1, amt / 0.6) * BROW_STEPS) / BROW_STEPS : 1;
@@ -1460,7 +1460,42 @@ function quickBrows(ctx: Pixels, f: Face, p: MakeupParams, light: [number, numbe
       }
     }
     const cv = covers.get(ck);
-    if (!cv) continue;
+    if (cv) layers.push({ cv, amt });
+  }
+  return { layers, C0 };
+}
+
+/** A brow cover as dense textures over its box (for the native picture): fill, hairs, shade, around + lit. Made once per cover. */
+const denseBrows = new WeakMap<BrowCover, { cov: Float32Array; lit: Float32Array }>();
+function denseBrow(cv: BrowCover) {
+  let d = denseBrows.get(cv);
+  if (!d) {
+    const n = cv.w * cv.h, cov = new Float32Array(n * 4), lit = new Float32Array(n);
+    for (let t = 0; t < cv.at.length; t++) {
+      const i = cv.at[t];
+      (cov[i * 4] = cv.fill[t]), (cov[i * 4 + 1] = cv.hairs[t]), (cov[i * 4 + 2] = cv.shade[t]), (cov[i * 4 + 3] = cv.around[t]), (lit[i] = cv.lit[t]);
+    }
+    denseBrows.set(cv, (d = { cov, lit }));
+  }
+  return d;
+}
+export interface BrowLayer { key: object; x: number; y: number; w: number; h: number; amt: number; C: number[]; dense: () => { cov: Float32Array; lit: Float32Array } }
+/**
+ * The brows of a slider frame for the native picture (nativeRetouch.ts, step 2): the prepared covers, mixed there with
+ * browPixel's maths. `f` at `still`'s size. (Shaped styles' hair moves are not drawn natively yet.)
+ */
+export function browLayers(f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): BrowLayer[] {
+  if (num(p.browMakeup) <= 0 && num(p.brows) <= 0) return [];
+  const { layers, C0 } = pickBrows(f, p, light, still);
+  return layers.map(({ cv, amt }) => ({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt, C: C0, dense: () => denseBrow(cv) }));
+}
+
+/** The brow styles on `ctx`, from their prepared cover. */
+function quickBrows(ctx: Pixels, f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): boolean {
+  if (still.width !== ctx.canvas.width || still.height !== ctx.canvas.height) return false;
+  const { layers, C0 } = pickBrows(f, p, light, still);
+  const C = [0, 0, 0], col = [0, 0, 0], t3 = [0, 0, 0];
+  for (const { cv, amt } of layers) {
     for (const m of cv.moves) moveBrow(ctx, m);
     const id = ctx.getImageData(cv.x, cv.y, cv.w, cv.h), d = id.data;
     for (let t = 0; t < cv.at.length; t++) {

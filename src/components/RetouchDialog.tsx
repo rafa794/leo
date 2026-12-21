@@ -9,7 +9,7 @@ import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADO
 import FaceStudio, { type FacePad } from './FaceStudio';
 import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
-import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
+import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, type MakeupParams } from '../lib/makeup';
 import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch } from '../lib/nativeRetouch';
 import Range from './Range';
@@ -511,8 +511,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       if (lagMs > 0 && used.length && nativeRetouchOn() && !hasLight(p)) {
         // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
         const colour = retouchNative(src, used, p);
-        const inps = colour && makeupInputs(src, used, p, src);
-        if (colour && inps && nativeRetouchFrame(view, src, colour, inps)) return;
+        const mi = colour && used.length === 1 ? makeupInputs(src, used, p, src) : null;
+        // the brows from their prepared covers, mixed natively (step 2)
+        const brows = mi ? browLayers(scaleFace(used[0], src.width, src.height), p, mi.lights[0] ?? [1, 1, 1], src) : [];
+        if (colour && mi && nativeRetouchFrame(view, src, colour, mi.inps, brows)) return;
       }
       paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
     };

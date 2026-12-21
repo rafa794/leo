@@ -63,6 +63,13 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   native always draws the newest values (waiting for one bridge round trip a frame capped it at ~34/s). S22, look 50: 68 of
   71 slider values drawn natively, 1.3 ms each; the page's own work is ~21 ms for the whole swipe. The cap is now the
   slider's own steps (~70 values in a 1.5 s swipe). NEXT = step 2 (brows / face art / lashes / liner natively).
+  **Step 2a DONE (21 Dec): brows natively.** `faceArt.ts pickBrows` (the shape-step choice, shared with quickBrows) →
+  `browLayers` gives each prepared cover + strength + colour; `denseBrow` turns a cover into box textures (fill, hairs, shade,
+  around | lit), sent once by id (`brow`); `RetouchView` mixes them with browPixel's maths (`browShader`, built from makeupGL's
+  own lum / ss / setLum / pigment), reading a copy of the picture (`fbo2`). `makeupInputs` now also gives each face's light
+  and runs for looks without pixel products. S22, look 50: 69 / 73 values drawn, 1.2 ms; 5 shape steps sent in the swipe.
+  NOT native yet: shaped styles' hair moves (`moveBrow`), face art (`mixStage`), lashes / liner (`drawEyeVectors`), lip art.
+  NEXT = 2b face art (ArtStage layers + productPixel), 2c lashes / liner.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.

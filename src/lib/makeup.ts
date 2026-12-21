@@ -1870,10 +1870,10 @@ let collectPass: ((inp: PassInput) => void) | null = null;
  * it (nativeRetouch.ts). The region pixels come from `canvas`'s memoised read, so an unchanged picture gives the same
  * arrays (native then only gets new strengths). null = a face it can't take (too small: the CPU loop).
  */
-export function makeupInputs(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, base?: HTMLCanvasElement): PassInput[] | null {
-  if (!pixelOn(p)) return [];
-  const W = canvas.width, H = canvas.height, out: PassInput[] = [];
-  collectPass = (inp) => out.push(inp);
+export function makeupInputs(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, base?: HTMLCanvasElement): { inps: PassInput[]; lights: [number, number, number][] } | null {
+  const W = canvas.width, H = canvas.height, out: PassInput[] = [], lights: [number, number, number][] = [];
+  const on = pixelOn(p);
+  collectPass = (inp) => on && out.push(inp);
   try {
     for (const f of facesIn.map((q) => scaleFace(q, W, H))) {
       const m = 0.3 * faceFrame(f).w;
@@ -1882,13 +1882,15 @@ export function makeupInputs(canvas: HTMLCanvasElement, facesIn: readonly Face[]
       if (w < 4 || h < 4) continue;
       const n = out.length;
       const ref = base && base !== canvas && base.width === W && base.height === H ? regionOf(base, x, y, w, h) : undefined;
-      runSteps(makeupFacePixelsSteps({ d: regionOf(canvas, x, y, w, h), x, y, w, h }, f, p, undefined, ref, false, true));
-      if (out.length === n) return null;
+      // (no pixel products: run for the face's light only, as applyMakeupSteps does)
+      const r = runSteps(makeupFacePixelsSteps({ d: regionOf(canvas, x, y, w, h), x, y, w, h }, f, on ? p : { lips: 0 }, undefined, ref, false, true));
+      lights.push(r.light);
+      if (on && out.length === n) return null;
     }
   } finally {
     collectPass = null;
   }
-  return out;
+  return { inps: out, lights };
 }
 
 /** The makeup on `canvas`, in steps (yields between its passes, see makeupFacePixelsSteps; `runSteps` runs it in one go).
