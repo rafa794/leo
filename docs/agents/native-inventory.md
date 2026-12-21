@@ -56,6 +56,13 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   Measured (S22, look 50, `nret.mjs` in the harness): 72 frames asked, 72 drawn natively, **33.6/s, 2.7 ms native draw**;
   the limit is now the page computing the inputs per frame (retouchBase + makeupInputs), not native. Not yet looked at by eye
   on the phone (screenshot `nret-1.png` in the harness). Test-only: `MakeupBench.java` / `lib/makeupBench.ts`.
+  **Step 1b DONE (21 Dec): the skin / colour pass runs natively too** — `RetouchView.java` compiles faceRetouch's BILATERAL /
+  FINAL shaders as they are (`RETOUCH_SHADERS`), the photo goes once premultiplied with mipmaps, the masks once
+  (`retouchNative` gives masks + uniforms; null with a shape change); makeupGL's shader is patched (`makeupFrom`) to read its
+  pixels from the colour result (upright, premultiplied) instead of a region upload. `draw` no longer waits for the screen:
+  native always draws the newest values (waiting for one bridge round trip a frame capped it at ~34/s). S22, look 50: 68 of
+  71 slider values drawn natively, 1.3 ms each; the page's own work is ~21 ms for the whole swipe. The cap is now the
+  slider's own steps (~70 values in a 1.5 s swipe). NEXT = step 2 (brows / face art / lashes / liner natively).
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.

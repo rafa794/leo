@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { MAKEUP_FS, passTextures, passUniforms } from './makeupGL';
 import { stillPixels } from './canvas';
+import { RETOUCH_SHADERS, type retouchNative } from './faceRetouch';
 import { noteEngine } from './engineLog';
 
 /**
@@ -13,11 +14,12 @@ import { noteEngine } from './engineLog';
  */
 type Input = Parameters<typeof passUniforms>[0];
 interface Api {
-  open(o: { fs: string }): Promise<void>;
+  open(o: { fs: string; bil: string; fin: string }): Promise<void>;
   place(o: { x: number; y: number; w: number; h: number; cx: number; cy: number; cw: number; ch: number }): Promise<void>;
   base(o: { w: number; h: number; pix: string }): Promise<void>;
+  masks(o: { w: number; h: number; a: string; b: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
-  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null }): Promise<{ ms: number }>;
+  draw(o: { ints: Record<string, number[]> | null; floats: Record<string, number[]> | null; rect: number[] | null; img: number[] | null; colour: Record<string, number[]>; sw: number; sh: number }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
 }
@@ -33,7 +35,8 @@ function b64(a: ArrayBufferView) {
 }
 
 let opened: Promise<void> | null = null;
-let sentBase = '';
+let sentBase: HTMLCanvasElement | null = null;
+let sentMasks: unknown = null;
 let sentMaps: unknown[] = [];
 let placed = '';
 let shown = false;
@@ -42,9 +45,9 @@ let busy = false;
 let gen = 0;
 let next: (() => Promise<void>) | null = null;
 /** ms each native frame took to draw (for the test scripts) */
-export const nativeRetouchStats = { frames: 0, ms: 0, sent: 0, why: [] as number[], calls: 0, err: '', jobMs: [] as number[], hides: 0, closes: 0 };
+export const nativeRetouchStats = { frames: 0, ms: 0, sent: 0, why: [] as number[], calls: 0, err: '', jobMs: [] as number[], hides: 0, closes: 0, drawn: 0 };
 
-const mapsKey = (i: Input, b: string) => [b, i.lr, i.lg, i.lb, i.skinMap, ...i.g, i.minL, i.lash?.a, i.w, i.h, i.mw, i.mh, i.cell, i.imgX, i.imgY];
+const mapsKey = (i: Input, b: unknown) => [b, i.lr, i.lg, i.lb, i.skinMap, ...i.g, i.minL, i.lash?.a, i.w, i.h, i.mw, i.mh, i.cell, i.imgX, i.imgY];
 const sameKey = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, k) => v === b[k]);
 
 /** the nearest ancestor that clips (the zoomed photo overflows it) */
@@ -60,13 +63,13 @@ function clipOf(el: HTMLElement) {
  * Draws this slider frame natively. false = not taken (more than one face, nothing native can draw it with): the
  * caller draws it on the web. `base` = the photo after the skin pass (same canvas while only the makeup moves).
  */
-export function nativeRetouchFrame(view: HTMLCanvasElement, base: { pic: HTMLCanvasElement; key: string }, inps: Input[]): boolean {
+export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[]): boolean {
   if (!nativeRetouchOn() || inps.length > 1) return false;
   nativeRetouchStats.calls++;
   const inp = inps[0] ?? null, g = gen;
   const job = async () => {
     if (g !== gen) return;
-    opened ??= Native!.open({ fs: MAKEUP_FS });
+    opened ??= Native!.open({ fs: MAKEUP_FS, bil: RETOUCH_SHADERS.bil(), fin: RETOUCH_SHADERS.fin() });
     await opened;
     const r = view.getBoundingClientRect(), c = clipOf(view);
     const pk = [r.left, r.top, r.width, r.height, c.left, c.top, c.width, c.height].map(Math.round).join();
@@ -74,13 +77,23 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, base: { pic: HTMLCan
       await Native!.place({ x: r.left, y: r.top, w: r.width, h: r.height, cx: c.left, cy: c.top, cw: c.width, ch: c.height });
       placed = pk;
     }
-    // the skin pass changes with a look's strength too, and sending the photo is ~0.6 s: mid-drag the base from the
-    // drag's start stays (the skin follows when the finger lifts, the web's exact frame). Step 1b: that pass natively
-    if (base.key !== sentBase && !shown) {
+    // the photo (premultiplied, as the web pass's texture) and the skin masks: once each; the skin pass runs natively per frame
+    if (src !== sentBase) {
       nativeRetouchStats.why.push(-2);
-      await Native!.base({ w: base.pic.width, h: base.pic.height, pix: b64(stillPixels(base.pic)) });
-      sentBase = base.key;
+      const px = new Uint8Array(stillPixels(src));
+      for (let i = 0; i < px.length; i += 4) {
+        const a = px[i + 3];
+        if (a < 255) (px[i] = (px[i] * a + 127) / 255), (px[i + 1] = (px[i + 1] * a + 127) / 255), (px[i + 2] = (px[i + 2] * a + 127) / 255);
+      }
+      await Native!.base({ w: src.width, h: src.height, pix: b64(px) });
+      sentBase = src;
       sentMaps = [];
+      nativeRetouchStats.sent++;
+    }
+    if (colour.masks !== sentMasks) {
+      const m = colour.masks;
+      await Native!.masks({ w: m.w, h: m.h, a: b64(m.a), b: b64(m.b) });
+      sentMasks = m;
       nativeRetouchStats.sent++;
     }
     if (inp && !sameKey(mapsKey(inp, sentBase), sentMaps)) {
@@ -88,7 +101,7 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, base: { pic: HTMLCan
       nativeRetouchStats.why.push(sentMaps.length ? nk.findIndex((v, k) => v !== sentMaps[k]) : -1);
       const t = passTextures(inp);
       await Native!.pass({
-        w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh, pix: b64(inp.d),
+        w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh,
         t1: b64(t.t[0]), t2: b64(t.t[1]), t3: b64(t.t[2]), t4: b64(t.t[3]),
         hash: b64(t.hash), hw: t.hw, hh: t.hh, lash: t.lash ? b64(t.lash.a) : '', lw: t.lash?.w ?? 0, lh: t.lash?.h ?? 0,
       });
@@ -96,9 +109,10 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, base: { pic: HTMLCan
       nativeRetouchStats.sent++;
     }
     const u = inp ? passUniforms(inp) : null;
-    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null });
+    const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh });
     nativeRetouchStats.frames++;
     nativeRetouchStats.ms += res.ms;
+    nativeRetouchStats.drawn = res.drawn;
     // the web drew the exact frame meanwhile: this one must not stay over it
     if (g !== gen) {
       placed = '';
@@ -145,7 +159,8 @@ export async function closeNativeRetouch() {
   gen++;
   if (!Native || !opened) return;
   opened = null;
-  sentBase = '';
+  sentBase = null;
+  sentMasks = null;
   sentMaps = [];
   placed = '';
   shown = false;

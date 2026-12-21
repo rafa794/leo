@@ -1311,29 +1311,30 @@ function fieldFor(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, w: nu
   return field;
 }
 type Extra = { run: (c: HTMLCanvasElement) => HTMLCanvasElement; used: boolean };
-let baseOnly = false;
-const srcIds = new WeakMap<HTMLCanvasElement, number>();
-let srcSeq = 0;
+/** The skin / colour pass's two shaders, for the native picture (RetouchView.java runs them as they are). */
+export const RETOUCH_SHADERS = { bil: () => BILATERAL, fin: () => FINAL };
 /**
- * A slider frame for the native picture (nativeRetouch.ts): the photo after the skin / colour pass, what the makeup
- * goes on, and a key that only changes when that picture does (the pass hands back a new canvas each time it runs,
- * same pixels). null = something native doesn't draw yet comes after the makeup (a shape change).
+ * A slider frame of the native picture (nativeRetouch.ts, step 1b): what the skin / colour pass needs to run natively
+ * on `src` — its masks (an object that only changes with the faces) and this frame's uniforms. null = a shape change
+ * comes after it (not native yet).
  */
-export function retouchBase(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, hint: SkinHint | null, lagMs: number): { pic: HTMLCanvasElement; key: string } | null {
-  const fd = faces.length ? fieldFor(src, faces, p, src.width, src.height, true) : null;
+export function retouchNative(src: HTMLCanvasElement, faces: Face[], p: RetouchParams) {
+  const w = src.width, h = src.height;
+  const fd = faces.length ? fieldFor(src, faces, p, w, h, true) : null;
   if (fd && !fd.isIdentity()) return null;
-  let id = srcIds.get(src);
-  if (!id) srcIds.set(src, (id = ++srcSeq));
-  baseOnly = true;
-  try {
-    const g = renderRetouchSteps(src, faces, p, undefined, hint, lagMs);
-    for (;;) {
-      const n = g.next();
-      if (n.done) return { pic: n.value, key: `${id}|${n.value === src ? '' : JSON.stringify(shadeParams(p))}` };
-    }
-  } finally {
-    baseOnly = false;
-  }
+  const masks = faces.length ? buildMasks(faces) : null;
+  if (!masks) return null;
+  const P = shadeParams(hasColour(p) ? p : { ...p, ...Object.fromEntries(COLOUR.map((k) => [k, 0])) });
+  const ss = smallScaleFor(masks.maxFace, w);
+  return {
+    masks,
+    sw: Math.max(1, Math.ceil(w * ss)),
+    sh: Math.max(1, Math.ceil(h * ss)),
+    uni: {
+      pic: [masks.picW, masks.picH], mReg: [masks.x0, masks.y0, masks.s], mSize: [masks.w, masks.h], L: [Math.log2(1 / ss)],
+      p1: [P.smooth, P.wrinkles, P.dark, P.whiten], p2: [P.bright, 0, P.blush, P.brows], p3: [P.acne, 0, 0, 0], blushC: [...P.blushC],
+    },
+  };
 }
 /** renderRetouch in steps: yields after the colour pass and inside the makeup (a save can pause); same pixels */
 function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, out?: HTMLCanvasElement, hint?: SkinHint | null, lagMs = 0, once = false, noWarp = false, extra?: Extra): Generator<void, HTMLCanvasElement> {
@@ -1386,7 +1387,6 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
     }
   }
   yield;
-  if (baseOnly) return pic;
   // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
   if (!lean && faces.length && hasMakeup(p)) {
     // once: no `pixSrc` (its memos are two more face-size copies, useless for a one-off save)

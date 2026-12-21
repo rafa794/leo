@@ -24,7 +24,7 @@ import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, retouchBase, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
@@ -509,9 +509,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // a dragged slider on Android: the native picture over the photo (lib/nativeRetouch.ts, step 1 behind
       // `orion.nativeRetouch`); Luz / shape changes / several faces stay on the web for now
       if (lagMs > 0 && used.length && nativeRetouchOn() && !hasLight(p)) {
-        const base = retouchBase(src, used, p, skinHint() ?? null, lagMs);
-        const inps = base && makeupInputs(base.pic, used, p, src);
-        if (base && inps && nativeRetouchFrame(view, base, inps)) return;
+        // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
+        const colour = retouchNative(src, used, p);
+        const inps = colour && makeupInputs(src, used, p, src);
+        if (colour && inps && nativeRetouchFrame(view, src, colour, inps)) return;
       }
       paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
     };

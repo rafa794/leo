@@ -34,11 +34,14 @@ import javax.microedition.khronos.opengles.GL10;
 @CapacitorPlugin(name = "RetouchView")
 public class RetouchView extends Plugin {
     private GLSurfaceView view;
-    private String fs;
+    private String fs, bilFs, finFs;
     /** work for the GL thread (uploads, frames), run in order there */
     private final AtomicReference<Runnable> frame = new AtomicReference<>();
     // GL state (GL thread only)
-    private int pMakeup, pCopy, pShow, fbo, fboTex, baseTex, W, H;
+    private int pMakeup, pCopy, pShow, pBil, pFin, fbo, fboTex, baseTex, W, H;
+    // the skin / colour pass (faceRetouch.ts colourGL, run as it is): photo with mipmaps, masks, small copy, result
+    private int mATex, mBTex, smallTex, fboSmall, colTex, fboCol, smallW, smallH;
+    private boolean hasMasks;
     private final int[] tex = new int[8];
     private boolean hasPass;
     private int regionW, regionH;
@@ -63,9 +66,17 @@ public class RetouchView extends Plugin {
     }
 
     private static final String VS = "#version 300 es\nin vec2 p;\nout vec2 uv;\nvoid main() { uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
-    private static final String COPY = "#version 300 es\nprecision highp float;\nuniform sampler2D uBase;\nout vec4 o;\nvoid main() { o = texelFetch(uBase, ivec2(gl_FragCoord.xy), 0); }";
+    // the colour pass's result is upright (GL rows bottom-up = image bottom first): flipped into the top-down photo texture, straight alpha
+    private static final String COPY = "#version 300 es\nprecision highp float;\nuniform sampler2D uBase;\nuniform int uH;\nout vec4 o;\nvoid main() { ivec2 q = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(uBase, ivec2(q.x, uH - 1 - q.y), 0); o = vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a); }";
     // photo rows are top-down in the texture: flipped for the screen; premultiplied for the window compositor
     private static final String SHOW = "#version 300 es\nprecision highp float;\nin vec2 uv;\nuniform sampler2D uPic;\nout vec4 o;\nvoid main() { vec4 c = texture(uPic, vec2(uv.x, 1.0 - uv.y)); o = vec4(c.rgb * c.a, c.a); }";
+    private static final String PLAIN_VS = "#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }";
+
+    /** makeupGL's shader reading its picture from the native colour pass (whole photo, upright, premultiplied) instead of a region upload */
+    private static String makeupFrom(String fs) {
+        String fn = "uniform ivec2 uImgI;\nuniform int uPicH;\nvec4 upx(ivec2 q) { vec4 c = texelFetch(uPix, ivec2(q.x + uImgI.x, uPicH - 1 - (q.y + uImgI.y)), 0); return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a); }\n";
+        return fs.replace("texelFetch(uPix, q, 0)", "upx(q)").replaceFirst("out vec4 o;\n", "out vec4 o;\n" + fn);
+    }
 
     private static int program(String vs, String fs) {
         int p = GLES30.glCreateProgram();
@@ -92,7 +103,9 @@ public class RetouchView extends Plugin {
     }
 
     private void setupGL() {
-        pMakeup = program("#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }", fs);
+        pMakeup = program(PLAIN_VS, makeupFrom(fs));
+        pBil = program(PLAIN_VS, bilFs);
+        pFin = program(PLAIN_VS, finFs);
         pCopy = program(VS, COPY);
         pShow = program(VS, SHOW);
         ByteBuffer quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder());
@@ -104,13 +117,21 @@ public class RetouchView extends Plugin {
         GLES30.glEnableVertexAttribArray(0);
         GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0);
         GLES30.glGenTextures(8, tex, 0);
-        int[] t = new int[2];
-        GLES30.glGenTextures(2, t, 0);
+        int[] t = new int[6];
+        GLES30.glGenTextures(6, t, 0);
         baseTex = t[0];
         fboTex = t[1];
-        int[] f = new int[1];
-        GLES30.glGenFramebuffers(1, f, 0);
+        mATex = t[2];
+        mBTex = t[3];
+        smallTex = t[4];
+        colTex = t[5];
+        int[] f = new int[3];
+        GLES30.glGenFramebuffers(3, f, 0);
         fbo = f[0];
+        fboSmall = f[1];
+        fboCol = f[2];
+        smallW = smallH = 0;
+        hasMasks = false;
         GLES30.glUseProgram(pMakeup);
         String[] names = {"uPix", "uLow", "uM1", "uM2", "uM3", "uHash"};
         for (int i = 0; i < names.length; i++) GLES30.glUniform1i(GLES30.glGetUniformLocation(pMakeup, names[i]), i);
@@ -119,22 +140,82 @@ public class RetouchView extends Plugin {
         W = H = 0;
     }
 
+    private static void attach(int fb, int t) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fb);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, t, 0);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    /** the photo (premultiplied, top-down) with its mipmaps: the colour pass's `src` */
     private void setBase(int w, int h, ByteBuffer px) {
-        upload(baseTex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px, false);
+        upload(baseTex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px, true);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR);
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D);
         if (w != W || h != H) {
             upload(fboTex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null, true);
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
-            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, fboTex, 0);
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            attach(fbo, fboTex);
+            upload(colTex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null, false);
+            attach(fboCol, colTex);
             W = w;
             H = h;
         }
         hasPass = false;
     }
 
+    private void setMasks(int w, int h, ByteBuffer a, ByteBuffer b) {
+        upload(mATex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, a, true);
+        upload(mBTex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, b, true);
+        hasMasks = true;
+    }
+
+    private static void floats(int p, JSONObject fl) throws Exception {
+        for (Iterator<String> it = fl.keys(); it.hasNext(); ) {
+            String n = it.next();
+            JSONArray a = fl.getJSONArray(n);
+            int l = GLES30.glGetUniformLocation(p, n);
+            if (a.length() == 1) GLES30.glUniform1f(l, (float) a.getDouble(0));
+            else if (a.length() == 2) GLES30.glUniform2f(l, (float) a.getDouble(0), (float) a.getDouble(1));
+            else if (a.length() == 3) GLES30.glUniform3f(l, (float) a.getDouble(0), (float) a.getDouble(1), (float) a.getDouble(2));
+            else GLES30.glUniform4f(l, (float) a.getDouble(0), (float) a.getDouble(1), (float) a.getDouble(2), (float) a.getDouble(3));
+        }
+    }
+
+    /** faceRetouch.ts colourGL: the bilateral pass on a small copy, then the full-size pass into colTex (upright, premultiplied) */
+    private void colourPass(JSONObject uni, int sw, int sh) throws Exception {
+        if (sw != smallW || sh != smallH) {
+            upload(smallTex, 6, sw, sh, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null, true);
+            attach(fboSmall, smallTex);
+            smallW = sw;
+            smallH = sh;
+        }
+        int[][] units = {{0, baseTex}, {1, mATex}, {2, mBTex}};
+        for (int[] u : units) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + u[0]);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, u[1]);
+        }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        for (int pass = 0; pass < 2; pass++) {
+            int p = pass == 0 ? pBil : pFin, ow = pass == 0 ? sw : W, oh = pass == 0 ? sh : H;
+            if (pass == 1) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE3);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, smallTex);
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pass == 0 ? fboSmall : fboCol);
+            GLES30.glUseProgram(p);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "src"), 0);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "mA"), 1);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "mB"), 2);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "base"), 3);
+            GLES30.glUniform2f(GLES30.glGetUniformLocation(p, "outS"), ow, oh);
+            floats(p, uni);
+            GLES30.glViewport(0, 0, ow, oh);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+        }
+    }
+
     private void setPass(JSObject d) throws Exception {
         int w = d.getInt("w"), h = d.getInt("h"), mw = d.getInt("mw"), mh = d.getInt("mh");
-        upload(tex[0], 0, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf(d.getString("pix")), false);
         upload(tex[1], 1, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t1")), false);
         upload(tex[2], 2, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t2")), false);
         upload(tex[3], 3, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t3")), false);
@@ -172,13 +253,15 @@ public class RetouchView extends Plugin {
     }
 
     private void render(JSObject d) throws Exception {
-        if (W == 0) return;
+        if (W == 0 || !hasMasks) return;
+        colourPass(d.getJSONObject("colour"), d.getInt("sw"), d.getInt("sh"));
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
         GLES30.glViewport(0, 0, W, H);
         GLES30.glUseProgram(pCopy);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE6);
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, baseTex);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, colTex);
         GLES30.glUniform1i(GLES30.glGetUniformLocation(pCopy, "uBase"), 6);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pCopy, "uH"), H);
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
         JSONArray rect = d.optJSONArray("rect"), img = d.optJSONArray("img");
         if (hasPass && rect != null && img != null) {
@@ -187,9 +270,11 @@ public class RetouchView extends Plugin {
                 GLES30.glUseProgram(pMakeup);
                 for (int i : new int[]{0, 1, 2, 3, 4, 5, 7}) {
                     GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i);
-                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[i]);
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, i == 0 ? colTex : tex[i]);
                 }
                 uniforms(d.getJSONObject("ints"), d.getJSONObject("floats"), ix, iy);
+                GLES30.glUniform2i(GLES30.glGetUniformLocation(pMakeup, "uImgI"), ix, iy);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pMakeup, "uPicH"), H);
                 GLES30.glViewport(ix + x0, iy + y0, x1 - x0, y1 - y0);
                 GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
             }
@@ -240,6 +325,8 @@ public class RetouchView extends Plugin {
     @PluginMethod
     public void open(PluginCall call) {
         fs = call.getString("fs");
+        bilFs = call.getString("bil");
+        finFs = call.getString("fin");
         getActivity().runOnUiThread(() -> {
             if (view != null) {
                 call.resolve();
@@ -253,7 +340,11 @@ public class RetouchView extends Plugin {
             view.setPreserveEGLContextOnPause(true);
             view.setRenderer(new GLSurfaceView.Renderer() {
                 public void onSurfaceCreated(GL10 g, EGLConfig c) {
-                    setupGL();
+                    try {
+                        setupGL();
+                    } catch (Exception e) {
+                        android.util.Log.w("RetouchView", "setup", e);
+                    }
                 }
 
                 public void onSurfaceChanged(GL10 g, int w, int h) {
@@ -261,10 +352,14 @@ public class RetouchView extends Plugin {
                 }
 
                 public void onDrawFrame(GL10 g) {
+                    long t0 = System.nanoTime();
                     try {
                         if (last != null) render(last);
-                    } catch (Exception ignored) {
+                    } catch (Exception e) {
+                        android.util.Log.w("RetouchView", "render", e);
                     }
+                    lastMs = (System.nanoTime() - t0) / 1e6;
+                    drawn++;
                     GLES30.glFinish();
                     Runnable r = frame.getAndSet(null);
                     if (r != null) r.run();
@@ -316,6 +411,16 @@ public class RetouchView extends Plugin {
     }
 
     @PluginMethod
+    public void masks(PluginCall call) {
+        int w = call.getInt("w"), h = call.getInt("h");
+        ByteBuffer a = buf(call.getString("a")), b = buf(call.getString("b"));
+        onGL(call, () -> {
+            setMasks(w, h, a, b);
+            return false;
+        });
+    }
+
+    @PluginMethod
     public void pass(PluginCall call) {
         JSObject d = call.getData();
         onGL(call, () -> {
@@ -326,12 +431,23 @@ public class RetouchView extends Plugin {
 
     @PluginMethod
     public void draw(PluginCall call) {
+        // no waiting for the screen: the newest values replace what the next frame draws (one bridge trip a frame was
+        // the limit, ~34/s on the S22); the call answers at once
         JSObject d = call.getData();
-        onGL(call, () -> {
-            last = d;
-            return true;
-        });
+        if (view == null) {
+            call.reject("not open");
+            return;
+        }
+        view.queueEvent(() -> last = d);
+        view.requestRender();
+        JSObject r = new JSObject();
+        r.put("ms", lastMs);
+        r.put("drawn", drawn);
+        call.resolve(r);
     }
+
+    private volatile double lastMs;
+    private volatile int drawn;
 
     @PluginMethod
     public void hide(PluginCall call) {
