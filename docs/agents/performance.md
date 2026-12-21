@@ -350,6 +350,13 @@ Same evening, second pass (S22; result on screen at once, see `draftPicture.ts`)
 
 Not measured on the phone: resizing a layer by its corner (the script missed the handle), the text style sliders.
 Still under 30/s: the intensity of look 50 (21 Dec: lashes no longer blur or read back per moving frame, drawEyeVectors 473 → 141 ms a swipe, but still 22–26/s on the cut-out test photo; what is left per frame: uploading the 383×640 CPU canvas to the view ~7 ms, browColourOf, quickBrows; tried and dropped: no smoothing on the scale-up, the 7 ms is the CPU canvas flushing its pending work, not the scaling; the real fix is mixing brows / face art / lashes on the GPU). Still over 0.1 s: one block of ~0.5 s (faces found again) 1–3 s after closing a tool.
+Tapping a look (21 Dec, S22, profile of looks 50, 6, 20): ~0.5 s of work per look, NOT mostly brows / art / lashes. Split:
+the pixel makeup's masks and float uploads (`makeupFacePixelsSteps`: buildFace/memo ~120 ms a look, `upFloat` interleave
++ RGBA32F upload ~50 ms) ≈ 300 ms; brows + face art + lashes (`warpBrows`, `drawFaceArtSteps`, `drawEyeVectors`) ≈ 150 ms.
+Then the brow-slider preparation (`prepareBrows`, ~10 steps of 70–120 ms from 250 ms after) makes the next 1–2 s stutter.
+Done: `browCover` probes the light once per photo + face (`faceLight` 210 → 12 ms). Tried and dropped: starting
+`prepareBrows` 1.2 s later (not provable: "time until smooth" varies ±1 s between runs). Moving the strokes to the GPU
+would save at most the ~150 ms; the masks / uploads are the bigger part.
 
 ## Proxies (item 25, Dec 2026)
 
