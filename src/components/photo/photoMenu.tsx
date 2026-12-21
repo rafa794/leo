@@ -9,7 +9,7 @@ import type { MenuItem } from '../ContextMenu';
 import { MAIN_TRACK, defaultAdjust, useEditor } from '../../store/editor';
 import { useLayout } from '../../store/layout';
 import { isMediaClip, type MediaClip } from '../../types';
-import { baseClip, flipPhoto, loadPicture, moveLayer, openPhotoTool, toggleLayer, turnPhoto } from '../../lib/photoEdit';
+import { baseClip, flipPhoto, moveLayer, openPhotoTool, seenPicture, toggleLayer, turnPhoto } from '../../lib/photoEdit';
 import { exportImage } from '../../lib/exporter';
 import { pictureStats, quickAdjust } from '../../lib/autoAdjust';
 import { openEraser } from '../EraseDialog';
@@ -36,9 +36,9 @@ export async function autoFix(clipId: string) {
   const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
   const media = clip && s.media.find((m) => m.id === clip.mediaId);
   if (!clip || !media) return;
-  const img = await loadPicture(media.url);
-  const k = Math.min(1, 256 / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = newCanvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
+  const { img, w, h } = await seenPicture(media.url); // (a 256 px measure: the screen copy will do)
+  const k = Math.min(1, 256 / Math.max(w, h));
+  const c = newCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0, c.width, c.height);
   const stats = pictureStats(ctx.getImageData(0, 0, c.width, c.height).data);

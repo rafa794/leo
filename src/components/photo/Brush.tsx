@@ -4,8 +4,9 @@ import { Brush as BrushIcon, Eraser, Eye, Trash2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
 import { LOCAL_PRESETS, NO_LOCAL, applyLocal, type LocalAdjust } from '../../lib/localAdjust';
-import { closePhotoTool, loadPicture } from '../../lib/photoEdit';
-import { replacePicture } from '../../lib/objectRemoval';
+import { closePhotoTool, loadPicture, seenPicture } from '../../lib/photoEdit';
+import { encodePicture, pictureSoon, replacePicture } from '../../lib/objectRemoval';
+import { screenOfUrl } from '../../lib/draftPicture';
 import { Slider } from './Crop';
 import { ToolFooter } from './PhotoRail';
 import { newCanvas } from '../../lib/canvas';
@@ -40,9 +41,9 @@ let base: { url: string; canvas: HTMLCanvasElement; data: Uint8ClampedArray } | 
 async function prepare(clip: MediaClip) {
   const media = useEditor.getState().media.find((m) => m.id === clip.mediaId);
   if (!media) return;
-  const img = await loadPicture(media.url);
-  const k = Math.min(1, PREVIEW_MAX / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = newCanvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
+  const { img, w, h } = await seenPicture(media.url);
+  const k = Math.min(1, PREVIEW_MAX / Math.max(w, h));
+  const c = newCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0, c.width, c.height);
   base = { url: media.url, canvas: c, data: ctx.getImageData(0, 0, c.width, c.height).data };
@@ -63,20 +64,35 @@ async function applyBrush(clipId: string) {
   const clip = st.clips.find((c) => c.id === clipId) as MediaClip | undefined;
   const media = clip && st.media.find((m) => m.id === clip.mediaId);
   if (!clip || !media || !mask || !useBrush.getState().painted) return;
+  const painted = mask, adj = useBrush.getState().adj;
+  const type = /\.png$/i.test(media.name) ? 'image/png' : 'image/jpeg';
+  // the painted mask, enlarged smoothly to the picture's size, and the adjustment through it
+  const run = (img: CanvasImageSource, w: number, h: number) => {
+    const c = newCanvas(w, h);
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0, w, h);
+    const src = ctx.getImageData(0, 0, w, h);
+    const m = newCanvas(w, h);
+    const mctx = m.getContext('2d', { willReadFrequently: true })!;
+    mctx.imageSmoothingQuality = 'high';
+    mctx.drawImage(painted, 0, 0, w, h);
+    applyLocal(src.data, mctx.getImageData(0, 0, w, h).data, adj, src.data);
+    ctx.putImageData(src, 0, 0);
+    m.width = 0;
+    return c;
+  };
+  // the tool before is still writing the photo: the result goes on screen now from its screen copy, and the full-size one
+  // is made after it, in order (lib/draftPicture.ts)
+  const screen = screenOfUrl(media.url);
+  if (screen) {
+    await pictureSoon(clipId, media, run(screen, screen.width, screen.height), media.width, media.height, type, 'ajustada', 'Ajuste local aplicado', async () => {
+      const img = await loadPicture(media.url);
+      return encodePicture(run(img, img.naturalWidth, img.naturalHeight), type, 0.95, true);
+    });
+    return;
+  }
   const img = await loadPicture(media.url);
-  const c = newCanvas(img.naturalWidth, img.naturalHeight);
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0);
-  const src = ctx.getImageData(0, 0, c.width, c.height);
-  // the painted mask, enlarged smoothly to the picture's size
-  const m = newCanvas(c.width, c.height);
-  const mctx = m.getContext('2d', { willReadFrequently: true })!;
-  mctx.imageSmoothingQuality = 'high';
-  mctx.drawImage(mask, 0, 0, c.width, c.height);
-  const md = mctx.getImageData(0, 0, c.width, c.height).data;
-  applyLocal(src.data, md, useBrush.getState().adj, src.data);
-  ctx.putImageData(src, 0, 0);
-  await replacePicture(clipId, media, c, 'ajustada', 'Ajuste local aplicado');
+  await replacePicture(clipId, media, run(img, img.naturalWidth, img.naturalHeight), 'ajustada', 'Ajuste local aplicado');
 }
 
 export function BrushPanel({ clip }: { clip: MediaClip }) {

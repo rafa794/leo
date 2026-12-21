@@ -1,4 +1,4 @@
-import { screenOf, settledUrl, shapeChanged } from './draftPicture';
+import { screenOf, screenOfUrl, settledUrl, shapeChanged } from './draftPicture';
 import { create } from 'zustand';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { isMediaClip, isTextClip, type Clip, type Geo, type MediaClip, type MediaItem } from '../types';
@@ -63,6 +63,15 @@ export async function loadPicture(from: string) {
     img.onerror = () => reject(new Error('No se pudo leer la imagen'));
     img.src = url;
   });
+}
+
+/** What a tool can look at at once: the screen copy while the tool before is still writing the photo, else the photo.
+ *  Only for previews and measuring: what must be full size awaits `loadPicture`. */
+export async function seenPicture(from: string): Promise<{ img: CanvasImageSource; w: number; h: number }> {
+  const s = screenOfUrl(from);
+  if (s) return { img: s, w: s.width, h: s.height };
+  const i = await loadPicture(from);
+  return { img: i, w: i.naturalWidth, h: i.naturalHeight };
 }
 
 /* ---------- Recortar y enderezar ---------- */
