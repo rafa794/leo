@@ -178,7 +178,7 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   **Next idea, his question (the fill looks blurry)**: moving camera → take the REAL background from other pictures (OpenCV alignment)
   and LaMa only for what is never seen. Tried on the Mac with the dog clip: one picture 97 % found, mean error to the truth 30 → 14, but 76 %
   and 29 % in two others (the prototype is crude: hard seams, no blending). Stable Diffusion inpainting only makes sense for
-  photos / still camera; not tried. LaMa on the GPU for photos too (Borrar «Alta», Expandir: 10 s → ~0.7 s) is a small step now.
+  photos / still camera; not tried. (LaMa on the GPU for photos: done in block 5, see below.)
 - **Block 3, OpenCV native — DONE (19 Dec).** Estabilizador analysis, Seguimiento and Seguir cámara «Recuadro».
   `lib/nativeCv.ts` (bridge, hold while playing, cancel, web fall-back noted as `ai:stabilize` / `ai:track`) →
   `NativeVisionPlugin` `cvStabilize` / `cvTrack` / `cvCancel` / `cvHold` → `CvTrack.java` (decoder, jobs) → `cpp/leocv.cpp` (sums; keep
