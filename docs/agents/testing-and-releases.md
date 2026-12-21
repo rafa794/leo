@@ -55,9 +55,7 @@ Only for test runs / publishing / planning (the maintainer asks for these explic
   GitHub Release on `rafa794/leo`. The machine has several gh accounts; never switch the active one, pass the token:
   `GH_TOKEN=$(gh auth token -u rafa794) gh release create vX.Y.Z -R rafa794/leo --title "Leo X.Y.Z" --notes "…" <files>`
   (run inside `release/`). Release notes in English. Push + tag first: `git push origin main && git tag vX.Y.Z && git push origin vX.Y.Z`.
-- **The website's buttons download from the LATEST release.** An APK-only release (he sometimes asks "solo la APK")
-  makes the Mac / Windows / Linux buttons give 404 until a release with every installer is published — tell him.
-  0.1.8 and 0.1.9 were APK-only: the next full release must include all installers.
+- **Only Android + web since 21 Dec 2026**: the website offers the APK and the web app; desktop installers were removed (they come back later on a shared native engine). The APK button downloads from the LATEST release.
   Asset names have **no version** (`Leo-mac-arm64.dmg`, `Leo-Setup-x64.exe`, `Leo-Portable.exe`,
   `Leo-linux-x86_64.AppImage`, `Leo-linux-amd64.deb`, `Leo-android.apk`…) so the website's
   `releases/latest/download/<name>` links keep working.

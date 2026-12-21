@@ -17,7 +17,7 @@ Everything — AI included — runs on your own computer. Your videos never leav
 
 - **Free for real** — every feature, no watermark, no "Pro" tier, no sign-up.
 - **Private** — editing, exporting and the AI run locally. Nothing is uploaded.
-- **Runs on normal computers** — no graphics card needed; works on Mac, Windows, Linux and in Chrome / Edge.
+- **Runs on normal computers** — no graphics card needed; native on Android, and in any browser.
 - **Familiar** — a timeline and panels that feel like the editors you already know.
 - **In your language** — English, Español, Français, Português.
 
@@ -67,18 +67,12 @@ Get the latest version from the [website](https://leoapp.dev) or the [releases p
 
 | System | File |
 |---|---|
-| macOS (Apple Silicon) | `Leo-mac-arm64.dmg` |
-| macOS (Intel) | `Leo-mac-x64.dmg` |
-| Windows (installer) | `Leo-Setup-x64.exe` · `Leo-Setup-arm64.exe` |
-| Windows (portable) | `Leo-Portable.exe` |
-| Linux | `Leo-linux-x86_64.AppImage` · `.deb` |
 | Android 7+ | `Leo-android.apk` (allow installing from this source when asked) |
+| Any computer or phone | [open it in your browser](https://leoapp.dev/app/), no install (the heaviest tools are Android-only) |
 
-> The apps are not signed with paid certificates yet.
-> **macOS:** the first time, right-click Leo in Applications → *Open* → *Open*.
-> **Windows:** on the SmartScreen notice click *More info* → *Run anyway*.
+> Android is being rebuilt as a native app for speed. Desktop apps (Mac, Windows, Linux) were removed for now and will
+> come back later on a shared native engine.
 
-Or skip installing and [open it in your browser](https://leoapp.dev/app/) (Chrome or Edge recommended).
 
 ## Build from source
 

@@ -92,7 +92,7 @@ async function publish() {
   const others = dirty.filter((f) => !allowed.includes(f));
   if (others.length) throw new Error(`Hay cambios sin commit (${others.slice(0, 5).join(', ')}${others.length > 5 ? '…' : ''}). Haz commit antes de publicar.`);
   const tagExists = !!out(`git tag -l ${tag}`);
-  const groups = built.length ? built : ['apk', 'desktop'];
+  const groups = built.length ? built : ['apk'];
   const files = groups.flatMap((g) => ASSETS[g] || []).map((f) => `release/${f}`).filter(existsSync);
   const notes = `release/notes-${tag}.md`;
   console.log(`\nVoy a publicar ${tag}:`);
@@ -100,9 +100,8 @@ async function publish() {
   console.log(`  • git push${tagExists ? '' : ` + tag ${tag}`}  (Cloudflare Pages despliega leoapp.dev solo)`);
   console.log(`  • GitHub Release ${tag} ${tagExists ? '(ya existe: reemplazo los archivos)' : `nueva, notas: ${existsSync(notes) ? notes : 'automáticas (no hay ' + notes + ')'}`}`);
   files.forEach((f) => console.log(`      - ${f}`));
-  if (!tagExists && !files.some((f) => f.endsWith(".dmg"))) console.log("  ⚠ Release sin instaladores de escritorio: los botones Mac / Windows / Linux de la web darán 404 hasta la próxima release completa.");
   if ((await ask(`\nEscribe ${v} para confirmar (cualquier otra cosa cancela): `)).trim() !== v) throw new Error('Publicación cancelada.');
-  if (dirty.length) sh(`git add ${dirty.join(' ')} && git commit -m "${tag}" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`);
+  if (dirty.length) sh(`git add ${dirty.join(' ')} && git commit -m "${tag}"`);
   sh('git push');
   if (!tagExists) { sh(`git tag ${tag}`); sh(`git push origin ${tag}`); }
   const exists = (() => { try { execFileSync('gh', ['release', 'view', tag, '-R', REPO], { stdio: 'ignore', env: { ...process.env, GH_TOKEN: out('gh auth token -u rafa794') } }); return true; } catch { return false; } })();
