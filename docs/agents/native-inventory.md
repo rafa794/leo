@@ -91,6 +91,12 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   look 50 mean 0.09 / 0.18 % off by > 8 (max 49), look 6 0.25 / 0.05 %, look 20 0.34 / 0.3 % (worst at the eyes: liner /
   lash blur). Drag: 72 / 73 values drawn, ~1.7 ms. Left: drawn liner / lip strokes, «Maquillar a mano» eraser, several
   faces, step 3 (shape, Luz), the eyes' small difference, then on by default.
+  Drawn strokes (21 Dec): «Dibujar delineado» and «Dibujar labios» liner-engine strokes are native — `eyeArtLayer` (split
+  out of drawEyeArt, which only lays it on at globalAlpha = strength) is made once (`artLayerMemo`) and laid over in EYE
+  kind 2 (exact: mix by strength × alpha). NOT tested on the phone with strokes (no look has them). Still web (the frame
+  drawn by the page, so a snap on release): «Maquillar a mano» brush / eraser and the lip pencil / fill strokes
+  (`webOnlyPaint`; paintLayer + pigment needs the blurred lightness of the frame, the eraser the pre-makeup picture =
+  native colTex), several faces, shape changes, Luz.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.

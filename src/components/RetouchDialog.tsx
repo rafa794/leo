@@ -10,7 +10,7 @@ import FaceStudio, { type FacePad } from './FaceStudio';
 import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, preparedBrowLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
-import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, type MakeupParams } from '../lib/makeup';
+import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, webOnlyPaint, type MakeupParams } from '../lib/makeup';
 import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch, setExactFrame } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
@@ -507,7 +507,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     let live = true;
     // what the native picture draws (or, `warm`, gets ahead of a drag: every brow shape step too) on `src`. false = not native
     const toNative = (src: HTMLCanvasElement, warm = false) => {
-      if (!used.length || !nativeRetouchOn() || hasLight(p)) return false;
+      if (!used.length || !nativeRetouchOn() || hasLight(p) || webOnlyPaint(p)) return false;
       // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
       const colour = retouchNative(src, used, p);
       const mi = colour && used.length === 1 ? makeupInputs(src, used, p, src) : null;

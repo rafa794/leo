@@ -90,6 +90,7 @@ public class RetouchView extends Plugin {
         + "  vec4 px = texelFetch(uPic, q, 0), t = texelFetch(uT, q - uBox, 0);\n"
         + "  vec3 col = px.rgb;\n"
         + "  if (uKind == 1) col *= exp(t.rgb * uAmt);\n"
+        + "  else if (uKind == 2) col = mix(col, t.rgb, clamp(uAmt * t.a, 0.0, 1.0));\n"
         + "  else { col = mix(col, uC, clamp(uAmt * uK.x * t.r, 0.0, 1.0)); col = mix(col, uC, clamp(uAmt * uK.y * t.g, 0.0, 1.0));\n"
         + "    col = mix(col, uC, clamp(uAmt * uK.z * t.b, 0.0, 1.0)); col = mix(col, uC, clamp(uAmt * uK.w * t.a, 0.0, 1.0)); }\n"
         + "  o = vec4(clamp(col, 0.0, 1.0), px.a);\n"

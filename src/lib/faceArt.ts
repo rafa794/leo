@@ -300,7 +300,7 @@ function warpBrows(ctx: CanvasRenderingContext2D, f: Face, fr: FaceFrame, S: (ty
   for (const m of browMoves(ctx.canvas.width, ctx.canvas.height, f, fr, S, k)) moveBrow(ctx, m);
 }
 /** One brow's move: its area, and how far each pixel's source is, on a grid of `g` pixels. */
-export interface BrowMove { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; DX: Float32Array; DY: Float32Array }
+interface BrowMove { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; DX: Float32Array; DY: Float32Array }
 const shapedStyle = (S: (typeof BROW_STYLE)[BrowStyle]) => S.k !== 1 || !!S.arch || !!S.flat || !!S.tail;
 function browMoves(W: number, H: number, f: Face, fr: FaceFrame, S: (typeof BROW_STYLE)[BrowStyle], k: number): BrowMove[] {
   const out: BrowMove[] = [];
@@ -1540,13 +1540,13 @@ export interface BrowLayer { key: object; x: number; y: number; w: number; h: nu
 export function browLayers(f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): BrowLayer[] {
   if (num(p.browMakeup) <= 0 && num(p.brows) <= 0) return [];
   const { layers, C0 } = pickBrows(f, p, light, still);
-  return layers.map(({ cv, amt }) => ({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt, C: C0, dense: () => denseBrow(cv), moves: cv.moves }));
+  return layers.map(({ cv, amt }) => ({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt, C: C0, dense: () => denseBrow(cv) }));
 }
 
 /** Every brow cover prepared so far for this face (all shape steps), to send to the native picture ahead of a drag. */
 export function preparedBrowLayers(f: Face, still: HTMLCanvasElement): BrowLayer[] {
   const covers = browCovers.get(still), id0 = `${f.points[0]},${f.points[1]},${f.points[60]}|`, out: BrowLayer[] = [];
-  covers?.forEach((cv, k) => cv && k.startsWith(id0) && out.push({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt: 0, C: [0, 0, 0], dense: () => denseBrow(cv), moves: cv.moves }));
+  covers?.forEach((cv, k) => cv && k.startsWith(id0) && out.push({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt: 0, C: [0, 0, 0], dense: () => denseBrow(cv) }));
   return out;
 }
 

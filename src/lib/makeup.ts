@@ -202,6 +202,8 @@ const num = (x: unknown) => Math.max(0, Math.min(1, Number(x) || 0));
 const paintOn = (p: MakeupParams) => num(p.paint ?? 1) > 0 && !!p.paintStrokes?.length;
 const artOn = (p: MakeupParams) => num(p.eyeArt ?? 1) > 0 && !!p.eyeArtStrokes?.length;
 const lipArtOn = (p: MakeupParams) => num(p.lipArt ?? 1) > 0 && !!p.lipArtStrokes?.length;
+/** «Maquillar a mano» brush / eraser strokes or «Dibujar labios» pencil / fill strokes: not drawn by the native picture yet */
+export const webOnlyPaint = (p: MakeupParams) => !!p.paintStrokes?.length || (lipArtOn(p) && p.lipArtStrokes!.some((s) => !isLipArt(s)));
 const faceArtOn = (p: MakeupParams) => (num(p.faceArt ?? 1) > 0 && !!p.faceArtStrokes?.length) || num(p.browMakeup) > 0 || num(p.brows) > 0 || (num(p.art) > 0 && !!p.artStyle);
 const PIXEL_KEYS = ['foundation', 'concealer', 'contour', 'highlight', 'shadow', 'lips', 'lipLiner', 'lenses', 'shimmer', 'lashes'] as const;
 const pixelOn = (p: MakeupParams) => PIXEL_KEYS.some((k) => num(p[k]) > 0);
@@ -1550,7 +1552,7 @@ function lashLog(key: string, w: number, h: number, blurPx: number, draw: (c: HT
 }
 
 /** One eye layer of a slider frame for the native picture (step 2c): liner coverage (one shape per channel) or lash logs. */
-export interface EyeLayer { key: string; kind: 0 | 1; x: number; y: number; w: number; h: number; amt: number; C: number[]; ks: number[]; dense: () => Float32Array }
+export interface EyeLayer { key: string; kind: 0 | 1 | 2; x: number; y: number; w: number; h: number; amt: number; C: number[]; ks: number[]; dense: () => Float32Array }
 const linerCov = new Map<string, Float32Array>();
 /**
  * The liner and lashes of both eyes for the native picture: what drawEyeVectors draws, prepared once (liner: each shape's
@@ -1610,8 +1612,45 @@ export function eyeLayers(f: Face, p: MakeupParams, L: [number, number, number])
         },
       });
     }
+    // «Dibujar delineado»: the drawn strokes' layer at full strength, laid over at the strength (as drawEyeArt)
+    const eart = num(p.eyeArt ?? 1);
+    if (eart > 0 && p.eyeArtStrokes?.length) {
+      const l = artLayer(`eye|${side}`, g, p.eyeArtStrokes, (c) => css(lit(c, MAKEUP_DEFAULTS.linerColor)), L);
+      if (l) out.push({ ...l, amt: eart });
+    }
+  }
+  // «Dibujar labios» strokes drawn with the liner engine (after the eyes, as applyMakeupSteps)
+  const lipNew = lipArtOn(p) ? p.lipArtStrokes!.filter(isLipArt) : [];
+  if (lipNew.length) {
+    const l = artLayer('lips', mouthGeo(f), lipNew as EyeStroke[], (c) => litCss(c, L), L);
+    if (l) out.push({ ...l, amt: num(p.lipArt ?? 1) });
   }
   return out;
+}
+const artLayerIds = new WeakMap<object, number>();
+let artLayerSeq = 0;
+const artLayerMemo = new Map<string, ReturnType<typeof eyeArtLayer>>();
+/** a drawn-strokes layer as an eye layer of kind 2 (straight RGBA as floats), keyed by the strokes and the geometry */
+function artLayer(name: string, g: EyeGeo, strokes: EyeStroke[], colour: (hex: string) => string, L: number[]): Omit<EyeLayer, 'amt'> | null {
+  let sid = artLayerIds.get(strokes);
+  if (!sid) artLayerIds.set(strokes, (sid = ++artLayerSeq));
+  const o = eyePoint(g, 0, 0), mk = `${name}|${sid}|${strokes.length}|${g.ew.toFixed(2)}|${o.x.toFixed(1)},${o.y.toFixed(1)}|${L}`;
+  // drawn once per strokes / geometry / light (a moving slider only changes the strength)
+  if (!artLayerMemo.has(mk)) {
+    if (artLayerMemo.size > 8) artLayerMemo.clear();
+    artLayerMemo.set(mk, eyeArtLayer(g, strokes, colour));
+  }
+  const l = artLayerMemo.get(mk);
+  if (!l) return null;
+  const w = l.layer.width, h = l.layer.height;
+  return {
+    key: mk, kind: 2, x: Math.round(l.x0), y: Math.round(l.y0), w, h, C: [0, 0, 0], ks: [],
+    dense: () => {
+      const px = l.layer.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data, d = new Float32Array(w * h * 4);
+      for (let i = 0; i < d.length; i++) d[i] = px[i] / 255;
+      return d;
+    },
+  };
 }
 
 let grain: HTMLCanvasElement | null = null;
@@ -1721,8 +1760,19 @@ export function drawNewHandArt(ctx: Ctx, f: Face, p: MakeupParams, eye: EyeStrok
 /** Draws the user's liner strokes on a layer round the eye (smudge / erase work on what was drawn before them), then
  *  puts the layer on the picture, never inside the open eye. */
 function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colour: (hex: string) => string) {
+  const l = eyeArtLayer(g, strokes, colour);
+  if (!l) return;
+  ctx.save();
+  // drawn wherever the hand goes (the maintainer's call: no clip — the eye outline cut real lid areas)
+  ctx.globalAlpha = art;
+  ctx.filter = 'none';
+  ctx.drawImage(l.layer, l.x0, l.y0);
+  ctx.restore();
+}
+/** The drawn strokes round one eye (or the mouth) on their own layer at full strength; null = none on this side. */
+function eyeArtLayer(g: EyeGeo, strokes: EyeStroke[], colour: (hex: string) => string): { layer: HTMLCanvasElement; x0: number; y0: number } | null {
   const list = strokes.filter((s) => !(s.side && g.side && s.side !== g.side) && s.pts.length >= 2);
-  if (!list.length) return;
+  if (!list.length) return null;
   // the layer: a box round the eye in picture pixels (cheap even on a 4K photo)
   const corners = [eyePoint(g, -0.9, -1.4), eyePoint(g, 1.9, -1.4), eyePoint(g, -0.9, 1.6), eyePoint(g, 1.9, 1.6)];
   const [x0, y0] = artLayerOrigin(g);
@@ -1822,12 +1872,7 @@ function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colo
       lx.restore();
     }
   });
-  ctx.save();
-  // drawn wherever the hand goes (the maintainer's call: no clip — the eye outline cut real lid areas)
-  ctx.globalAlpha = art;
-  ctx.filter = 'none';
-  ctx.drawImage(layer, x0, y0);
-  ctx.restore();
+  return { layer, x0, y0 };
 }
 
 /** Draws the hand-painted strokes into a canvas the size of the picture (colour, or white for the eraser). */
