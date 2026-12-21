@@ -361,6 +361,11 @@ applyMakeupSteps 1.42–1.52 s → 0.81 s, makeupFacePixelsSteps 0.95 → 0.41 s
 27–29/s after the first swipe (that one 21/s: far shape steps are made under the finger). Tried and dropped: starting
 `prepareBrows` 1.2 s later (not provable: "time until smooth" varies ±1 s between runs). Moving the strokes to the GPU
 would save at most the ~150 ms.
+Native picture vs page (21 Dec, S22, `__orionMakeupBench` = `lib/makeupBench.ts` + `MakeupBench.java`, look 50's
+pixel makeup pass, region 690×775, 120 frames with a changing strength, both waiting for the screen): **web 62 fps**
+(9.7 ms a frame: upload the region, shader, read back, putImageData on a page canvas) vs **native 118 fps** (5.5 ms:
+data sent once, only the strength per frame, drawn on a GL view; the S22 screen is 120 Hz). The slider itself is
+27–29/s because of the CPU parts (brows / art / lashes, the CPU canvas flush), so the win needs those on the GPU too.
 
 ## Proxies (item 25, Dec 2026)
 

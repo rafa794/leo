@@ -60,6 +60,7 @@ if (import.meta.env.DEV || (location.hostname === 'localhost' && location.port !
   import('./lib/faceRetouch').then((x) => Object.assign(window, { __orionFaces: x.detectFaces })); // (tests: native vs web MediaPipe)
   void Promise.all([import('./lib/faceRetouch'), import('./lib/nativePhotoSave'), import('./lib/makeup')]).then(([r, n, m]) => Object.assign(window, { __orionPhoto: { r, n, m } })); // (tests: native vs web save)
   import('./lib/relight').then((x) => Object.assign(window, { __orionRelight: x })); // (tests: native vs web face track)
+  import('./lib/makeupBench').then((x) => Object.assign(window, { __orionMakeupBench: x.makeupBench })); // (tests: native vs web makeup pass)
   import('./lib/objectRemoval').then((x) => Object.assign(window, { __orionErase: x })); // (tests: native vs web «Borrar en vídeo»)
   import('./lib/cameraFollow').then((x) => Object.assign(window, { __orionFollow: x })); // (tests: native vs web detectors)
   void Promise.all([import('./lib/stabilize'), import('./lib/tracker'), import('./lib/nativeCv')]).then(([stab, track, cv]) => Object.assign(window, { __orionCv: { stab, track, cv } })); // (tests: native vs web OpenCV)
