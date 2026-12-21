@@ -32,8 +32,8 @@ android {
         applicationId "app.orion.editor"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 14
-        versionName "0.1.13"
+        versionCode 15
+        versionName "0.1.14"
         // the app's name (one app only: every build, debug or release, is "Leo")
         resValue "string", "app_name", "Leo"
         resValue "string", "title_activity_main", "Leo"
