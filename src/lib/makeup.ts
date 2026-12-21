@@ -1552,7 +1552,7 @@ function lashLog(key: string, w: number, h: number, blurPx: number, draw: (c: HT
 }
 
 /** One eye layer of a slider frame for the native picture (step 2c): liner coverage (one shape per channel) or lash logs. */
-export interface EyeLayer { key: string; kind: 0 | 1 | 2; x: number; y: number; w: number; h: number; amt: number; C: number[]; ks: number[]; dense: () => Float32Array }
+export interface EyeLayer { key: string; kind: 0 | 1 | 2 | 3 | 4; x: number; y: number; w: number; h: number; amt: number; C: number[]; ks: number[]; dense: () => Float32Array }
 const linerCov = new Map<string, Float32Array>();
 /**
  * The liner and lashes of both eyes for the native picture: what drawEyeVectors draws, prepared once (liner: each shape's
@@ -1629,6 +1629,59 @@ export function eyeLayers(f: Face, p: MakeupParams, L: [number, number, number])
 }
 const artLayerIds = new WeakMap<object, number>();
 let artLayerSeq = 0;
+
+/**
+ * «Maquillar a mano» brush strokes, «Dibujar labios» pencil / fill strokes and the eraser for the native picture (as the
+ * end of applyMakeupSteps): kind 3 = a colour layer laid on with pigment() over the frame's blurred lightness (radius
+ * `ks[0]`), at strength `amt` (the brush and the lip strokes: one layer each, so either slider only scales its own);
+ * kind 4 = the eraser's mask, the pre-makeup picture back where it rubbed. `faces` at W × H. Made once per strokes.
+ */
+const paintMemo = new Map<string, Uint8ClampedArray>();
+export function paintLayers(faces: readonly Face[], p: MakeupParams, W: number, H: number, L: number[]): EyeLayer[] {
+  const out: EyeLayer[] = [], rad = Math.max(1, Math.round(0.006 * W));
+  const add = (name: string, strokes: PaintStroke[], erase: boolean, amt: number, src: object) => {
+    if (!strokes.length || amt <= 0) return;
+    const box = strokesBox(strokes, W, H);
+    if (box.w <= 0 || box.h <= 0) return;
+    let sid = artLayerIds.get(src);
+    if (!sid) artLayerIds.set(src, (sid = ++artLayerSeq));
+    const key = `${name}|${sid}|${strokes.length}|${W}x${H}|${box.x},${box.y},${box.w},${box.h}|${faces.map((f) => `${f.points[0]},${f.points[1]}`)}`;
+    out.push({
+      key, kind: erase ? 4 : 3, x: box.x, y: box.y, w: box.w, h: box.h, amt, C: [L[0], L[1], L[2]], ks: [rad],
+      dense: () => {
+        let px = paintMemo.get(key);
+        if (!px) {
+          if (paintMemo.size > 6) paintMemo.clear();
+          paintMemo.set(key, (px = paintLayer(W, H, strokes, erase, box)));
+        }
+        const d = new Float32Array(px.length);
+        for (let i = 0; i < px.length; i++) d[i] = px[i] / 255;
+        return d;
+      },
+    });
+  };
+  const all = p.paintStrokes ?? [];
+  // the brush at its own opacities (the «Pintura» strength scales the whole layer)
+  add('paint', all.filter((s) => !s.e), false, paintOn(p) ? num(p.paint ?? 1) : 0, all);
+  // the drawn lips: from mouth space onto each face, painted like the brush (a pencil line is narrower and denser)
+  const lip: PaintStroke[] = [];
+  if (lipArtOn(p))
+    for (const f of faces) {
+      const mf = mouthFrame(f);
+      for (const ls of p.lipArtStrokes!) {
+        if (isLipArt(ls)) continue;
+        const pts: number[] = [];
+        for (let i = 0; i < ls.pts.length; i += 2) {
+          const q = mf.from(ls.pts[i], ls.pts[i + 1]);
+          pts.push(q.x / W, q.y / H);
+        }
+        lip.push({ c: ls.c, r: (ls.w * mf.mw) / 2 / W, o: ls.k === 'line' ? 0.9 : 0.75, pts });
+      }
+    }
+  add('lips', lip, false, lipArtOn(p) ? num(p.lipArt ?? 1) : 0, p.lipArtStrokes ?? lip);
+  add('erase', all.filter((s) => s.e), true, 1, all);
+  return out;
+}
 const artLayerMemo = new Map<string, ReturnType<typeof eyeArtLayer>>();
 /** a drawn-strokes layer as an eye layer of kind 2 (straight RGBA as floats), keyed by the strokes and the geometry */
 function artLayer(name: string, g: EyeGeo, strokes: EyeStroke[], colour: (hex: string) => string, L: number[]): Omit<EyeLayer, 'amt'> | null {

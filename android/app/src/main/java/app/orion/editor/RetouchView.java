@@ -62,6 +62,23 @@ public class RetouchView extends Plugin {
     private static final class Move { int tex, X, Y, BW, BH, gw, gh; float g; }
     private final java.util.HashMap<Integer, Move[]> browMoves = new java.util.HashMap<>();
     private int pMove;
+    // «Maquillar a mano» / lip pencil (makeup.ts applyMakeupSteps' end): the frame's lightness in the strokes' box blurred like
+    // faceArt boxBlur (two box passes each way = a triangle of radius 2r, clamped to the box), then pigment() per pixel;
+    // the eraser puts the pre-makeup picture (colTex) back under its mask
+    private int pLumH, pLumV, pPaint, pErase, blurA, blurB, fboA, fboB, blurW, blurH;
+    private static final String LUM = "#version 300 es\nprecision highp float;\nuniform sampler2D uPic;\nuniform ivec4 uBox;\nuniform int uR, uDir;\nout vec4 o;\n"
+        + "void main() {\n"
+        + "  ivec2 l = ivec2(gl_FragCoord.xy);\n"
+        + "  float s = 0.0; int R = 2 * uR, n = 2 * uR + 1;\n"
+        + "  for (int k = -R; k <= R; k++) {\n"
+        + "    float w = float(n - abs(k));\n"
+        + "    ivec2 q = uDir == 0 ? ivec2(clamp(l.x + k, 0, uBox.z - 1), l.y) : ivec2(l.x, clamp(l.y + k, 0, uBox.w - 1));\n"
+        + "    float v;\n"
+        + "    if (uDir == 0) { vec3 c = texelFetch(uPic, uBox.xy + q, 0).rgb; v = dot(c, vec3(0.3, 0.59, 0.11)); } else v = texelFetch(uPic, q, 0).r;\n"
+        + "    s += w * v;\n"
+        + "  }\n"
+        + "  o = vec4(s / float(n * n), 0.0, 0.0, 1.0);\n"
+        + "}";
     // Luz (portraitLightGL.ts's shader as it is, reading / writing top-down rows here): maps hair, person, soft, low, mean
     private int pLight;
     private String lightFs;
@@ -240,6 +257,25 @@ public class RetouchView extends Plugin {
         pArt = program(PLAIN_VS, artShader(fs));
         pEye = program(PLAIN_VS, EYE);
         pMove = program(PLAIN_VS, MOVE);
+        pLumH = program(PLAIN_VS, LUM);
+        pLumV = pLumH;
+        pPaint = program(PLAIN_VS, "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uT, uLr;\nuniform ivec4 uBox;\nuniform float uAmt;\nuniform vec3 uC;\nout vec4 o;\n" + fns(fs)
+            + "void main() {\n  ivec2 q = ivec2(gl_FragCoord.xy), l = q - uBox.xy;\n  vec4 px = texelFetch(uPic, q, 0), t = texelFetch(uT, l, 0);\n"
+            + "  float a = t.a * uAmt;\n  if (a < 0.004) { o = px; return; }\n"
+            + "  vec3 C = clamp(t.rgb * uC, 0.0, 1.0), col = px.rgb;\n  float lr = texelFetch(uLr, l, 0).r;\n"
+            + "  col = pigment(col, lum(col) / max(0.03, lr), C, a, 0.7);\n  o = vec4(clamp(col, 0.0, 1.0), px.a);\n}");
+        pErase = program(PLAIN_VS, "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uT, uCol;\nuniform ivec4 uBox;\nuniform int uH;\nuniform float uAmt;\nout vec4 o;\n"
+            + "void main() {\n  ivec2 q = ivec2(gl_FragCoord.xy);\n  vec4 px = texelFetch(uPic, q, 0);\n  float a = min(1.0, texelFetch(uT, q - uBox.xy, 0).a * uAmt);\n"
+            + "  vec4 b = texelFetch(uCol, ivec2(q.x, uH - 1 - q.y), 0);\n  vec3 before = b.a > 0.0 ? b.rgb / b.a : vec3(0.0);\n"
+            + "  o = vec4(px.rgb + (before - px.rgb) * a, px.a);\n}");
+        int[] bt = new int[2], bf = new int[2];
+        GLES30.glGenTextures(2, bt, 0);
+        GLES30.glGenFramebuffers(2, bf, 0);
+        blurA = bt[0];
+        blurB = bt[1];
+        fboA = bf[0];
+        fboB = bf[1];
+        blurW = blurH = 0;
         pWarp = program(PLAIN_VS, WARP);
         pLight = lightFs == null ? 0 : program(PLAIN_VS, lightFs.replace("int(size.y) - 1 - int(gl_FragCoord.y)", "int(gl_FragCoord.y)"));
         GLES30.glGenTextures(5, lightTex, 0);
@@ -511,6 +547,11 @@ public class RetouchView extends Plugin {
             JSONObject e = el.getJSONObject(i);
             int[] t = eyeTex.get(e.getInt("id"));
             if (t == null) continue;
+            int kind = e.getInt("kind");
+            if (kind == 3 || kind == 4) {
+                paintPass(kind, t, (float) e.getDouble("amt"), e.getJSONArray("C"), e.getJSONArray("ks"));
+                continue;
+            }
             snapshot();
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
             GLES30.glUseProgram(pEye);
@@ -712,6 +753,53 @@ public class RetouchView extends Plugin {
             setBase(w, h, px);
             return false;
         });
+    }
+
+    /** a brush / lip pencil layer (kind 3) or the eraser (kind 4) over its box t = {tex, x, y, w, h} */
+    private void paintPass(int kind, int[] t, float amt, JSONArray C, JSONArray ks) throws Exception {
+        int bx = t[1], by = t[2], bw = t[3], bh = t[4];
+        snapshot();
+        if (kind == 3) {
+            if (bw != blurW || bh != blurH) {
+                upload(blurA, 6, bw, bh, GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, null, false);
+                attach(fboA, blurA);
+                upload(blurB, 6, bw, bh, GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, null, false);
+                attach(fboB, blurB);
+                blurW = bw;
+                blurH = bh;
+            }
+            int R = ks.length() > 0 ? ks.getInt(0) : 1;
+            for (int dir = 0; dir < 2; dir++) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, dir == 0 ? fboA : fboB);
+                GLES30.glViewport(0, 0, bw, bh);
+                GLES30.glUseProgram(pLumH);
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dir == 0 ? fboTex2 : blurA);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pLumH, "uPic"), 0);
+                GLES30.glUniform4i(GLES30.glGetUniformLocation(pLumH, "uBox"), bx, by, bw, bh);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pLumH, "uR"), R);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pLumH, "uDir"), dir);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+            }
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+        int p = kind == 3 ? pPaint : pErase;
+        GLES30.glUseProgram(p);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex2);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0]);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, kind == 3 ? blurB : colTex);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "uPic"), 0);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "uT"), 1);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(p, kind == 3 ? "uLr" : "uCol"), 2);
+        GLES30.glUniform4i(GLES30.glGetUniformLocation(p, "uBox"), bx, by, bw, bh);
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(p, "uAmt"), amt);
+        if (kind == 3) GLES30.glUniform3f(GLES30.glGetUniformLocation(p, "uC"), (float) C.getDouble(0), (float) C.getDouble(1), (float) C.getDouble(2));
+        else GLES30.glUniform1i(GLES30.glGetUniformLocation(p, "uH"), H);
+        GLES30.glViewport(bx, by, bw, bh);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
     }
 
     /** the picture as it is now, copied to fboTex2 (a pass reads it while writing its box back) */

@@ -104,6 +104,12 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   `cmpr.mjs` (Retrato items; `SEC=Luz` for the Luz tab): Papada 55 / 61 frames, Luz de cara 62 / 62, Contraluz 60 / 62, all
   max difference 1 / 255 against the web's exact frame (+ Luz). Left: «Maquillar a mano» brush / eraser + lip pencil
   (`webOnlyPaint`), several faces, the eyes' small difference, then on by default.
+  **Brush / lip pencil / eraser native (21 Dec, NOT tested with strokes on the phone: the script can't draw them).**
+  `makeup.ts paintLayers`: the brush layer and the lip pencil / fill layer (paintLayer, made once per strokes, each scaled by
+  its own slider natively: an approximation where strokes overlap, the web bakes o × strength per stroke) and the eraser
+  mask. `RetouchView.paintPass`: the frame's lightness in the box blurred like boxBlur (triangle of radius 2r, two passes,
+  clamped to the box), pigment(col, lum/lr, C·light, a, 0.7); the eraser puts colTex (pre-makeup) back. `webOnlyPaint` no
+  longer used. Left: several faces, the eyes' small difference, his by-eye test (strokes!), then on by default.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
