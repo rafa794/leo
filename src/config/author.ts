@@ -7,6 +7,7 @@
  *   Leave it empty until you have it: the buttons still show the thank-you animation.
  *   (No Bizum: it has no payment links for individuals, only a phone number, which must not be published.)
  * - thanksVideo: the clip played when someone picks a coffee (transparent WebM works best).
+ * - feedbackGroup: redirects to the Telegram group; change the target in the store, not here.
  * - suggestionsEmail: where suggestions arrive. web3formsKey: free key from https://web3forms.com (enter that
  *   same email, they send you the key). With the key, suggestions are sent from inside the app; without it,
  *   the user's email program opens with the message ready.
@@ -20,6 +21,7 @@ export const AUTHOR = {
   paypalMe: 'rafaLeoM794',
   currency: 'EUR',
   website: 'https://leoapp.dev',
+  feedbackGroup: 'https://store.rafael-mendoza.com/opinion',
   thanksVideo: `${import.meta.env.BASE_URL}support/dance.webm`,
   suggestionsEmail: 'rafamendo1994@gmail.com',
   web3formsKey: 'fd33d176-6aa4-42f2-90b2-56c0052dd733',

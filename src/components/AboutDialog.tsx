@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CreditCard, ExternalLink, Heart, Lightbulb, X } from 'lucide-react';
+import { CreditCard, ExternalLink, Heart, Lightbulb, Send, X } from 'lucide-react';
 import { AUTHOR, TREATS, donateUrl, cardUrl, STRIPE_LINKS } from '../config/author';
 import { openLicenses } from './LicensesDialog';
 import { openSuggestions } from './SuggestionsDialog';
@@ -197,6 +197,9 @@ export default function AboutDialog() {
             >
               <Lightbulb size={12} /> Enviar una sugerencia
             </button>
+            <a href={AUTHOR.feedbackGroup} target="_blank" rel="noreferrer">
+              <Send size={12} /> Enviar opinión en Telegram
+            </a>
             {AUTHOR.website && (
               <a href={AUTHOR.website} target="_blank" rel="noreferrer">
                 <ExternalLink size={12} /> Web

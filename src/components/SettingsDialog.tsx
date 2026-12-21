@@ -1,3 +1,4 @@
+import { AUTHOR } from '../config/author';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
 import { DEFAULT_PREFS, resetPrefs, setPrefs, usePrefs, type Prefs } from '../store/prefs';
@@ -376,6 +377,11 @@ export default function SettingsDialog() {
             <Row label="Idioma">
               <button className="btn" onClick={() => openLanguagePicker()}>
                 <span translate="no">{LANGS.find((l) => l.id === lang)?.flag} {LANGS.find((l) => l.id === lang)?.name}</span>
+              </button>
+            </Row>
+            <Row label="Tu opinión" hint="¿Algo falla o echas algo en falta? Cuéntalo en el grupo de Telegram.">
+              <button className="btn" data-testid="feedback-group" onClick={() => window.open(AUTHOR.feedbackGroup, '_blank', 'noopener')}>
+                Enviar opinión en Telegram
               </button>
             </Row>
             <Row label="Restablecer la configuración" hint="Vuelve a dejar todas estas opciones como venían. No toca tus proyectos.">
