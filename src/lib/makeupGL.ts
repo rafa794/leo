@@ -381,19 +381,26 @@ function drawPass(inp: MakeupGLInput): boolean {
   for (const k of ['F', 'skinMean', 'ctR', 'HL', 'L', 'SH', 'LP', 'LL', 'LN', 'LA', 'SM'] as const) gl.uniform3f(u('u' + k[0].toUpperCase() + k.slice(1)), C[k][0], C[k][1], C[k][2]);
   gl.viewport(0, 0, rw, rh);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  if ((window as { __orionCapture?: boolean }).__orionCapture) capture(inp, cx0, cy0, hw, hh);
+  if ((window as { __orionCapture?: boolean }).__orionCapture) capture(inp);
   return !gl.isContextLost();
 }
 
 /** Test only (native-vs-web makeup benchmark, makeupBench.ts): the last pass's inputs, as the textures hold them. */
 export const MAKEUP_FS = FS;
-export let captured: null | {
+export type PassTextures = { t: Float32Array[]; hash: Float32Array; hw: number; hh: number; lash: { a: Float32Array; w: number; h: number } | null };
+export let captured: null | (PassTextures & {
   w: number; h: number; mk: number; mw: number; mh: number; rect: number[]; pix: Uint8Array;
-  t: Float32Array[]; hash: Float32Array; hw: number; hh: number; lash: { a: Float32Array; w: number; h: number } | null;
   i: Record<string, number[]>; f: Record<string, number[]>; inp: MakeupGLInput;
-} = null;
-function capture(inp: MakeupGLInput, cx0: number, cy0: number, hw: number, hh: number) {
-  const { w, h, mw, mh, mk, lash } = inp, n = mw * mh;
+}) = null;
+/** the shimmer's hash grid of a pass (as drawPass) */
+function hashBox(inp: MakeupGLInput) {
+  const cell = inp.cell;
+  const cx0 = Math.floor((inp.imgX + 0.5) / cell) - 1, cy0 = Math.floor((inp.imgY + 0.5) / cell) - 1;
+  return { cx0, cy0, hw: Math.floor((inp.imgX + inp.w) / cell) + 2 - cx0, hh: Math.floor((inp.imgY + inp.h) / cell) + 2 - cy0 };
+}
+/** What a pass's textures hold (units 1–5 and 7, as drawPass uploads them): for the native picture (nativeRetouch.ts). */
+export function passTextures(inp: MakeupGLInput): PassTextures {
+  const { mw, mh, mk, lash } = inp, n = mw * mh, { cx0, cy0, hw, hh } = hashBox(inp);
   const il = (maps: (Float32Array | null)[], comps: number) => {
     const a = new Float32Array(n * comps);
     maps.forEach((m, c) => {
@@ -407,18 +414,23 @@ function capture(inp: MakeupGLInput, cx0: number, cy0: number, hw: number, hh: n
       const cx = cx0 + i, cy = cy0 + j, o = (j * hw + i) * 4;
       (hash[o] = inp.hash(cx, cy)), (hash[o + 1] = inp.hash(cx + 7, cy)), (hash[o + 2] = inp.hash(cx, cy + 7));
     }
-  const A = inp.amt, C = inp.col, [x0, y0] = inp.rect;
+  return {
+    hash, hw, hh, lash: mk > 1 ? (lash ? { a: lash.a, w: lash.w, h: lash.h } : { a: new Float32Array(1), w: 1, h: 1 }) : null,
+    t: [il([inp.lr, inp.lg, inp.lb, inp.skinMap], 4), il(inp.g.slice(0, 4), 4), il(inp.g.slice(4, 8), 4), il([inp.minL || lash ? inp.g[8] : null, inp.minL], 2)],
+  };
+}
+/** A pass's uniforms (ints, floats) as drawPass sets them. */
+export function passUniforms(inp: MakeupGLInput) {
+  const { mk, lash } = inp, { cx0, cy0, hw, hh } = hashBox(inp), A = inp.amt, C = inp.col, [x0, y0] = inp.rect;
   const f: Record<string, number[]> = {
     uImg: [inp.imgX, inp.imgY], uCell: [inp.cell], uA: A.slice(0, 4), uB: A.slice(4, 8), uC: [A[8], A[9], inp.skinL, inp.skinMap && inp.g[0] ? 1 : 0],
   };
   for (const k of ['F', 'skinMean', 'ctR', 'HL', 'L', 'SH', 'LP', 'LL', 'LN', 'LA', 'SM'] as const) f['u' + k[0].toUpperCase() + k.slice(1)] = Array.from(C[k]);
-  captured = {
-    w, h, mk, mw, mh, rect: [...inp.rect], pix: new Uint8Array(inp.d), hash, hw, hh, lash: mk > 1 ? (lash ? { a: lash.a, w: lash.w, h: lash.h } : { a: new Float32Array(1), w: 1, h: 1 }) : null,
-    t: [il([inp.lr, inp.lg, inp.lb, inp.skinMap], 4), il(inp.g.slice(0, 4), 4), il(inp.g.slice(4, 8), 4), il([inp.minL || lash ? inp.g[8] : null, inp.minL], 2)],
-    i: { uOff: [x0, y0], uK: [mk], uLashBox: [lash?.x0 ?? 0, lash?.y0 ?? 0, lash?.w ?? 0, lash?.h ?? 0], uCell0: [cx0, cy0], uHashN: [hw, hh], uFinish: [inp.finish] },
-    f,
-    inp: { ...inp, d: new Uint8ClampedArray(inp.d) },
-  };
+  const i: Record<string, number[]> = { uOff: [x0, y0], uK: [mk], uLashBox: [lash?.x0 ?? 0, lash?.y0 ?? 0, lash?.w ?? 0, lash?.h ?? 0], uCell0: [cx0, cy0], uHashN: [hw, hh], uFinish: [inp.finish] };
+  return { i, f };
+}
+function capture(inp: MakeupGLInput) {
+  captured = { ...passTextures(inp), ...passUniforms(inp), w: inp.w, h: inp.h, mk: inp.mk, mw: inp.mw, mh: inp.mh, rect: [...inp.rect], pix: new Uint8Array(inp.d), inp: { ...inp, d: new Uint8ClampedArray(inp.d) } };
 }
 
 /** A closed tool: the whole GPU context goes (set up again on next use). */

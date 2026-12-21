@@ -40,8 +40,22 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   **Where it stands (19 Dec, late night): blocks 1 to 4 done, `lama_fft` uploaded to `ai-gpu-1`; «real background» for Borrar en
   vídeo (moving camera: `realbg.cpp` + `RealBackground.java`, plan `real` in objectRemoval.ts) WORKS on the S22 (19 Dec, 19:40, see
   «Where it stands»); faster (33 → 20 s) and HDR clips handled (19 Dec, 20:30). All its picture work on the GPU since (10 → 6 s native). Open: the job crawls while Leo is in the
-  background (see «Where it stands»). Block 5 closed (20 Dec). NEXT = block 6, photos:
-  start by measuring web against native (hand-over included) and asking him the scope, see «Native means fluid» in AGENTS.md.**
+  background (see «Where it stands»). Block 5 closed (20 Dec). Block 6 (photos) done 20 Dec (below).**
+- **HAND-OVER 21 Dec — native picture for Retrato / Maquillaje sliders (his choice after a test: native GL view 118 fps vs
+  WebGL + page canvas 62 for the same makeup pass, `performance.md`).** Plan: (1) a native GL view over the photo draws the
+  skin-pass picture + the pixel makeup with makeupGL's own shader while a finger drags; (1b) the skin / colour pass natively
+  (the look strength moves it too: today the base is frozen for the drag, the skin follows on release); (2) brows / face art /
+  lashes / liner as native shaders; (3) shape changes (warp) and Luz; then the full-size save on the same shaders.
+  **Step 1 DONE, behind `localStorage['orion.nativeRetouch'] = '1'` (off by default: brows / art / lashes are missing mid-drag
+  until step 2).** Files: `lib/nativeRetouch.ts` (queue: one frame in flight, newest wins; sends the base picture / the look's
+  maps only when they change, then only uniforms), `RetouchView.java` (GLSurfaceView on top of the WebView, clipped to the
+  photo's frame, hidden = moved off screen; photo-size FBO: base, then the makeup shader over the face region with
+  uOff = −region corner, then shown flipped and premultiplied), `makeup.ts makeupInputs` (the pass's inputs without running
+  it, `collectPass`), `faceRetouch.ts retouchBase` (the picture before the makeup + a key; null with a shape change),
+  `makeupGL.ts passTextures / passUniforms`. Hooked in `RetouchDialog.tsx draw` (lagMs > 0, no Luz, one face); `paint` hides it.
+  Measured (S22, look 50, `nret.mjs` in the harness): 72 frames asked, 72 drawn natively, **33.6/s, 2.7 ms native draw**;
+  the limit is now the page computing the inputs per frame (retouchBase + makeupInputs), not native. Not yet looked at by eye
+  on the phone (screenshot `nret-1.png` in the harness). Test-only: `MakeupBench.java` / `lib/makeupBench.ts`.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.
@@ -1304,7 +1318,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 | H4 | Borrar en vídeo | `objectRemoval.ts:376` `eraseInVideo`; `src/lib/videoErase.ts:9` `PHONE_MAX_SECONDS` | native job, LaMa on the GPU (block 4) | 5 s still, 33 s moving (4.8 s clip) | — | done 19 Dec | — |
 | H5 | Ampliar | `src/lib/aiUpscale.ts:164` `upscaleCanvas`, `upscale.worker.ts` | nGPU | 2.2–2.5 s | — | done | — |
 | H6 | Cámara lenta fluida | see §0 | nGPU + nCPU | 5.0 / 6.8 s vs CapCut 2 s | slower than CapCut | NEON / GPU detail pass (`native-engine.md` next steps) | M · med · P3 |
-| H7 | MediaPipe: segmenter (Efectos IA, video quitar fondo), face landmarker (Retrato, Maquillaje, Iluminación analysis), object / face detector (Reencuadre, Seguir cámara), MagicTouch | `src/ai/segmenter.ts:42`, `src/lib/faceRetouch.ts:89` `createLandmarker`, `src/ai/detector.ts:32` / `:145`, `src/ai/magicTouch.ts:14` | `WASM` + WebGL delegate in the WebView (**not native**) | Retrato open 610 ms; Efectos IA tile 0.8–2.7 s | photo faces STAY on the web by decision (19 Dec: web GPU 63–68 ms vs native 133–151 ms, the JPEG over the bridge costs more than the model; `orion.nativeVision = '1'` for tests); photo masks (tap, hair / person maps) native by default (block 6); video analyses = one native job each | done | L · med · P2 |
+| H7 | MediaPipe: segmenter (Efectos IA, video quitar fondo), face landmarker (Retrato, Maquillaje, Iluminación analysis), object / face detector (Reencuadre, Seguir cámara), MagicTouch | `src/ai/segmenter.ts:42`, `src/lib/faceRetouch.ts:89` `createLandmarker`, `src/ai/detector.ts:32` / `:145`, `src/ai/magicTouch.ts:14` | `WASM` + WebGL delegate in the WebView (**not native**) | Retrato open 610 ms; Efectos IA tile 0.8–2.7 s | per-frame video work stays in the WebView | MediaPipe Tasks **Android** (Apache 2.0, same `.tflite` models, GPU delegate) behind one bridge; per-frame video work inside native jobs | L · med · P2 |
 | H8 | Estabilizador analysis, Seguimiento (tracker), Seguir cámara «Recuadro» | `src/lib/stabilize.ts:61`, `src/lib/tracker.ts:89` `trackObject`, `src/lib/cameraFollow.ts:72` `followSubject`; `stabilize.worker.ts` (OpenCV.js) | `WASM` worker, 1 thread (WebView isn't cross-origin isolated, `performance.md`) | not measured | unknown | OpenCV Android (Apache 2.0) in a native job (decode with MediaCodec, no frames over the bridge) | L · med · P3 |
 | H9 | Seguir cámara loader | `VideoTools.tsx:427` `CameraFollowPanel` shows «Siguiendo… N %» (`:473`) **besides** the busy task (`cameraFollow.ts:82`) | React | — | **own loading** (feedback 8) | drop the panel text, keep `busy.ts` | S · low · **P1** |
 | H10 | Traducir vídeo | `src/lib/videoTranslate.ts:57`, `src/ai/translate.worker.ts:33`/`:36` (transformers.js, WebGPU → WASM) | native CPU (block 5, `cpp/words.h`, Firefox models) | 12 lines: web 7–20 s, native 0.2–0.4 s | — | done 19 Dec | — |

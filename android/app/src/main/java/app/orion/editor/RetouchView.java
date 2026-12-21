@@ -1,0 +1,354 @@
+package app.orion.editor;
+
+import android.graphics.PixelFormat;
+import android.opengl.GLES30;
+import android.opengl.GLSurfaceView;
+import android.util.Base64;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/**
+ * The native picture of Retrato / Maquillaje while a slider moves (src/lib/nativeRetouch.ts, step 1): a GL view over
+ * the photo on the page. It keeps the photo after the skin pass (`base`) and the look's makeup maps (`pass`, same
+ * textures as makeupGL.ts); a frame (`draw`) only brings the uniforms. Drawn into a photo-size texture (the base, then the
+ * makeup shader over the face region), then shown scaled where the page's canvas is, clipped to its frame.
+ * Hidden = moved off screen (the GL context and the textures stay for the next drag).
+ */
+@CapacitorPlugin(name = "RetouchView")
+public class RetouchView extends Plugin {
+    private GLSurfaceView view;
+    private String fs;
+    /** work for the GL thread (uploads, frames), run in order there */
+    private final AtomicReference<Runnable> frame = new AtomicReference<>();
+    // GL state (GL thread only)
+    private int pMakeup, pCopy, pShow, fbo, fboTex, baseTex, W, H;
+    private final int[] tex = new int[8];
+    private boolean hasPass;
+    private int regionW, regionH;
+    // where the picture is, in px of the view (set on the UI thread, read on the GL thread)
+    private volatile int vx, vy, vw, vh, viewH;
+
+    private static ByteBuffer buf(String b64) {
+        byte[] b = Base64.decode(b64, Base64.DEFAULT);
+        ByteBuffer bb = ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());
+        bb.put(b).position(0);
+        return bb;
+    }
+
+    private static int shader(int type, String code) {
+        int s = GLES30.glCreateShader(type);
+        GLES30.glShaderSource(s, code);
+        GLES30.glCompileShader(s);
+        int[] ok = new int[1];
+        GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException(GLES30.glGetShaderInfoLog(s));
+        return s;
+    }
+
+    private static final String VS = "#version 300 es\nin vec2 p;\nout vec2 uv;\nvoid main() { uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+    private static final String COPY = "#version 300 es\nprecision highp float;\nuniform sampler2D uBase;\nout vec4 o;\nvoid main() { o = texelFetch(uBase, ivec2(gl_FragCoord.xy), 0); }";
+    // photo rows are top-down in the texture: flipped for the screen; premultiplied for the window compositor
+    private static final String SHOW = "#version 300 es\nprecision highp float;\nin vec2 uv;\nuniform sampler2D uPic;\nout vec4 o;\nvoid main() { vec4 c = texture(uPic, vec2(uv.x, 1.0 - uv.y)); o = vec4(c.rgb * c.a, c.a); }";
+
+    private static int program(String vs, String fs) {
+        int p = GLES30.glCreateProgram();
+        GLES30.glAttachShader(p, shader(GLES30.GL_VERTEX_SHADER, vs));
+        GLES30.glAttachShader(p, shader(GLES30.GL_FRAGMENT_SHADER, fs));
+        GLES30.glBindAttribLocation(p, 0, "p");
+        GLES30.glLinkProgram(p);
+        int[] ok = new int[1];
+        GLES30.glGetProgramiv(p, GLES30.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException(GLES30.glGetProgramInfoLog(p));
+        return p;
+    }
+
+    private static void upload(int t, int unit, int w, int h, int ifmt, int fmt, int type, ByteBuffer px, boolean linear) {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t);
+        int f = linear ? GLES30.GL_LINEAR : GLES30.GL_NEAREST;
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, f);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, f);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1);
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, px);
+    }
+
+    private void setupGL() {
+        pMakeup = program("#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }", fs);
+        pCopy = program(VS, COPY);
+        pShow = program(VS, SHOW);
+        ByteBuffer quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder());
+        quad.asFloatBuffer().put(new float[]{-1, -1, 1, -1, -1, 1, 1, 1});
+        int[] b = new int[1];
+        GLES30.glGenBuffers(1, b, 0);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, b[0]);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, 32, quad, GLES30.GL_STATIC_DRAW);
+        GLES30.glEnableVertexAttribArray(0);
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0);
+        GLES30.glGenTextures(8, tex, 0);
+        int[] t = new int[2];
+        GLES30.glGenTextures(2, t, 0);
+        baseTex = t[0];
+        fboTex = t[1];
+        int[] f = new int[1];
+        GLES30.glGenFramebuffers(1, f, 0);
+        fbo = f[0];
+        GLES30.glUseProgram(pMakeup);
+        String[] names = {"uPix", "uLow", "uM1", "uM2", "uM3", "uHash"};
+        for (int i = 0; i < names.length; i++) GLES30.glUniform1i(GLES30.glGetUniformLocation(pMakeup, names[i]), i);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pMakeup, "uLash"), 7);
+        hasPass = false;
+        W = H = 0;
+    }
+
+    private void setBase(int w, int h, ByteBuffer px) {
+        upload(baseTex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px, false);
+        if (w != W || h != H) {
+            upload(fboTex, 6, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null, true);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, fboTex, 0);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            W = w;
+            H = h;
+        }
+        hasPass = false;
+    }
+
+    private void setPass(JSObject d) throws Exception {
+        int w = d.getInt("w"), h = d.getInt("h"), mw = d.getInt("mw"), mh = d.getInt("mh");
+        upload(tex[0], 0, w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf(d.getString("pix")), false);
+        upload(tex[1], 1, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t1")), false);
+        upload(tex[2], 2, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t2")), false);
+        upload(tex[3], 3, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t3")), false);
+        upload(tex[4], 4, mw, mh, GLES30.GL_RG32F, GLES30.GL_RG, GLES30.GL_FLOAT, buf(d.getString("t4")), false);
+        upload(tex[5], 5, d.getInt("hw"), d.getInt("hh"), GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("hash")), false);
+        String lash = d.getString("lash");
+        if (lash != null && !lash.isEmpty()) upload(tex[7], 7, d.getInt("lw"), d.getInt("lh"), GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, buf(lash), false);
+        else upload(tex[7], 7, 1, 1, GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()), false);
+        regionW = w;
+        regionH = h;
+        hasPass = true;
+    }
+
+    private void uniforms(JSONObject ints, JSONObject floats, int imgX, int imgY) throws Exception {
+        int p = pMakeup;
+        for (Iterator<String> it = ints.keys(); it.hasNext(); ) {
+            String n = it.next();
+            JSONArray a = ints.getJSONArray(n);
+            int l = GLES30.glGetUniformLocation(p, n);
+            // into the photo-size texture: gl_FragCoord is in photo pixels, the region's textures start at its corner
+            if (n.equals("uOff")) GLES30.glUniform2i(l, -imgX, -imgY);
+            else if (a.length() == 1) GLES30.glUniform1i(l, a.getInt(0));
+            else if (a.length() == 2) GLES30.glUniform2i(l, a.getInt(0), a.getInt(1));
+            else GLES30.glUniform4i(l, a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3));
+        }
+        for (Iterator<String> it = floats.keys(); it.hasNext(); ) {
+            String n = it.next();
+            JSONArray a = floats.getJSONArray(n);
+            int l = GLES30.glGetUniformLocation(p, n);
+            if (a.length() == 1) GLES30.glUniform1f(l, (float) a.getDouble(0));
+            else if (a.length() == 2) GLES30.glUniform2f(l, (float) a.getDouble(0), (float) a.getDouble(1));
+            else if (a.length() == 3) GLES30.glUniform3f(l, (float) a.getDouble(0), (float) a.getDouble(1), (float) a.getDouble(2));
+            else GLES30.glUniform4f(l, (float) a.getDouble(0), (float) a.getDouble(1), (float) a.getDouble(2), (float) a.getDouble(3));
+        }
+    }
+
+    private void render(JSObject d) throws Exception {
+        if (W == 0) return;
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+        GLES30.glViewport(0, 0, W, H);
+        GLES30.glUseProgram(pCopy);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE6);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, baseTex);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pCopy, "uBase"), 6);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+        JSONArray rect = d.optJSONArray("rect"), img = d.optJSONArray("img");
+        if (hasPass && rect != null && img != null) {
+            int x0 = rect.getInt(0), y0 = rect.getInt(1), x1 = rect.getInt(2), y1 = rect.getInt(3), ix = img.getInt(0), iy = img.getInt(1);
+            if (x1 > x0 && y1 > y0) {
+                GLES30.glUseProgram(pMakeup);
+                for (int i : new int[]{0, 1, 2, 3, 4, 5, 7}) {
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i);
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[i]);
+                }
+                uniforms(d.getJSONObject("ints"), d.getJSONObject("floats"), ix, iy);
+                GLES30.glViewport(ix + x0, iy + y0, x1 - x0, y1 - y0);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+            }
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        GLES30.glClearColor(0, 0, 0, 0);
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+        GLES30.glUseProgram(pShow);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE6);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(pShow, "uPic"), 6);
+        // GL's origin is the view's bottom left
+        GLES30.glViewport(vx, viewH - vy - vh, vw, vh);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    /** Runs `work` on the GL thread with the next frame; the call answers after it. */
+    private void onGL(PluginCall call, GLWork work) {
+        if (view == null) {
+            call.reject("not open");
+            return;
+        }
+        view.queueEvent(() -> {
+            try {
+                long a = System.nanoTime();
+                boolean shows = work.run();
+                if (shows) {
+                    // answered once this frame is drawn (then the next can come: one frame in flight)
+                    frame.set(() -> {
+                        JSObject r = new JSObject();
+                        r.put("ms", (System.nanoTime() - a) / 1e6);
+                        call.resolve(r);
+                    });
+                    view.requestRender();
+                } else call.resolve();
+            } catch (Exception e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    interface GLWork {
+        boolean run() throws Exception;
+    }
+
+    private JSObject last;
+
+    @PluginMethod
+    public void open(PluginCall call) {
+        fs = call.getString("fs");
+        getActivity().runOnUiThread(() -> {
+            if (view != null) {
+                call.resolve();
+                return;
+            }
+            view = new GLSurfaceView(getContext());
+            view.setEGLContextClientVersion(3);
+            view.setEGLConfigChooser(8, 8, 8, 8, 0, 0);
+            view.getHolder().setFormat(PixelFormat.TRANSLUCENT);
+            view.setZOrderOnTop(true);
+            view.setPreserveEGLContextOnPause(true);
+            view.setRenderer(new GLSurfaceView.Renderer() {
+                public void onSurfaceCreated(GL10 g, EGLConfig c) {
+                    setupGL();
+                }
+
+                public void onSurfaceChanged(GL10 g, int w, int h) {
+                    viewH = h;
+                }
+
+                public void onDrawFrame(GL10 g) {
+                    try {
+                        if (last != null) render(last);
+                    } catch (Exception ignored) {
+                    }
+                    GLES30.glFinish();
+                    Runnable r = frame.getAndSet(null);
+                    if (r != null) r.run();
+                }
+            });
+            view.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+            ViewGroup parent = (ViewGroup) bridge.getWebView().getParent();
+            parent.addView(view, new ViewGroup.LayoutParams(2, 2));
+            view.setX(-10000);
+            call.resolve();
+        });
+    }
+
+    /** Where the photo is (x, y, w, h) and the frame clipping it (cx, cy, cw, ch), in CSS px of the page. */
+    @PluginMethod
+    public void place(PluginCall call) {
+        double x = call.getDouble("x"), y = call.getDouble("y"), w = call.getDouble("w"), h = call.getDouble("h");
+        double cx = call.getDouble("cx"), cy = call.getDouble("cy"), cw = call.getDouble("cw"), ch = call.getDouble("ch");
+        getActivity().runOnUiThread(() -> {
+            if (view == null) {
+                call.reject("not open");
+                return;
+            }
+            WebView wv = bridge.getWebView();
+            float k = wv.getResources().getDisplayMetrics().density;
+            ViewGroup.LayoutParams lp = view.getLayoutParams();
+            lp.width = Math.max(2, (int) Math.round(cw * k));
+            lp.height = Math.max(2, (int) Math.round(ch * k));
+            view.setLayoutParams(lp);
+            view.setX((float) (wv.getX() + cx * k));
+            view.setY((float) (wv.getY() + cy * k));
+            vx = (int) Math.round((x - cx) * k);
+            vy = (int) Math.round((y - cy) * k);
+            vw = (int) Math.round(w * k);
+            vh = (int) Math.round(h * k);
+            viewH = lp.height;
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void base(PluginCall call) {
+        int w = call.getInt("w"), h = call.getInt("h");
+        ByteBuffer px = buf(call.getString("pix"));
+        onGL(call, () -> {
+            setBase(w, h, px);
+            return false;
+        });
+    }
+
+    @PluginMethod
+    public void pass(PluginCall call) {
+        JSObject d = call.getData();
+        onGL(call, () -> {
+            setPass(d);
+            return false;
+        });
+    }
+
+    @PluginMethod
+    public void draw(PluginCall call) {
+        JSObject d = call.getData();
+        onGL(call, () -> {
+            last = d;
+            return true;
+        });
+    }
+
+    @PluginMethod
+    public void hide(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (view != null) view.setX(-10000);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void close(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (view != null) ((ViewGroup) view.getParent()).removeView(view);
+            view = null;
+            last = null;
+            call.resolve();
+        });
+    }
+}
+

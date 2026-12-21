@@ -1288,17 +1288,19 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   // the same loop as a WebGL2 shader (makeupGL.ts) for big regions; small ones (tiles) and no-GPU stay on the CPU.
   // With a map value per pixel, huge ones too: the shader needs every map interleaved into RGBA32F (16 bytes per pixel,
   // ×4 textures + their JS copies), ~1 GB for a 14.7 MP region and Android killed Leo (Galaxy S22, Dec 2026).
+  const inp = {
+      d, w, h, mk, mw, mh, lash, imgX: img.x, imgY: img.y, rect: [rx0, ry0, rx1, ry1] as [number, number, number, number], lr, lg, lb, skinMap, minL,
+      g: [gSkin, gUnder, gCt, gHl, gSh, gLp, gLl, gLn, gLa],
+      amt: [P.fd, P.cc, P.ct, P.hl, P.sh, P.lp, P.ll, P.ln, P.sm, la],
+      skinL, finish: (p.lipFinish === 'matte' ? 1 : p.lipFinish === 'gloss' ? 2 : 0) as 0 | 1 | 2, cell, hash,
+      col: { F, skinMean, ctR: ctRatio, HL, L, SH: darkSh, LP, LL, LN, LA, SM },
+    };
   const onGPU =
     !makeupDebug.forceCPU &&
     (rx1 - rx0) * (ry1 - ry0) > 40_000 &&
     (mk > 1 || w * h <= 4_000_000) &&
-    (quick ? pixelsLater : makeupPixelsGL)({
-      d, w, h, mk, mw, mh, lash, imgX: img.x, imgY: img.y, rect: [rx0, ry0, rx1, ry1], lr, lg, lb, skinMap, minL,
-      g: [gSkin, gUnder, gCt, gHl, gSh, gLp, gLl, gLn, gLa],
-      amt: [P.fd, P.cc, P.ct, P.hl, P.sh, P.lp, P.ll, P.ln, P.sm, la],
-      skinL, finish: p.lipFinish === 'matte' ? 1 : p.lipFinish === 'gloss' ? 2 : 0, cell, hash,
-      col: { F, skinMean, ctR: ctRatio, HL, L, SH: darkSh, LP, LL, LN, LA, SM },
-    });
+    // native picture (nativeRetouch.ts): only the pass's inputs are wanted, native draws it
+    (collectPass ? (collectPass(inp), true) : (quick ? pixelsLater : makeupPixelsGL)(inp));
   // (the GPU went away in between: again with a value per pixel, for the loop)
   if (!onGPU && mk > 1) return yield* makeupFacePixelsSteps(img, face, p, light, ref, true);
   if (!onGPU)
@@ -1859,6 +1861,34 @@ function pixKey(p: MakeupParams, f: Face, src: HTMLCanvasElement, x: number, y: 
 function opaqueIn(d: Uint8ClampedArray, W: number, x: number, y: number, w: number, h: number): true | false {
   for (let j = y; j < y + h; j++) for (let i = (j * W + x) * 4 + 3, e = i + w * 4; i < e; i += 4) if (d[i] < 255) return false;
   return true;
+}
+
+type PassInput = Parameters<typeof makeupPixelsGL>[0];
+let collectPass: ((inp: PassInput) => void) | null = null;
+/**
+ * The pixel makeup pass's inputs per face on `canvas` (a slider frame), without running it: the native picture draws
+ * it (nativeRetouch.ts). The region pixels come from `canvas`'s memoised read, so an unchanged picture gives the same
+ * arrays (native then only gets new strengths). null = a face it can't take (too small: the CPU loop).
+ */
+export function makeupInputs(canvas: HTMLCanvasElement, facesIn: readonly Face[], p: MakeupParams, base?: HTMLCanvasElement): PassInput[] | null {
+  if (!pixelOn(p)) return [];
+  const W = canvas.width, H = canvas.height, out: PassInput[] = [];
+  collectPass = (inp) => out.push(inp);
+  try {
+    for (const f of facesIn.map((q) => scaleFace(q, W, H))) {
+      const m = 0.3 * faceFrame(f).w;
+      const x = Math.max(0, Math.floor(f.box.x - m)), y = Math.max(0, Math.floor(f.box.y - m));
+      const w = Math.min(W, Math.ceil(f.box.x + f.box.w + m)) - x, h = Math.min(H, Math.ceil(f.box.y + f.box.h + m)) - y;
+      if (w < 4 || h < 4) continue;
+      const n = out.length;
+      const ref = base && base !== canvas && base.width === W && base.height === H ? regionOf(base, x, y, w, h) : undefined;
+      runSteps(makeupFacePixelsSteps({ d: regionOf(canvas, x, y, w, h), x, y, w, h }, f, p, undefined, ref, false, true));
+      if (out.length === n) return null;
+    }
+  } finally {
+    collectPass = null;
+  }
+  return out;
 }
 
 /** The makeup on `canvas`, in steps (yields between its passes, see makeupFacePixelsSteps; `runSteps` runs it in one go).

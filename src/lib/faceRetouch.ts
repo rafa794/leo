@@ -1311,6 +1311,30 @@ function fieldFor(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, w: nu
   return field;
 }
 type Extra = { run: (c: HTMLCanvasElement) => HTMLCanvasElement; used: boolean };
+let baseOnly = false;
+const srcIds = new WeakMap<HTMLCanvasElement, number>();
+let srcSeq = 0;
+/**
+ * A slider frame for the native picture (nativeRetouch.ts): the photo after the skin / colour pass, what the makeup
+ * goes on, and a key that only changes when that picture does (the pass hands back a new canvas each time it runs,
+ * same pixels). null = something native doesn't draw yet comes after the makeup (a shape change).
+ */
+export function retouchBase(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, hint: SkinHint | null, lagMs: number): { pic: HTMLCanvasElement; key: string } | null {
+  const fd = faces.length ? fieldFor(src, faces, p, src.width, src.height, true) : null;
+  if (fd && !fd.isIdentity()) return null;
+  let id = srcIds.get(src);
+  if (!id) srcIds.set(src, (id = ++srcSeq));
+  baseOnly = true;
+  try {
+    const g = renderRetouchSteps(src, faces, p, undefined, hint, lagMs);
+    for (;;) {
+      const n = g.next();
+      if (n.done) return { pic: n.value, key: `${id}|${n.value === src ? '' : JSON.stringify(shadeParams(p))}` };
+    }
+  } finally {
+    baseOnly = false;
+  }
+}
 /** renderRetouch in steps: yields after the colour pass and inside the makeup (a save can pause); same pixels */
 function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchParams, out?: HTMLCanvasElement, hint?: SkinHint | null, lagMs = 0, once = false, noWarp = false, extra?: Extra): Generator<void, HTMLCanvasElement> {
   const w = src.width, h = src.height;
@@ -1362,6 +1386,7 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
     }
   }
   yield;
+  if (baseOnly) return pic;
   // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
   if (!lean && faces.length && hasMakeup(p)) {
     // once: no `pixSrc` (its memos are two more face-size copies, useless for a one-off save)

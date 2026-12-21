@@ -10,7 +10,8 @@ import FaceStudio, { type FacePad } from './FaceStudio';
 import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
-import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, type MakeupParams } from '../lib/makeup';
+import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, type MakeupParams } from '../lib/makeup';
+import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
@@ -23,7 +24,7 @@ import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, retouchBase, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { applyLight, hasLight, type Hair } from '../lib/portraitLight';
@@ -485,6 +486,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // live preview on the small copy
+  useEffect(() => () => void closeNativeRetouch(), []);
   useEffect(() => {
     const small = smallRef.current;
     const view = viewRef.current;
@@ -503,7 +505,16 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const dragging = now - lastChange.current < 400 || fingers.current > 0; // (the first change of a drag too)
     lastChange.current = now;
     let live = true;
-    const draw = (src: HTMLCanvasElement, lagMs = 0) => paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
+    const draw = (src: HTMLCanvasElement, lagMs = 0) => {
+      // a dragged slider on Android: the native picture over the photo (lib/nativeRetouch.ts, step 1 behind
+      // `orion.nativeRetouch`); Luz / shape changes / several faces stay on the web for now
+      if (lagMs > 0 && used.length && nativeRetouchOn() && !hasLight(p)) {
+        const base = retouchBase(src, used, p, skinHint() ?? null, lagMs);
+        const inps = base && makeupInputs(base.pic, used, p, src);
+        if (base && inps && nativeRetouchFrame(view, base, inps)) return;
+      }
+      paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
+    };
     // the full-quality frame in short slices (a tap's frame froze the screen ~350 ms on phones); a newer change drops it
     const drawSoft = async (src: HTMLCanvasElement) => {
       const out = await renderRetouchAsync(() => live, src, used, p, undefined, skinHint());
@@ -524,6 +535,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       full = window.setTimeout(next, 250);
     };
     const paint = (out: HTMLCanvasElement) => {
+      void hideNativeRetouch(); // the page's picture is the newest again
       viewFor.current = p;
       ctx.clearRect(0, 0, view.width, view.height);
       if (hasLight(p)) {

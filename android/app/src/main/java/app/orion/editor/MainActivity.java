@@ -39,6 +39,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeVisionPlugin.class);
         registerPlugin(PhotoSave.class);
         registerPlugin(MakeupBench.class);
+        registerPlugin(RetouchView.class);
         super.onCreate(savedInstanceState);
         // Items picked in Leo's own gallery go straight to the editor's file input (real files, nothing copied);
         // any other file input still opens the system picker.
