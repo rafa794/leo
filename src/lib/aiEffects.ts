@@ -677,7 +677,31 @@ function sampleScene() {
   sample = { src, cut };
   return sample;
 }
-const tiles = new Map<string, string>();
+// the tiles never depend on the photo (a drawn sample scene): kept between sessions, so they are made once per install
+// (50–120 ms each on a Galaxy S22, Dec 2026)
+const TILE_STORE = 'leo.aiFxTiles.v1';
+const tiles = new Map<string, string>(
+  (() => {
+    try {
+      return Object.entries(JSON.parse(localStorage.getItem(TILE_STORE) ?? '{}') as Record<string, string>);
+    } catch {
+      return [];
+    }
+  })(),
+);
+let tileSave = 0;
+const keepTiles = () => {
+  clearTimeout(tileSave);
+  tileSave = window.setTimeout(() => {
+    try {
+      localStorage.setItem(TILE_STORE, JSON.stringify(Object.fromEntries(tiles)));
+    } catch {
+      /* full: they are made again next time */
+    }
+  }, 1500);
+};
+/** the gallery picture of one AI effect if it is made already ('' = not yet: see aiFxThumb) */
+export const aiFxThumbReady = (id: string, color?: string) => tiles.get(`${id}|${color ?? ''}`) ?? '';
 /** the gallery picture of one AI effect (cached) */
 export function aiFxThumb(id: string, color?: string): string {
   const key = `${id}|${color ?? ''}`;
@@ -689,5 +713,6 @@ export function aiFxThumb(id: string, color?: string): string {
   const c = drawAiFx({ id, intensity: def.intensity, color }, s.src, s.cut, s.src.width, s.src.height, 0.4);
   const url = c.toDataURL('image/jpeg', 0.82);
   tiles.set(key, url);
+  keepTiles();
   return url;
 }

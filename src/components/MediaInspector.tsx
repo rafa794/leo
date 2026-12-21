@@ -33,7 +33,7 @@ import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
 import { dropFrames, loadSharpBase, lookFrames, lookThumb, peekThumb } from '../lib/lookPreview';
 import AnimatedThumb from './AnimatedThumb';
-import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb } from '../lib/aiEffects';
+import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb, aiFxThumbReady } from '../lib/aiEffects';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
 import { isObjectCut, masksCover, masksLoading, masksOf, onObjectMasks } from '../lib/objectMask';
@@ -1736,6 +1736,21 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
   const fx = clip.aiFx;
   const def = aiFxDef(fx?.id);
   const group = AI_FX_GROUPS[Math.min(cat, AI_FX_GROUPS.length - 1)][0];
+  // the tiles one per frame after the panel shows (all at once in the render stopped the page ~0.26 s on opening, Galaxy
+  // S22, Dec 2026); each is cached, so the next time they are there at once
+  const [, tileTick] = useState(0);
+  useEffect(() => {
+    const ids = AI_FX.filter((d) => d.group === group && !aiFxThumbReady(d.id)).map((d) => d.id);
+    let i = 0, t = 0;
+    const step = () => {
+      if (i >= ids.length) return;
+      aiFxThumb(ids[i++]);
+      tileTick((x) => x + 1);
+      t = window.setTimeout(step, 16);
+    };
+    t = window.setTimeout(step, 30);
+    return () => clearTimeout(t);
+  }, [group]);
   const choose = (id: string) => {
     if (!id) return store.updateClip(clip.id, { aiFx: undefined, keyframes: stripKeys(clip, ['aiFx.intensity']) });
     const d = aiFxDef(id)!;
@@ -1758,7 +1773,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
             key={d.id}
             id={d.id}
             name={d.name}
-            thumb={aiFxThumb(d.id)}
+            thumb={aiFxThumbReady(d.id)}
             active={fx?.id === d.id}
             onClick={() => choose(d.id)}
             badge={
