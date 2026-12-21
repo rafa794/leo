@@ -57,6 +57,11 @@ short index: one table row per area file; add a row only for a new area file.
 - He often sends screenshots of other apps (CapCut, Hypic, InShot): copy the *behaviour* with free / open tools,
   never their assets, names or look one-to-one. Say clearly what can't be done for free (e.g. generative AI).
 - Report honestly what was tested and what wasn't (e.g. "not tried on a real phone").
+- **Pace and progress notes (his rule, 21 Dec 2026): he feels agents do too much per request.** Fewer loops: think
+  first, measure once before and once after (not after every small edit), batch several changes into one build /
+  phone run, don't re-run profilers when one run already says where the time goes. Phone tests stay (he wants them),
+  but short. **While working, write a one-line note in the chat before each step** (what you are doing and why,
+  e.g. "Compilando e instalando en el S22 (~3 min)"), so he never has to stop you to ask where you are.
 - **Native first, test on the phone by blocks (his rule, 19 Dec 2026).** Move everything native (video AND photo),
   one block at a time, checked on the emulator (pictures, not speed; `-gpu host` = the Mac's GPU). At the end of each
   block, one short smoke test on his S22 (install, one export / one look, ~10 min) to catch GPU-only bugs; then the

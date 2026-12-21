@@ -1392,7 +1392,9 @@ export function fillShape(ctx: Ctx, g: EyeGeo, shape: number[][]) {
 
 const css = (c: ArrayLike<number>) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
 
-export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number, number, number] = [1, 1, 1]) {
+/** `under`: what is on `ctx` already, known by the caller — `true` when nothing round the eyes is see-through, or its pixels
+ *  (RGBA, ctx's size). Then the lashes don't read back a canvas just drawn on to keep its transparency (5–20 ms on a phone). */
+export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number, number, number] = [1, 1, 1], under?: true | Uint8ClampedArray) {
   const lit = (hex: string | undefined, fb: string) => rgbOf(hex, fb).map((v, c) => clamp01(v * L[c]));
   const liner = num(p.liner);
   if (liner > 0) {
@@ -1423,56 +1425,75 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
     const pad = g.ew * 0.9;
     const x0 = Math.floor(Math.min(...pts.map((q) => q.x)) - pad), y0 = Math.floor(Math.min(...pts.map((q) => q.y)) - pad);
     const x1 = Math.ceil(Math.max(...pts.map((q) => q.x)) + pad), y1 = Math.ceil(Math.max(...pts.map((q) => q.y)) + pad);
-    const layer = newCanvas(Math.max(1, x1 - x0), Math.max(1, y1 - y0));
-    const dst = ctx;
-    ctx = layer.getContext('2d')!;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, layer.width, layer.height);
-    ctx.translate(-x0, -y0);
-    ctx.save();
-    ctx.strokeStyle = css(lit(p.lashColor, MAKEUP_DEFAULTS.lashColor));
-    ctx.lineCap = 'round';
-    // multiplied onto the photo (they darken, the catch lights stay), softened like the photo, natural ones lighter
-    // (mascara on the real lashes does most of that look)
-    ctx.globalCompositeOperation = 'multiply';
-    const base = (p.lashStyle ?? 'natural') === 'natural' ? 0.6 : 0.88;
-    for (const l of lashCurves(p.lashStyle ?? 'natural')) {
-      const [a, c, t] = l.p.map(([u, y]) => eyePoint(g, u, y));
-      // tapered: three segments of the curve, thinner towards the tip
-      const at = (k: number) => ({
-        x: (1 - k) * (1 - k) * a.x + 2 * (1 - k) * k * c.x + k * k * t.x,
-        y: (1 - k) * (1 - k) * a.y + 2 * (1 - k) * k * c.y + k * k * t.y,
-      });
-      for (let s = 0; s < 3; s++) {
-        const p0 = at(s / 3), p1 = at((s + 0.5) / 3), p2 = at((s + 1) / 3);
-        ctx.globalAlpha = lashes * base * (l.a ?? 1) * [1, 0.72, 0.4][s]; // thinner and fainter towards the tip
-        ctx.lineWidth = Math.max(0.9 - s * 0.2, l.w * g.ew * (1 - s * 0.32));
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.quadraticCurveTo(2 * p1.x - (p0.x + p2.x) / 2, 2 * p1.y - (p0.y + p2.y) / 2, p2.x, p2.y);
-        ctx.stroke();
+    const lw = Math.max(1, x1 - x0), lh = Math.max(1, y1 - y0), blurPx = Math.max(0.35, g.ew * 0.004);
+    const colour = css(lit(p.lashColor, MAKEUP_DEFAULTS.lashColor));
+    const hairs = (layer: HTMLCanvasElement, s: number) => {
+      const ctx = layer.getContext('2d')!;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, layer.width, layer.height);
+      ctx.translate(-x0, -y0);
+      ctx.save();
+      ctx.strokeStyle = colour;
+      ctx.lineCap = 'round';
+      // multiplied onto the photo (they darken, the catch lights stay), softened like the photo, natural ones lighter
+      // (mascara on the real lashes does most of that look)
+      ctx.globalCompositeOperation = 'multiply';
+      const base = (p.lashStyle ?? 'natural') === 'natural' ? 0.6 : 0.88;
+      for (const l of lashCurves(p.lashStyle ?? 'natural')) {
+        const [a, c, t] = l.p.map(([u, y]) => eyePoint(g, u, y));
+        // tapered: three segments of the curve, thinner towards the tip
+        const at = (k: number) => ({
+          x: (1 - k) * (1 - k) * a.x + 2 * (1 - k) * k * c.x + k * k * t.x,
+          y: (1 - k) * (1 - k) * a.y + 2 * (1 - k) * k * c.y + k * k * t.y,
+        });
+        for (let k = 0; k < 3; k++) {
+          const p0 = at(k / 3), p1 = at((k + 0.5) / 3), p2 = at((k + 1) / 3);
+          ctx.globalAlpha = s * base * (l.a ?? 1) * [1, 0.72, 0.4][k]; // thinner and fainter towards the tip
+          ctx.lineWidth = Math.max(0.9 - k * 0.2, l.w * g.ew * (1 - k * 0.32));
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.quadraticCurveTo(2 * p1.x - (p0.x + p2.x) / 2, 2 * p1.y - (p0.y + p2.y) / 2, p2.x, p2.y);
+          ctx.stroke();
+        }
       }
-    }
-    // mascara also darkens the lash line a little
-    ctx.globalAlpha = (g.ew < 90 ? 0.6 : 0.4) * lashes;
-    ctx.fillStyle = ctx.strokeStyle;
-    fillShape(ctx, g, band(0.04, 1, (u) => tUp(u) + 0.008, (u) => tUp(u) - 0.008));
-    ctx.restore();
-    ctx = dst;
+      // mascara also darkens the lash line a little
+      ctx.globalAlpha = (g.ew < 90 ? 0.6 : 0.4) * s;
+      ctx.fillStyle = ctx.strokeStyle;
+      fillShape(ctx, g, band(0.04, 1, (u) => tUp(u) + 0.008, (u) => tUp(u) - 0.008));
+      ctx.restore();
+    };
+    // a moving slider (`under` given): the blurred layer at full strength is made once; any strength is its power (faint
+    // hairs over each other multiply: their logarithms add up), so no blur filter runs per frame (~7 ms on a phone)
+    const quick = under !== undefined ? quickLashes(`${x0},${y0},${lw},${lh},${colour},${p.lashStyle},${g.ew}`, lw, lh, lashes, blurPx, (c) => hairs(c, 1)) : null;
+    let layer = quick;
+    if (!layer) hairs((layer = newCanvas(lw, lh)), lashes);
     // a see-through photo (Quitar fondo): the white layer would fill the empty background round the eye, so what is there
     // keeps its own transparency
-    const keep = newCanvas(layer.width, layer.height);
-    keep.getContext('2d', { willReadFrequently: true })!.drawImage(ctx.canvas, -x0, -y0);
+    const keep = under === true ? null : newCanvas(layer.width, layer.height);
+    if (keep && under && under !== true) {
+      const W = ctx.canvas.width, H = ctx.canvas.height, k = new ImageData(keep.width, keep.height), a = k.data, u = under;
+      for (let j = 0; j < keep.height; j++) {
+        const Y = y0 + j;
+        if (Y < 0 || Y >= H) continue;
+        for (let i = 0; i < keep.width; i++) {
+          const X = x0 + i;
+          if (X >= 0 && X < W) a[(j * keep.width + i) * 4 + 3] = u[(Y * W + X) * 4 + 3];
+        }
+      }
+      keep.getContext('2d')!.putImageData(k, 0, 0);
+    } else keep?.getContext('2d', { willReadFrequently: true })!.drawImage(ctx.canvas, -x0, -y0);
     ctx.save();
     ctx.beginPath();
     ctx.rect(x0, y0, layer.width, layer.height);
     ctx.clip();
     ctx.globalCompositeOperation = 'multiply';
-    ctx.filter = `blur(${Math.max(0.35, g.ew * 0.004)}px)`;
+    if (!quick) ctx.filter = `blur(${blurPx}px)`;
     ctx.drawImage(layer, x0, y0);
     ctx.filter = 'none';
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.drawImage(keep, x0, y0);
+    if (keep) {
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(keep, x0, y0);
+    }
     ctx.restore();
   }
   const art = num(p.eyeArt ?? 1);
@@ -1480,6 +1501,37 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
 }
 
 // ───────────────────────────── «Dibujar delineado»: the user's own strokes ─────────────────────────────
+
+/** blurred lash layers at full strength, as logarithms (a few: two eyes, maybe two faces) */
+const lashLogs = new Map<string, Float32Array>();
+const lashOut = new Map<string, { c: HTMLCanvasElement; id: ImageData }>();
+/** the lash layer at strength `s` from its blurred full-strength one (made by `draw` once): white × hairs^s */
+function quickLashes(key: string, w: number, h: number, s: number, blurPx: number, draw: (c: HTMLCanvasElement) => void): HTMLCanvasElement {
+  let lg = lashLogs.get(key);
+  if (!lg) {
+    const raw = newCanvas(w, h);
+    draw(raw);
+    const bl = newCanvas(w, h), b = bl.getContext('2d', { willReadFrequently: true })!;
+    b.fillStyle = '#fff';
+    b.fillRect(0, 0, w, h);
+    b.filter = `blur(${blurPx}px)`;
+    b.drawImage(raw, 0, 0);
+    const d = b.getImageData(0, 0, w, h).data;
+    lg = new Float32Array(w * h * 3);
+    for (let i = 0, n = w * h; i < n; i++) for (let c = 0; c < 3; c++) lg[i * 3 + c] = Math.log(Math.max(1, d[i * 4 + c]) / 255);
+    if (lashLogs.size > 3) lashLogs.clear(), lashOut.clear();
+    lashLogs.set(key, lg);
+  }
+  let o = lashOut.get(key);
+  if (!o) lashOut.set(key, (o = { c: newCanvas(w, h), id: new ImageData(w, h) }));
+  const d = o.id.data;
+  for (let i = 0, n = w * h; i < n; i++) {
+    for (let c = 0; c < 3; c++) d[i * 4 + c] = 255 * Math.exp(lg[i * 3 + c] * s);
+    d[i * 4 + 3] = 255;
+  }
+  o.c.getContext('2d')!.putImageData(o.id, 0, 0);
+  return o.c;
+}
 
 let grain: HTMLCanvasElement | null = null;
 export { grainTile, shade };
@@ -1797,6 +1849,12 @@ function pixKey(p: MakeupParams, f: Face, src: HTMLCanvasElement, x: number, y: 
   return `${src.width}x${src.height}|${x},${y},${w},${h}|${f.points[0]},${f.points[1]},${f.points[60]}|${JSON.stringify(q)}`;
 }
 
+/** true when no pixel of the box (in a W-wide RGBA buffer) is see-through */
+function opaqueIn(d: Uint8ClampedArray, W: number, x: number, y: number, w: number, h: number): true | false {
+  for (let j = y; j < y + h; j++) for (let i = (j * W + x) * 4 + 3, e = i + w * 4; i < e; i += 4) if (d[i] < 255) return false;
+  return true;
+}
+
 /** The makeup on `canvas`, in steps (yields between its passes, see makeupFacePixelsSteps; `runSteps` runs it in one go).
  *  `quick`: a frame of a moving slider (the brows from their prepared cover).
  *  `pixSrc`: an unchanging canvas with the same pixels as `canvas` (its region is then read once, not per frame). */
@@ -1840,7 +1898,8 @@ export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly F
       if (quickArt(board, f, p, light, skin, hint ?? null, base)) {
         const all = board.getImageData(0, 0, W, H);
         ctx.putImageData(all, 0, 0);
-        for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light);
+        const under = opaqueIn(all.data, W, x, y, w, h) || all.data;
+        for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light, under);
         const lipNew = lipArtOn(p) ? p.lipArtStrokes!.filter(isLipArt) : [];
         if (lipNew.length) drawEyeArt(ctx, mouthGeo(f), lipNew as EyeStroke[], num(p.lipArt ?? 1), (c) => litCss(c, light));
         continue;

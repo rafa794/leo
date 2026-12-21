@@ -349,7 +349,7 @@ Same evening, second pass (S22; result on screen at once, see `draftPicture.ts`)
 | Maquillar a mano, lift: first stroke / remover / finger | 0.4 / 0.7 / 0.7 s | 0.15 / 0.1 / 0.18 s |
 
 Not measured on the phone: resizing a layer by its corner (the script missed the handle), the text style sliders.
-Still under 30/s: the intensity of look 50. Still over 0.1 s: one block of ~0.5 s (faces found again) 1–3 s after closing a tool.
+Still under 30/s: the intensity of look 50 (21 Dec: lashes no longer blur or read back per moving frame, drawEyeVectors 473 → 141 ms a swipe, but still 22–26/s on the cut-out test photo; what is left per frame: uploading the 383×640 CPU canvas to the view ~7 ms, browColourOf, quickBrows; next idea: upload only the face box). Still over 0.1 s: one block of ~0.5 s (faces found again) 1–3 s after closing a tool.
 
 ## Proxies (item 25, Dec 2026)
 
