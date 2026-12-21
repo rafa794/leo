@@ -346,7 +346,7 @@ test('about, suggestions and licenses dialogs open (nothing is sent)', async () 
     window.open = w.__open;
     return w.__opened;
   });
-  expect(opened).toEqual(['https://buy.stripe.com/8x25kFddS9QK0HBfhab7y00']);
+  expect(opened).toEqual(['https://buy.stripe.com/8x25kFddS9QK0HBfhab7y00?client_reference_id=leo']);
   await page.locator('.about-close').click(); // the X stays clickable over the thank-you screen
   await expect(page.locator('.modal')).toHaveCount(0);
 });

@@ -161,7 +161,7 @@ Leo is free and will stay free. If it helps you, you can buy me a coffee ☕ —
 (*Leo → About Leo · Buy me a coffee*) or right here:
 
 - [PayPal](https://paypal.me/rafaLeoM794)
-- [Card · Google Pay · Apple Pay](https://buy.stripe.com/bJe3cx8XC5Au4XR7OIb7y04) (you choose the amount)
+- [Card · Google Pay · Apple Pay](https://buy.stripe.com/bJe3cx8XC5Au4XR7OIb7y04?client_reference_id=leo) (you choose the amount)
 
 Thank you!
 

@@ -19,6 +19,8 @@ Coffee / donations
   with **PayPal** (paypal.me/<name>/<amount>EUR) and **Tarjeta · Google Pay · Apple Pay** (the coffee's own Stripe
   Payment Link: 1 / 3 / 5 / 10 €; any other amount uses the "customer chooses" link). Nothing opens by itself.
   Don't show the dance before a coffee is picked (the maintainer doesn't want it to feel like spam).
+- The Stripe links are shared with the other store apps (Rafa Store, Rootah, Easy Keysy): Leo's always end in
+  `?client_reference_id=leo`, which tells Store Stats (private repo rafa794/store-stats) which app each coffee came from.
 - Stripe Payment Links are public URLs (`https://buy.stripe.com/...`). **Never put Stripe keys** (`sk_`, `pk_`,
   `rk_`) in the repo. New amounts = new links created by the maintainer in dashboard.stripe.com/payment-links
   (tax collection off).

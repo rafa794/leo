@@ -37,16 +37,17 @@ export const TREATS = [
 
 /**
  * Card / Google Pay / Apple Pay through Stripe Payment Links (public links, no keys): one per coffee and one
- * where people type the amount. Create them at dashboard.stripe.com/payment-links.
+ * where people type the amount. Create them at dashboard.stripe.com/payment-links. The links are shared with the
+ * other store apps: `client_reference_id=leo` tells Store Stats which app each coffee came from.
  */
 export const STRIPE_LINKS: { byAmount: Record<number, string>; custom: string } = {
   byAmount: {
-    1: 'https://buy.stripe.com/8x25kFddS9QK0HBfhab7y00',
-    3: 'https://buy.stripe.com/8x28wRgq41ke4XRc4Yb7y01',
-    5: 'https://buy.stripe.com/3cIfZjddSfb4dun7OIb7y02',
-    10: 'https://buy.stripe.com/cNibJ30r63sm1LF0mgb7y03',
+    1: 'https://buy.stripe.com/8x25kFddS9QK0HBfhab7y00?client_reference_id=leo',
+    3: 'https://buy.stripe.com/8x28wRgq41ke4XRc4Yb7y01?client_reference_id=leo',
+    5: 'https://buy.stripe.com/3cIfZjddSfb4dun7OIb7y02?client_reference_id=leo',
+    10: 'https://buy.stripe.com/cNibJ30r63sm1LF0mgb7y03?client_reference_id=leo',
   },
-  custom: 'https://buy.stripe.com/bJe3cx8XC5Au4XR7OIb7y04',
+  custom: 'https://buy.stripe.com/bJe3cx8XC5Au4XR7OIb7y04?client_reference_id=leo',
 };
 
 /** Stripe link for this amount: the coffee's own link, or the "type your amount" one (null if not set up). */
