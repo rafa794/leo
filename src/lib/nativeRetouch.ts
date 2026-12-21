@@ -25,7 +25,7 @@ interface Api {
   place(o: { x: number; y: number; w: number; h: number; cx: number; cy: number; cw: number; ch: number }): Promise<void>;
   base(o: { w: number; h: number; pix: string }): Promise<void>;
   masks(o: { w: number; h: number; a: string; b: string }): Promise<void>;
-  brow(o: { id: number; x: number; y: number; w: number; h: number; cov: string; lit: string }): Promise<void>;
+  brow(o: { id: number; x: number; y: number; w: number; h: number; cov: string; lit: string; moves: { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; d: string }[] }): Promise<void>;
   art(o: { id: number; x: number; y: number; w: number; h: number; skinL: number; aux1: string; aux2: string; layers: { ch: number; px: string }[] }): Promise<void>;
   eye(o: { id: number; x: number; y: number; w: number; h: number; data: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
@@ -73,17 +73,17 @@ function clipOf(el: HTMLElement) {
  * Draws this slider frame natively. false = not taken (more than one face, nothing native can draw it with): the
  * caller draws it on the web. `base` = the photo after the skin pass (same canvas while only the makeup moves).
  */
-export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[], brows: BrowLayer[] = [], arts: ArtLayer[] = [], light: number[] = [1, 1, 1], eyes: EyeLayer[] = []): boolean {
+export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasElement, colour: NonNullable<ReturnType<typeof retouchNative>>, inps: Input[], brows: BrowLayer[] = [], arts: ArtLayer[] = [], light: number[] = [1, 1, 1], eyes: EyeLayer[] = [], warm = false): boolean {
   if (!nativeRetouchOn() || inps.length > 1) return false;
-  nativeRetouchStats.calls++;
+  if (!warm) nativeRetouchStats.calls++;
   const inp = inps[0] ?? null, g = gen;
   const job = async () => {
-    if (g !== gen) return;
+    if (g !== gen && !warm) return;
     opened ??= Native!.open({ fs: MAKEUP_FS, bil: RETOUCH_SHADERS.bil(), fin: RETOUCH_SHADERS.fin() });
     await opened;
     const r = view.getBoundingClientRect(), c = clipOf(view);
     const pk = [r.left, r.top, r.width, r.height, c.left, c.top, c.width, c.height].map(Math.round).join();
-    if (pk !== placed) {
+    if (pk !== placed && !warm) {
       await Native!.place({ x: r.left, y: r.top, w: r.width, h: r.height, cx: c.left, cy: c.top, cw: c.width, ch: c.height });
       placed = pk;
     }
@@ -126,7 +126,13 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       if (!id) {
         id = ++browSeq;
         const d = b.dense();
-        await Native!.brow({ id, x: b.x, y: b.y, w: b.w, h: b.h, cov: b64(d.cov), lit: b64(d.lit) });
+        // a shaped style's hair moves (moveBrow), applied before its mix: each a displacement grid (dx, dy interleaved)
+        const moves = b.moves.map((m) => {
+          const g = new Float32Array(m.gw * m.gh * 2);
+          for (let i = 0; i < m.gw * m.gh; i++) (g[i * 2] = m.DX[i]), (g[i * 2 + 1] = m.DY[i]);
+          return { X: m.X, Y: m.Y, BW: m.BW, BH: m.BH, g: m.g, gw: m.gw, gh: m.gh, d: b64(g) };
+        });
+        await Native!.brow({ id, x: b.x, y: b.y, w: b.w, h: b.h, cov: b64(d.cov), lit: b64(d.lit), moves });
         browIds.set(b.key, id);
         nativeRetouchStats.sent++;
       }
@@ -158,6 +164,7 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       }
       el.push({ id, kind: e.kind, amt: e.amt, C: e.C, ks: e.ks });
     }
+    if (warm) return; // everything is there for the next drag
     const res = await Native!.draw({ ints: u?.i ?? null, floats: u?.f ?? null, rect: inp ? [...inp.rect] : null, img: inp ? [inp.imgX, inp.imgY] : null, colour: colour.uni, sw: colour.sw, sh: colour.sh, brows: bl, arts: al, light, eyes: el });
     nativeRetouchStats.frames++;
     nativeRetouchStats.ms += res.ms;
@@ -180,14 +187,47 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       void hideNativeRetouch();
     }
     busy = false;
-    nativeRetouchStats.jobMs.push(Math.round(performance.now() - t0));
+    if (!warm) nativeRetouchStats.jobMs.push(Math.round(performance.now() - t0));
     const n = next;
     next = null;
     if (n && !broken) void run(n);
   };
-  if (busy) next = job;
-  else void run(job);
+  // (a warm-up never replaces a frame waiting to be drawn)
+  if (busy) {
+    if (!warm || !next) next = job;
+  } else void run(job);
   return true;
+}
+
+/** Test: the web's exact frame for the last native one (set by RetouchDialog) */
+let exact: (() => HTMLCanvasElement) | null = null;
+export const setExactFrame = (f: () => HTMLCanvasElement) => void (exact = f);
+/**
+ * Test (`__orionRetouchCompare`): the last native frame against the web's exact render of the same values. Mean
+ * difference per channel (0–255), share of pixels off by more than 8, and the worst box of 32 px (where to look).
+ */
+export async function compareNativeFrame() {
+  if (!Native || !exact) return null;
+  const r = await (Native as unknown as { read(): Promise<{ w: number; h: number; px: string }> }).read();
+  const n = Uint8Array.from(atob(r.px), (c) => c.charCodeAt(0));
+  const c = exact();
+  if (c.width !== r.w || c.height !== r.h) return { error: `size ${c.width}x${c.height} vs ${r.w}x${r.h}` };
+  const wv = stillPixels(c);
+  let sum = 0, cnt = 0, off = 0, max = 0;
+  const B = 32, bw = Math.ceil(r.w / B), boxes = new Float64Array(bw * Math.ceil(r.h / B));
+  for (let i = 0; i < r.w * r.h; i++) {
+    if (wv[i * 4 + 3] < 250 || n[i * 4 + 3] < 250) continue;
+    let d = 0;
+    for (let k = 0; k < 3; k++) d += Math.abs(wv[i * 4 + k] - n[i * 4 + k]);
+    sum += d / 3;
+    cnt++;
+    if (d / 3 > 8) off++;
+    if (d / 3 > max) max = d / 3;
+    boxes[Math.floor(i / r.w / B) * bw + Math.floor((i % r.w) / B)] += d / 3;
+  }
+  let worst = 0;
+  for (let i = 1; i < boxes.length; i++) if (boxes[i] > boxes[worst]) worst = i;
+  return { w: r.w, h: r.h, px: cnt, max: Math.round(max), frames: nativeRetouchStats.frames, mean: +(sum / Math.max(1, cnt)).toFixed(2), off8: +((off * 100) / Math.max(1, cnt)).toFixed(2), worstBox: [(worst % bw) * B, Math.floor(worst / bw) * B] };
 }
 
 /** The web drew the exact frame: the native view steps aside (kept, so the next drag starts at once). */

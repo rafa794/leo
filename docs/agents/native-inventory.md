@@ -83,6 +83,14 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   exp(log·strength). Sent once by key (`eye`), `RetouchView` EYE shader. S22 look 50: 68 / 70 drawn, 1.4 ms.
   Left before switching it on: «Dibujar delineado» / «Dibujar labios» strokes, shaped brows' hair moves (`moveBrow`), the
   eraser of «Maquillar a mano», several faces, step 3 (shape, Luz); and a by-eye comparison with the web frame.
+  **His goal (21 Dec): what the finger sees while dragging IS the final frame** (no preview that changes on release). Done:
+  native draws the full preview copy (`small`, not the half one; `draw(web, lag, nativeSrc)`); everything is sent ahead
+  while nobody touches (`toNative(small, true)` after each prepareBrows step: photo, masks, maps, every brow shape step,
+  art, eyes — no upload mid-drag); shaped brows' hair moves natively (`MOVE` shader = moveBrow). Exactness test
+  `cmp.mjs` (harness) / `__orionRetouchCompare` (native `read` vs the web's exact render of the same values), S22 766×1280:
+  look 50 mean 0.09 / 0.18 % off by > 8 (max 49), look 6 0.25 / 0.05 %, look 20 0.34 / 0.3 % (worst at the eyes: liner /
+  lash blur). Drag: 72 / 73 values drawn, ~1.7 ms. Left: drawn liner / lip strokes, «Maquillar a mano» eraser, several
+  faces, step 3 (shape, Luz), the eyes' small difference, then on by default.
 - **Block 6, photos — MEASURED on the S22 (20 Dec); ALL FOUR PARTS + the rest of the photo editor DONE, waiting for his try by
   hand. NEXT = block 7.** His scope (20 Dec): all four — 1 leak, 2 MagicTouch + hair / person, 3 sliders, 4 save —
   **native on the GPU wherever possible**, the makeup save native directly (not the web in tiles), and no lower sharpness while dragging.

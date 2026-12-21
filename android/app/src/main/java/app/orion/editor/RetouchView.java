@@ -59,6 +59,27 @@ public class RetouchView extends Plugin {
     private int pArt;
 
     /** liner / lashes (makeup.ts drawEyeVectors): {tex, x, y, w, h} by id */
+    private static final class Move { int tex, X, Y, BW, BH, gw, gh; float g; }
+    private final java.util.HashMap<Integer, Move[]> browMoves = new java.util.HashMap<>();
+    private int pMove;
+    // faceArt.ts moveBrow: the box's pixels resampled through a displacement grid (one value every g px, bilinear)
+    private static final String MOVE = "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uD;\nuniform ivec4 uM;\nuniform ivec2 uGN;\nuniform float uG;\nout vec4 o;\n"
+        + "vec2 dAt(int i, int j) { return texelFetch(uD, ivec2(i, j), 0).rg; }\n"
+        + "vec3 at(int x, int y) { return texelFetch(uPic, ivec2(uM.x + x, uM.y + y), 0).rgb; }\n"
+        + "void main() {\n"
+        + "  ivec2 q = ivec2(gl_FragCoord.xy), l = q - uM.xy;\n"
+        + "  vec4 px = texelFetch(uPic, q, 0);\n"
+        + "  float gy = float(l.y) / uG, gx = float(l.x) / uG;\n"
+        + "  int j0 = min(uGN.y - 2, int(floor(gy))), i0 = min(uGN.x - 2, int(floor(gx)));\n"
+        + "  float ty = uGN.y > 1 ? gy - float(j0) : 0.0, tx = uGN.x > 1 ? gx - float(i0) : 0.0;\n"
+        + "  vec2 d = mix(mix(dAt(i0, j0), dAt(i0 + 1, j0), tx), mix(dAt(i0, j0 + 1), dAt(i0 + 1, j0 + 1), tx), ty);\n"
+        + "  if (abs(d.x) + abs(d.y) < 0.02) { o = px; return; }\n"
+        + "  vec2 s = vec2(l) + d;\n"
+        + "  int ix = clamp(int(floor(s.x)), 0, uM.z - 2), iy = clamp(int(floor(s.y)), 0, uM.w - 2);\n"
+        + "  float fx = clamp(s.x - float(ix), 0.0, 1.0), fy = clamp(s.y - float(iy), 0.0, 1.0);\n"
+        + "  vec3 c = mix(mix(at(ix, iy), at(ix + 1, iy), fx), mix(at(ix, iy + 1), at(ix + 1, iy + 1), fx), fy);\n"
+        + "  o = vec4(c, px.a);\n"
+        + "}";
     private final java.util.LinkedHashMap<Integer, int[]> eyeTex = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private int pEye;
     // kind 0 liner: each shape's coverage (one per channel) laid over in its colour at strength uAmt·uK; kind 1 lashes: the
@@ -193,6 +214,8 @@ public class RetouchView extends Plugin {
         pBrow = program(PLAIN_VS, browShader(fs));
         pArt = program(PLAIN_VS, artShader(fs));
         pEye = program(PLAIN_VS, EYE);
+        pMove = program(PLAIN_VS, MOVE);
+        browMoves.clear();
         eyeTex.clear();
         arts.clear();
         pPlain = program(PLAIN_VS, PLAIN);
@@ -380,6 +403,24 @@ public class RetouchView extends Plugin {
             JSONObject b = bl.getJSONObject(i);
             int[] t = browTex.get(b.getInt("id"));
             if (t == null) continue;
+            Move[] mv = browMoves.get(b.getInt("id"));
+            for (int m = 0; mv != null && m < mv.length; m++) {
+                Move M = mv[m];
+                snapshot();
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+                GLES30.glUseProgram(pMove);
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex2);
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, M.tex);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pMove, "uPic"), 0);
+                GLES30.glUniform1i(GLES30.glGetUniformLocation(pMove, "uD"), 1);
+                GLES30.glUniform4i(GLES30.glGetUniformLocation(pMove, "uM"), M.X, M.Y, M.BW, M.BH);
+                GLES30.glUniform2i(GLES30.glGetUniformLocation(pMove, "uGN"), M.gw, M.gh);
+                GLES30.glUniform1f(GLES30.glGetUniformLocation(pMove, "uG"), M.g);
+                GLES30.glViewport(M.X, M.Y, M.BW, M.BH);
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+            }
             // read from a copy of the picture as it is now, write the brow box back
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo2);
             GLES30.glViewport(0, 0, W, H);
@@ -599,6 +640,29 @@ public class RetouchView extends Plugin {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
     }
 
+    /** Test: the last frame's picture (photo size, top-down, straight alpha) as base64 RGBA. */
+    @PluginMethod
+    public void read(PluginCall call) {
+        if (view == null) {
+            call.reject("not open");
+            return;
+        }
+        view.queueEvent(() -> {
+            ByteBuffer b = ByteBuffer.allocateDirect(W * H * 4).order(ByteOrder.nativeOrder());
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+            GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1);
+            GLES30.glReadPixels(0, 0, W, H, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, b);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            byte[] a = new byte[W * H * 4];
+            b.get(a);
+            JSObject r = new JSObject();
+            r.put("w", W);
+            r.put("h", H);
+            r.put("px", Base64.encodeToString(a, Base64.NO_WRAP));
+            call.resolve(r);
+        });
+    }
+
     @PluginMethod
     public void eye(PluginCall call) {
         int id = call.getInt("id"), x = call.getInt("x"), y = call.getInt("y"), w = call.getInt("w"), h = call.getInt("h");
@@ -661,7 +725,36 @@ public class RetouchView extends Plugin {
     public void brow(PluginCall call) {
         int id = call.getInt("id"), x = call.getInt("x"), y = call.getInt("y"), w = call.getInt("w"), h = call.getInt("h");
         ByteBuffer cov = buf(call.getString("cov")), lit = buf(call.getString("lit"));
+        JSONArray ms = call.getArray("moves");
+        int nm = ms == null ? 0 : ms.length();
+        Move[] mv = new Move[nm];
+        ByteBuffer[] md = new ByteBuffer[nm];
+        try {
+            for (int k = 0; k < nm; k++) {
+                JSONObject o = ms.getJSONObject(k);
+                Move M = new Move();
+                M.X = o.getInt("X");
+                M.Y = o.getInt("Y");
+                M.BW = o.getInt("BW");
+                M.BH = o.getInt("BH");
+                M.gw = o.getInt("gw");
+                M.gh = o.getInt("gh");
+                M.g = (float) o.getDouble("g");
+                mv[k] = M;
+                md[k] = buf(o.getString("d"));
+            }
+        } catch (Exception e) {
+            call.reject(String.valueOf(e));
+            return;
+        }
         onGL(call, () -> {
+            for (int k = 0; k < nm; k++) {
+                int[] mt = new int[1];
+                GLES30.glGenTextures(1, mt, 0);
+                upload(mt[0], 6, mv[k].gw, mv[k].gh, GLES30.GL_RG32F, GLES30.GL_RG, GLES30.GL_FLOAT, md[k], false);
+                mv[k].tex = mt[0];
+            }
+            browMoves.put(id, mv);
             int[] t = new int[2];
             GLES30.glGenTextures(2, t, 0);
             upload(t[0], 6, w, h, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, cov, false);
@@ -671,6 +764,8 @@ public class RetouchView extends Plugin {
             while (browTex.size() > 24) {
                 java.util.Map.Entry<Integer, int[]> e = browTex.entrySet().iterator().next();
                 GLES30.glDeleteTextures(2, e.getValue(), 0);
+                Move[] old = browMoves.remove(e.getKey());
+                if (old != null) for (Move M : old) GLES30.glDeleteTextures(1, new int[]{M.tex}, 0);
                 browTex.remove(e.getKey());
             }
             return false;

@@ -300,7 +300,7 @@ function warpBrows(ctx: CanvasRenderingContext2D, f: Face, fr: FaceFrame, S: (ty
   for (const m of browMoves(ctx.canvas.width, ctx.canvas.height, f, fr, S, k)) moveBrow(ctx, m);
 }
 /** One brow's move: its area, and how far each pixel's source is, on a grid of `g` pixels. */
-interface BrowMove { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; DX: Float32Array; DY: Float32Array }
+export interface BrowMove { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; DX: Float32Array; DY: Float32Array }
 const shapedStyle = (S: (typeof BROW_STYLE)[BrowStyle]) => S.k !== 1 || !!S.arch || !!S.flat || !!S.tail;
 function browMoves(W: number, H: number, f: Face, fr: FaceFrame, S: (typeof BROW_STYLE)[BrowStyle], k: number): BrowMove[] {
   const out: BrowMove[] = [];
@@ -1532,7 +1532,7 @@ function denseBrow(cv: BrowCover) {
   }
   return d;
 }
-export interface BrowLayer { key: object; x: number; y: number; w: number; h: number; amt: number; C: number[]; dense: () => { cov: Float32Array; lit: Float32Array } }
+export interface BrowLayer { key: object; x: number; y: number; w: number; h: number; amt: number; C: number[]; dense: () => { cov: Float32Array; lit: Float32Array }; moves: BrowMove[] }
 /**
  * The brows of a slider frame for the native picture (nativeRetouch.ts, step 2): the prepared covers, mixed there with
  * browPixel's maths. `f` at `still`'s size. (Shaped styles' hair moves are not drawn natively yet.)
@@ -1540,7 +1540,14 @@ export interface BrowLayer { key: object; x: number; y: number; w: number; h: nu
 export function browLayers(f: Face, p: MakeupParams, light: [number, number, number], still: HTMLCanvasElement): BrowLayer[] {
   if (num(p.browMakeup) <= 0 && num(p.brows) <= 0) return [];
   const { layers, C0 } = pickBrows(f, p, light, still);
-  return layers.map(({ cv, amt }) => ({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt, C: C0, dense: () => denseBrow(cv) }));
+  return layers.map(({ cv, amt }) => ({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt, C: C0, dense: () => denseBrow(cv), moves: cv.moves }));
+}
+
+/** Every brow cover prepared so far for this face (all shape steps), to send to the native picture ahead of a drag. */
+export function preparedBrowLayers(f: Face, still: HTMLCanvasElement): BrowLayer[] {
+  const covers = browCovers.get(still), id0 = `${f.points[0]},${f.points[1]},${f.points[60]}|`, out: BrowLayer[] = [];
+  covers?.forEach((cv, k) => cv && k.startsWith(id0) && out.push({ key: cv, x: cv.x, y: cv.y, w: cv.w, h: cv.h, amt: 0, C: [0, 0, 0], dense: () => denseBrow(cv), moves: cv.moves }));
+  return out;
 }
 
 /** The brow styles on `ctx`, from their prepared cover. */

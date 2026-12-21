@@ -9,9 +9,9 @@ import { LASH_STYLES, LENS, LINER_STYLES, LIP_LINER_STYLES, MakeupOptions, SHADO
 import FaceStudio, { type FacePad } from './FaceStudio';
 import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture';
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
-import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
+import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, preparedBrowLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, type MakeupParams } from '../lib/makeup';
-import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch } from '../lib/nativeRetouch';
+import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch, setExactFrame } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
@@ -505,23 +505,32 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const dragging = now - lastChange.current < 400 || fingers.current > 0; // (the first change of a drag too)
     lastChange.current = now;
     let live = true;
-    const draw = (src: HTMLCanvasElement, lagMs = 0) => {
-      // a dragged slider on Android: the native picture over the photo (lib/nativeRetouch.ts, step 1 behind
-      // `orion.nativeRetouch`); Luz / shape changes / several faces stay on the web for now
-      if (lagMs > 0 && used.length && nativeRetouchOn() && !hasLight(p)) {
-        // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
-        const colour = retouchNative(src, used, p);
-        const mi = colour && used.length === 1 ? makeupInputs(src, used, p, src) : null;
-        // the brows from their prepared covers, mixed natively (step 2)
-        const f0 = mi ? scaleFace(used[0], src.width, src.height) : null, light0 = mi?.lights[0] ?? ([1, 1, 1] as [number, number, number]);
-        const brows = f0 ? browLayers(f0, p, light0, src) : [];
-        // a look's face art and the hand-painted strokes, from their prepared stages (step 2b)
-        const arts = f0 && mi ? artLayers(f0, p, light0, mi.skins[0] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src) : [];
-        // liner and lashes (step 2c)
-        const eyes = f0 ? eyeLayers(f0, p, light0) : [];
-        if (colour && mi && nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0, eyes)) return;
+    // what the native picture draws (or, `warm`, gets ahead of a drag: every brow shape step too) on `src`. false = not native
+    const toNative = (src: HTMLCanvasElement, warm = false) => {
+      if (!used.length || !nativeRetouchOn() || hasLight(p)) return false;
+      // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
+      const colour = retouchNative(src, used, p);
+      const mi = colour && used.length === 1 ? makeupInputs(src, used, p, src) : null;
+      if (!colour || !mi) return false;
+      // the brows from their prepared covers, mixed natively (step 2)
+      const f0 = scaleFace(used[0], src.width, src.height), light0 = mi.lights[0] ?? ([1, 1, 1] as [number, number, number]);
+      const brows = warm ? [...browLayers(f0, p, light0, src), ...preparedBrowLayers(f0, src)] : browLayers(f0, p, light0, src);
+      // a look's face art and the hand-painted strokes, from their prepared stages (step 2b)
+      const arts = artLayers(f0, p, light0, mi.skins[0] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src);
+      // liner and lashes (step 2c)
+      const eyes = eyeLayers(f0, p, light0);
+      if (!nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0, eyes, warm)) return false;
+      if (!warm) {
+        const p0 = p;
+        setExactFrame(() => renderRetouch(src, used, p0, undefined, skinHint(), 0));
       }
-      paint(renderRetouch(src, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
+      return true;
+    };
+    const draw = (webSrc: HTMLCanvasElement, lagMs = 0, nativeSrc = webSrc) => {
+      // a dragged slider on Android: the native picture over the photo (lib/nativeRetouch.ts, behind `orion.nativeRetouch`);
+      // Luz / shape changes / several faces stay on the web for now
+      if (lagMs > 0 && toNative(nativeSrc)) return;
+      paint(renderRetouch(webSrc, used, p, (drawBuf.current ??= document.createElement('canvas')), skinHint(), lagMs));
     };
     // the full-quality frame in short slices (a tap's frame froze the screen ~350 ms on phones); a newer change drops it
     const drawSoft = async (src: HTMLCanvasElement) => {
@@ -530,14 +539,17 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       paint(out);
       // and then, while nobody touches, the brow shapes the intensity slider will go through (~0.1 s each: they were made
       // under the moving finger)
-      const h = halfRef.current?.src === src ? halfRef.current.c : null;
+      const h = nativeRetouchOn() ? small : halfRef.current?.src === src ? halfRef.current.c : null;
       // only the few nearest the strength in use (prepareBrows goes nearest first): all 10 steps of 70–120 ms each made the
-      // second after tapping a look stutter (Galaxy S22, Dec 2026); farther ones are made under the finger, one per ~150 ms
-      let left = 3;
+      // second after tapping a look stutter (Galaxy S22, Dec 2026); farther ones are made under the finger, one per ~150 ms.
+      // The native picture draws what the finger sees as the final frame: all of them, so no step is made mid-drag
+      let left = nativeRetouchOn() ? 10 : 3;
       const next = () => {
         if (!live || !h || fingers.current > 0) return;
         let more = false;
         for (const f of used.slice(0, 2)) more = prepareBrows(h, scaleFace(f, h.width, h.height), p) || more;
+        // the native picture gets what is ready so far (and, the first time, the photo, masks, art, eyes), off the finger
+        if (nativeRetouchOn()) toNative(small, true);
         if (more && --left > 0) full = window.setTimeout(next, 120);
       };
       full = window.setTimeout(next, 250);
@@ -570,7 +582,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         c.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, c.width, c.height);
         halfRef.current = { src: small, c };
       }
-      draw(halfRef.current.c, dragging ? 100 : 0); // mid-drag the smoothing may follow in ~100 ms steps
+      draw(halfRef.current.c, dragging ? 100 : 0, small); // native: the full preview size, what the finger sees is the final frame // mid-drag the smoothing may follow in ~100 ms steps
       // full quality as soon as the finger lifts (never while it is still on the screen: no hitch mid-drag)
       // (a finger that stops without lifting: a few more quick frames, for the GPU passes that were still on their way)
       let more = dragging ? 4 : 0;
