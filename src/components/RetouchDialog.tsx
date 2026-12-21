@@ -512,11 +512,14 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // and then, while nobody touches, the brow shapes the intensity slider will go through (~0.1 s each: they were made
       // under the moving finger)
       const h = halfRef.current?.src === src ? halfRef.current.c : null;
+      // only the few nearest the strength in use (prepareBrows goes nearest first): all 10 steps of 70–120 ms each made the
+      // second after tapping a look stutter (Galaxy S22, Dec 2026); farther ones are made under the finger, one per ~150 ms
+      let left = 3;
       const next = () => {
         if (!live || !h || fingers.current > 0) return;
         let more = false;
         for (const f of used.slice(0, 2)) more = prepareBrows(h, scaleFace(f, h.width, h.height), p) || more;
-        if (more) full = window.setTimeout(next, 80);
+        if (more && --left > 0) full = window.setTimeout(next, 120);
       };
       full = window.setTimeout(next, 250);
     };

@@ -354,9 +354,13 @@ Tapping a look (21 Dec, S22, profile of looks 50, 6, 20): ~0.5 s of work per loo
 the pixel makeup's masks and float uploads (`makeupFacePixelsSteps`: buildFace/memo ~120 ms a look, `upFloat` interleave
 + RGBA32F upload ~50 ms) ≈ 300 ms; brows + face art + lashes (`warpBrows`, `drawFaceArtSteps`, `drawEyeVectors`) ≈ 150 ms.
 Then the brow-slider preparation (`prepareBrows`, ~10 steps of 70–120 ms from 250 ms after) makes the next 1–2 s stutter.
-Done: `browCover` probes the light once per photo + face (`faceLight` 210 → 12 ms). Tried and dropped: starting
+Done: `browCover` probes the light once per photo + face (`faceLight` 210 → 12 ms). Then: the mask cache (`maskMemo`) keeps
+the 24 most recently used instead of clearing all at 16 (every look rebuilt its masks and their resampled grids), and only
+the 3 brow shape steps nearest the strength are prepared after a look (not all 10). Profile of looks 50, 6, 20:
+applyMakeupSteps 1.42–1.52 s → 0.81 s, makeupFacePixelsSteps 0.95 → 0.41 s, prepareBrows 0.75 → 0.2 s; look 50's slider
+27–29/s after the first swipe (that one 21/s: far shape steps are made under the finger). Tried and dropped: starting
 `prepareBrows` 1.2 s later (not provable: "time until smooth" varies ±1 s between runs). Moving the strokes to the GPU
-would save at most the ~150 ms; the masks / uploads are the bigger part.
+would save at most the ~150 ms.
 
 ## Proxies (item 25, Dec 2026)
 

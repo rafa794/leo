@@ -773,8 +773,14 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
   const memo = (name: string, make: () => Raster) => {
     const k = `${fkey}|${name}`;
     let r = maskMemo.get(k);
-    if (!r) {
-      if (maskMemo.size > 16) maskMemo.clear(); // was 48: too much memory on phones
+    if (r) {
+      // most recently used last: the masks of the look in use outlive the others (clearing all at 16 rebuilt every mask
+      // and its resampled grids on each look tapped, ~0.1 s a look on a Galaxy S22)
+      maskMemo.delete(k);
+      maskMemo.set(k, r);
+    } else {
+      // was 48 and cleared whole: too much memory on phones / rebuilt everything
+      while (maskMemo.size >= 24) maskMemo.delete(maskMemo.keys().next().value!);
       maskMemo.set(k, (r = make()));
     }
     return r;
