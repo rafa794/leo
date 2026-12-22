@@ -28,6 +28,9 @@ export interface FrameSource {
   t?: number;
   /** `image` is a smaller copy of this photo (player.ts screenCopy): drawn instead when shown bigger than the copy */
   full?: CanvasImageSource;
+  /** shown only a moment (a closed tool's stand-in until its file is made): not enlarged sharply, whose GPU set-up
+   * cost ~0.1 s on the S22 for a picture replaced seconds later */
+  brief?: boolean;
 }
 
 export interface HitBox {
@@ -441,7 +444,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   // the color pass (or a scrub frame) may be smaller than the source: the crop in the picture's own pixels
   const kx = ((image as { width: number }).width || src.width) / src.width;
   const ky = ((image as { height: number }).height || src.height) / src.height;
-  const sharp = prefs().sharpZoom && !fallbackFilter ? enlargeSharp(ctx, image, w, h, sx * kx, sy * ky, sw * kx, sh * ky) : false;
+  const sharp = prefs().sharpZoom && !fallbackFilter && !src.brief ? enlargeSharp(ctx, image, w, h, sx * kx, sy * ky, sw * kx, sh * ky) : false;
   if (sharp) {
     /* drawn by enlargeSharp */
   } else if (cr) ctx.drawImage(image, sx * kx, sy * ky, sw * kx, sh * ky, -w / 2, -h / 2, w, h);

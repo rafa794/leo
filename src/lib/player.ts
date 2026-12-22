@@ -8,6 +8,7 @@ import { animFrame } from './animatedImage';
 import { avatarFrame } from './avatars';
 import type { Clip, MediaClip, MediaItem, Track } from '../types';
 import { colorPass } from './gl';
+import { bitmapOffPage } from './bitmapOff';
 import { renderFrame, setVisibleArea, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame, shownTime } from './scrub';
 import { setScrubbing } from './scrubCache';
@@ -742,8 +743,8 @@ class PreviewEngine {
   }
 
   /**
-   * A big photo's copy at ~1.5× the preview's size, made by createImageBitmap from its FILE (decoded and shrunk off the main
-   * thread): drawn instead of the <img>, whose first draw and shrinking (gl.ts prepare) ran on the page — 0.16 + 0.27 s
+   * A big photo's copy at ~1.5× the preview's size, made from its FILE in a worker (lib/bitmapOff.ts: decoded and shrunk
+   * off the main thread): drawn instead of the <img>, whose first draw and shrinking (gl.ts prepare) ran on the page — 0.16 + 0.27 s
    * frozen right after Retrato's save on a Galaxy S22. Zoomed past its pixels, the photo itself is drawn (render.ts).
    */
   private async screenCopy(m: MediaItem, im: HTMLImageElement) {
@@ -751,7 +752,7 @@ class PreviewEngine {
     const k = (1.5 * Math.max(c?.width ?? 0, c?.height ?? 0, 1280)) / Math.max(W, H);
     if (k > 0.7 || !m.file?.size || m.animated || m.avatar || typeof createImageBitmap === 'undefined') return;
     try {
-      const b = await createImageBitmap(m.file, { resizeWidth: Math.round(W * k), resizeHeight: Math.round(H * k), resizeQuality: 'high' });
+      const b = await bitmapOffPage(m.file, { resizeWidth: Math.round(W * k), resizeHeight: Math.round(H * k), resizeQuality: 'high' });
       // (a file whose orientation the bitmap reads otherwise than the <img>: not used)
       if (Math.abs(b.width / b.height - W / H) > 0.02) return void b.close();
       this.copies.set(im, b);
@@ -768,7 +769,7 @@ class PreviewEngine {
       if (draft) {
         const m = useEditor.getState().media.find((x) => x.id === clip.mediaId);
         const full = m && !isPending(m.url) ? this.getImage(clip.mediaId) : null;
-        if (!full || !this.decoded.has(full)) return { image: draft, width: m?.width ?? draft.width, height: m?.height ?? draft.height };
+        if (!full || !this.decoded.has(full)) return { image: draft, width: m?.width ?? draft.width, height: m?.height ?? draft.height, brief: true };
         dropStandIn(clip.mediaId);
       }
       const img = this.getImage(clip.mediaId);

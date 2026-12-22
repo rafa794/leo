@@ -38,6 +38,7 @@ interface Api {
   draw(o: { passes: { idx: number; ints: Record<string, number[]>; floats: Record<string, number[]>; rect: number[]; img: number[] }[]; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean; lux: Record<string, unknown> | null }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
+  snap(o: { png: boolean }): Promise<{ data: string }>;
 }
 const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<Api>('RetouchView') : null;
 let broken = false;
@@ -609,6 +610,28 @@ export async function compareNativeFrame() {
 }
 
 /** The web drew the exact frame: the native view steps aside (kept, so the next drag starts at once). */
+/**
+ * What the native picture shows now (its newest values), as a canvas of its size; null = the page's own picture is the one
+ * shown (or native can't). Retrato's closing picture: drawing it again on the web compiled its shaders on the page (~0.12 s
+ * on the S22). Native reads and encodes it; the page decodes it off the main thread.
+ */
+export async function nativeRetouchShot(png: boolean): Promise<HTMLCanvasElement | null> {
+  if (!Native || broken || !shown) return null;
+  try {
+    for (let k = 0; (busy || next) && k < 100; k++) await new Promise((res) => setTimeout(res, 20)); // (the last frame sent)
+    if (!shown) return null;
+    const { data } = await Native.snap({ png });
+    const b = await createImageBitmap(await (await fetch(data)).blob());
+    const c = document.createElement('canvas');
+    (c.width = b.width), (c.height = b.height);
+    c.getContext('2d')!.drawImage(b, 0, 0);
+    b.close();
+    return c;
+  } catch {
+    return null;
+  }
+}
+
 export async function hideNativeRetouch() {
   nativeRetouchStats.hides++;
   next = null;

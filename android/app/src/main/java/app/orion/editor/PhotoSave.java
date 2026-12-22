@@ -48,6 +48,9 @@ public class PhotoSave extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     /** What the page sent and nobody has used yet. */
     private final Map<Integer, ByteBuffer> got = new HashMap<>();
+    /** big bytes still arriving in parts, and how many of their bytes came */
+    private final Map<Integer, ByteBuffer> parts = new HashMap<>();
+    private final Map<Integer, Integer> partBytes = new HashMap<>();
     private Future<Bitmap> photo;
     private boolean channel;
 
@@ -60,6 +63,28 @@ public class PhotoSave extends Plugin {
                 byte[] b = m.getArrayBuffer();
                 if (b.length < 4) return;
                 int id = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                if (id < 0) {
+                    // a part of big bytes (sendParts, nativePhotoSave.ts): [-id, total, offset, bytes…], joined under id
+                    if (b.length < 12) return;
+                    ByteBuffer h = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+                    int pid = -id, total = h.getInt(4), off = h.getInt(8);
+                    synchronized (got) {
+                        ByteBuffer all = parts.get(pid);
+                        if (all == null) parts.put(pid, all = ByteBuffer.allocateDirect(total).order(ByteOrder.nativeOrder()));
+                        all.position(off);
+                        all.put(b, 12, b.length - 12);
+                        int n = partBytes.getOrDefault(pid, 0) + b.length - 12;
+                        if (n < total) partBytes.put(pid, n);
+                        else {
+                            parts.remove(pid);
+                            partBytes.remove(pid);
+                            all.rewind();
+                            got.put(pid, all);
+                            got.notifyAll();
+                        }
+                    }
+                    return;
+                }
                 ByteBuffer d = ByteBuffer.allocateDirect(b.length - 4).order(ByteOrder.nativeOrder());
                 d.put(b, 4, b.length - 4).rewind();
                 synchronized (got) {

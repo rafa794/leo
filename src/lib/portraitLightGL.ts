@@ -255,13 +255,24 @@ export function lightGL(canvas: HTMLCanvasElement, L: LightInputs): boolean {
  */
 export async function lightChangeGL(before: Uint8ClampedArray, W: number, H: number, L: LightInputs, pause: () => Promise<void>): Promise<Int16Array | null> {
   if (L.faces.length > MAX_FACES || W * H > 4e6 || W < 2 || H < 2) return null;
+  const fresh = GG === undefined;
   const g = setup();
   if (!g) return null;
   const { gl } = g;
   if (W > gl.getParameter(gl.MAX_TEXTURE_SIZE) || H > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
+  if (fresh) await new Promise((res) => setTimeout(res, 0)); // (its shaders were compiled: the pass in a task of its own)
   try {
+    if (GG !== g) return null;
     const px = new Uint8Array(before.buffer, before.byteOffset, W * H * 4);
     draw(g, W, H, L, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, px));
+    // the first read would wait for the GPU on the page (~50 ms): its fence is looked at between pauses instead
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    for (let k = 0; sync && k < 500 && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED; k++) {
+      if (GG !== g || gl.isContextLost()) return null;
+      await new Promise((res) => setTimeout(res, 4));
+    }
+    if (sync) gl.deleteSync(sync);
     await pause();
     // (the drawing buffer is kept between tasks: preserveDrawingBuffer; its rows are bottom-up)
     const band = Math.max(1, Math.floor(300_000 / W)), buf = new Uint8Array(W * band * 4), out = new Int16Array(W * H * 3);

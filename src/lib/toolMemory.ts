@@ -32,6 +32,19 @@ export function releaseToolMemory() {
     }
 }
 
+/** releaseToolMemory one releaser per task (a save right after a tool: all at once held the page ~90 ms on the S22). */
+export async function releaseToolMemorySoon() {
+  clearTimeout(timer);
+  for (const f of [...releasers]) {
+    try {
+      f();
+    } catch (e) {
+      console.warn('releaseToolMemory', e);
+    }
+    await new Promise((res) => setTimeout(res, 0));
+  }
+}
+
 /** Canvases are only shrunk when this many pixels or more (small icons aren't worth it). */
 const MIN_PX = 64 * 64;
 

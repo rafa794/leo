@@ -11,7 +11,7 @@ import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture'
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, preparedBrowLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, paintLayers, type MakeupParams } from '../lib/makeup';
-import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, nativeRetouchMaps, nativeRetouchTiles, nativeRetouchReady, type TileLook, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
+import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, nativeRetouchMaps, nativeRetouchTiles, nativeRetouchReady, type TileLook, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats, nativeRetouchShot } from '../lib/nativeRetouch';
 import Range from './Range';
 
 /** Runs `fn` `ms` after now, in the first idle moment of the page (≤ 1.5 s more): heavy warm-ups wait for the
@@ -46,7 +46,7 @@ import { progressCover } from '../lib/progressCover';
 import { applyLight, hasLight, lightInputs, type Hair } from '../lib/portraitLight';
 import { portraitMasks, warmPortraitMasks } from '../ai/segmenter';
 import { useToolMemory } from '../lib/toolMemory';
-import { onToolRelease, releaseToolMemory } from '../lib/toolMemory';
+import { onToolRelease, releaseToolMemorySoon } from '../lib/toolMemory';
 import { copyCanvas, newCanvas, stillPixels } from '../lib/canvas';
 import { sleep } from '../lib/util';
 
@@ -1374,7 +1374,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         if (draft) photo = await settled(m); // (its turn: the tool before has finished)
         // full size, one go, as little memory as possible (several full-size copies at once made Android kill the
         // WebView on a 28 MP photo): the preview's caches go first, then only the faces' area is redone (bakeRetouch)
-        releaseToolMemory(); // also the preview's GPU contexts, the prefetched photo and idle AI models
+        await releaseToolMemorySoon(); // also the preview's GPU contexts, the prefetched photo and idle AI models
         // a big picture: the light (smooth by nature) worked out on a ≤3.9 MP copy, on the GPU, and its change added back
         // (3 s on the CPU at full size on a Galaxy S22; 1 s even on the 8 MP copy of the retouch)
         const light = { run: (c: HTMLCanvasElement) => (c.width * c.height > 4_000_000 ? addSmallChange(c, 3_900_000, lit, true) : lit(c)), used: false };
@@ -1435,6 +1435,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     try {
       // what she sees; drawn again only when the screen isn't up to date (leaving straight from «Maquillar a mano»)
       let shown = viewRef.current && viewFor.current === p0 ? copyCanvas(viewRef.current) : null;
+      // the native picture on screen: its own frame (no web redraw)
+      shown ??= await nativeRetouchShot(png);
       const small = smallRef.current;
       if (!shown && small) {
         shown = copyCanvas(faces0.length ? renderRetouch(small, faces0, p0, undefined, hint()) : small, true);

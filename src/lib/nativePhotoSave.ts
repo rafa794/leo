@@ -88,19 +88,42 @@ function send(b: ArrayBufferView): number {
   return id;
 }
 
+/**
+ * Big bytes in 2 MB parts with a pause between them (Luz's layer, ~23 MB as one message, held the page ~80 ms on the
+ * S22 right after Retrato closed); native joins them under the returned id (PhotoSave's listener).
+ */
+async function sendParts(b: ArrayBufferView): Promise<number> {
+  const src = new Uint8Array(b.buffer, b.byteOffset, b.byteLength), P = 2 << 20;
+  if (src.length <= P) return send(b);
+  const id = ++seq;
+  for (let o = 0; o < src.length; o += P) {
+    const n = Math.min(P, src.length - o), a = new Uint8Array(12 + n), v = new DataView(a.buffer);
+    v.setInt32(0, -id, true);
+    v.setInt32(4, src.length, true);
+    v.setInt32(8, o, true);
+    a.set(src.subarray(o, o + n), 12);
+    channel()!.postMessage(a.buffer);
+    await new Promise((res) => setTimeout(res, 0));
+  }
+  return id;
+}
+
 export async function openPhoto(file: Blob) {
   await Native!.open({ file: send(new Uint8Array(await file.arrayBuffer())) });
 }
 
 /** The finished JPEG. Throws when native can't (noted; the rest of the session saves the web way). */
 export async function composePhoto(width: number, height: number, layers: ChangeLayer[], field: Liquify | null, png = false): Promise<Blob> {
+  const ids: number[] = [];
+  for (const l of layers) ids.push(await sendParts(l.data));
+  const fid = field ? await sendParts(field.d) : 0;
   const r = await Native!.save({
     width,
     height,
     quality: 95,
     png,
-    layers: layers.map((l) => ({ id: send(l.data), w: l.w, h: l.h, rect: l.rect })),
-    field: field ? { id: send(field.d), gw: field.gw, gh: field.gh, cell: field.cell } : undefined,
+    layers: layers.map((l, i) => ({ id: ids[i], w: l.w, h: l.h, rect: l.rect })),
+    field: field ? { id: fid, gw: field.gw, gh: field.gh, cell: field.cell } : undefined,
   });
   console.info(`Leo: foto guardada en nativo (espera ${r.ms.wait}, GPU ${r.ms.gpu}, JPEG ${r.ms.jpeg} ms)`);
   return (await fetch(Capacitor.convertFileSrc(r.path))).blob();

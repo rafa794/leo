@@ -1224,6 +1224,50 @@ public class RetouchView extends Plugin {
         });
     }
 
+    /**
+     * The newest frame (the values last sent by draw) as a JPEG / PNG data URL, at the picture's size: Retrato's closing
+     * picture without the page drawing it all again on the web (its shaders, ~0.12 s on the S22). {png: boolean}
+     */
+    @PluginMethod
+    public void snap(PluginCall call) {
+        if (view == null) {
+            call.reject("not open");
+            return;
+        }
+        boolean png = Boolean.TRUE.equals(call.getBoolean("png", false));
+        view.queueEvent(() -> {
+            try {
+                if (last == null || W == 0) throw new Exception("no frame");
+                render(last, false);
+                ByteBuffer px = ByteBuffer.allocateDirect(W * H * 4).order(ByteOrder.nativeOrder());
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
+                GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1);
+                GLES30.glReadPixels(0, 0, W, H, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px);
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+                int w = W, h = H;
+                // (encoded off the GL thread)
+                new Thread(() -> {
+                    try {
+                        android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                        px.rewind();
+                        bm.copyPixelsFromBuffer(px);
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(w * h / 3);
+                        bm.compress(png ? android.graphics.Bitmap.CompressFormat.PNG : android.graphics.Bitmap.CompressFormat.JPEG, 92, bo);
+                        bm.recycle();
+                        JSObject r = new JSObject();
+                        r.put("data", (png ? "data:image/png;base64," : "data:image/jpeg;base64,") + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
+                        call.resolve(r);
+                    } catch (Exception e) {
+                        call.reject(String.valueOf(e));
+                    }
+                }).start();
+            } catch (Exception e) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
     @PluginMethod
     public void draw(PluginCall call) {
         // no waiting for the screen: the newest values replace what the next frame draws (one bridge trip a frame was

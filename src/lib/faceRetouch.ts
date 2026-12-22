@@ -58,6 +58,7 @@ import {
   type Vec,
 } from './faceMesh';
 import { freeHands } from './hands';
+import { bitmapOffPage } from './bitmapOff';
 import { captureLight, lightChangeGL, type LightInputs } from './portraitLightGL';
 import { onToolRelease } from './toolMemory';
 import type { ChangeLayer } from './nativePhotoSave';
@@ -355,6 +356,14 @@ function cheekCenter(f: Face, fr: FaceFrame, side: 'right' | 'left'): Vec {
 }
 
 export function buildMasks(faces: readonly Face[]): FaceMasks | null {
+  const g = buildMasksSteps(faces);
+  for (;;) {
+    const n = g.next();
+    if (n.done) return n.value;
+  }
+}
+/** buildMasks in steps (a save: the shapes, then each feather, ~10 ms each on the S22; ~90 ms in one go) */
+function* buildMasksSteps(faces: readonly Face[]): Generator<void, FaceMasks | null> {
   if (!faces.length) return null;
   const cached = maskCache.get(faces);
   if (cached) return cached;
@@ -416,13 +425,12 @@ export function buildMasks(faces: readonly Face[]): FaceMasks | null {
     fillPolygon(skin, scalePoly(polyOf(f, NOSE_BASE), 1.1), 110, 'mul');
   });
   const fw = maxW * s; // biggest face, mask pixels
-  blurRaster(skin, 0.022 * fw);
-  blurRaster(lips, Math.max(1, 0.008 * fw));
-  blurRaster(teeth, Math.max(1, 0.005 * fw));
-  blurRaster(under, 0.03 * fw);
-  blurRaster(wrk, 0.022 * fw);
-  blurRaster(blush, 0.02 * fw);
-  blurRaster(brows, Math.max(1, 0.01 * fw));
+  const feathers: [Raster, number][] = [[skin, 0.022 * fw], [lips, Math.max(1, 0.008 * fw)], [teeth, Math.max(1, 0.005 * fw)], [under, 0.03 * fw], [wrk, 0.022 * fw], [blush, 0.02 * fw], [brows, Math.max(1, 0.01 * fw)]];
+  for (const [r, rad] of feathers) {
+    yield;
+    blurRaster(r, rad);
+  }
+  yield;
   const n = mw * mh, a = new Uint8Array(n * 4), b = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
     a[i * 4] = skin.data[i];
@@ -1213,6 +1221,34 @@ function colourGL(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams, sh
         for (let j = 0; j < rh; j++) all.set(px.subarray((rh - 1 - j) * row, (rh - j) * row), ((ry + j) * w + rx) * 4);
         return canvasOf(all, w, h, true);
       },
+      *steps() {
+        // the GPU works meanwhile: its fence is looked at between real pauses (runStepsAsync), the page never waits on it
+        while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) {
+          if (gl.isContextLost()) return null;
+          gpuWait = true;
+          yield;
+        }
+        if (gl.isContextLost()) return null;
+        const px = new Uint8Array(rw * rh * 4);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        gl.deleteSync(sync);
+        gl.deleteBuffer(buf);
+        yield;
+        const out = newCanvas(w, h), octx = out.getContext('2d', { willReadFrequently: true })!, row = rw * 4;
+        octx.drawImage(src, 0, 0);
+        // the face region in bands (rows bottom-up in the buffer), a step each
+        const band = Math.max(1, Math.floor(300_000 / rw));
+        for (let y0 = 0; y0 < rh; y0 += band) {
+          yield;
+          const bh = Math.min(band, rh - y0), img = octx.createImageData(rw, bh), d = img.data;
+          for (let j = 0; j < bh; j++) d.set(px.subarray((rh - 1 - y0 - j) * row, (rh - y0 - j) * row), j * row);
+          unpremultiply(d);
+          octx.putImageData(img, rx, ry + y0);
+        }
+        return out;
+      },
     };
   }
   const out = newCanvas(w, h);
@@ -1248,7 +1284,13 @@ function unpremultiply(d: Uint8Array | Uint8ClampedArray) {
 }
 
 /** A colour pass on its way: `take()` = its canvas, null while the GPU works, 'lost' if it won't come. */
-interface ColourJob { take(): HTMLCanvasElement | null | 'lost' }
+interface ColourJob {
+  take(): HTMLCanvasElement | null | 'lost';
+  /** the same in steps (a save: no block over a few tens of ms); null = the GPU context went */
+  steps(): Generator<void, HTMLCanvasElement | null>;
+}
+/** set by a step that waits for the GPU: runStepsAsync pauses at once instead of asking again in a busy loop */
+let gpuWait = false;
 
 function colourCPU(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement {
   const w = src.width, h = src.height;
@@ -1354,7 +1396,7 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
   const drop = (c: HTMLCanvasElement) => {
     if (once && c !== src && c !== out) c.width = c.height = 0;
   };
-  const masks = !lean && faces.length && hasColour(p) ? buildMasks(faces) : null;
+  const masks = !lean && faces.length && hasColour(p) ? (once ? yield* buildMasksSteps(faces) : buildMasks(faces)) : null;
   if (masks) {
     // the skin / colour pass only depends on the photo, the face and the colour settings: moving a makeup or shape
     // slider reuses it instead of running the GPU pass (and its slow readback on phones) on every frame
@@ -1385,7 +1427,17 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
     else {
       // small pictures (style / look tiles) on the CPU: same maths, and no GPU round trip, which costs more than the
       // whole pass at that size on phones
-      const res = (!retouchDebug.forceCPU && w * h > 160_000 && colourGL(src, masks, p, shown ? (same ? hit.out : true) : undefined)) || colourCPU(src, masks, p);
+      let res: HTMLCanvasElement | null = null;
+      if (once && !retouchDebug.forceCPU && w * h > 160_000) {
+        // a save: the masks were steps, the GPU set-up (its shaders), pass and read-back are steps too (one block of
+        // ~0.2 s on the S22)
+        yield;
+        setupGL();
+        yield;
+        const job = colourGL(src, masks, p, 'later');
+        if (job) res = yield* job.steps();
+      }
+      res ??= (!retouchDebug.forceCPU && w * h > 160_000 && colourGL(src, masks, p, shown ? (same ? hit.out : true) : undefined)) || colourCPU(src, masks, p);
       pic = res; // a fresh CPU canvas (never mutated: the makeup works on a copy)
       if (once) {
         colourCache.delete(src);
@@ -1645,7 +1697,7 @@ export async function retouchLayers(file: Blob, W: number, H: number, faces: Fac
   const copy = async (x: number, y: number, w: number, h: number, max: number) => {
     const k = Math.min(1, Math.sqrt(max / (w * h)));
     const c = newCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-    const bmp = await createImageBitmap(file, x, y, w, h, { resizeWidth: c.width, resizeHeight: c.height, resizeQuality: 'high' });
+    const bmp = await bitmapOffPage(file, { resizeWidth: c.width, resizeHeight: c.height, resizeQuality: 'high' }, [x, y, w, h]);
     c.getContext('2d', { willReadFrequently: true })!.drawImage(bmp, 0, 0);
     bmp.close();
     return c;
@@ -1697,7 +1749,11 @@ async function runStepsAsync<T>(g: Generator<void, T>): Promise<T> {
   for (;;) {
     const n = g.next();
     if (n.done) return n.value;
-    if (performance.now() - t > 40) {
+    if (gpuWait) {
+      gpuWait = false;
+      await new Promise((res) => setTimeout(res, 4));
+      t = performance.now();
+    } else if (performance.now() - t > 40) {
       await new Promise((res) => setTimeout(res, 0));
       await freeHands();
       t = performance.now();
