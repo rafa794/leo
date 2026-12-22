@@ -163,6 +163,16 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        (`sendBytes` in nativePhotoSave.ts → `PhotoSave.takeBytes`, `id` / `aId` / `bId` in RetouchView base / masks):
        base + masks ~2.3 → ~1 s, open 0.3–0.5 s. Cover 4.3–4.9 s. Next: native tiles on opening could now pay off
        (send maps of the first 5 looks in binary too: they are the other ~2.2 s), `tilesrun.sh` prints `covers`.
+     - **Native tiles on opening, 8 per batch (22 Dec, 17:10, his «pon 8 looks»)**: every buffer native retouch sends
+       (photo, masks, maps, brows / art / eyes layers, hash / lash) goes as a binary message when the WebView can
+       (`pack` → `"#<id>"`, `RetouchView.buf` → `PhotoSave.takeBytes`); else deflate + base64 as before. RetouchDialog
+       starts the native tiles as soon as `nativeRetouchReady()` (~2.4–3.5 s after the tap), in parallel; the CPU only
+       makes the first 8 (racing it) and, after native, whatever is missing. `orion.nativeTiles='0'` = CPU only (set it
+       AFTER Leo starts: tiles.mjs `NT=0|1`). S22, 3 alternating runs each: all tiles **19.3–20.3 → 13.5–14.3 s**, long
+       tasks **14.3–15.0 → 10.2–10.6 s** (~90 → ~35 tasks); cover about the same (4.8–8.5 s, noisy: «Preparando tus
+       clips» is still up when the script taps 2.5 s after opening the project). First native batch: maps 0.2–0.9 s
+       (16–21 new), layers 0.5–1 s, then ~0.1 s GPU. Still heavy: the CPU's own ~1 s long tasks (max 1.0–1.5 s) and
+       the page's prep per look (`retouchNative` + `makeupInputs` + layers, up to ~0.7 s a batch).
      - **Uncommitted WIP in the tree that is NOT ours** (he doesn't know what it is either, 22 Dec) (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
