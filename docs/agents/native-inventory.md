@@ -11,9 +11,14 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
   eraser, several faces. Exact vs web (look 50 mean 0.09; Retrato max 1). Efectos IA tiles one per frame + cached
   (`leo.aiFxTiles.v1`). Looks apply 1.42 → 0.81 s.
 - Open:
-  1. **Measure on the S22 the open/apply of Mejorar, Ampliar IA, Quitar fondo and Texto templates**, then smooth what is
-     slow (web+GPU or native+GPU, whichever measures faster; no bridge round trips per frame). The last try (listing their
-     buttons over adb) hung 300 s: use short timeouts.
+  1. **Measured on the S22 (22 Dec, 10:16, his photo project 927×1644 on screen)** — open / apply:
+     Mejorar 0.6 s / **2.74 s, 1.6 s of main thread blocked (worst freeze 624 ms)**; Ampliar IA 1.5 s / **28.4 s** (1:1);
+     Quitar fondo 2.0 s (MODNet runs early on open) / Recorte 1.1 s, **Preciso ~5 s every time**; Texto 1.7 s (**750 ms
+     of long tasks**, 52 canvas tiles) / templates 0.1–0.23 s (fine). Next: smooth Ampliar IA, then Preciso, Mejorar's
+     jank, Texto open (web+GPU or native+GPU, whichever measures faster; no bridge round trips per frame).
+     Harness: `topen.mjs <ids>` (open), `tapply.mjs '<button re>'` (apply), `q.mjs '<js>'`; wrap every call in
+     `perl -e 'alarm N; exec @ARGV'` (macOS has no `timeout`). **Cause of the old 300 s hang: Leo in the background
+     (WebView paused, evaluate never answers)** — check `dumpsys window | grep mCurrentFocus`, `am start` brings it back.
   2. Filtros cold open freezes ~0.28 s, cause unknown (`warmLooks` and createImageBitmap tried and reverted). Next idea: a
      trace of the first paint.
   3. He still has to check by eye the drawn strokes (brush, eraser, liner, lips) on the native picture.
