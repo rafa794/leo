@@ -22,7 +22,7 @@ import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
 import { openEraser } from './EraseDialog';
 import { STAB_DEFAULT, analyzeClip, cancelAnalysis, onStabJobs, stabCovers, stabJob, stabPath } from '../lib/stabilize';
-import { onSegmenterChange, segmenterState, segmenterProgress, ensurePeople, ensureSegmenter, segmenterDownloaded, lastPersonCoverage } from '../ai/segmenter';
+import { onSegmenterChange, segmenterState, segmenterProgress, ensurePeople, ensureSegmenter, segmenterDownloaded, warmPeople, lastPersonCoverage } from '../ai/segmenter';
 import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
 import { isMediaClip, type AudioFx } from '../types';
@@ -1717,6 +1717,18 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
   useEffect(() => {
     if (clip.aiFx && segmenterState() === 'idle') ensurePeople(clip.type !== 'video').catch(() => {});
   }, [clip.aiFx]);
+  // a photo: the people model gets ready while she looks at the effects (Android, only if it's on the phone already)
+  useEffect(() => {
+    if (clip.type !== 'video') warmPeople();
+  }, []);
+  // waiting for the model after tapping an effect: said so, only when it isn't there within half a second
+  const [slow, setSlow] = useState(false);
+  const fxOn = !!clip.aiFx;
+  useEffect(() => {
+    if (!fxOn || segState !== 'loading') return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 500);
+    return () => clearTimeout(t);
+  }, [fxOn, segState]);
   // the model downloads once: until then every tile shows the usual cloud; the tapped one fills a ring
   const [onDevice, setOnDevice] = useState(segmenterState() === 'ready');
   useEffect(() => {
@@ -1788,6 +1800,11 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
           />
         ))}
       </div>
+      {fx && slow && segState === 'loading' && (
+        <p className="hint" data-testid="aifx-loading">
+          {segPct > 0 && segPct < 1 ? `Descargando la IA que encuentra a la persona… ${Math.round(segPct * 100)} %` : 'Preparando la IA que encuentra a la persona…'}
+        </p>
+      )}
       {fx && segState === 'ready' && person >= 0 && person < 0.004 && (
         <p className="ai-noperson" data-testid="aifx-noperson">
           No hay ninguna persona en la imagen: los efectos IA se dibujan alrededor de las personas.

@@ -5,6 +5,7 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { AI_CACHE, fetchModel } from '../lib/modelCache';
 import { nativePhotoMasks, nativePhotos, warmPhotoMasks, type ByteMask } from '../lib/nativeVision';
+import { onToolRelease } from '../lib/toolMemory';
 
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
@@ -35,20 +36,45 @@ export const lastPersonCoverage = () => lastPerson;
 // Galaxy S22). Videos keep the one in the page (or lib/nativeVideo's own).
 let photoState: 'idle' | 'loading' | 'ready' = 'idle';
 let preparing: Promise<boolean> | null = null;
-function preparePhotos(): Promise<boolean> {
-  return (preparing ??= (async () => {
+/** the `preparing` under way is a warm-up (never downloads): its «no» means «not on the phone yet», not «native failed» */
+let warmOnly = false;
+/** how long the native model took to load (ms) and the last photo's people (scripts: window.__orionPeople) */
+export const peopleTimes = { load: 0, warm: false, find: 0 };
+(globalThis as { __orionPeople?: typeof peopleTimes }).__orionPeople = peopleTimes;
+function loadPhotos(here: boolean): Promise<boolean> {
+  warmOnly = here;
+  return (async () => {
+    const t = performance.now();
     photoState = 'loading';
     progress = 0;
     listeners.forEach((l) => l());
     const c = document.createElement('canvas');
     c.width = c.height = 64;
-    const ok = !!(await nativePhotoMasks(c, 'maps', MODEL_URL, 0.5, 0.5, (q) => ((progress = q), listeners.forEach((l) => l()))));
+    const ok = !!(await nativePhotoMasks(c, 'maps', MODEL_URL, 0.5, 0.5, here ? undefined : (q) => ((progress = q), listeners.forEach((l) => l())), here));
+    if (ok) Object.assign(peopleTimes, { load: Math.round(performance.now() - t), warm: here });
     photoState = ok ? 'ready' : 'idle';
-    if (!ok) preparing = null; // (native gave up: `nativePhotos` says no from now on)
+    if (!ok) (preparing = null), (warmOnly = false); // (native gave up: `nativePhotos` says no from now on; or not downloaded)
     listeners.forEach((l) => l());
     return ok;
-  })());
+  })();
 }
+function preparePhotos(): Promise<boolean> {
+  // a warm-up under way: if it couldn't (the model isn't on the phone), the real thing (with its download) after it
+  if (preparing && warmOnly) return preparing.then((ok) => ok || preparePhotos());
+  return (preparing ??= loadPhotos(false));
+}
+/**
+ * Android photos: the people model loaded natively while «Efectos IA» opens — never a download — so the first effect
+ * tapped doesn't wait for it (loading it was most of a ~10 s first effect on a Galaxy S22, Dec 2026).
+ */
+export function warmPeople() {
+  if (preparing || photoState !== 'idle' || !nativePhotos('maps')) return;
+  preparing = loadPhotos(true);
+}
+// the photo tools closed: native let go of its models (nativeVision.ts), so the next use loads it again (and says so)
+onToolRelease(() => {
+  if (photoState === 'ready') (preparing = null), (photoState = 'idle'), (warmOnly = false);
+});
 /** Gets ready to find the people of a picture (`photo`) or a video: the model is downloaded and loaded. */
 export const ensurePeople = (photo: boolean): Promise<unknown> =>
   photo && nativePhotos('maps') ? preparePhotos().then((ok) => (ok ? undefined : ensureSegmenter())) : ensureSegmenter();
@@ -300,7 +326,9 @@ function findInPhoto(source: TexImageSource, width: number, height: number): Pro
     c.width = Math.max(1, Math.round(width * k));
     c.height = Math.max(1, Math.round(height * k));
     c.getContext('2d')!.drawImage(source as CanvasImageSource, 0, 0, c.width, c.height);
-    const bg = (await preparePhotos()) ? (await nativePhotoMasks(c, 'maps', MODEL_URL))?.[0] : null;
+    const ready = await preparePhotos(), t = performance.now();
+    const bg = ready ? (await nativePhotoMasks(c, 'maps', MODEL_URL))?.[0] : null;
+    peopleTimes.find = Math.round(performance.now() - t);
     if (!bg) return; // (the page's model does it on the next draw)
     const mask = document.createElement('canvas');
     mask.width = bg.w;
