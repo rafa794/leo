@@ -7,7 +7,10 @@
  * `quiet` ms, it only shows if not done by then (a fast job shows nothing at all).
  * Same look as lib/prepOverlay.ts (CSS `.prep-cover`).
  */
+let current: { cancel: () => void } | null = null;
 export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: number } = {}) {
+  // never two at once: a new one replaces the one still showing (two stacked covers, his report 22 Dec)
+  current?.cancel();
   const app = document.getElementById('root');
   const cover = document.createElement('div');
   cover.className = 'prep-cover';
@@ -27,11 +30,13 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
   };
   const show = () => {
     if (on || over) return;
+    // another cover still up («Preparando tus clips», prepOverlay.ts): wait for it, never two stacked
+    if (document.querySelector('.prep-cover')) return void (late = window.setTimeout(show, 100));
     on = true;
     document.body.appendChild(cover);
     draw();
   };
-  const late = window.setTimeout(show, quiet);
+  let late = window.setTimeout(show, quiet);
   // smooth: eases towards the known progress; with nothing new it still creeps on slowly (never 100 % before the end)
   const tick = window.setInterval(() => {
     const cap = target >= 1 ? 1 : Math.min(0.97, target + 0.25);
@@ -39,13 +44,14 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
   }, 100);
   const end = () => {
     over = true;
+    if (current === me) current = null;
     clearTimeout(late);
     clearInterval(tick);
     cancelAnimationFrame(raf);
     if (app) app.style.filter = '';
     cover.remove();
   };
-  return {
+  const me = {
     set(p: number, l?: string) {
       target = Math.max(target, Math.min(0.99, p));
       if (l) label = l;
@@ -66,5 +72,7 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
     /** gone at once (the tool closed) */
     cancel: end,
   };
+  current = me;
+  return me;
 }
 

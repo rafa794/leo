@@ -473,9 +473,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   // Nothing at all if that takes < 250 ms; never more than 8 s. The «IA» cover stays only for the model's first download.
   const openCover = useRef<ReturnType<typeof progressCover> | null>(null);
   const openAt = useRef(performance.now());
+  const coverOver = useRef(false); // one opening cover per dialog, never a second one after it (his rule, 22 Dec)
   useEffect(() => {
     const ready = (!!faces && (!faces.length || looksReady)) || performance.now() - openAt.current > 8000;
-    if (ready) {
+    if (ready || coverOver.current) {
+      coverOver.current = true;
       const c = openCover.current;
       openCover.current = null;
       void c?.done();
@@ -486,7 +488,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     openCover.current.set(faces ? 0.35 + 0.65 * Math.min(1, tilesMade / 5) : 0.12, faces ? 'Preparando los looks' : 'Buscando la cara');
   }, [faces, looksReady, tilesMade, dl]);
   useEffect(() => {
-    const t = window.setTimeout(() => (openCover.current?.done(), (openCover.current = null)), 8000);
+    const t = window.setTimeout(() => ((coverOver.current = true), openCover.current?.done(), (openCover.current = null)), 8000);
     return () => (clearTimeout(t), openCover.current?.cancel());
   }, []);
   const [busy, setBusy] = useState(false);
