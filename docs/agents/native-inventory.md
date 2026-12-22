@@ -40,12 +40,18 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        + `hasAlpha` 307 ms on a JPEG). Now clarity + levels in one WebGL2 pass (`clarityGpu`), levels from a ¼ copy,
        no alpha scan for JPEGs. S22: **2.74 s (1.6 s blocked) → 1.2 s (0.3–0.65 s of long tasks)**, same picture
        (PSNR 64.7 dB vs the CPU path, `orion.enhanceGpu='0'`). Harness `upprof.mjs`, `upcmp.mjs`.
-     - Next: Texto open (750 ms long tasks), then the Filtros cold-open freeze.
+     - **Texto open (22 Dec, re-measured)**: the 1.7 s / 750 ms of the baseline doesn't come back (cold after a restart
+       0.25 s, one 165 ms task; warm 0.33 s, 131 ms): it was the first-ever thumbnails, now cached. Nothing changed.
+     - **Filtros cold-open freeze (22 Dec, investigated, NOT changed)**: now one long task of **99–127 ms** cold (was
+       ~0.28 s). Every WebGL2 and 2D call timed (`glcold.mjs` wraps them all): none > 3 ms, so it is NOT the GPU,
+       uploads or shader compile. What's left is page JS: `lookThumb` (lookPreview.ts:106, ~80 ms, of it `toDataURL`
+       ~43 ms for the tiles) + `makeLut` ~17 ms + the viewer redraw. Next idea if he still feels it: tiles as
+       canvases / `toBlob` off the first frame instead of `toDataURL`. `openprof.mjs <tool>` = profiled open.
+     - Next: he checks by eye the drawn strokes on the native picture (item 3), then the full photo pass.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
-  2. Filtros cold open freezes ~0.28 s, cause unknown (`warmLooks` and createImageBitmap tried and reverted). Next idea: a
-     trace of the first paint.
+  2. Filtros cold open: see item 1 (now ~0.1 s, page JS only).
   3. He still has to check by eye the drawn strokes (brush, eraser, liner, lips) on the native picture.
   4. Then a full pass over every photo tool, then block 7.
 - Phone: cable `R5CWC1BDH1B` (wifi `192.168.1.129:<port>` when he enables it); debuggable build installed, never uninstall.
