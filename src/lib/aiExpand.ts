@@ -119,6 +119,11 @@ async function fillOutside(canvas: HTMLCanvasElement, box: { x: number; y: numbe
     const tile = new OffscreenCanvas(T, T);
     const tctx = tile.getContext('2d')!;
     tctx.drawImage(canvas, x, y, T, T, 0, 0, T, T);
+    // the new borders are empty (alpha 0): make them opaque first, or the canvas drops the fill's colour
+    // (premultiplied) and everything away from the photo comes out black
+    const pre = tctx.getImageData(0, 0, T, T);
+    for (let k = 0; k < mask.length; k++) if (mask[k]) pre.data[k * 4 + 3] = 255;
+    tctx.putImageData(pre, 0, 0);
     await eraseOnCanvas(tile, mask, 'high', (p) => progress((i + p) / wins.length));
     // paste back only the pixels that were unknown (the real photo stays exactly as it was)
     const got = tctx.getImageData(0, 0, T, T);
