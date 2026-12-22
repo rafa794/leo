@@ -10,7 +10,7 @@
 import { cancelPrepare } from './prepOverlay';
 
 let current: { cancel: () => void } | null = null;
-export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: number } = {}) {
+export function progressCover(firstLabel: string, { quiet = 0, solid = false }: { quiet?: number; solid?: boolean } = {}) {
   // never two at once: a new one replaces the one still showing (two stacked covers, his report 22 Dec), and takes
   // over «Preparando tus clips» (prepOverlay) at once, blurred already, instead of waiting for it (it stayed ~5 s
   // at «Listo» while the phone was busy, and Maquillaje's own cover then never came)
@@ -26,7 +26,9 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
   }
   const app = document.getElementById('root');
   const cover = document.createElement('div');
-  cover.className = 'prep-cover';
+  // solid: opaque, nothing behind it shows (Maquillaje: the photo re-fitting under a see-through cover looked
+  // broken, his report 22 Dec); it fades out whole at the end
+  cover.className = solid ? 'prep-cover solid' : 'prep-cover';
   cover.innerHTML = '<div class="prep-label"><div class="prep-row"><span></span><b translate="no"></b></div><i><em></em></i></div>';
   const txt = cover.querySelector('span')!, pct = cover.querySelector('b')!, bar = cover.querySelector('em')!;
   let label = firstLabel, target = Math.max(0.02, from), shown = from, vis = from, raf = 0, on = false, over = false;
@@ -34,7 +36,7 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
   const draw = () => {
     vis = shown >= 1 && vis > 0.98 ? 1 : vis + (shown - vis) * (shown >= 1 ? 0.25 : 0.12);
     const soft = Math.pow(1 - vis, 1.4);
-    if (app) app.style.filter = vis >= 1 ? '' : `blur(${(16 * soft).toFixed(2)}px) saturate(${(0.45 + 0.55 * vis).toFixed(3)}) brightness(${(0.62 + 0.38 * vis).toFixed(3)})`;
+    if (app && !solid) app.style.filter = vis >= 1 ? '' : `blur(${(16 * soft).toFixed(2)}px) saturate(${(0.45 + 0.55 * vis).toFixed(3)}) brightness(${(0.62 + 0.38 * vis).toFixed(3)})`;
     cover.style.setProperty('--prep', vis.toFixed(3));
     txt.textContent = label;
     pct.textContent = `${Math.floor(vis * 100)} %`;
@@ -49,8 +51,8 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
     document.body.appendChild(cover);
     draw();
   };
-  let late = taking ? 0 : window.setTimeout(show, quiet);
-  if (taking) show();
+  let late = taking || !quiet ? 0 : window.setTimeout(show, quiet);
+  if (taking || !quiet) show(); // (at once: called before a paint, it is up in that very frame)
   // smooth: eases towards the known progress; with nothing new it still creeps on slowly (never 100 % before the end)
   const tick = window.setInterval(() => {
     const cap = target >= 1 ? 1 : Math.min(0.97, target + 0.25);

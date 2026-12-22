@@ -183,6 +183,16 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        the background. WAIT 2500 → «Preparando tus clips» (project open) is still up until ~4.4–6 s, the tiles come
        at ~6 s under it. Left: background long tasks up to ~1 s each (a tap then may wait up to 1 s) — next thing to cut.
        Script fixed: `fiveAt` is now measured from the tap (it used to start after the cover wait = a fake 8.2 s).
+     - **RESUME HERE (22 Dec, evening)**: measured on the S22 (mkfilm, WAIT=300, faces cleared). His report: the
+       see-through cover let the photo be seen re-fitting under it, and Maquillaje showed before the cover. Done:
+       `progressCover(…, { solid: true })` (opaque `--bg`, no blur on #root, fades out whole) put up in a
+       `useLayoutEffect` with no quiet → it is the first thing seen; warm-up (`renderRetouch` WARM_ALL) and the
+       «Maquillar a mano» pad cut moved to `idleAfter()` (1.5 s / 1.2 s + requestIdleCallback). Film: cover from
+       +0.47 s, 5 tiles there before it fades, panel complete at +5.4 s. **Still > 3 s**: face detection (MediaPipe
+       WASM, ~1.3 s CPU, faces at +2.0–2.7 s after the dialog) + first cold tile (~1.6–2 s, `buildFace` masks /
+       `blurRaster` / `boxBlur`). Next: (1) detect with native vision (or start the face prefetch earlier / keep the
+       detector warm), (2) move the first tile's masks to a worker or the GPU, (3) the 17:36 entry's (d) is settled
+       by the opaque cover.
      - **RESUME HERE (22 Dec, 17:36) — his hand test still bad**: open the project and go straight into Maquillaje →
        (1) dark/black moment before the cover, (2) cover lasts > 3 s, (3) it ends before the first 5 tiles are there.
        Reproduced with `mkfilm.mjs` (screenrecord to /tmp/mkfilm.mp4 + page timeline + `__orionNativeRetouch.tiles`;

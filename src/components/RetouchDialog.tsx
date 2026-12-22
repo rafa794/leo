@@ -13,6 +13,20 @@ import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayer
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, paintLayers, type MakeupParams } from '../lib/makeup';
 import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, nativeRetouchMaps, nativeRetouchTiles, nativeRetouchReady, type TileLook, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
 import Range from './Range';
+
+/** Runs `fn` `ms` after now, in the first idle moment of the page (≤ 1.5 s more): heavy warm-ups wait for the
+ *  opening's tiles and cover to paint. Returns the cancel function (for an effect's cleanup). */
+function idleAfter(ms: number, fn: () => void): () => void {
+  let idle = 0;
+  const t = window.setTimeout(() => {
+    if ('requestIdleCallback' in window) idle = requestIdleCallback(() => fn(), { timeout: 1500 });
+    else fn();
+  }, ms);
+  return () => {
+    clearTimeout(t);
+    if (idle) cancelIdleCallback(idle);
+  };
+}
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
 import AiLoader from './AiLoader';
@@ -496,7 +510,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     requestAnimationFrame(() => drawNext.current?.());
   };
   const coverOver = useRef(false); // one opening cover per dialog, never a second one after it (his rule, 22 Dec)
-  useEffect(() => {
+  // (layout effect: the cover is up before Maquillaje's first paint — the panel showed first, his report 22 Dec)
+  useLayoutEffect(() => {
     const ready = (!!faces && (!faces.length || looksReady)) || performance.now() - openAt.current > 3000;
     if (ready || coverOver.current) {
       coverOver.current = true;
@@ -507,7 +522,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       return;
     }
     if (dl != null) return void (openCover.current?.cancel(), (openCover.current = null));
-    openCover.current ??= progressCover('Buscando la cara', { quiet: 250 });
+    openCover.current ??= progressCover('Buscando la cara', { solid: true });
     openCover.current.set(faces ? 0.35 + 0.65 * Math.min(1, tilesMade / 5) : 0.12, faces ? 'Preparando los looks' : 'Buscando la cara');
   }, [faces, looksReady, tilesMade, dl]);
   useEffect(() => {
@@ -531,7 +546,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const key = `${faces?.indexOf(used[0])}|${small.width}`;
     if (warmed.current === key) return;
     const all = WARM_ALL;
-    const t = window.setTimeout(() => {
+    const t = idleAfter(1500, () => {
       warmed.current = key;
       if (!halfRef.current || halfRef.current.src !== small) {
         const c = newCanvas(Math.round(small.width / 2), Math.round(small.height / 2));
@@ -539,9 +554,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         halfRef.current = { src: small, c };
       }
       renderRetouch(halfRef.current.c, used, all);
-      window.setTimeout(() => renderRetouch(small, used, all), 60);
-    }, 300);
-    return () => clearTimeout(t);
+      idleAfter(0, () => renderRetouch(small, used, all));
+    });
+    return t;
   }, [sec, used, opened]); // eslint-disable-line react-hooks/exhaustive-deps
   // «Maquillar a mano»: her whole face cut from the full picture, redrawn live with everything applied
   const [pad, setPad] = useState<FacePad | null>(null);
@@ -1003,8 +1018,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     if (padBase.current?.key !== key && !padWanted && padDue.current !== key) {
       if (!opened) return; // (after the opening cover: it took ~0.7 s from the first tiles)
       // only the small «Maquillar a mano» thumbnail needs it yet: cut it after the panel has opened
-      const t = window.setTimeout(() => ((padDue.current = key), setPadTick((n) => n + 1)), 250);
-      return () => clearTimeout(t);
+      return idleAfter(1200, () => ((padDue.current = key), setPadTick((n) => n + 1)));
     }
     if (padBase.current?.key !== key) {
       const f = scaleFace(f0, src.width, src.height);
