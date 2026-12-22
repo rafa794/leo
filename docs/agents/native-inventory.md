@@ -4,6 +4,25 @@
 
 A session can expire at any moment; the next one (Claude, Copilot, Codex) must be able to go on from here alone.
 
+**Last stop (22 Dec 2026, start the next session HERE)**
+- Done and committed (last `3f4e66a`, 22 local commits **not pushed**, push only when he asks): native retouch picture
+  (`RetouchView.java` + `lib/nativeRetouch.ts`, on by default, `orion.nativeRetouch='0'` turns it off) covering pixel
+  makeup, skin/colour, brows with shape, face art, liner/lashes, drawn strokes, face shape warp, Luz, brush / lip pencil /
+  eraser, several faces. Exact vs web (look 50 mean 0.09; Retrato max 1). Efectos IA tiles one per frame + cached
+  (`leo.aiFxTiles.v1`). Looks apply 1.42 → 0.81 s.
+- Open:
+  1. **Measure on the S22 the open/apply of Mejorar, Ampliar IA, Quitar fondo and Texto templates**, then smooth what is
+     slow (web+GPU or native+GPU, whichever measures faster; no bridge round trips per frame). The last try (listing their
+     buttons over adb) hung 300 s: use short timeouts.
+  2. Filtros cold open freezes ~0.28 s, cause unknown (`warmLooks` and createImageBitmap tried and reverted). Next idea: a
+     trace of the first paint.
+  3. He still has to check by eye the drawn strokes (brush, eraser, liner, lips) on the native picture.
+  4. Then a full pass over every photo tool, then block 7.
+- Phone: cable `R5CWC1BDH1B` (wifi `192.168.1.129:<port>` when he enables it); debuggable build installed, never uninstall.
+- Harness: `~/Library/Application Support/Claude/side-session-notes/fotos-fluidas/` (`build3.sh` with `SER=`, `openp.mjs`,
+  `meas.mjs` PROF=1, `apply.mjs`, `cmp.mjs`, `cmpr.mjs`, `brush.mjs`). Shell: `set +H`; don't paste long scripts in the
+  terminal, edit files with tools.
+
 **His decisions (15 Dec 2026)**
 - Architecture (a): **everything native on Android except the interface** (WebView = what you see). Desktop / web unchanged.
 - **GPU for anything that must be fast, whenever the phone has a usable GPU.** Native CPU only when there is no usable
