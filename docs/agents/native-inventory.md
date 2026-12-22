@@ -173,6 +173,16 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        clips» is still up when the script taps 2.5 s after opening the project). First native batch: maps 0.2–0.9 s
        (16–21 new), layers 0.5–1 s, then ~0.1 s GPU. Still heavy: the CPU's own ~1 s long tasks (max 1.0–1.5 s) and
        the page's prep per look (`retouchNative` + `makeupInputs` + layers, up to ~0.7 s a batch).
+     - **He found that worse by hand (22 Dec, 17:15). His rule now: Maquillaje's cover ≤ 3 s; when it ends the face and
+       the first 5 tiles are there; the rest load without her noticing.** Done (`RetouchDialog`): `prefetchFaces` (photo
+       open) makes only the first 5 tiles; the dialog makes the first 5 (cache hits), then the rest in batches of 4
+       (native GPU only if its picture is ALREADY ready, else CPU) only while nobody touches (`lastInput` now also
+       counts touchstart / touchmove — NOT `scroll`, which fires by itself and stalled the prefetch; `quiet()` in the
+       tiles effect). Cover cap 8 → 3 s. S22 (`tiles.mjs WAIT=<ms>` = delay between opening the project and tapping):
+       WAIT 6000 / 10000 → **first 5 tiles 0.75–0.86 s after the tap, no cover at all**; all 57 at 11.6–14.6 s in
+       the background. WAIT 2500 → «Preparando tus clips» (project open) is still up until ~4.4–6 s, the tiles come
+       at ~6 s under it. Left: background long tasks up to ~1 s each (a tap then may wait up to 1 s) — next thing to cut.
+       Script fixed: `fiveAt` is now measured from the tap (it used to start after the cover wait = a fake 8.2 s).
      - **Uncommitted WIP in the tree that is NOT ours** (he doesn't know what it is either, 22 Dec) (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
