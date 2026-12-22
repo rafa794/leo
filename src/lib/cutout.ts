@@ -55,14 +55,21 @@ export async function autoMask(picture: HTMLCanvasElement, model: CutoutModel, o
   const rgba = g.getImageData(0, 0, s.w, s.h).data;
   const id = ++seq;
   const matte = await new Promise<Float32Array>((resolve, reject) => {
-    pending.set(id, { resolve, reject, progress: onProgress });
-    signal?.addEventListener('abort', () => {
-      pending.delete(id);
+    // a cancel only stops THIS job: once it has finished, aborting its controller (switching mode, «Ninguno») must not
+    // kill the worker, or the next mode opens its model again (S22: ISNet 3.6–9 s every time)
+    const stop = () => {
+      if (!pending.delete(id)) return;
       // a running model can't be stopped: drop the worker, a new one starts next time
       worker?.terminate();
       worker = null;
       reject(new DOMException('cancelado', 'AbortError'));
+    };
+    pending.set(id, {
+      resolve: (m) => (signal?.removeEventListener('abort', stop), resolve(m)),
+      reject: (e) => (signal?.removeEventListener('abort', stop), reject(e)),
+      progress: onProgress,
     });
+    signal?.addEventListener('abort', stop);
     getWorker().postMessage({ id, model, width: s.w, height: s.h, rgba }, [rgba.buffer]);
   });
   // matte → alpha of a small canvas → stretched to the picture (smooth edges)
