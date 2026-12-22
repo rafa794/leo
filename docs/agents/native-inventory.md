@@ -54,6 +54,10 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        createImageBitmap of an <img> is ALSO main-thread on this WebView) → `photoEdit.ts smallPicture` decodes the
        file shrunk off the thread: 177 → 70, 150 → 66, 217 → 94 ms. Remodelar / Borrar / Marco settle in 1.4–2.2 s but
        without blocking (animations / model loading).
+     - **Sliders dragged with real adb swipes (22 Dec, `slides.mjs`)**: Ajustar 86–91 redraws/s, Niveles 100–115,
+       Cambiar color 45, Texturas 47, Efectos 46; no long task while dragging, first change ≤ 137 ms. Fluid, no change.
+       Not measured: Curvas (no slider, its curve is dragged), Remodelar / Borrar / Pincel strokes (he checks by eye).
+     - Next: he checks by eye the drawn strokes on the native picture (item 3). Photo pass otherwise done; then block 7.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
