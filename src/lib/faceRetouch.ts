@@ -1596,21 +1596,12 @@ function releaseColourGL() {
   g.canvas.width = g.canvas.height = 1;
 }
 
-/**
- * Frees what the preview may hold before a full-size pass: the GPU textures of the colour / makeup / warp passes and
- * the makeup's cached maps (they are rebuilt on the next preview frame if the tool stays open).
- */
-function releaseRetouchMemory() {
-  releaseColourGL();
-  releaseMakeupGL();
-  releaseWarpGL();
-  forgetMakeupMemos();
-}
-
 // a closed tool: the preview's GPU textures and makeup maps (rebuilt on next use)
+// (the contexts are lost whole: shrinking their textures first waited for the GPU, releaseWarpGL ~80 ms on the S22 right
+// after Remodelar closed)
 onToolRelease(() => {
-  releaseRetouchMemory();
-  // and the GPU contexts themselves (their drawing buffers live in the app's GPU memory, which Android killed first)
+  forgetMakeupMemos();
+  // the GPU contexts themselves (their drawing buffers live in the app's GPU memory, which Android killed first)
   dropRetouchGL();
   dropMakeupGL();
   dropWarpGL();
