@@ -183,6 +183,14 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        the background. WAIT 2500 → «Preparando tus clips» (project open) is still up until ~4.4–6 s, the tiles come
        at ~6 s under it. Left: background long tasks up to ~1 s each (a tap then may wait up to 1 s) — next thing to cut.
        Script fixed: `fiveAt` is now measured from the tap (it used to start after the cover wait = a fake 8.2 s).
+     - **RESUME HERE (22 Dec, night)**: `lib/gpuBlur.ts` — the face-mask / makeup-map box blurs (`blurRaster`,
+       `boxBlur`) run on WebGL2 (R32F ping-pong, sync `readPixels`, CPU fallback, `orion.gpuBlur = '0'` turns it off,
+       shader warmed in `prefetchFaces`, debug `window.__orionGpuBlur`). S22: identical to the CPU (max diff 1/255 on a
+       rounding tie), but only ~1.5× faster per blur (16–52 ms vs 26–78 ms: the float read-back costs about what is
+       saved). The solid cover now fades at once on `done()` (CSS opacity on the compositor: it ended 1.7 s late while
+       the page made tiles). Measured: cover on screen 1.2–1.6 s; entering 0.3 s after opening → 5 tiles at +3.3 s
+       (was +4.8 s), at 1.5 s → under the cover. Next big gain needs the whole tile (masks + makeup) on the GPU with no
+       read-back, or the native picture's first frame (+3.0 s, «hole») out of the way.
      - **RESUME HERE (22 Dec, late)**: cover capped by `COVER_MAX` = 1300 ms (+ run to 100 % / fade ≈ 2 s on screen,
        measured 1.9–2.0 s) and the face prefetch (RetouchLazy) starts 300 ms after a photo opens (was 1500).
        Native FaceLandmarker stays off: measured 19 Dec slower cold (4.1 s vs web 2.3 s). S22: entering 1.5 s after

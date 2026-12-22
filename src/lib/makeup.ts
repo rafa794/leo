@@ -16,6 +16,7 @@
  *   picture as it was before the makeup.
  * Everything is relative to each face's size, so the preview copy and the full photo look the same. CPU only.
  */
+import { gpuBoxBlur } from './gpuBlur';
 import {
   FACE_OVAL,
   LEFT_BROW,
@@ -934,6 +935,7 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
 /** Separable box blur (2 iterations) of one float channel, in place. */
 function boxBlur(a: Float32Array, w: number, h: number, rad: number) {
   if (rad < 1) return;
+  if (gpuBoxBlur(a, w, h, rad, 2, false)) return;
   const line = new Float32Array(Math.max(w, h)), buf = new Float32Array(Math.max(w, h));
   const run = (len: number, get: (k: number) => number, set: (k: number, v: number) => void) => {
     for (let k = 0; k < len; k++) line[k] = get(k);

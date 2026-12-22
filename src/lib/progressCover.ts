@@ -81,6 +81,13 @@ export function progressCover(firstLabel: string, { quiet = 0, solid = false }: 
       shown = 1; // (the last stretch in ~0.3 s: it is ready, no reason to make her wait for the animation)
       label = 'Listo';
       // (its run to 100 % needs frames: a busy page paints few, so it is cut after 0.4 s whatever — his 3 s rule)
+      // solid: fade at once — a CSS opacity transition runs on the compositor, so it ends on time even while the page
+      // is busy making tiles (the cover stayed at «Listo 100 %» ~1.7 s on the S22, 22 Dec)
+      if (solid) {
+        cover.classList.add('done');
+        await new Promise((r) => setTimeout(r, 260));
+        return end();
+      }
       const until = performance.now() + 400;
       while (vis < 1 && !over && performance.now() < until) await new Promise((r) => setTimeout(r, 50));
       cover.classList.add('done');

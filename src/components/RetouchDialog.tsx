@@ -41,6 +41,7 @@ import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objec
 import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
+import { warmGpuBlur } from '../lib/gpuBlur';
 import { progressCover } from '../lib/progressCover';
 import { applyLight, hasLight, lightInputs, type Hair } from '../lib/portraitLight';
 import { portraitMasks, warmPortraitMasks } from '../ai/segmenter';
@@ -125,6 +126,7 @@ const whenQuiet = async () => {
 };
 const faceKey = (clip: MediaClip, media: { id: string }) => `${clip.id}|${media.id}`;
 export async function prefetchFaces(clipId: string) {
+  warmGpuBlur(); // (its shader compiled now, not on the first Maquillaje tile)
   const s = useEditor.getState();
   const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
   const media = clip && s.media.find((m) => m.id === clip.mediaId);

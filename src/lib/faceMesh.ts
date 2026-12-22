@@ -5,6 +5,7 @@
  * "Right" / "left" in the names are the SUBJECT's sides (MediaPipe's convention): the subject's right eye is on the
  * LEFT of the picture. Every polygon is listed in order around its outline.
  */
+import { gpuBoxBlur } from './gpuBlur';
 
 /** The face outline, from the top of the forehead (10) clockwise on the picture, through the chin (152). */
 export const FACE_OVAL = [
@@ -241,6 +242,7 @@ export function blurRaster(r: Raster, radius: number) {
   const rad = Math.round(radius);
   if (rad < 1) return;
   const { w, h, data } = r;
+  if (gpuBoxBlur(data, w, h, rad, 3, true)) return; // (GPU: same result, ~1 s of main thread less on opening)
   const buf = new Float32Array(Math.max(w, h));
   const line = new Float32Array(Math.max(w, h));
   const pass = (len: number, get: (k: number) => number, set: (k: number, v: number) => void) => {
