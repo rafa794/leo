@@ -6,8 +6,10 @@ import ZoomStage from './ZoomStage';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
-import { shapeChanged } from '../lib/draftPicture';
+import { settled, shapeChanged } from '../lib/draftPicture';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
+import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
+import { releaseToolMemorySoon } from '../lib/toolMemory';
 import { Liquify, type LiquifyTool } from '../lib/liquify';
 import { useToolMemory } from '../lib/toolMemory';
 import { newCanvas } from '../lib/canvas';
@@ -164,7 +166,25 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       // closes with the screen's picture; the full-size one is worked out after
       const full = fullRef.current, l = liq.current, small = smallRef.current!, type = /\.png$/i.test(media.name) ? 'image/png' : 'image/jpeg';
       const shown = l.render(small, document.createElement('canvas'), small.width / l.w);
-      const made = await pictureSoon(clip.id, media, shown, l.w, l.h, type, 'remodelada', 'Remodelado aplicado', async () => encodePicture(l.render(full ?? (await sourceFrame(clip, media, 0)), document.createElement('canvas'), 1), type, 0.95, true));
+      const c0 = clip, m0 = media;
+      const make = async () => {
+        // Android: the photo's own file is warped by native code (PhotoSave, the field Retrato's shape uses); the full-size
+        // warp on the page held it ~210 ms on a Galaxy S22 right after closing (its texture upload)
+        if (nativePhotoSave() && m0.kind === 'image') {
+          if (full) full.width = full.height = 0;
+          try {
+            const m = await settled(m0);
+            await releaseToolMemorySoon();
+            await openPhoto(m.file);
+            return await composePhoto(l.w, l.h, [], l, type === 'image/png');
+          } catch (e) {
+            photoSaveFailed(e);
+          }
+        }
+        const src = full?.width ? full : await sourceFrame(c0, m0, 0);
+        return encodePicture(l.render(src, document.createElement('canvas'), 1), type, 0.95, true);
+      };
+      const made = await pictureSoon(clip.id, media, shown, l.w, l.h, type, 'remodelada', 'Remodelado aplicado', make);
       shapeChanged(made.id);
       onClose();
     } catch (e) {
