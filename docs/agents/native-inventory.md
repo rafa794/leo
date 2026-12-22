@@ -198,6 +198,15 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        are made (they compete); (b) make the cover's end not depend on rAF (cap = hard remove at 3 s); (c) if 5 tiles
        still can't be ready in 3 s, make them first on the GPU-free path in a worker or lower their size; (d) check
        by video what the «black» is (likely the native hole / stage colour before the photo is drawn). Commit each step.
+       **Progress (17:44)**: (b) done — `progressCover.done()` cuts its run to 100 % after 0.4 s. (a) done —
+       `openingRef` / `endOpening()` in RetouchDialog: `drawNext` doesn't use the native picture until the first 5
+       tiles (or 3 s); module flag `dialogOpening` makes the prefetch's WARM_ALL wait too. Not enough: per-tile log
+       (`tile <id> made|shared|cache wait … make …` in `__orionNativeRetouch.tiles`) shows **the FIRST tile takes
+       ~3 s** (cold: the face's masks / maps built for the first time, on the main thread), the other four
+       0.02–0.5 s. That 3 s block is what freezes the cover (it can't paint) and makes it end late (~4.6–5.6 s). Also
+       `warmBrows` still calls `toNative(small, true)` during the opening (job start warm1 at +2 s) — gate it too.
+       Next: profile that first tile (CDP Profiler via h.mjs `send`) and split / move its cold work (to the prefetch
+       right after the faces, in slices with yields, or to the GPU).
      - **Uncommitted WIP in the tree that is NOT ours** (he doesn't know what it is either, 22 Dec) (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
