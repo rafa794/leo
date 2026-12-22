@@ -153,7 +153,17 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        `/tmp/tile<tag>-<k>.jpg`). A run with cover < 1.5 s is a bad run (faces not cleared), ignore it. After
        `build3.sh` Leo is not running: `am start` it before `tilesrun.sh`. Build: stash the 4 foreign WIP files,
        `build3.sh` with `SER=R5CWC1BDH1B`, `stash pop`, `git checkout public/licenses.json`.
-     - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
+     - **Covers + first native frame (22 Dec, 16:47, commits `b891e80`, `9bfeb14`)**. Names (to avoid confusion):
+       «portada que se aclara» = `progressCover` / `prepOverlay` (CSS `.prep-cover`, blur that clears with %);
+       «portada IA» = `AiLoader`. Bug he saw: two covers stacked — «Preparando tus clips» (project open) was still up
+       when Maquillaje's opened its own. Now `progressCover` cancels a previous one, waits while any `.prep-cover` is
+       up, and RetouchDialog opens at most one per dialog (`coverOver`). First native frame, measured by phase
+       (`__orionNativeRetouch.tiles`: open / pixels / pack / base / masks): deflating the 766×1280 photo cost
+       1.6–1.8 s (CompressionStream while the CPU tiles run); now photo and skin masks go as binary messages
+       (`sendBytes` in nativePhotoSave.ts → `PhotoSave.takeBytes`, `id` / `aId` / `bId` in RetouchView base / masks):
+       base + masks ~2.3 → ~1 s, open 0.3–0.5 s. Cover 4.3–4.9 s. Next: native tiles on opening could now pay off
+       (send maps of the first 5 looks in binary too: they are the other ~2.2 s), `tilesrun.sh` prints `covers`.
+     - **Uncommitted WIP in the tree that is NOT ours** (he doesn't know what it is either, 22 Dec) (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
   2. Filtros cold open: see item 1 (now ~0.1 s, page JS only).
