@@ -33,7 +33,7 @@ interface Api {
   field(o: { gw: number; gh: number; cell: number; x: number; y: number; w: number; h: number; d: string; fresh: boolean }): Promise<void>;
   lightMap(o: { k: number; w: number; h: number; px: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
-  map(o: { id: number; w: number; h: number; f: number; data: string }): Promise<void>;
+  map(o: { id: number; w: number; h: number; f: number; data?: string; dataId?: number }): Promise<void>;
   tiles(o: { looks: unknown[]; crop: number[]; size: number }): Promise<{ tiles: string[]; ms: number }>;
   draw(o: { passes: { idx: number; ints: Record<string, number[]>; floats: Record<string, number[]>; rect: number[]; img: number[] }[]; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean; lux: Record<string, unknown> | null }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
@@ -46,10 +46,13 @@ let broken = false;
 export const nativeRetouchOn = () => !!Native && !broken && localStorage.getItem('orion.nativeRetouch') !== '0';
 
 /**
- * Big buffers deflated (zlib, the browser's own, off the main thread) before base64: the makeup masks are mostly empty,
- * so a look's 2 × 2.7 MB of region maps shrink many times. RetouchView.buf inflates "z:…". Small ones go as they are.
+ * Bytes for native: as a binary message when the WebView can ("#<id>", RetouchView.buf takes them; 22 Dec: deflate +
+ * base64 of a look's maps / layers was ~2 s of the first native tiles on the S22 while the CPU was busy). Else big
+ * buffers deflated (zlib, the browser's own) before base64 ("z:…"); small ones as they are.
  */
 async function pack(a: ArrayBufferView): Promise<string> {
+  const id = sendBytes(a);
+  if (id) return `#${id}`;
   if (a.byteLength < 1 << 16 || typeof CompressionStream === 'undefined') return b64(a);
   const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   const z = new Uint8Array(await new Response(new Blob([u as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
@@ -135,7 +138,9 @@ async function sendMaps(inp: Input): Promise<number[] | null> {
     // the photo's light (lr lg lb) stays float; masks are 0…1: bytes
     const u = i < 3 ? null : toU8(a);
     try {
-      await Native!.map({ id, w: inp.mw, h: inp.mh, f: u ? 0 : 1, data: await pack(u ?? a) });
+      // binary message when it can (deflate + base64 was most of the ~2.2 s of the first looks' maps, 22 Dec)
+      const raw = u ?? a, dataId = sendBytes(raw);
+      await Native!.map(dataId ? { id, w: inp.mw, h: inp.mh, f: u ? 0 : 1, dataId } : { id, w: inp.mw, h: inp.mh, f: u ? 0 : 1, data: await pack(raw) });
     } catch (e) {
       if (String(e).includes('nofloat')) mapsOff = true;
       return null;
@@ -182,12 +187,17 @@ export async function nativeRetouchTiles(looks: TileLook[], crop: [number, numbe
   const out: unknown[] = [];
   // per face: the hash grid / lash map native's pass textures hold now (sent once, then "=")
   const had = looks[0]?.inps.map((_, fi) => (sentMapsBy[fi] ? sentTex[fi] : undefined)) ?? [];
+  const ms = { maps: 0, extra: 0, layers: 0, n: mapSent.size };
+  let tt = performance.now();
+  const lap = (k: 'maps' | 'extra' | 'layers') => ((ms[k] += performance.now() - tt), (tt = performance.now()));
   for (const L of looks) {
     if (L.colour.masks !== sentMasks) return why('masks');
     const passes: unknown[] = [];
     for (let fi = 0; fi < L.inps.length; fi++) {
       const inp = L.inps[fi];
+      tt = performance.now();
       const ids = await sendMaps(inp);
+      lap('maps');
       if (!ids) return why('maps');
       const x = passExtras(inp), prevX = had[fi];
       const same = !!prevX && prevX.mw === inp.mw && prevX.mh === inp.mh;
@@ -198,8 +208,11 @@ export async function nativeRetouchTiles(looks: TileLook[], crop: [number, numbe
         lw: x.lash?.w ?? 0, lh: x.lash?.h ?? 0,
       });
       had[fi] = { mw: inp.mw, mh: inp.mh, t: [], hash: x.hash, lash: x.lash?.a ?? null };
+      lap('extra');
     }
+    tt = performance.now();
     const { bl, al, el } = await sendLayers(L.brows, L.arts, L.eyes);
+    lap('layers');
     const drawPasses = L.inps.map((inp, fi) => {
       const u = passUniforms(inp);
       return { idx: fi, ints: u.i, floats: u.f, rect: [...inp.rect], img: [inp.imgX, inp.imgY] };
@@ -207,6 +220,7 @@ export async function nativeRetouchTiles(looks: TileLook[], crop: [number, numbe
     out.push({ passes, draw: { passes: drawPasses, colour: L.colour.uni, sw: L.colour.sw, sh: L.colour.sh, brows: bl, arts: al, light: L.light, eyes: el, warp: false, lux: null } });
   }
   try {
+    nativeRetouchStats.tiles.push(`send maps ${Math.round(ms.maps)} (${mapSent.size - ms.n} new) extra ${Math.round(ms.extra)} layers ${Math.round(ms.layers)}`);
     const r = await Native!.tiles({ looks: out, crop, size });
     nativeRetouchStats.jobMs.push(-Math.round(r.ms)); // (negative: a tiles job, for the scripts)
     return r.tiles;
@@ -328,7 +342,7 @@ async function sendLayers(brows: BrowLayer[], arts: ArtLayer[], eyes: EyeLayer[]
     if (!id) {
       id = ++browSeq;
       const d = a.dense();
-      await Native!.art({ id, x: a.x, y: a.y, w: a.w, h: a.h, skinL: a.skinL, aux1: b64(d.aux1), aux2: b64(d.aux2), layers: d.layers.map((l) => ({ ch: l.ch, px: b64(l.px) })) });
+      await Native!.art({ id, x: a.x, y: a.y, w: a.w, h: a.h, skinL: a.skinL, aux1: await pack(d.aux1), aux2: await pack(d.aux2), layers: await Promise.all(d.layers.map(async (l) => ({ ch: l.ch, px: await pack(l.px) }))) });
       browIds.set(a.key, id);
       nativeRetouchStats.sent++;
     }

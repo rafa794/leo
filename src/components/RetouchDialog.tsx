@@ -217,7 +217,7 @@ async function nativeLookTiles(small: HTMLCanvasElement, faces: Face[], f0: Face
   const onScreen = MAKEUP_LOOKS.slice(0, 5).map((l) => `${sig}|${l.id}`);
   for (let i = 0; i < todo.length; ) {
     if (!alive()) return;
-    const batch = todo.slice(i, i + (i === 0 ? 5 : 8));
+    const batch = todo.slice(i, i + 8); // (first batch 8 too: the 5 on screen + a margin, his choice 22 Dec)
     i += batch.length;
     const looks: TileLook[] = [];
     const tb = performance.now();
@@ -818,33 +818,50 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const same = `look|${clip?.id}|`;
       for (const [key, url] of tileCache.current) if (key.startsWith(same)) old[key.slice(key.lastIndexOf('|') + 1)] = url;
       if (Object.keys(old).length >= 8 && !tileCache.current.has(`${sig}|${MAKEUP_LOOKS[0].id}`)) (setLookThumbs(old), setLooksReady(true), (first = false));
-      // Android: the tiles on the native GPU, a few looks per call (his choice, 22 Dec: ~0.1 s a batch of 8 on the GPU vs
-      // ~150–430 ms a tile on the CPU), only when the native picture already holds this photo. Not waited for on opening:
-      // its first frame (~3 s) + the first batch's maps (~2.2 s) made the cover 6.8 s vs 4.75 s on the CPU (S22).
-      if (nativeRetouchOn() && used && nativeRetouchReady()) {
-        await nativeLookTiles(small, used, f0, sig, tileCache.current, () => alive, (made) => alive && setTilesMade(made), () => {
-          // the ones on screen are there: shown at once and the cover can go (the rest follow, a batch at a time)
-          if (!alive) return;
-          const part: Record<string, string> = {};
-          for (const l of MAKEUP_LOOKS) {
-            const u = tileCache.current.get(`${sig}|${l.id}`);
-            if (u) part[l.id] = u;
-          }
-          setLookThumbs((o) => (first ? part : { ...o, ...part }));
-          first = false;
-          setLooksReady(true);
-        });
+      // Android: the tiles on the native GPU, 8 looks per call (~0.1 s a batch on the GPU vs ~150–430 ms a tile on the
+      // CPU), side by side with the CPU tiles below: native starts as soon as its picture holds the photo (~1–1.5 s
+      // after opening since photo / masks / maps go as binary messages) and whatever is made first is used (the CPU
+      // loop skips tiles already in the cache).
+      let nat: Promise<void> | null = null;
+      if (nativeRetouchOn() && used && localStorage.getItem('orion.nativeTiles') !== '0') {
+        const t0 = performance.now();
+        nat = (async () => {
+          while (alive && !nativeRetouchReady() && performance.now() - t0 < 8000) await sleep(100);
+          nativeRetouchStats.tiles.push(`ready after ${Math.round(performance.now() - t0)}`);
+          if (!alive || !nativeRetouchReady()) return;
+          await nativeLookTiles(small, used, f0, sig, tileCache.current, () => alive, (made) => alive && setTilesMade(made), () => {
+            // the ones on screen are there: shown at once and the cover can go (the rest follow, a batch at a time)
+            if (!alive) return;
+            const part: Record<string, string> = {};
+            for (const l of MAKEUP_LOOKS) {
+              const u = tileCache.current.get(`${sig}|${l.id}`);
+              if (u) part[l.id] = u;
+            }
+            setLookThumbs((o) => (first ? part : { ...o, ...part }));
+            first = false;
+            setLooksReady(true);
+          });
+        })();
       }
       if (!alive) return;
-      await renderTiles(
-        lookJobs(small, f0, sig),
-        tileCache.current,
-        () => alive,
-        () => editUntil.current,
-        (part) => (setLookThumbs((o) => (first ? part : { ...o, ...part })), (first = false)),
-        // the ones on screen (a phone shows ~4.5 tiles in a row): they appear together, the rest follow under the finger
-        { n: 5, done: () => alive && setLooksReady(true), each: (made) => alive && setTilesMade(made) },
-      );
+      const jobs = lookJobs(small, f0, sig);
+      const cpu = (list: typeof jobs) =>
+        renderTiles(
+          list,
+          tileCache.current,
+          () => alive,
+          () => editUntil.current,
+          (part) => (setLookThumbs((o) => (first ? part : { ...o, ...part })), (first = false)),
+          // the ones on screen (a phone shows ~4.5 tiles in a row): they appear together, the rest follow under the finger
+          { n: 5, done: () => alive && setLooksReady(true), each: (made) => alive && setTilesMade(made) },
+        );
+      // with native on, the CPU only races it for the first 8 (the rest would just take the main thread from it); what
+      // native couldn't make is made after it
+      await cpu(nat ? jobs.slice(0, 8) : jobs);
+      if (nat) {
+        await nat;
+        if (alive) await cpu(jobs);
+      }
       if (alive) setLooksReady(true);
     })();
     return () => {

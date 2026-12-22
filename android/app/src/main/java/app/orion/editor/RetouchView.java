@@ -195,6 +195,14 @@ public class RetouchView extends Plugin {
 
     private static ByteBuffer buf(String b64) {
         byte[] b;
+        if (b64 != null && b64.startsWith("#")) {
+            // "#<id>": the bytes came as a binary message (nativeRetouch.ts wire → PhotoSave.takeBytes), no base64
+            try {
+                return PhotoSave.takeBytes(Integer.parseInt(b64.substring(1)));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
         if (b64 != null && b64.startsWith("z:")) {
             // deflated by the page (zlib, nativeRetouch.ts pack): masks are mostly empty, 10–50× less over the bridge
             byte[] z = Base64.decode(b64.substring(2), Base64.DEFAULT);
@@ -452,6 +460,13 @@ public class RetouchView extends Plugin {
     @PluginMethod
     public void map(PluginCall call) {
         JSObject d = call.getData();
+        ByteBuffer data;
+        try {
+            data = bytesOf(call, "data"); // (binary message or base64, taken before the GL thread)
+        } catch (Exception e) {
+            call.reject(String.valueOf(e));
+            return;
+        }
         onGL(call, () -> {
             if (floatTargets == null) {
                 String ex = GLES30.glGetString(GLES30.GL_EXTENSIONS);
@@ -467,7 +482,7 @@ public class RetouchView extends Plugin {
                 t = g[0];
                 mapTex.put(id, t);
             }
-            upload(t, 8, w, h, fl ? GLES30.GL_R32F : GLES30.GL_R8, GLES30.GL_RED, fl ? GLES30.GL_FLOAT : GLES30.GL_UNSIGNED_BYTE, buf(d.getString("data")), false);
+            upload(t, 8, w, h, fl ? GLES30.GL_R32F : GLES30.GL_R8, GLES30.GL_RED, fl ? GLES30.GL_FLOAT : GLES30.GL_UNSIGNED_BYTE, data, false);
             return false;
         });
     }
