@@ -2,6 +2,13 @@
 
 ## Hand-over — read this first (keep it current: update it after every step, not only at the end)
 
+**Retrato fluido (23 Dec)**: Retrato's sliders already ran on the native picture (RetouchView: skin, shape warp, Luz);
+opening waited for Maquillaje's look tiles made on the CPU — now Retrato ends its cover on the face alone and the tiles
+start 3 s later (or when Maquillaje opens). Numbers: performance.md. Left: Luz ~27 frames/s (native side; placeArgs'
+getBoundingClientRect per frame is ~6 %), the save after closing blocks the page up to 0.54 s. Trap: a build from a git
+worktree needs the ignored `public/mediapipe-wasm/` (and `android/app/ncnn`, `opencv`, `local.properties`) copied in,
+or the web face detector hangs forever and Retrato does nothing.
+
 A session can expire at any moment; the next one (Claude, Copilot, Codex) must be able to go on from here alone.
 
 **Last stop (22 Dec 2026, start the next session HERE)**

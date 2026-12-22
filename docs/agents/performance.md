@@ -103,6 +103,7 @@ that no longer appears, «Selecciona un texto» → 30 s timeout and the rest «
 | Borrar | open 0.61 s (was 1.9); stroke 58/s; close 9 ms |
 | Quitar fondo | open 0.44 s; close 4.0 s (block 570 ms) |
 | Retrato | **open 10.5 s**; Automático 0.66 s; sliders (Suavizar, Ojeras, Cara, Ojos, Luz) **3–5 redraws/s, ~140 ms a frame**, 0.3–0.6 s after lift; close 6.8 s (block 627 ms) |
+| Retrato, 23 Dec (after) | open: face 13 ms (prefetched), first native frame ~0.6 s (no longer waits for the makeup look tiles); sliders all native: Suavizar 99, Cara 46, Luz 27 frames/s (`__orionNativeRetouch.drawn`), page draws 0; close 0.13–0.35 s, then 5–6 long tasks ≤ 541 ms (background save). The 22 Dec «3–5 redraws/s» counted page draws, not the native picture |
 | Maquillaje | open 8.7 s by this script (it waits for many tiles, run right after Retrato; the opening film: 5 tiles at 1.35 s); looks 12–21 ms; sliders show 0 redraws/s = drawn by the native picture, which the script can't see (not judged) |
 
 Older Maquillaje numbers (previous sessions, see `makeup.md`): 35 look tiles ~0.47 s after tapping Maquillaje,

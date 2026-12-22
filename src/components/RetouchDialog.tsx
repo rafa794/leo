@@ -454,6 +454,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
   const [sec, setSec] = useState<Section>(fromTab(tab0));
+  const secRef = useRef(sec);
+  secRef.current = sec;
   const [part, setPart] = useState<FacePart>('face');
   const [p, setP] = useState<RetouchParams>({}); // the photo as it came: nothing until you touch something
   const [auto, setAuto] = useState(0); // "Automático": the preset, scaled
@@ -522,7 +524,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const coverOver = useRef(false); // one opening cover per dialog, never a second one after it (his rule, 22 Dec)
   // (layout effect: the cover is up before Maquillaje's first paint — the panel showed first, his report 22 Dec)
   useLayoutEffect(() => {
-    const ready = (!!faces && (!faces.length || looksReady)) || performance.now() - openAt.current > COVER_MAX;
+    // Retrato (not the Maquillaje tab): only the face — the look tiles aren't on screen (they were ~CPU seconds of its opening)
+    const ready = (!!faces && (!faces.length || looksReady || sec !== 'makeup')) || performance.now() - openAt.current > COVER_MAX;
     if (ready || coverOver.current) {
       coverOver.current = true;
       endOpening();
@@ -534,7 +537,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     if (dl != null) return void (openCover.current?.cancel(), (openCover.current = null));
     openCover.current ??= progressCover('Buscando la cara', { solid: true });
     openCover.current.set(faces ? 0.35 + 0.65 * Math.min(1, tilesMade / 5) : 0.12, faces ? 'Preparando los looks' : 'Buscando la cara');
-  }, [faces, looksReady, tilesMade, dl]);
+  }, [faces, looksReady, tilesMade, dl, sec]);
   useEffect(() => {
     const t = window.setTimeout(() => ((coverOver.current = true), endOpening(), openCover.current?.done(), (openCover.current = null)), COVER_MAX); // his rule: the cover ≤ 2 s on screen (its run to 100 % + fade ~0.6 s more)
     return () => (clearTimeout(t), (dialogOpening = false), openCover.current?.cancel());
@@ -621,8 +624,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         wanted = true;
         nativeRetouchStats.tiles.push(`dialog @${Math.round(performance.now())}`);
         const pre = media.kind === 'image' ? await facePrefetch.get(faceKey(clip, media))?.catch(() => null) : null;
+        nativeRetouchStats.tiles.push(`pre${+!!pre} @${Math.round(performance.now())}`);
         if (!alive) return;
         const open = pre ? { frame: pre.full, width: pre.full.width, height: pre.full.height, draft: false } : await openFrame(clip, media, useEditor.getState().time);
+        nativeRetouchStats.tiles.push(`frame @${Math.round(performance.now())}`);
         const full = open.frame;
         if (!alive) return;
         fullRef.current = full;
@@ -638,6 +643,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         viewRef.current!.getContext('2d')!.drawImage(small, 0, 0);
         // (an edit that moved nothing: the faces found before it)
         const known = sameLayout(media.id).map((id) => storedFaces(id)).find((f) => f?.length);
+        nativeRetouchStats.tiles.push(`detect @${Math.round(performance.now())}`);
         const found = pre?.faces ?? (known ? known.map((f) => scaleFace(f, full.width, full.height)) : await detectFaces(full, (l, t) => setDl(t && l < t ? l / t : null)));
         keepFaces(media.id, found);
         if (!pre) warmMakeupGL();
@@ -871,6 +877,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const same = `look|${clip?.id}|`;
       for (const [key, url] of tileCache.current) if (key.startsWith(same)) old[key.slice(key.lastIndexOf('|') + 1)] = url;
       if (Object.keys(old).length >= 8 && !tileCache.current.has(`${sig}|${MAKEUP_LOOKS[0].id}`)) (setLookThumbs(old), setLooksReady(true), (first = false));
+      // opened in Retrato: the tiles wait until it has settled (3 s) or Maquillaje is opened, so they never slow its opening
+      const t3 = performance.now() + 3000;
+      while (alive && secRef.current !== 'makeup' && performance.now() < t3) await sleep(150);
       // His rule (22 Dec): the opening cover (≤ 3 s) waits only for the face and the first 5 tiles (made ahead by
       // prefetchFaces when the photo opened, if she gave it time); the other ~52 are made only while nobody touches the
       // screen (a scroll of the tiles or a tap pauses them; they go on ~0.7 s after), a few at a time, so she never
