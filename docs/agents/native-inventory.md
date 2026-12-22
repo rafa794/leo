@@ -138,6 +138,20 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        look's blush + makeup, ~150 ms each, ~430 ms when the first native frame and the prefetch run too). Next to make
        the cover unnecessary: tiles on the native GPU (one call: each look's pass ids / uniforms / layers, already sent by
        the prewarm, rendered at tile size off-screen, JPEGs back).
+     - **RESUME HERE — look tiles on the native GPU (22 Dec, 14:50, his «sí gpu nativa»), UNCOMMITTED, NOT WORKING YET**:
+       code written + built + installed on the S22: `RetouchView.java` (`render(d, toScreen)`; new `tiles()` method: per
+       look `setPass` → `render(draw,false)` → blit `fboTex` crop into a T×T fbo → `glReadPixels` → flip → JPEG data URL;
+       `JSArray` import), `nativeRetouch.ts` (`nativeRetouchReady`, `TileLook`, `nativeRetouchTiles(looks, crop, size)`:
+       ids per pass with `hash:'='`/`lash:'='`, resets `sentMapsBy=[]` in `finally`), `RetouchDialog.tsx`
+       (`nativeLookTiles`; tiles effect waits up to 3 s for `nativeRetouchReady()` then tries native before
+       `renderTiles`). **Measured: native path never ran** (`tileJobs` empty, no `err`, tiles from CPU) and the cover now
+       lasts **~7.5 s, worse than committed 4.75 s** (the 3 s wait). Next: log `nativeRetouchReady()` parts (`opened`,
+       `sentBase`, `sentMapsBy[0]`, `mapsOff`), check `retouchNative`/`makeupInputs` not null per look and
+       `colour.masks === sentMasks`, see if `Native.tiles` is called at all; fix, measure cover time, compare tiles vs
+       CPU tiles by eye/pixels, commit. If it can't work quickly: drop the 3 s wait (back to 4.75 s) before committing.
+       Test: clear `leo.faces.v1`, open the first project («chica»), enter Maquillaje 2.5 s later, poll the cover label
+       and tile count (`mkmeas.mjs`/`openmk.mjs` in the harness). Build: stash the 4 foreign WIP files, `build3.sh`
+       with `SER=R5CWC1BDH1B`, `stash pop`, `git checkout public/licenses.json`.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
