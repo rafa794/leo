@@ -63,6 +63,37 @@ type Found = { full: HTMLCanvasElement; faces: Face[] };
 const facePrefetch = new Map<string, Promise<Found>>();
 /** the faces found in each picture of this session (for the ones made from it, see `sameLayout`) */
 const facesOf = new Map<string, Face[]>();
+/**
+ * The faces found in a photo, kept on the device too (by media id, the last 30): reopening the project / the app used
+ * to run face detection again (the «IA» cover for seconds every time Maquillaje opened).
+ */
+const FACES_KEY = 'leo.faces.v1';
+function storedFaces(id: string): Face[] | undefined {
+  if (facesOf.has(id)) return facesOf.get(id);
+  try {
+    const all = JSON.parse(localStorage.getItem(FACES_KEY) || '{}') as Record<string, { w: number; h: number; box: Face['box']; p: number[] }[]>;
+    const s = all[id];
+    if (!s) return undefined;
+    const f = s.map((x) => ({ width: x.w, height: x.h, box: x.box, points: Float32Array.from(x.p) }));
+    facesOf.set(id, f);
+    return f;
+  } catch {
+    return undefined;
+  }
+}
+function keepFaces(id: string, f: Face[]) {
+  facesOf.set(id, f);
+  try {
+    const all = JSON.parse(localStorage.getItem(FACES_KEY) || '{}') as Record<string, unknown>;
+    delete all[id];
+    all[id] = f.map((x) => ({ w: x.width, h: x.height, box: x.box, p: Array.from(x.points, (v) => Math.round(v * 10) / 10) }));
+    const ids = Object.keys(all);
+    for (const old of ids.slice(0, Math.max(0, ids.length - 30))) delete all[old];
+    localStorage.setItem(FACES_KEY, JSON.stringify(all));
+  } catch {
+    /* full storage: only this session remembers them */
+  }
+}
 // the prefetch is ~2 s of main-thread work (face model, look tiles, makeup maps): it steps aside while the user is
 // tapping (it froze the first Filtros open on a Galaxy S22 by ~0.8 s) and goes on 2 s after the last touch
 let lastInput = 0;
@@ -564,6 +595,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const out = await renderRetouchAsync(() => live, src, used, p, undefined, skinHint());
       if (!out || !live) return;
       paint(out);
+      warmBrows(src);
+    };
+    const warmBrows = (src: HTMLCanvasElement) => {
       // and then, while nobody touches, the brow shapes the intensity slider will go through (~0.1 s each: they were made
       // under the moving finger)
       const h = nativeRetouchOn() ? small : halfRef.current?.src === src ? halfRef.current.c : null;
@@ -607,6 +641,15 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // the frame (moving finger: every move cancelled the frame asked for by the one before, ~2 of 3 never came)
     drawNext.current = () => {
       if (!live) return;
+      // a tap (a look, a concealer, lashes, lips…) on Android: the native picture draws the final frame at the full preview
+      // size at once (it was a half-size web frame, then the sharp one ~0.5 s later: a visible blur → sharp step)
+      if (!dragging && nativeRetouchOn()) {
+        try {
+          if (toNative(small)) return void warmBrows(small);
+        } catch (e) {
+          nativeRetouchStats.err = `tap: ${String(e)}`;
+        }
+      }
       // a single tap (a look, a colour) also answers at once from the quick copy; full quality follows
       if (!dragging && small.width * small.height < 400_000) return draw(small);
       if (!halfRef.current || halfRef.current.src !== small) {
