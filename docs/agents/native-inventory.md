@@ -183,7 +183,12 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        the background. WAIT 2500 → «Preparando tus clips» (project open) is still up until ~4.4–6 s, the tiles come
        at ~6 s under it. Left: background long tasks up to ~1 s each (a tap then may wait up to 1 s) — next thing to cut.
        Script fixed: `fiveAt` is now measured from the tap (it used to start after the cover wait = a fake 8.2 s).
-     - **NEXT (for Copilot)**: the whole look tile on the GPU, brief in `docs/agents/brief-gpu-look-tiles.md`.
+     - **GPU look tiles: step 1 kept, step 2 dropped (22 Dec, 23:30)**. Step 1 (`1b9138c`, no canvas read-backs)
+       measured again on the S22 (WAIT=300, faces cleared): dialog at +0.36 s, 5 tiles at **+1.35 s** — goal met.
+       Step 2 (whole tile on the GPU, `makeupTileGL.ts`, ~480 lines) was right (max 1/255 vs CPU) and 30–99 ms a tile
+       vs 75–95 on the CPU, but the opening got worse: dialog at +1.6–1.9 s, tiles at +2.7–2.9 s, cover ~2.5 s (likely
+       its cold shader compile at photo open). His decision: drop it. Kept only in `git stash` («copilot step2 GPU
+       tiles»), not in main. Don't redo it unless the compile is moved off the opening and measured first.
      - **RESUME HERE (22 Dec, night)**: `lib/gpuBlur.ts` — the face-mask / makeup-map box blurs (`blurRaster`,
        `boxBlur`) run on WebGL2 (R32F ping-pong, sync `readPixels`, CPU fallback, `orion.gpuBlur = '0'` turns it off,
        shader warmed in `prefetchFaces`, debug `window.__orionGpuBlur`). S22: identical to the CPU (max diff 1/255 on a
