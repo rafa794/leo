@@ -200,7 +200,11 @@ export function cutout(source: TexImageSource, width: number, height: number, ke
   const found = still && photoMasks.get(source as object);
   if (found) {
     lastPerson = found.person;
-    return keep(source, found.mask, width, height, key);
+    // a big photo shown smaller: drawn from a copy at the size it is shown, made off the page's thread (the first draw of
+    // a 28 MP picture stopped the page ~0.3 s when Efectos IA opened, Galaxy S22, Dec 2026); the original meanwhile
+    const small = shownCopy(source, width, height);
+    if (!small) return null;
+    return keep(small, found.mask, width, height, key);
   }
   if (still && nativePhotos('maps')) {
     void findInPhoto(source, width, height).then(() => listeners.forEach((l) => l())); // (drawn again when it is there)
@@ -257,6 +261,33 @@ export function cutout(source: TexImageSource, width: number, height: number, ke
 }
 
 const isStill = (s: TexImageSource) => (typeof ImageBitmap !== 'undefined' && s instanceof ImageBitmap) || s instanceof HTMLImageElement;
+/** a still picture at the size it is drawn, scaled off the page's thread; null while it is being made (listeners told) */
+const shown = new WeakMap<object, Map<string, { c: ImageBitmap | null }>>();
+function shownCopy(source: TexImageSource, width: number, height: number): TexImageSource | null {
+  const sw = 'naturalWidth' in source ? source.naturalWidth : (source as ImageBitmap).width;
+  const sh = 'naturalHeight' in source ? source.naturalHeight : (source as ImageBitmap).height;
+  if (sw * sh <= width * height * 1.5 || typeof createImageBitmap === 'undefined') return source;
+  // one copy per size asked (the view and the effect tiles draw it at different sizes)
+  let all = shown.get(source as object);
+  if (!all) shown.set(source as object, (all = new Map()));
+  const k = `${width}x${height}`, hit = all.get(k);
+  if (hit) return hit.c;
+  if (all.size >= 4) {
+    for (const v of all.values()) v.c?.close();
+    all.clear();
+  }
+  const e = { c: null as ImageBitmap | null };
+  all.set(k, e);
+  createImageBitmap(source as ImageBitmapSource, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' }).then(
+    (b) => {
+      if (all.get(k) !== e) return b.close();
+      e.c = b;
+      listeners.forEach((l) => l());
+    },
+    () => all.delete(k),
+  );
+  return null;
+}
 /** the people of each photo, found natively */
 const photoMasks = new WeakMap<object, { mask: HTMLCanvasElement; person: number }>();
 const finding = new WeakMap<object, Promise<void>>();

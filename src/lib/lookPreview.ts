@@ -1,7 +1,7 @@
 import type { ClipEffect, Lut, MediaClip } from '../types';
 import { defaultAdjust } from '../store/editor';
-import { colorPass } from './gl';
-import { effectDef } from './effects';
+import { colorPass, BUILTIN_LUTS } from './gl';
+import { effectDef, EFFECTS } from './effects';
 import { drawFxOverlay } from './fxOverlay';
 import { newCanvas } from './canvas';
 
@@ -67,10 +67,22 @@ export function loadSharpBase(url: string | undefined, kind: 'video' | 'image' |
     };
     const timer = window.setTimeout(() => finish(null), 2500);
     if (kind === 'image') {
-      const img = new Image();
-      img.onload = () => finish(cropToTile(img, img.naturalWidth, img.naturalHeight));
-      img.onerror = () => finish(null);
-      img.src = url;
+      // decoded and shrunk off the page's thread (an <img> of a 28 MP photo drawn here stopped the page ~0.28 s when Filtros
+      // opened, Galaxy S22, Dec 2026); the <img> stays the fall-back
+      void fetch(url)
+        .then((r) => r.blob())
+        .then((b) => createImageBitmap(b, { resizeWidth: 512, resizeQuality: 'high' }))
+        .then((bm) => {
+          const c = cropToTile(bm, bm.width, bm.height);
+          bm.close();
+          finish(c);
+        })
+        .catch(() => {
+          const img = new Image();
+          img.onload = () => finish(cropToTile(img, img.naturalWidth, img.naturalHeight));
+          img.onerror = () => finish(null);
+          img.src = url;
+        });
       return;
     }
     const v = document.createElement('video');
@@ -100,6 +112,21 @@ const keyOf = (baseKey: string, look: { lut?: Lut; effect?: ClipEffect }) => `${
 
 /** The tile if it's already made (undefined otherwise): lets a gallery show what's ready without rendering in React's render. */
 export const peekThumb = (baseKey: string, look: { lut?: Lut; effect?: ClipEffect }) => cache.get(keyOf(baseKey, look));
+
+/**
+ * The filter / effect passes made ready while nobody touches (a 16 px picture through a filter and an effect): the
+ * first Filtros tile after a cold start paid the LUT and the shader set-up, ~0.28 s of frozen page (Galaxy S22, Dec 2026).
+ */
+let warmed = false;
+export function warmLooks() {
+  if (warmed) return;
+  warmed = true;
+  const c = newCanvas(16, 16);
+  const fx = EFFECTS.find((e) => !e.animated && !e.overlay);
+  const fake = (look: { lut?: Lut; effect?: ClipEffect }) => ({ adjust: defaultAdjust(), ...look }) as MediaClip;
+  if (BUILTIN_LUTS[0]) colorPass.run(fake({ lut: { id: BUILTIN_LUTS[0][0], name: '', intensity: 100 } as Lut }), c, 16, 16, 16, 16, 0.6);
+  if (fx) colorPass.run(fake({ effect: { id: fx.id, intensity: fx.intensity, speed: 1 } }), c, 16, 16, 16, 16, 0.6);
+}
 
 /** Data URL of the base picture with a filter and / or effect applied ('' if WebGL isn't available right now: not
  *  cached, so the gallery can try again once the colour pass is back). */

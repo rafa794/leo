@@ -35,7 +35,11 @@ export default function RetouchLazy() {
       if (k === last) return;
       last = k;
       clearTimeout(t);
-      t = window.setTimeout(() => void load().then((mod) => mod.prefetchFaces(base.id)), 1500);
+      t = window.setTimeout(() => {
+        void load().then((mod) => mod.prefetchFaces(base.id));
+        // and Filtros / Efectos' passes, so their first tiles don't stop the page
+        void import('../lib/lookPreview').then((m) => m.warmLooks());
+      }, 1500);
     };
     check();
     const un = useEditor.subscribe(check);

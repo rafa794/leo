@@ -1773,7 +1773,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
             key={d.id}
             id={d.id}
             name={d.name}
-            thumb={aiFxThumbReady(d.id)}
+            thumb={aiFxThumb(d.id)}
             active={fx?.id === d.id}
             onClick={() => choose(d.id)}
             badge={
