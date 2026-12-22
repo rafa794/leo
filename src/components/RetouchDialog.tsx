@@ -27,6 +27,7 @@ import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objec
 import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
+import { progressCover } from '../lib/progressCover';
 import { applyLight, hasLight, lightInputs, type Hair } from '../lib/portraitLight';
 import { portraitMasks, warmPortraitMasks } from '../ai/segmenter';
 import { useToolMemory } from '../lib/toolMemory';
@@ -177,6 +178,8 @@ const tick = () => sleep(0);
 const WARM_ALL: RetouchParams = { foundation: 0.5, concealer: 0.5, contour: 0.5, highlight: 0.5, shadow: 0.5, lips: 0.5, lipLiner: 0.5, lashes: 0.5 };
 /** Tiles made, across openings of Retrato (keys carry the photo). */
 const tileStore = new Map<string, string>();
+/** Tiles being made right now (by the prefetch or the dialog), by cache key: the other one waits for it. */
+const tileJobs = new Map<string, Promise<string>>();
 /** A tile as a JPEG blob URL, encoded off the main thread (toDataURL cost ~12 ms per tile on phones). */
 const jpegUrl = (c: HTMLCanvasElement, q: number) =>
   new Promise<string>((res) => c.toBlob((b) => res(b ? URL.createObjectURL(b) : c.toDataURL('image/jpeg', q)), 'image/jpeg', q));
@@ -200,7 +203,7 @@ function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string) {
   return MAKEUP_LOOKS.map((l) => ({ key: l.id, cache: `${sig}|${l.id}`, make: () => jpegUrl(renderRetouch(crop, oneFace(face), lookParams(l, 1), document.createElement('canvas')), 0.85) }));
 }
 
-async function renderTiles(jobs: { key: string; cache: string; make: () => string | Promise<string> }[], cache: Map<string, string>, alive: () => boolean, busyUntil: () => number, show: (part: Record<string, string>) => void, first?: { n: number; done: () => void }) {
+async function renderTiles(jobs: { key: string; cache: string; make: () => string | Promise<string> }[], cache: Map<string, string>, alive: () => boolean, busyUntil: () => number, show: (part: Record<string, string>) => void, first?: { n: number; done: () => void; each?: (made: number) => void }) {
   let part: Record<string, string> = {};
   const todo = jobs.filter((j) => {
     const hit = cache.get(j.cache);
@@ -227,10 +230,22 @@ async function renderTiles(jobs: { key: string; cache: string; make: () => strin
     while (alive() && performance.now() < busyUntil()) await sleep(80);
     if (!alive()) return;
     if (cache.size > 600) (cache.forEach((u) => u.startsWith('blob:') && URL.revokeObjectURL(u)), cache.clear());
-    const url = await j.make();
+    // the background prefetch and the dialog make the SAME tiles (same cache, same keys): one made meanwhile, or being
+    // made, is taken, not made twice (opening right after the photo did the work twice: ~320 ms a tile, 22 Dec)
+    let url = cache.get(j.cache);
+    if (!url) {
+      let job = tileJobs.get(j.cache);
+      if (!job) {
+        job = Promise.resolve(j.make());
+        tileJobs.set(j.cache, job);
+        void job.finally(() => tileJobs.delete(j.cache));
+      }
+      url = await job;
+    }
     if (!alive()) return;
     cache.set(j.cache, url);
     part[j.key] = url;
+    if (first?.each && !fired) first.each(need.filter((c) => cache.has(c)).length);
     if (!fired && need.every((c) => cache.has(c))) (show(part), (part = {}), check(), (last = performance.now()));
     else if (fired && performance.now() - last > 700) (show(part), (part = {}), (last = performance.now()));
     await tick(); // never one long freeze: the finger and the screen keep their frames
@@ -405,9 +420,31 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   // and the eye's styles (liner, lashes, eyeshadow, lenses) on the photo's own eye
   /** the looks' thumbnails are drawn: the loader waits for them, so the tab never opens with empty tiles */
   const [looksReady, setLooksReady] = useState(false);
+  const [tilesMade, setTilesMade] = useState(0); // of the first 8 look tiles (the opening cover's percentage)
   const [eyeThumbs, setEyeThumbs] = useState<Record<string, string>>({});
   const [status, setStatus] = useState('Buscando caras…');
   const [dl, setDl] = useState<number | null>(null);
+  // Opening: the «getting sharp» cover (lib/progressCover.ts, his choice 22 Dec) until the face is found AND the first 8
+  // look tiles are made, so everything shows at once (tiles trickling in after the cover went looked unfinished).
+  // Nothing at all if that takes < 250 ms; never more than 8 s. The «IA» cover stays only for the model's first download.
+  const openCover = useRef<ReturnType<typeof progressCover> | null>(null);
+  const openAt = useRef(performance.now());
+  useEffect(() => {
+    const ready = (!!faces && (!faces.length || looksReady)) || performance.now() - openAt.current > 8000;
+    if (ready) {
+      const c = openCover.current;
+      openCover.current = null;
+      void c?.done();
+      return;
+    }
+    if (dl != null) return void (openCover.current?.cancel(), (openCover.current = null));
+    openCover.current ??= progressCover('Buscando la cara', { quiet: 250 });
+    openCover.current.set(faces ? 0.35 + 0.65 * Math.min(1, tilesMade / 5) : 0.12, faces ? 'Preparando los looks' : 'Buscando la cara');
+  }, [faces, looksReady, tilesMade, dl]);
+  useEffect(() => {
+    const t = window.setTimeout(() => (openCover.current?.done(), (openCover.current = null)), 8000);
+    return () => (clearTimeout(t), openCover.current?.cancel());
+  }, []);
   const [busy, setBusy] = useState(false);
   const [compare, setCompare] = useState(false);
   const fullRef = useRef<HTMLCanvasElement | null>(null); // the photo, full size (or, `draft`, what is on screen of it: the tool before is still writing it)
@@ -741,7 +778,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         () => alive,
         () => editUntil.current,
         (part) => (setLookThumbs((o) => (first ? part : { ...o, ...part })), (first = false)),
-        { n: 8, done: () => alive && setLooksReady(true) },
+        // the ones on screen (a phone shows ~4.5 tiles in a row): they appear together, the rest follow under the finger
+        { n: 5, done: () => alive && setLooksReady(true), each: (made) => alive && setTilesMade(made) },
       );
       if (alive) setLooksReady(true);
     })();
@@ -1436,7 +1474,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         {/* while applying, the editor-wide loader (busy task) is the only one */}
         {/* only while the face is being found (nothing works without it); the look tiles fill in by themselves after
             (waiting for 8 of them kept the cover up ~6 s when Maquillaje was opened right after the photo, 22 Dec) */}
-        {!busy && !faces && <AiLoader context="face" key="faces" progress={dl ?? undefined} />}
+        {!busy && !faces && dl != null && <AiLoader context="face" key="faces" progress={dl ?? undefined} />}
         {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
       </div>
       {/* phones: everything below floats on the photo, in one compact dock */}

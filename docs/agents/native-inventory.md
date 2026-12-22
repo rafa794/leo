@@ -126,6 +126,18 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        buffer (IntelliJ) before `git add`. **Never edit open source files with sed/python; use the edit tools.**
        Fixed again. Still to do (his question): the app has several loaders (this «IA» cover; a blue bar with a
        blur that clears…): list them and unify.
+     - **Opening cover = the «getting sharp» one (22 Dec, 13:27, his choice: tiles must not trickle in; if a wait is
+       needed, the blur-that-clears with %, not the paralysing «IA» one)**: `lib/progressCover.ts` (same look as
+       prepOverlay.ts «Preparando tus clips», reusable: `set(p, label)`, `done()`, `quiet` ms) in RetouchDialog until the
+       face AND the 5 tiles on screen are made («Buscando la cara» → «Preparando los looks», max 8 s; nothing if < 250 ms).
+       The «IA» cover only for the model's first download. The native picture's hole waits for the cover (it can't be
+       blurred with the app). The background prefetch and the dialog made the SAME tiles twice when she entered early:
+       `tileJobs` shares one job per tile. S22, entering 2.5 s after opening the photo (faces not stored): cover gone at
+       **4.75 s** (was 6.7 s); entering again: no cover, all 57 tiles there. Answers to him: face finding is native GPU
+       (MediaPipe) already; the look TILES are made on the CPU (`renderRetouch` on a 160 px crop: colour pass with the
+       look's blush + makeup, ~150 ms each, ~430 ms when the first native frame and the prefetch run too). Next to make
+       the cover unnecessary: tiles on the native GPU (one call: each look's pass ids / uniforms / layers, already sent by
+       the prewarm, rendered at tile size off-screen, JPEGs back).
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.

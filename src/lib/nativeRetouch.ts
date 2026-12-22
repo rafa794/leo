@@ -443,10 +443,15 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       await Native!.hide();
     } else if (!shown) {
       shown = true;
-      // the page lets it through once the native frame is on screen (two screen frames: no flash of the empty stage)
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (shown && g === gen) (hole(true), follow());
-      }));
+      // the page lets it through once the native frame is on screen (two screen frames: no flash of the empty stage),
+      // and not while the «getting sharp» cover blurs the app (the native picture can't be blurred with it)
+      const open = () => {
+        if (!shown || g !== gen) return;
+        if (document.querySelector('.prep-cover')) return void setTimeout(open, 120);
+        hole(true);
+        follow();
+      };
+      requestAnimationFrame(() => requestAnimationFrame(open));
     }
   };
   const run = async (j: () => Promise<void>) => {
