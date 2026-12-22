@@ -485,10 +485,14 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const openCover = useRef<ReturnType<typeof progressCover> | null>(null);
   const openAt = useRef(performance.now());
   const openingRef = useRef(true); // until the first 5 look tiles (or 3 s): the native picture waits (drawNext)
+  // the same as state: what isn't needed under the cover (face thumbnails, the makeup warm-up, the «Maquillar a mano»
+  // pad) waits for it — measured 22 Dec: 0.77 + ~1.2 + 0.72 s of main thread taken from the first 5 tiles
+  const [opened, setOpened] = useState(false);
   dialogOpening = openingRef.current;
   const endOpening = () => {
     if (!openingRef.current) return;
     openingRef.current = dialogOpening = false;
+    setOpened(true);
     requestAnimationFrame(() => drawNext.current?.());
   };
   const coverOver = useRef(false); // one opening cover per dialog, never a second one after it (his rule, 22 Dec)
@@ -523,7 +527,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const warmed = useRef('');
   useEffect(() => {
     const small = smallRef.current;
-    if (sec !== 'makeup' || !small || !used?.length) return;
+    if (sec !== 'makeup' || !small || !used?.length || !opened) return;
     const key = `${faces?.indexOf(used[0])}|${small.width}`;
     if (warmed.current === key) return;
     const all = WARM_ALL;
@@ -538,7 +542,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       window.setTimeout(() => renderRetouch(small, used, all), 60);
     }, 300);
     return () => clearTimeout(t);
-  }, [sec, used]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sec, used, opened]); // eslint-disable-line react-hooks/exhaustive-deps
   // «Maquillar a mano»: her whole face cut from the full picture, redrawn live with everything applied
   const [pad, setPad] = useState<FacePad | null>(null);
   const [studio, setStudio] = useState<{ tool?: StudioTool; tutorial?: boolean } | null>(null);
@@ -571,7 +575,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const tileCache = useRef(tileStore); // tiles already made, per photo + face (+ colour when it matters); kept between openings
   const thumbs = useMemo(() => {
     const small = smallRef.current;
-    if (!faces || !small) return [] as string[];
+    if (!faces || !small || !opened) return [] as string[];
     return faces.map((f) => {
       const k = small.width / f.width;
       const b = f.box;
@@ -581,7 +585,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       c.getContext('2d')!.drawImage(small, (b.x + b.w / 2) * k - side / 2, (b.y + b.h / 2) * k - side / 2, side, side, 0, 0, 64, 64);
       return c.toDataURL('image/jpeg', 0.8);
     });
-  }, [faces]);
+  }, [faces, opened]);
 
   // the photo + its faces
   useEffect(() => {
@@ -716,7 +720,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         let more = false;
         for (const f of used.slice(0, 2)) more = prepareBrows(h, scaleFace(f, h.width, h.height), p) || more;
         // the native picture gets what is ready so far (and, the first time, the photo, masks, art, eyes), off the finger
-        if (nativeRetouchOn())
+        // (not while opening: see openingRef)
+        if (nativeRetouchOn() && !openingRef.current)
           try {
             toNative(small, true);
           } catch (e) {
@@ -996,6 +1001,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const src = fullRef.current ?? small; // the full picture: the big view must stay sharp
     const key = `${faces?.indexOf(f0)}|${src.width}`;
     if (padBase.current?.key !== key && !padWanted && padDue.current !== key) {
+      if (!opened) return; // (after the opening cover: it took ~0.7 s from the first tiles)
       // only the small «Maquillar a mano» thumbnail needs it yet: cut it after the panel has opened
       const t = window.setTimeout(() => ((padDue.current = key), setPadTick((n) => n + 1)), 250);
       return () => clearTimeout(t);
@@ -1121,7 +1127,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       cancelAnimationFrame(raf);
       clearTimeout(refineT);
     };
-  }, [sec, padWanted, p, faces, only, hairTick, padTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sec, padWanted, p, faces, only, hairTick, padTick, opened]); // eslint-disable-line react-hooks/exhaustive-deps
   // ── «Maquillar a mano»: a new stroke is painted over the last render, not the whole pad rendered again (≈0.5 s on a
   // Galaxy S22 after every lift). The same engine and memo as the studio's live preview (drawFaceArt + FaceArtMemo,
   // only the stroke's box), at the pad's full size: what the finger saw is what stays. Anything else changed (undo, a
