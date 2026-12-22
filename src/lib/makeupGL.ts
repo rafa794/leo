@@ -398,6 +398,17 @@ function hashBox(inp: MakeupGLInput) {
   const cx0 = Math.floor((inp.imgX + 0.5) / cell) - 1, cy0 = Math.floor((inp.imgY + 0.5) / cell) - 1;
   return { cx0, cy0, hw: Math.floor((inp.imgX + inp.w) / cell) + 2 - cx0, hh: Math.floor((inp.imgY + inp.h) / cell) + 2 - cy0 };
 }
+/** A pass's shimmer hash grid and lash map (units 5 and 7), without the interleaved maps (native builds those itself). */
+export function passExtras(inp: MakeupGLInput) {
+  const { mk, lash } = inp, { cx0, cy0, hw, hh } = hashBox(inp);
+  const hash = new Float32Array(hw * hh * 4);
+  for (let j = 0; j < hh; j++)
+    for (let i = 0; i < hw; i++) {
+      const cx = cx0 + i, cy = cy0 + j, o = (j * hw + i) * 4;
+      (hash[o] = inp.hash(cx, cy)), (hash[o + 1] = inp.hash(cx + 7, cy)), (hash[o + 2] = inp.hash(cx, cy + 7));
+    }
+  return { hash, hw, hh, lash: mk > 1 ? (lash ? { a: lash.a, w: lash.w, h: lash.h } : { a: new Float32Array(1), w: 1, h: 1 }) : null };
+}
 /** What a pass's textures hold (units 1–5 and 7, as drawPass uploads them): for the native picture (nativeRetouch.ts). */
 export function passTextures(inp: MakeupGLInput): PassTextures {
   const { mw, mh, mk, lash } = inp, n = mw * mh, { cx0, cy0, hw, hh } = hashBox(inp);

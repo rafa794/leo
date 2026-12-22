@@ -101,6 +101,17 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        page work before the pass (React re-render of the dialog + makeupInputs on the CPU) + 25–60 ms bridge.
        The real next step: the makeup maps (makeupInputs) computed natively on the GPU from the look's parameters, so a
        tap sends only numbers. Harness: `lookbd.mjs` (per-tap timeline of native calls).
+     - **Maps by id, put together on the GPU (22 Dec, 12:52, «hazlo»)**: a pass's 14 maps (lr lg lb skin · 8 product
+       masks · lashes / mascara) each go to native ONCE as a one-channel texture (`RetouchView.map`, R8 for 0…1 masks,
+       R32F for the light; `nativeRetouch.ts sendMaps` / `mapId`: the mask's memo key from `buildFace` + region =
+       `mapKey`, so a rebuilt mask reuses its texture); a pass sends `ids` and native packs the shader's 4 textures with
+       a small GPU pass (`PACK`, `packMaps`, needs GL_EXT_color_buffer_float, else "nofloat" → `mapsOff`, old way).
+       The look prewarm also sends each look's maps (`nativeRetouchMaps(makeupInputs(q).inps)`). Result on the S22,
+       after the prewarm (~40 s idle the first time per photo): a look tap sends **no map**: pass 3–10 ms, the draw
+       asked **55–73 ms** after the tap (was 0.26–0.38 s). Native vs web exact: mean 0–0.07, off8 ≤ 0.24 %.
+       Not yet faster: a look tapped before the prewarm reached it (its masks go then, ~0.6 MB), the page's own
+       makeupInputs per tap (masks from the memo; the lips mask isn't cached: rebuilt + sent each tap, small).
+       The maps themselves are still drawn by the page (buildFace, CPU) — but ahead of time, not on the tap.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.

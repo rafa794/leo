@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { MAKEUP_FS, passTextures, passUniforms } from './makeupGL';
+import { MAKEUP_FS, passExtras, passTextures, passUniforms } from './makeupGL';
 import { stillPixels } from './canvas';
 import { RETOUCH_SHADERS, type retouchNative } from './faceRetouch';
 import type { ArtLayer, BrowLayer } from './faceArt';
@@ -32,6 +32,7 @@ interface Api {
   field(o: { gw: number; gh: number; cell: number; x: number; y: number; w: number; h: number; d: string; fresh: boolean }): Promise<void>;
   lightMap(o: { k: number; w: number; h: number; px: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
+  map(o: { id: number; w: number; h: number; f: number; data: string }): Promise<void>;
   draw(o: { passes: { idx: number; ints: Record<string, number[]>; floats: Record<string, number[]>; rect: number[]; img: number[] }[]; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean; lux: Record<string, unknown> | null }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
@@ -96,6 +97,60 @@ let sentLight: unknown[] = [];
 let sentMapsBy: unknown[][] = [];
 /** what each face's pass textures held last time (only changed ones are sent again) */
 let sentTex: { mw: number; mh: number; t: Float32Array[]; hash: Float32Array; lash: Float32Array | null }[] = [];
+
+/*
+ * The makeup maps by id (22 Dec): each map (light, skin, every product's mask) goes to native ONCE as a one-channel
+ * texture; a pass then names its 14 maps and native puts the shader's 4 textures together on the GPU. With the looks'
+ * maps sent ahead (prewarm), a tap sends numbers only. `mapsOff`: the phone can't (no float render targets): old way.
+ */
+type Keyed = Float32Array & { mapKey?: string };
+let mapSeq = 0;
+let mapsOff = false;
+const mapByArr = new WeakMap<Float32Array, number>();
+const mapByKey = new Map<string, number>();
+const mapSent = new Set<number>();
+function mapId(a: Float32Array | null | undefined): number {
+  if (!a) return 0;
+  let id = mapByArr.get(a);
+  if (id) return id;
+  const k = (a as Keyed).mapKey;
+  id = k ? mapByKey.get(k) : undefined;
+  if (!id) {
+    id = ++mapSeq;
+    if (k) mapByKey.set(k, id);
+  }
+  mapByArr.set(a, id);
+  return id;
+}
+/** a pass's 14 maps as ids (t1: lr lg lb skin · t2: g0–3 · t3: g4–7 · t4: lashes / mascara), sending the new ones */
+async function sendMaps(inp: Input): Promise<number[] | null> {
+  if (mapsOff) return null;
+  const list: (Float32Array | null)[] = [inp.lr, inp.lg, inp.lb, inp.skinMap, ...inp.g.slice(0, 8), inp.minL || inp.lash ? inp.g[8] : null, inp.minL];
+  const ids = list.map(mapId);
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i], id = ids[i];
+    if (!a || mapSent.has(id)) continue;
+    // the photo's light (lr lg lb) stays float; masks are 0…1: bytes
+    const u = i < 3 ? null : toU8(a);
+    try {
+      await Native!.map({ id, w: inp.mw, h: inp.mh, f: u ? 0 : 1, data: await pack(u ?? a) });
+    } catch (e) {
+      if (String(e).includes('nofloat')) mapsOff = true;
+      return null;
+    }
+    mapSent.add(id);
+    nativeRetouchStats.sent++;
+  }
+  while (ids.length < 16) ids.push(0);
+  return ids.slice(0, 14);
+}
+/** Made ahead (RetouchDialog prewarm): the maps of another look's passes. */
+export async function nativeRetouchMaps(inps: Input[]) {
+  if (!nativeRetouchOn() || !opened || mapsOff) return false;
+  await opened;
+  for (const inp of inps) if (!(await sendMaps(inp))) return false;
+  return true;
+}
 /** 0…1 floats as bytes (null when any value is outside) */
 function toU8(a: Float32Array) {
   const u = new Uint8Array(a.length);
@@ -289,6 +344,23 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       const inp = inps[fi];
       const nk = mapsKey(inp, sentBase);
       if (sameKey(nk, sentMapsBy[fi] ?? [])) continue;
+      // the maps by id: only new ones cross (none for a look made ahead); native puts the 4 textures together
+      const ids = await sendMaps(inp);
+      if (ids) {
+        const x = passExtras(inp);
+        const prevX = sentMapsBy[fi] ? sentTex[fi] : undefined;
+        const same = !!prevX && prevX.mw === inp.mw && prevX.mh === inp.mh;
+        await Native!.pass({
+          idx: fi, w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh, ids,
+          hash: same && sameFloats(x.hash, prevX.hash) ? '=' : await pack(x.hash), hw: x.hw, hh: x.hh,
+          lash: same && (x.lash ? sameFloats(x.lash.a, prevX.lash ?? undefined) : !prevX.lash) ? '=' : x.lash ? await pack(x.lash.a) : '',
+          lw: x.lash?.w ?? 0, lh: x.lash?.h ?? 0,
+        });
+        sentTex[fi] = { mw: inp.mw, mh: inp.mh, t: [], hash: x.hash, lash: x.lash?.a ?? null };
+        sentMapsBy[fi] = nk;
+        nativeRetouchStats.sent++;
+        continue;
+      }
       const t = passTextures(inp);
       // only the textures that changed since this face's last pass ("=" = keep): a new look mostly changes colours,
       // and resending all of them was ~1 s of a tap on the S22 (bridge + Java decode)
@@ -461,6 +533,9 @@ export async function closeNativeRetouch() {
   browIds = new WeakMap();
   eyeIds.clear();
   sentMapsBy = [];
+  sentTex = [];
+  mapSent.clear();
+  mapByKey.clear();
   placed = '';
   shown = false;
   await Native.close().catch(() => {});

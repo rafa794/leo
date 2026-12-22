@@ -299,6 +299,11 @@ public class RetouchView extends Plugin {
         eyeTex.clear();
         arts.clear();
         pPlain = program(PLAIN_VS, PLAIN);
+        pPack = program(PLAIN_VS, PACK);
+        int[] fp = new int[1];
+        GLES30.glGenFramebuffers(1, fp, 0);
+        fboPack = fp[0];
+        mapTex.clear(); // (a new GL context: the page sends the maps again, see nativeRetouch.ts)
         int[] t2 = new int[1], f2 = new int[1];
         GLES30.glGenTextures(1, t2, 0);
         GLES30.glGenFramebuffers(1, f2, 0);
@@ -413,6 +418,59 @@ public class RetouchView extends Plugin {
         }
     }
 
+    // ---- the makeup maps by id (22 Dec): each a one-channel texture made once; a look's pass only names them ----
+    private final java.util.HashMap<Integer, Integer> mapTex = new java.util.HashMap<>();
+    private int pPack, fboPack;
+    private static final String PACK = "#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB, uC, uD;\nuniform vec4 uOn;\nout vec4 o;\n"
+        + "void main() { ivec2 q = ivec2(gl_FragCoord.xy);\n"
+        + "  o = vec4(uOn.x > 0.5 ? texelFetch(uA, q, 0).r : 0.0, uOn.y > 0.5 ? texelFetch(uB, q, 0).r : 0.0, uOn.z > 0.5 ? texelFetch(uC, q, 0).r : 0.0, uOn.w > 0.5 ? texelFetch(uD, q, 0).r : 0.0); }";
+
+    /** up to 4 cached maps (0 = none: zeros) into the channels of `target` (mw × mh, already sized) */
+    private void packMaps(int target, int mw, int mh, int[] ids) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboPack);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, target, 0);
+        GLES30.glViewport(0, 0, mw, mh);
+        GLES30.glUseProgram(pPack);
+        float[] on = new float[4];
+        String[] names = { "uA", "uB", "uC", "uD" };
+        for (int c = 0; c < 4; c++) {
+            Integer t = ids[c] == 0 ? null : mapTex.get(ids[c]);
+            on[c] = t == null ? 0 : 1;
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE8 + c);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t == null ? 0 : t);
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(pPack, names[c]), 8 + c);
+        }
+        GLES30.glUniform4f(GLES30.glGetUniformLocation(pPack, "uOn"), on[0], on[1], on[2], on[3]);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    private Boolean floatTargets;
+
+    /** {id, w, h, f (1 = float, else bytes 0…255 = 0…1), data}: one makeup map, kept here by id until close */
+    @PluginMethod
+    public void map(PluginCall call) {
+        JSObject d = call.getData();
+        onGL(call, () -> {
+            if (floatTargets == null) {
+                String ex = GLES30.glGetString(GLES30.GL_EXTENSIONS);
+                floatTargets = ex != null && ex.contains("GL_EXT_color_buffer_float");
+            }
+            if (!floatTargets) throw new Exception("nofloat");
+            int id = d.getInt("id"), w = d.getInt("w"), h = d.getInt("h");
+            boolean fl = d.optInt("f", 0) == 1;
+            Integer t = mapTex.get(id);
+            if (t == null) {
+                int[] g = new int[1];
+                GLES30.glGenTextures(1, g, 0);
+                t = g[0];
+                mapTex.put(id, t);
+            }
+            upload(t, 8, w, h, fl ? GLES30.GL_R32F : GLES30.GL_R8, GLES30.GL_RED, fl ? GLES30.GL_FLOAT : GLES30.GL_UNSIGNED_BYTE, buf(d.getString("data")), false);
+            return false;
+        });
+    }
+
     private void setPass(JSObject d) throws Exception {
         int mw = d.getInt("mw"), mh = d.getInt("mh"), idx = d.optInt("idx", 0);
         int[] tex = passTex.get(idx);
@@ -421,14 +479,30 @@ public class RetouchView extends Plugin {
             GLES30.glGenTextures(8, tex, 0);
             passTex.put(idx, tex);
         }
+        // the maps by id (cached here, see map()): the 4 textures the makeup shader reads are put together on the GPU,
+        // nothing but 14 numbers crossed the bridge for them
+        JSONArray ids = d.optJSONArray("ids");
+        if (ids != null && ids.length() == 14) {
+            int[] f = { GLES30.GL_RGBA32F, GLES30.GL_RGBA32F, GLES30.GL_RGBA32F, GLES30.GL_RG32F };
+            int[] fm = { GLES30.GL_RGBA, GLES30.GL_RGBA, GLES30.GL_RGBA, GLES30.GL_RG };
+            for (int k = 0; k < 4; k++) {
+                upload(tex[k + 1], k + 1, mw, mh, f[k], fm[k], GLES30.GL_FLOAT, null, false);
+                int n = k < 3 ? 4 : 2;
+                int[] in = new int[4];
+                for (int c = 0; c < n; c++) in[c] = ids.getInt(k * 4 + c);
+                packMaps(tex[k + 1], mw, mh, in);
+            }
+        } else {
         // "=" = the same as last time for this face (the page only sends what changed: a new look mostly changes colours)
-        String t1 = d.getString("t1"), t2 = d.getString("t2"), t3 = d.getString("t3"), t4 = d.getString("t4"), hs = d.getString("hash");
+        String t1 = d.getString("t1"), t2 = d.getString("t2"), t3 = d.getString("t3"), t4 = d.getString("t4");
         if (!"=".equals(t1)) upload(tex[1], 1, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(t1), false);
         // t2 / t3 (the region maps, 0…1) may come as bytes ("u8"): 4× less to carry; the shader reads them 0…1 either way
         boolean u2 = "u8".equals(d.optString("q2", "")), u3 = "u8".equals(d.optString("q3", ""));
         if (!"=".equals(t2)) upload(tex[2], 2, mw, mh, u2 ? GLES30.GL_RGBA8 : GLES30.GL_RGBA32F, GLES30.GL_RGBA, u2 ? GLES30.GL_UNSIGNED_BYTE : GLES30.GL_FLOAT, buf(t2), false);
         if (!"=".equals(t3)) upload(tex[3], 3, mw, mh, u3 ? GLES30.GL_RGBA8 : GLES30.GL_RGBA32F, GLES30.GL_RGBA, u3 ? GLES30.GL_UNSIGNED_BYTE : GLES30.GL_FLOAT, buf(t3), false);
         if (!"=".equals(t4)) upload(tex[4], 4, mw, mh, GLES30.GL_RG32F, GLES30.GL_RG, GLES30.GL_FLOAT, buf(t4), false);
+        }
+        String hs = d.getString("hash");
         if (!"=".equals(hs)) upload(tex[5], 5, d.getInt("hw"), d.getInt("hh"), GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(hs), false);
         String lash = d.getString("lash");
         if ("=".equals(lash)) return;

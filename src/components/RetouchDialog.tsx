@@ -666,7 +666,12 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
           arts.push(...artLayers(f, q, L, mi.skins[k] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src));
           eyes.push(...eyeLayers(f, q, L));
         });
-        if (await nativeRetouchLayers(brows, arts, eyes)) i++;
+        if (await nativeRetouchLayers(brows, arts, eyes)) {
+          // and its makeup maps (skin, every product's mask), so the tap only names them
+          const mq = makeupInputs(src, used, q, src);
+          if (mq) await nativeRetouchMaps(mq.inps);
+          i++;
+        }
         if (live) prewarm = window.setTimeout(step, 40);
       };
       prewarm = window.setTimeout(step, 0);

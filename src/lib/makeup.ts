@@ -784,6 +784,8 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       // was 48 and cleared whole: too much memory on phones / rebuilt everything
       while (maskMemo.size >= 24) maskMemo.delete(maskMemo.keys().next().value!);
       maskMemo.set(k, (r = make()));
+      // a stable name for the native picture's map cache (nativeRetouch.ts mapId): same mask, same texture there
+      (r as Raster & { mapKey?: string }).mapKey = k;
     }
     return r;
   };
@@ -1267,6 +1269,8 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
     if (!a) {
       a = new Float32Array(n);
       for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) a[j * mw + i] = sampleRaster(r, img.x + (i + 0.5) * mk, img.y + (j + 0.5) * mk);
+      const mkey = (r as Raster & { mapKey?: string }).mapKey;
+      if (mkey) (a as Float32Array & { mapKey?: string }).mapKey = `${mkey}|${rk}`;
       byKey.set(rk, a);
     }
     return a;
