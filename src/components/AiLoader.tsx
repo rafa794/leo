@@ -48,9 +48,11 @@ export default function AiLoader({ progress, onCancel, label, note, onHide, cont
     }, 100);
     return () => clearInterval(id);
   }, []);
-  // over the WHOLE screen (portal), everything behind blurred: tiles and panels never show on top of it
+  // over the WHOLE screen (portal), everything behind blurred: tiles and panels never show on top of it. The blur is
+  // set here, inline: the CSS build keeps only `-webkit-backdrop-filter`, which Chromium (Android WebView) ignores, so
+  // the photo showed through half-hidden, «floating» (22 Dec)
   return createPortal(
-    <div className="ai-loader" data-testid="ai-loader" onPointerDown={(e) => e.stopPropagation()}>
+    <div className="ai-loader" data-testid="ai-loader" style={{ backdropFilter: 'blur(28px)' }} onPointerDown={(e) => e.stopPropagation()}>
       <div className="ai-sweep" />
       <div className="ai-orb">
         <span />

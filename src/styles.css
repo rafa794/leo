@@ -1889,6 +1889,10 @@ body[data-ai-loading] > #root { filter: blur(12px) brightness(.7); }
    what's behind every frame made pinching and painting stutter on Android */
 @media (pointer: coarse) {
   * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  /* except the «IA» waiting cover: nothing is pinched or painted under it, and without the blur the photo showed
+     through it half-hidden, in its provisional place, «floating» (his report, 22 Dec): fully blurred behind (the blur
+     itself is inline in AiLoader.tsx: the build keeps only the -webkit- form here, which Chromium ignores) */
+  .ai-loader { background: radial-gradient(ellipse at center, rgba(20, 10, 40, .55), rgba(5, 5, 15, .85)); }
 }
 /* Ayudas: a settings list (icon · name + what it does · switch), like the rest of Leo's settings */
 .fs-helpers { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }

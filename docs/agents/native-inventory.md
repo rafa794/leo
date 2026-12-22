@@ -112,6 +112,20 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        Not yet faster: a look tapped before the prewarm reached it (its masks go then, ~0.6 MB), the page's own
        makeupInputs per tap (masks from the memo; the lips mask isn't cached: rebuilt + sent each tap, small).
        The maps themselves are still drawn by the page (buildFace, CPU) — but ahead of time, not on the tap.
+     - **Maquillaje's «IA» cover on first open (22 Dec, 13:12, his report: half-blurred background, the photo «floating»
+       before the panel)**: filmed with `adb screenrecord` + frame metrics (`openmk.mjs` timeline, `/tmp/mk*.mp4`).
+       (1) The cover waited for the first 8 look TILES, not only the face: opened right after the photo (before the
+       background prefetch finished) it stayed **6.7 s**. Now it shows only while the face is being found
+       (`!faces`; the tiles fill in by themselves): **~0.1–0.5 s**. (2) It was half see-through: phones switch every
+       backdrop blur off (`* { backdrop-filter: none !important }`, for pinch / paint), AND the CSS build keeps only
+       `-webkit-backdrop-filter`, which Chromium / the Android WebView ignores (so no backdrop blur in the built app
+       works at all — desktop Electron too, probably: check before relying on one). The cover's blur is now inline in
+       `AiLoader.tsx` (`blur(28px)`) + a darker background on phones: frame sharpness behind it 363–420 → 214–225.
+       (3) Found on the way: the faces kept on the device (`storedFaces` / `keepFaces`) and the `nativeRetouchMaps`
+       import were LOST from the commits: edits made with `sed` in the terminal were overwritten by the IDE's open
+       buffer (IntelliJ) before `git add`. **Never edit open source files with sed/python; use the edit tools.**
+       Fixed again. Still to do (his question): the app has several loaders (this «IA» cover; a blue bar with a
+       blur that clears…): list them and unify.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.

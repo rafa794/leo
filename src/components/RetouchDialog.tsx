@@ -11,7 +11,7 @@ import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture'
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, preparedBrowLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, paintLayers, type MakeupParams } from '../lib/makeup';
-import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
+import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, nativeRetouchMaps, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
@@ -127,7 +127,7 @@ export async function prefetchFaces(clipId: string) {
   const job = sourceFrame(clip, media, 0).then(async (full) => {
     // an edit that moved nothing (colour, makeup…): the faces found before it, no new search (it stopped the page ~0.5 s
     // a little after closing a tool, Galaxy S22)
-    const known = sameLayout(media.id).map((id) => facesOf.get(id)).find((f) => f?.length);
+    const known = sameLayout(media.id).map((id) => storedFaces(id)).find((f) => f?.length);
     if (known) return { full, faces: known.map((f) => scaleFace(f, full.width, full.height)) };
     await whenQuiet();
     return { full, faces: await detectFaces(full) };
@@ -505,9 +505,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         viewRef.current!.height = small.height;
         viewRef.current!.getContext('2d')!.drawImage(small, 0, 0);
         // (an edit that moved nothing: the faces found before it)
-        const known = sameLayout(media.id).map((id) => facesOf.get(id)).find((f) => f?.length);
+        const known = sameLayout(media.id).map((id) => storedFaces(id)).find((f) => f?.length);
         const found = pre?.faces ?? (known ? known.map((f) => scaleFace(f, full.width, full.height)) : await detectFaces(full, (l, t) => setDl(t && l < t ? l / t : null)));
-        facesOf.set(media.id, found);
+        keepFaces(media.id, found);
         if (!pre) warmMakeupGL();
         if (!alive) return;
         setDl(null);
@@ -1434,7 +1434,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
           </div>
         )}
         {/* while applying, the editor-wide loader (busy task) is the only one */}
-        {!busy && (!faces || (!!used?.[0] && !looksReady)) && <AiLoader context="face" key="faces" progress={dl ?? undefined} />}
+        {/* only while the face is being found (nothing works without it); the look tiles fill in by themselves after
+            (waiting for 8 of them kept the cover up ~6 s when Maquillaje was opened right after the photo, 22 Dec) */}
+        {!busy && !faces && <AiLoader context="face" key="faces" progress={dl ?? undefined} />}
         {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
       </div>
       {/* phones: everything below floats on the photo, in one compact dock */}
