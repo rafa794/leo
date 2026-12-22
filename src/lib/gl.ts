@@ -1019,6 +1019,11 @@ class ColorPass {
    * Starts (once) a screen-size copy of a still photo shown at outW × outH, made off the main thread by
    * createImageBitmap, so `run` can upload that instead of the full picture. Cheap to call on every redraw.
    */
+  /** `copy` is the screen-size copy to use for `image` (made elsewhere, off the main thread). */
+  seed(image: object, copy: ImageBitmap) {
+    this.small.set(image, copy);
+  }
+
   prepare(image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, clip?: MediaClip) {
     if (!isStill(image) || typeof createImageBitmap === 'undefined') return;
     const have = this.small.get(image as object);

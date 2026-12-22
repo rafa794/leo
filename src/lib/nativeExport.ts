@@ -266,7 +266,8 @@ export async function stageMedia(m: MediaItem): Promise<string | undefined> {
   const f = m.file as Blob;
   const key = `${m.id}_${f.size}`;
   let uri = (await Native.stage({ key, check: true })).uri ?? undefined;
-  const CH = 4 << 20;
+  // 1 MB pieces: each one is turned to text on the page (4 MB held it ~120 ms, right after Retrato's save on the S22)
+  const CH = 1 << 20;
   for (let o = 0; !uri && o < f.size; o += CH) {
     const buf = new Uint8Array(await f.slice(o, o + CH).arrayBuffer());
     let bin = '';

@@ -232,39 +232,10 @@ export function lightGL(canvas: HTMLCanvasElement, L: LightInputs): boolean {
   if (L.faces.length > MAX_FACES || W * H > 4e6 || W < 2 || H < 2) return false;
   const g = setup();
   if (!g) return false;
-  const { gl, u } = g;
+  const { gl } = g;
   if (W > gl.getParameter(gl.MAX_TEXTURE_SIZE) || H > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return false;
   try {
-    if (g.canvas.width !== W) g.canvas.width = W;
-    if (g.canvas.height !== H) g.canvas.height = H;
-    gl.viewport(0, 0, W, H);
-    gl.useProgram(g.prog);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, g.tex[0]);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-    const maps = [L.hair, L.person, L.softPerson, L.low, L.mean];
-    maps.forEach((m, k) => {
-      if (sent[k] !== m) (upload(g, k + 1, m), (sent[k] = m));
-    });
-    gl.uniform2f(u.size, W, H);
-    gl.uniform1f(u.flash, L.flash);
-    gl.uniform1f(u.back, L.back);
-    gl.uniform1f(u.glow, L.glow);
-    gl.uniform1i(u.nFaces, L.faces.length);
-    gl.uniform1i(u.hasHair, L.hair ? 1 : 0);
-    gl.uniform1i(u.hasPerson, L.person ? 1 : 0);
-    const A = new Float32Array(MAX_FACES * 4), B = new Float32Array(MAX_FACES * 4), C = new Float32Array(MAX_FACES * 3);
-    L.faces.forEach((f, k) => {
-      A.set([f.ox, f.oy, f.rx, f.ry], k * 4);
-      B.set([f.right.x, f.right.y, f.down.x, f.down.y], k * 4);
-      C.set([f.cx, f.cy, f.r], k * 3);
-    });
-    gl.uniform4fv(u.fA, A);
-    gl.uniform4fv(u.fB, B);
-    gl.uniform3fv(u.fC, C);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    draw(g, W, H, L, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas));
     const ctx = canvas.getContext('2d')!;
     ctx.save();
     ctx.globalCompositeOperation = 'copy';
@@ -275,6 +246,80 @@ export function lightGL(canvas: HTMLCanvasElement, L: LightInputs): boolean {
     console.warn('Luz GPU', e);
     return false;
   }
+}
+
+/**
+ * Luz's change (signed RGB, lit − before) of a W × H picture whose RGBA pixels are `before`, worked out on the GPU and
+ * read back in bands, `pause` between them: the closing save's light layer without one long block (the canvas read
+ * back at once + the change loop held the page 0.1–0.3 s on a Galaxy S22). null = not possible here (use lightGL).
+ */
+export async function lightChangeGL(before: Uint8ClampedArray, W: number, H: number, L: LightInputs, pause: () => Promise<void>): Promise<Int16Array | null> {
+  if (L.faces.length > MAX_FACES || W * H > 4e6 || W < 2 || H < 2) return null;
+  const g = setup();
+  if (!g) return null;
+  const { gl } = g;
+  if (W > gl.getParameter(gl.MAX_TEXTURE_SIZE) || H > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
+  try {
+    const px = new Uint8Array(before.buffer, before.byteOffset, W * H * 4);
+    draw(g, W, H, L, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, px));
+    await pause();
+    // (the drawing buffer is kept between tasks: preserveDrawingBuffer; its rows are bottom-up)
+    const band = Math.max(1, Math.floor(300_000 / W)), buf = new Uint8Array(W * band * 4), out = new Int16Array(W * H * 3);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+    for (let y = 0; y < H; y += band) {
+      if (GG !== g || gl.isContextLost()) return null;
+      const n = Math.min(band, H - y);
+      gl.readPixels(0, H - y - n, W, n, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      for (let r = 0; r < n; r++) {
+        let s = (n - 1 - r) * W * 4, i = (y + r) * W * 4, j = (y + r) * W * 3;
+        for (let x = 0; x < W; x++, s += 4, i += 4, j += 3) {
+          out[j] = buf[s] - px[i];
+          out[j + 1] = buf[s + 1] - px[i + 1];
+          out[j + 2] = buf[s + 2] - px[i + 2];
+        }
+      }
+      await pause();
+    }
+    return GG === g && !gl.isContextLost() ? out : null;
+  } catch (e) {
+    console.warn('Luz GPU', e);
+    return null;
+  }
+}
+
+/** One Luz pass into the context's own canvas (W × H); `src` uploads the picture to texture unit 0. */
+function draw(g: G, W: number, H: number, L: LightInputs, src: () => void) {
+  const { gl, u } = g;
+  if (g.canvas.width !== W) g.canvas.width = W;
+  if (g.canvas.height !== H) g.canvas.height = H;
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(g.prog);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, g.tex[0]);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  src();
+  const maps = [L.hair, L.person, L.softPerson, L.low, L.mean];
+  maps.forEach((m, k) => {
+    if (sent[k] !== m) (upload(g, k + 1, m), (sent[k] = m));
+  });
+  gl.uniform2f(u.size, W, H);
+  gl.uniform1f(u.flash, L.flash);
+  gl.uniform1f(u.back, L.back);
+  gl.uniform1f(u.glow, L.glow);
+  gl.uniform1i(u.nFaces, L.faces.length);
+  gl.uniform1i(u.hasHair, L.hair ? 1 : 0);
+  gl.uniform1i(u.hasPerson, L.person ? 1 : 0);
+  const A = new Float32Array(MAX_FACES * 4), B = new Float32Array(MAX_FACES * 4), C = new Float32Array(MAX_FACES * 3);
+  L.faces.forEach((f, k) => {
+    A.set([f.ox, f.oy, f.rx, f.ry], k * 4);
+    B.set([f.right.x, f.right.y, f.down.x, f.down.y], k * 4);
+    C.set([f.cx, f.cy, f.r], k * 3);
+  });
+  gl.uniform4fv(u.fA, A);
+  gl.uniform4fv(u.fB, B);
+  gl.uniform3fv(u.fC, C);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
 /** A closed tool: the context and its textures go (set up again on next use). */

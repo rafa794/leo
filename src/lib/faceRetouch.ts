@@ -58,6 +58,7 @@ import {
   type Vec,
 } from './faceMesh';
 import { freeHands } from './hands';
+import { captureLight, lightChangeGL, type LightInputs } from './portraitLightGL';
 import { onToolRelease } from './toolMemory';
 import type { ChangeLayer } from './nativePhotoSave';
 import { copyCanvas, newCanvas, canvasOf, knownPixels, stillPixels } from './canvas';
@@ -1596,15 +1597,40 @@ export async function bakeRetouchAsync(...args: Parameters<typeof bakeRetouch>):
   return runStepsAsync(bakeRetouchSteps(...args));
 }
 
-/** What `run` changes on a small copy (signed RGB): `before` = the copy's pixels. Empties the canvas `run` returns. */
-function changeOf(before: Uint8ClampedArray, done: HTMLCanvasElement) {
-  const { width: w, height: h } = done;
-  const after = done.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
+/** A pause (a macrotask, the user's gestures first) once ~30 ms of work have gone by since the last one. */
+function breather() {
+  let t = performance.now();
+  return async () => {
+    if (performance.now() - t < 30) return;
+    await new Promise((res) => setTimeout(res, 0));
+    await freeHands();
+    t = performance.now();
+  };
+}
+/** rows per band when reading a canvas of width w (~300k pixels: a few ms each on a Galaxy S22) */
+const bandOf = (w: number) => Math.max(1, Math.floor(300_000 / w));
+/** A canvas' pixels read in bands with pauses (one getImageData of a 3.9 MP copy held the page 50–140 ms on the S22). */
+async function pixelsAsync(c: HTMLCanvasElement, pause: () => Promise<void>): Promise<Uint8ClampedArray> {
+  const { width: w, height: h } = c, ctx = c.getContext('2d', { willReadFrequently: true })!, band = bandOf(w);
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += band) {
+    out.set(ctx.getImageData(0, y, w, Math.min(band, h - y)).data, y * w * 4);
+    await pause();
+  }
+  return out;
+}
+/** What `run` changed on a small copy (signed RGB): `before` = the copy's pixels; read and worked out band by band. */
+async function changeOf(before: Uint8ClampedArray, done: HTMLCanvasElement, pause: () => Promise<void>) {
+  const { width: w, height: h } = done, ctx = done.getContext('2d', { willReadFrequently: true })!, band = bandOf(w);
   const data = new Int16Array(w * h * 3);
-  for (let i = 0, j = 0; i < before.length; i += 4, j += 3) {
-    data[j] = after[i] - before[i];
-    data[j + 1] = after[i + 1] - before[i + 1];
-    data[j + 2] = after[i + 2] - before[i + 2];
+  for (let y = 0; y < h; y += band) {
+    const after = ctx.getImageData(0, y, w, Math.min(band, h - y)).data;
+    for (let k = 0, i = y * w * 4, j = y * w * 3; k < after.length; k += 4, i += 4, j += 3) {
+      data[j] = after[k] - before[i];
+      data[j + 1] = after[k + 1] - before[i + 1];
+      data[j + 2] = after[k + 2] - before[i + 2];
+    }
+    await pause();
   }
   return data;
 }
@@ -1624,7 +1650,9 @@ export async function retouchLayers(file: Blob, W: number, H: number, faces: Fac
     bmp.close();
     return c;
   };
-  const pixels = (c: HTMLCanvasElement) => c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height).data;
+  // (in bands, with pauses: the page stays free while the closed tool's file is made, no block over ~50 ms)
+  const pause = breather();
+  const pixels = (c: HTMLCanvasElement) => pixelsAsync(c, pause);
   const layers: ChangeLayer[] = [];
   const fs = faces.map((f) => scaleFace(f, W, H));
   let made: { c: HTMLCanvasElement; rect: ChangeLayer['rect'] } | null = null;
@@ -1633,11 +1661,11 @@ export async function retouchLayers(file: Blob, W: number, H: number, faces: Fac
     if ((x1 - x0) * (y1 - y0) > W * H * 0.7) [x0, y0, x1, y1] = [0, 0, W, H];
     const cw = x1 - x0, ch = y1 - y0;
     const small = await copy(x0, y0, cw, ch, retouchDebug.bigPass);
-    const before = pixels(small);
+    const before = await pixels(small);
     const g = renderRetouchSteps(small, cropFaces(fs, x0, y0, cw, ch).map((f) => scaleFace(f, small.width, small.height)), cropStrokes(p, x0, y0, cw, ch, W, H), undefined, hintFor({ x: x0 / W, y: y0 / H, w: cw / W, h: ch / H }), 0, true, true);
     const done = await runStepsAsync(g);
     const w = done.width, h = done.height;
-    layers.push({ data: changeOf(before, done), w, h, rect: [x0, y0, cw, ch] });
+    layers.push({ data: await changeOf(before, done, pause), w, h, rect: [x0, y0, cw, ch] });
     if (done !== small) small.width = small.height = 0;
     if (light) made = { c: done, rect: [x0, y0, cw, ch] };
     else done.width = done.height = 0;
@@ -1649,11 +1677,16 @@ export async function retouchLayers(file: Blob, W: number, H: number, faces: Fac
       small.getContext('2d')!.drawImage(made.c, r[0] * k, r[1] * q, r[2] * k, r[3] * q);
       made.c.width = made.c.height = 0;
     }
-    const before = pixels(small);
-    const done = light(small);
-    const w = done.width, h = done.height;
-    layers.push({ data: changeOf(before, done), w, h, rect: [0, 0, W, H] });
-    done.width = done.height = small.width = small.height = 0;
+    const before = await pixels(small);
+    // Luz's inputs taken without drawing, then its change worked out on the GPU and read back in bands
+    let L: LightInputs | null = null, done: HTMLCanvasElement | null = null;
+    captureLight((x) => (L = x), () => void (done = light(small))); // (not taken: `light` did it on the CPU, in `small`)
+    const quick = L ? await lightChangeGL(before, small.width, small.height, L, pause) : null;
+    if (!quick && L) done = light(small);
+    const w = small.width, h = small.height;
+    layers.push({ data: quick ?? (await changeOf(before, done ?? small, pause)), w, h, rect: [0, 0, W, H] });
+    if (done) (done as HTMLCanvasElement).width = (done as HTMLCanvasElement).height = 0;
+    small.width = small.height = 0;
   }
   const field = fs.length ? geometryField(fs, p, W, H) : null;
   return { layers, field: field && !field.isIdentity() ? field : null };

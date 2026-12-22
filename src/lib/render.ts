@@ -26,6 +26,8 @@ export interface FrameSource {
   height: number;
   /** its own source time, when it isn't exactly the one asked for (dragging) */
   t?: number;
+  /** `image` is a smaller copy of this photo (player.ts screenCopy): drawn instead when shown bigger than the copy */
+  full?: CanvasImageSource;
 }
 
 export interface HitBox {
@@ -366,6 +368,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   const w = sw * fit;
   const h = sh * fit;
   if (w < 0.5 || h < 0.5 || clip.opacity * an.alpha <= 0) return null;
+  if (src.full && image === src.image && w > (sw * (image as ImageBitmap).width) / src.width + 1) image = src.full;
   const cx = W / 2 + (tr.x + an.dx) * W;
   const cy = H / 2 + (tr.y + an.dy) * H;
   const rotation = tr.rotation + an.rot;

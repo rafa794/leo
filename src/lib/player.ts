@@ -6,7 +6,8 @@ import { onFontLoaded } from './fonts';
 import { onGlTransitions } from './glTransition';
 import { animFrame } from './animatedImage';
 import { avatarFrame } from './avatars';
-import type { Clip, MediaClip, Track } from '../types';
+import type { Clip, MediaClip, MediaItem, Track } from '../types';
+import { colorPass } from './gl';
 import { renderFrame, setVisibleArea, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame, shownTime } from './scrub';
 import { setScrubbing } from './scrubCache';
@@ -49,6 +50,8 @@ class PreviewEngine {
   /** photos whose pixels are decoded (img.decode(), off the main thread): drawing one before that decoded a 28 MP
    * photo synchronously on the first frame (~1 s frozen on a Galaxy S22 after Retrato's save) */
   private decoded = new WeakSet<HTMLImageElement>();
+  /** a big photo's screen-size copy, decoded and shrunk off the main thread from its file (screenCopy) */
+  private copies = new WeakMap<HTMLImageElement, ImageBitmap>();
   /** per clip, the last decoded photo: shown while a replaced picture decodes (no blank frame) */
   private shownImage = new Map<string, HTMLImageElement>();
   private pool = new Map<string, HTMLCanvasElement>();
@@ -470,7 +473,7 @@ class PreviewEngine {
           this.decoded.add(im);
           this.dirty = true;
         };
-        im.decode().then(ok, ok);
+        void Promise.all([im.decode().catch(() => {}), this.screenCopy(media, im)]).then(ok);
       };
       im.src = media.url;
       this.images.set(mediaId, img);
@@ -738,6 +741,26 @@ class PreviewEngine {
     for (const key of [...this.fxVoices.keys()]) if (!fxLive.has(key)) this.stopFxVoice(key);
   }
 
+  /**
+   * A big photo's copy at ~1.5× the preview's size, made by createImageBitmap from its FILE (decoded and shrunk off the main
+   * thread): drawn instead of the <img>, whose first draw and shrinking (gl.ts prepare) ran on the page — 0.16 + 0.27 s
+   * frozen right after Retrato's save on a Galaxy S22. Zoomed past its pixels, the photo itself is drawn (render.ts).
+   */
+  private async screenCopy(m: MediaItem, im: HTMLImageElement) {
+    const W = im.naturalWidth, H = im.naturalHeight, c = this.canvas;
+    const k = (1.5 * Math.max(c?.width ?? 0, c?.height ?? 0, 1280)) / Math.max(W, H);
+    if (k > 0.7 || !m.file?.size || m.animated || m.avatar || typeof createImageBitmap === 'undefined') return;
+    try {
+      const b = await createImageBitmap(m.file, { resizeWidth: Math.round(W * k), resizeHeight: Math.round(H * k), resizeQuality: 'high' });
+      // (a file whose orientation the bitmap reads otherwise than the <img>: not used)
+      if (Math.abs(b.width / b.height - W / H) > 0.02) return void b.close();
+      this.copies.set(im, b);
+      colorPass.seed(b, b); // (it is its own screen-size copy for the colour pass)
+    } catch {
+      /* the <img> is drawn */
+    }
+  }
+
   private source = (clip: MediaClip, key: string): FrameSource | null => {
     if (clip.type === 'image') {
       // a tool has just closed: its result at screen size until the full-size file is written and decoded
@@ -766,7 +789,9 @@ class PreviewEngine {
         const f = animFrame(m.url, this.desiredSrc(key, true));
         if (f) return { image: f, width: img.naturalWidth, height: img.naturalHeight };
       }
-      return { image: img, width: img.naturalWidth, height: img.naturalHeight };
+      // (the AI cut-outs and the relight work on the photo itself)
+      const cp = clip.removeBg || clip.aiFx || clip.relight?.on ? undefined : this.copies.get(img);
+      return { image: cp ?? img, width: img.naturalWidth, height: img.naturalHeight, full: cp ? img : undefined };
     }
     const el = this.elementOf(key) as HTMLVideoElement | undefined;
     const elReady = !!el && el.readyState >= 2 && !!el.videoWidth;
