@@ -69,6 +69,10 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        `primePadMemo` (RetouchDialog ~1020): `drawFaceArtSteps` slices of up to ~330 ms (getImageData + boxBlur on the
        CPU in faceArt.ts) = ~1.1 s of stutter. Fix = finer yields inside faceArt's generator or its masks on the GPU.
        Harness: `mkmeas.mjs` (OPEN=1 cover time; taps → page repaints), `mkprof.mjs` (TAB, IDX).
+       **Bug from (a), fixed 11:55**: on opening Maquillaje the native picture was shown on the first draw while the view
+       was still moving / zooming to the face → a second, misplaced photo over the panels (until leaving the tool). The
+       tap path now needs a page frame already on screen, a real change of the settings and 900 ms since the view last
+       moved (`movedAt` / `zoomMoving`: zoom, face, studio). **He must confirm on the phone.**
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
