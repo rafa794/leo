@@ -34,6 +34,12 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   The segmenter self-checks its GPU answer (a black square must come back as background) and falls back to the CPU:
   the Android emulator's GPU returned empty masks without an error. Tiles show a download cloud until the model is
   on the device; a notice says when no person is found (`lastPersonCoverage()`).
+  **First effect on a photo (S22, 23 Dec, Leo just started, model on the phone)**: tap → person found 1.27 s (native
+  model load 0.57 s + finding 0.49 s); with the panel open a few seconds first, 0.97 s: `warmPeople()` (segmenter.ts)
+  loads the native model when the panel opens (never a download). The rest (~0.6 s) is page-side between the tap and
+  the native call (the redraw, `findInPhoto`'s copy + JPEG), not split yet. «Preparando la IA que encuentra a la
+  persona…» (or the download %) shows only after 0.5 s of waiting. The «10 s first tile» of the 22 Dec perf pass is no
+  longer there. Harness: `fotos-fluidas/ai.mjs` (WAIT= ms with the panel open before the tap; `window.__orionPeople`).
 - **Texturas 0.1.11**: 69 textures, all drawn by code in `lib/textures.ts` (`makeMore` holds the 0.1.11 ones: light
   leaks, rainbow, neon, string lights, stars, fireworks, blind / leaf shadows, storm, drops, petals, smoke, film burn,
   sepia, folded photo, VHS, papers, canvas, patterns, wood, marble, concrete, brick).
