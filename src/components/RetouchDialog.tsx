@@ -102,6 +102,7 @@ const noteInput = () => (lastInput = performance.now());
 // (touches too: sliding the look tiles pauses the background tiles; not `scroll`, which fires by itself)
 if (typeof window !== 'undefined') for (const t of ['pointerdown', 'click', 'keydown', 'touchstart', 'touchmove']) window.addEventListener(t, noteInput, { capture: true, passive: true });
 let wanted = false; // Retrato / Maquillaje is waiting for the faces: no more stepping aside
+let dialogOpening = false; // the dialog is opening (its first 5 tiles, ≤ 3 s): the prefetch's warm-up waits
 // a tool sheet open (Filtros, Ajustar…) counts as busy too: its own tiles / redraws come first
 const quietUntil = () => (wanted ? 0 : document.querySelector('.m-sheet') ? performance.now() + 150 : lastInput + 2000);
 const whenQuiet = async () => {
@@ -149,6 +150,7 @@ export async function prefetchFaces(clipId: string) {
       sctx.drawImage(full, 0, 0, small.width, small.height);
       void renderTiles(lookJobs(small, faces[0], `look|${k}|0|${small.width}`).slice(0, 5), tileStore, () => true, quietUntil, () => {}).then(async () => {
         await whenQuiet();
+        while (dialogOpening) await sleep(150); // (the dialog's opening first: its 5 tiles)
         // and the makeup's photo-only data (masks, skin / lips / lash maps) at the dialog's two preview sizes: those
         // caches are keyed by region + face + pixels, so the dialog's first frames find them ready
         const half = newCanvas(Math.round(small.width / 2), Math.round(small.height / 2));
@@ -275,14 +277,18 @@ async function renderTiles(jobs: { key: string; cache: string; make: () => strin
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
   let last = performance.now();
   for (const j of todo) {
+    const tw = performance.now();
     while (alive() && performance.now() < busyUntil()) await sleep(80);
     if (!alive()) return;
     if (cache.size > 600) (cache.forEach((u) => u.startsWith('blob:') && URL.revokeObjectURL(u)), cache.clear());
     // the background prefetch and the dialog make the SAME tiles (same cache, same keys): one made meanwhile, or being
     // made, is taken, not made twice (opening right after the photo did the work twice: ~320 ms a tile, 22 Dec)
     let url = cache.get(j.cache);
+    const tm = performance.now();
+    let how = 'cache';
     if (!url) {
       let job = tileJobs.get(j.cache);
+      how = job ? 'shared' : 'made';
       if (!job) {
         job = Promise.resolve(j.make());
         tileJobs.set(j.cache, job);
@@ -290,6 +296,7 @@ async function renderTiles(jobs: { key: string; cache: string; make: () => strin
       }
       url = await job;
     }
+    if (first) nativeRetouchStats.tiles.push(`tile ${j.key} ${how} wait ${Math.round(tm - tw)} make ${Math.round(performance.now() - tm)}`);
     if (!alive()) return;
     cache.set(j.cache, url);
     part[j.key] = url;
@@ -477,11 +484,19 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   // Nothing at all if that takes < 250 ms; never more than 8 s. The «IA» cover stays only for the model's first download.
   const openCover = useRef<ReturnType<typeof progressCover> | null>(null);
   const openAt = useRef(performance.now());
+  const openingRef = useRef(true); // until the first 5 look tiles (or 3 s): the native picture waits (drawNext)
+  dialogOpening = openingRef.current;
+  const endOpening = () => {
+    if (!openingRef.current) return;
+    openingRef.current = dialogOpening = false;
+    requestAnimationFrame(() => drawNext.current?.());
+  };
   const coverOver = useRef(false); // one opening cover per dialog, never a second one after it (his rule, 22 Dec)
   useEffect(() => {
     const ready = (!!faces && (!faces.length || looksReady)) || performance.now() - openAt.current > 3000;
     if (ready || coverOver.current) {
       coverOver.current = true;
+      endOpening();
       const c = openCover.current;
       openCover.current = null;
       void c?.done();
@@ -492,8 +507,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     openCover.current.set(faces ? 0.35 + 0.65 * Math.min(1, tilesMade / 5) : 0.12, faces ? 'Preparando los looks' : 'Buscando la cara');
   }, [faces, looksReady, tilesMade, dl]);
   useEffect(() => {
-    const t = window.setTimeout(() => ((coverOver.current = true), openCover.current?.done(), (openCover.current = null)), 3000); // his rule: never more than 3 s
-    return () => (clearTimeout(t), openCover.current?.cancel());
+    const t = window.setTimeout(() => ((coverOver.current = true), endOpening(), openCover.current?.done(), (openCover.current = null)), 3000); // his rule: never more than 3 s
+    return () => (clearTimeout(t), (dialogOpening = false), openCover.current?.cancel());
   }, []);
   const [busy, setBusy] = useState(false);
   const [compare, setCompare] = useState(false);
@@ -772,7 +787,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // Android: ONE picture, the native one (GPU), for every frame — opening, taps, drags (his decision, 22 Dec: the
       // web working out the same frame on the CPU next to it was double work). It sits behind the page, seen through a
       // hole (lib/nativeRetouch.ts), so it can never cover the panels. The page draws only when native can't (false).
-      if (nativeRetouchOn()) {
+      // Not while opening (until the first 5 tiles, ≤ 3 s): its first frame sends the photo / masks and its prewarm the
+      // looks, which took the main thread from those tiles (5 tiles in 4.7 s, 22 Dec); the page draws meanwhile.
+      if (nativeRetouchOn() && !openingRef.current) {
         try {
           if (toNative(small)) {
             if (!dragging && fingers.current <= 0) {

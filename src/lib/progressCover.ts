@@ -78,7 +78,9 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
       target = 1;
       shown = 1; // (the last stretch in ~0.3 s: it is ready, no reason to make her wait for the animation)
       label = 'Listo';
-      while (vis < 1 && !over) await new Promise((r) => setTimeout(r, 50));
+      // (its run to 100 % needs frames: a busy page paints few, so it is cut after 0.4 s whatever — his 3 s rule)
+      const until = performance.now() + 400;
+      while (vis < 1 && !over && performance.now() < until) await new Promise((r) => setTimeout(r, 50));
       cover.classList.add('done');
       await new Promise((r) => setTimeout(r, 260));
       end();
