@@ -183,6 +183,21 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        the background. WAIT 2500 → «Preparando tus clips» (project open) is still up until ~4.4–6 s, the tiles come
        at ~6 s under it. Left: background long tasks up to ~1 s each (a tap then may wait up to 1 s) — next thing to cut.
        Script fixed: `fiveAt` is now measured from the tap (it used to start after the cover wait = a fake 8.2 s).
+     - **RESUME HERE (22 Dec, 17:36) — his hand test still bad**: open the project and go straight into Maquillaje →
+       (1) dark/black moment before the cover, (2) cover lasts > 3 s, (3) it ends before the first 5 tiles are there.
+       Reproduced with `mkfilm.mjs` (screenrecord to /tmp/mkfilm.mp4 + page timeline + `__orionNativeRetouch.tiles`;
+       run: clear `leo.faces.v1`, force-stop + start Leo, `WAIT=300 SER=R5CWC1BDH1B node mkfilm.mjs`). Cause 1 found:
+       «Preparando tus clips» (prepOverlay) was still up, stuck at «Listo 80–100 %» for ~5 s (its finish animation
+       needs frames the busy page doesn't paint), and Maquillaje's cover waited for it, then the 3 s were over → none.
+       **Uncommitted fix in the tree** (progressCover.ts): a new cover takes over at once (`cancelPrepare()`, old
+       `.prep-cover` removed, starts at its `--prep` value, no quiet) — measured: «Buscando la cara» from 0.9 s. Also
+       timing logs in RetouchDialog (`dialog @`, `faces @`, `first 5 @… in …`). Measured with it (tap at 11.5 s abs):
+       faces at +0.9 s (from the prefetch), but **the first 5 CPU tiles took 4.7 s** (main thread busy: native first
+       frame — base 1.9 s — prefetch warm, etc.), cover gone at 5.7 s (the 3 s cap's `done()` itself waits for frames),
+       tiles at 7.4 s. Next: (a) don't start the native picture / prewarm / prefetch WARM_ALL until the first 5 tiles
+       are made (they compete); (b) make the cover's end not depend on rAF (cap = hard remove at 3 s); (c) if 5 tiles
+       still can't be ready in 3 s, make them first on the GPU-free path in a worker or lower their size; (d) check
+       by video what the «black» is (likely the native hole / stage colour before the photo is drawn). Commit each step.
      - **Uncommitted WIP in the tree that is NOT ours** (he doesn't know what it is either, 22 Dec) (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
