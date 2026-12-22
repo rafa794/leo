@@ -1297,6 +1297,16 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 
 /* ---- a picture you can zoom into while working on it ---- */
 .zoom-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; background: var(--bg); }
+/* Android, Retrato / Maquillaje: the native picture is BEHIND the page (lib/nativeRetouch.ts, RetouchView.java). While it
+   shows, the path to it is transparent and the page's own picture and the editor under the dialog step aside; panels,
+   guides and buttons stay on top. Only set while a native frame is on screen. */
+html.native-hole body,
+html.native-hole .m-app,
+html.native-hole .modal-back:has(.retouch-modal),
+html.native-hole .retouch-modal,
+html.native-hole .retouch-modal .zoom-stage { background: transparent !important; }
+html.native-hole .m-app > :not(.modal-back:has(.retouch-modal)) { visibility: hidden; }
+html.native-hole .retouch-modal .zoom-inner > canvas { visibility: hidden; }
 .zoom-inner { position: absolute; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--line); will-change: transform; }
 .zoom-inner > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 

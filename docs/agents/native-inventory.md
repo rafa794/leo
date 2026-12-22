@@ -73,6 +73,23 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        ~1020): `drawFaceArtSteps` slices of up to ~330 ms (getImageData + boxBlur on the CPU in faceArt.ts) = ~1.1 s
        of stutter. Fix = finer yields inside faceArt's generator or its masks on the GPU.
        Harness: `mkmeas.mjs` (OPEN=1 cover time; taps → page repaints), `mkprof.mjs` (TAB, IDX), `overlay.mjs`.
+     - **ONE picture, native, for Retrato / Maquillaje on Android (his decision, 22 Dec 12:15: «el trabajo doble es
+       tonto»)**: the web computing the same frame on the CPU next to the native GPU one is gone on Android.
+       (1) `RetouchView` is now BEHIND the WebView (no `setZOrderOnTop`, added at index 0, WebView background
+       transparent, cleared to the stage colour the page sends in `place.bg`); the page opens a hole while a native frame
+       shows: `html.native-hole` (styles.css) makes body / .m-app / the retouch modal / its .zoom-stage transparent,
+       hides the editor under the dialog and the page's own picture. Panels, guides, buttons stay on top by
+       construction (the misplaced-over-the-panels bug can't happen). `hideNativeRetouch` removes the hole (the page
+       draws: compare, no face, Luz cases native can't do, the studio). (2) The page follows the photo's place every
+       screen frame while the hole is open (`follow` in nativeRetouch.ts, one `place` per change; Java redraws on place).
+       (3) `drawNext` sends every frame to native (opening, taps, drags); the web paints only when `toNative` says no.
+       (4) Faster bridge: table base64 (`b64`, was String.fromCharCode + btoa, ~0.75 s a look), only changed pass
+       textures sent (`"="` = keep, `sentTex`), the region maps t2 / t3 as bytes (`q2`/`q3 = "u8"`, RGBA8 in Java).
+       S22, look tap → native frame: 1.7–2.9 s (first try) → **0.33–0.49 s** (first look after opening ~1.5 s);
+       native vs web exact frame mean 0–0.01, off8 ≤ 0.03 %. Checked by screenshots (`nathole.mjs`: hole on, photo seen
+       in the centre, tab area not covered). **He must try it by eye** (taps, drags, zoom / pan, Corrector studio).
+       Next for speed: the first look (1.5 s: what is sent the first time), then the page's own work per look
+       (makeupInputs on the CPU ~150 ms) — ideally those maps made on the GPU natively.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.

@@ -530,9 +530,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const view = viewRef.current;
     if (!small || !view || !used) return;
     editUntil.current = performance.now() + 300;
-    if (studioShown) return;
+    if (studioShown) return void hideNativeRetouch(); // (the studio's own picture: no hole under it)
     const ctx = view.getContext('2d')!;
     if (compare || !used.length) {
+      void hideNativeRetouch(); // the original / no face: the page's picture
       viewFor.current = null;
       ctx.drawImage(small, 0, 0);
       return;
@@ -641,8 +642,19 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // the frame (moving finger: every move cancelled the frame asked for by the one before, ~2 of 3 never came)
     drawNext.current = () => {
       if (!live) return;
-      // (a tap through the native picture was tried on 22 Dec and reverted: slower to answer than the quick half-size
-      // frame, and the native picture showed over the panels, misplaced. Taps stay: quick copy now, sharp after.)
+      // Android: ONE picture, the native one (GPU), for every frame — opening, taps, drags (his decision, 22 Dec: the
+      // web working out the same frame on the CPU next to it was double work). It sits behind the page, seen through a
+      // hole (lib/nativeRetouch.ts), so it can never cover the panels. The page draws only when native can't (false).
+      if (nativeRetouchOn()) {
+        try {
+          if (toNative(small)) {
+            if (!dragging && fingers.current <= 0) warmBrows(small);
+            return;
+          }
+        } catch (e) {
+          nativeRetouchStats.err = `frame: ${String(e)}`;
+        }
+      }
       // a single tap (a look, a colour) also answers at once from the quick copy; full quality follows
       if (!dragging && small.width * small.height < 400_000) return draw(small);
       if (!halfRef.current || halfRef.current.src !== small) {

@@ -23,7 +23,7 @@ import { noteEngine } from './engineLog';
 type Input = Parameters<typeof passUniforms>[0];
 interface Api {
   open(o: { fs: string; bil: string; fin: string; light: string }): Promise<void>;
-  place(o: { x: number; y: number; w: number; h: number; cx: number; cy: number; cw: number; ch: number }): Promise<void>;
+  place(o: { x: number; y: number; w: number; h: number; cx: number; cy: number; cw: number; ch: number; bg?: number[] }): Promise<void>;
   base(o: { w: number; h: number; pix: string }): Promise<void>;
   masks(o: { w: number; h: number; a: string; b: string }): Promise<void>;
   brow(o: { id: number; x: number; y: number; w: number; h: number; cov: string; lit: string; moves: { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; d: string }[] }): Promise<void>;
@@ -42,11 +42,38 @@ let broken = false;
 // any failure sends the rest of the session back to the page (noted in the engine log)
 export const nativeRetouchOn = () => !!Native && !broken && localStorage.getItem('orion.nativeRetouch') !== '0';
 
+const B64 = new TextEncoder().encode('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/');
+const ascii = new TextDecoder();
+/**
+ * Base64 with a table into bytes, one decode at the end: the old String.fromCharCode + btoa took ~0.75 s per look tap on
+ * the S22 (most of the wait before the native frame, 22 Dec).
+ */
 function b64(a: ArrayBufferView) {
   const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
-  let s = '';
-  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
-  return btoa(s);
+  const n = u.length, full = n - (n % 3);
+  const out = new Uint8Array(Math.ceil(n / 3) * 4);
+  let o = 0;
+  for (let i = 0; i < full; i += 3) {
+    const v = (u[i] << 16) | (u[i + 1] << 8) | u[i + 2];
+    out[o++] = B64[v >> 18];
+    out[o++] = B64[(v >> 12) & 63];
+    out[o++] = B64[(v >> 6) & 63];
+    out[o++] = B64[v & 63];
+  }
+  if (n - full === 1) {
+    const v = u[full] << 16;
+    out[o++] = B64[v >> 18];
+    out[o++] = B64[(v >> 12) & 63];
+    out[o++] = 61;
+    out[o++] = 61;
+  } else if (n - full === 2) {
+    const v = (u[full] << 16) | (u[full + 1] << 8);
+    out[o++] = B64[v >> 18];
+    out[o++] = B64[(v >> 12) & 63];
+    out[o++] = B64[(v >> 6) & 63];
+    out[o++] = 61;
+  }
+  return ascii.decode(out);
 }
 
 let opened: Promise<void> | null = null;
@@ -56,6 +83,25 @@ let sentWarp: unknown = null;
 let warpBox: number[] | null = null;
 let sentLight: unknown[] = [];
 let sentMapsBy: unknown[][] = [];
+/** what each face's pass textures held last time (only changed ones are sent again) */
+let sentTex: { mw: number; mh: number; t: Float32Array[]; hash: Float32Array; lash: Float32Array | null }[] = [];
+/** 0…1 floats as bytes (null when any value is outside) */
+function toU8(a: Float32Array) {
+  const u = new Uint8Array(a.length);
+  for (let i = 0; i < a.length; i++) {
+    const v = a[i];
+    if (!(v >= 0 && v <= 1)) return null;
+    u[i] = Math.round(v * 255);
+  }
+  return u;
+}
+function sameFloats(a: Float32Array | undefined, b: Float32Array | undefined) {
+  if (!a || !b || a.length !== b.length) return false;
+  if (a === b) return true;
+  const x = new Uint32Array(a.buffer, a.byteOffset, a.length), y = new Uint32Array(b.buffer, b.byteOffset, b.length);
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
 let placed = '';
 let shown = false;
 let busy = false;
@@ -69,12 +115,50 @@ const mapsKey = (i: Input, b: unknown) => [b, i.lr, i.lg, i.lb, i.skinMap, ...i.
 const sameKey = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, k) => v === b[k]);
 
 /** the nearest ancestor that clips (the zoomed photo overflows it) */
-function clipOf(el: HTMLElement) {
+function clipEl(el: HTMLElement): HTMLElement | null {
   for (let e = el.parentElement; e; e = e.parentElement) {
     const s = getComputedStyle(e);
-    if (s.overflow !== 'visible' || s.overflowX !== 'visible' || s.overflowY !== 'visible') return e.getBoundingClientRect();
+    if (s.overflow !== 'visible' || s.overflowX !== 'visible' || s.overflowY !== 'visible') return e;
   }
-  return { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  return null;
+}
+
+/*
+ * The native picture lives BEHIND the page (RetouchView.java, 22 Dec 2026): while it shows the frame, <html> gets
+ * `native-hole` (styles.css), which makes the path to it transparent (stage, modal, app, body), hides the page's own
+ * picture and the editor under the dialog. Panels, guides and buttons stay on top by themselves. When the page draws
+ * again (hideNativeRetouch) the class goes and the page covers it.
+ */
+let viewEl: HTMLCanvasElement | null = null;
+let stageBg: number[] = [14 / 255, 14 / 255, 16 / 255];
+const hole = (on: boolean) => document.documentElement.classList.toggle('native-hole', on);
+function placeArgs(view: HTMLCanvasElement) {
+  const r = view.getBoundingClientRect(), ce = clipEl(view), c = ce?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  // the stage's colour (themes): read while the page still paints it
+  if (ce && !document.documentElement.classList.contains('native-hole')) {
+    const m = getComputedStyle(ce).backgroundColor.match(/[\d.]+/g);
+    if (m && m.length >= 3 && (m.length < 4 || +m[3] > 0)) stageBg = m.slice(0, 3).map((v) => +v / 255);
+  }
+  const key = [r.left, r.top, r.width, r.height, c.left, c.top, c.width, c.height].map(Math.round).join();
+  return { key, a: { x: r.left, y: r.top, w: r.width, h: r.height, cx: c.left, cy: c.top, cw: c.width, ch: c.height, bg: stageBg } };
+}
+/** while the native frame shows: follow the photo's place every screen frame (zoom, pan, panels), one call per change */
+let following = false;
+let placing = false;
+function follow() {
+  if (following) return;
+  following = true;
+  const tick = () => {
+    if (!shown || !viewEl || !viewEl.isConnected) return void (following = false);
+    const { key, a } = placeArgs(viewEl);
+    if (key !== placed && !placing) {
+      placing = true;
+      placed = key;
+      void Native!.place(a).catch(() => {}).finally(() => (placing = false));
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 
 /**
@@ -89,11 +173,11 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
     if (g !== gen && !warm) return;
     opened ??= Native!.open({ fs: MAKEUP_FS, bil: RETOUCH_SHADERS.bil(), fin: RETOUCH_SHADERS.fin(), light: LIGHT_FS });
     await opened;
-    const r = view.getBoundingClientRect(), c = clipOf(view);
-    const pk = [r.left, r.top, r.width, r.height, c.left, c.top, c.width, c.height].map(Math.round).join();
-    if (pk !== placed && !warm) {
-      await Native!.place({ x: r.left, y: r.top, w: r.width, h: r.height, cx: c.left, cy: c.top, cw: c.width, ch: c.height });
-      placed = pk;
+    viewEl = view;
+    const pa = placeArgs(view);
+    if (pa.key !== placed && !warm) {
+      await Native!.place(pa.a);
+      placed = pa.key;
     }
     // the photo (premultiplied, as the web pass's texture) and the skin masks: once each; the skin pass runs natively per frame
     if (src !== sentBase) {
@@ -120,11 +204,25 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       const nk = mapsKey(inp, sentBase);
       if (sameKey(nk, sentMapsBy[fi] ?? [])) continue;
       const t = passTextures(inp);
+      // only the textures that changed since this face's last pass ("=" = keep): a new look mostly changes colours,
+      // and resending all of them was ~1 s of a tap on the S22 (bridge + Java decode)
+      const prev = sentMapsBy[fi] ? sentTex[fi] : undefined;
+      const keep = (a: Float32Array | undefined, b: Float32Array | undefined) => !!prev && prev.mw === inp.mw && prev.mh === inp.mh && sameFloats(a, b);
+      const enc = (a: Float32Array, b: Float32Array | undefined) => (keep(a, b) ? '=' : b64(a));
+      // the region maps (0…1) as bytes when they fit: a new look changes them, 2 × 10.9 MB of base64 as floats
+      const encMap = (a: Float32Array, b: Float32Array | undefined): [string, string] => {
+        if (keep(a, b)) return ['=', ''];
+        const u = toU8(a);
+        return u ? [b64(u), 'u8'] : [b64(a), ''];
+      };
+      const [m2, q2] = encMap(t.t[1], prev?.t[1]), [m3, q3] = encMap(t.t[2], prev?.t[2]);
+      const lashKeep = prev && prev.mw === inp.mw && prev.mh === inp.mh && (t.lash ? sameFloats(t.lash.a, prev.lash ?? undefined) : !prev.lash);
       await Native!.pass({
         idx: fi, w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh,
-        t1: b64(t.t[0]), t2: b64(t.t[1]), t3: b64(t.t[2]), t4: b64(t.t[3]),
-        hash: b64(t.hash), hw: t.hw, hh: t.hh, lash: t.lash ? b64(t.lash.a) : '', lw: t.lash?.w ?? 0, lh: t.lash?.h ?? 0,
+        t1: enc(t.t[0], prev?.t[0]), t2: m2, q2, t3: m3, q3, t4: enc(t.t[3], prev?.t[3]),
+        hash: enc(t.hash, prev?.hash), hw: t.hw, hh: t.hh, lash: lashKeep ? '=' : t.lash ? b64(t.lash.a) : '', lw: t.lash?.w ?? 0, lh: t.lash?.h ?? 0,
       });
+      sentTex[fi] = { mw: inp.mw, mh: inp.mh, t: t.t, hash: t.hash, lash: t.lash?.a ?? null };
       sentMapsBy[fi] = nk;
       nativeRetouchStats.sent++;
     }
@@ -226,7 +324,13 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
     if (g !== gen) {
       placed = '';
       await Native!.hide();
-    } else shown = true;
+    } else if (!shown) {
+      shown = true;
+      // the page lets it through once the native frame is on screen (two screen frames: no flash of the empty stage)
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (shown && g === gen) (hole(true), follow());
+      }));
+    }
   };
   const run = async (j: () => Promise<void>) => {
     busy = true;
@@ -288,6 +392,7 @@ export async function hideNativeRetouch() {
   nativeRetouchStats.hides++;
   next = null;
   gen++;
+  hole(false);
   if (!Native || !shown) return;
   shown = false;
   placed = '';
@@ -299,6 +404,8 @@ export async function closeNativeRetouch() {
   nativeRetouchStats.closes++;
   next = null;
   gen++;
+  hole(false);
+  viewEl = null;
   if (!Native || !opened) return;
   opened = null;
   sentBase = null;

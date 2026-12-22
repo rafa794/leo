@@ -409,12 +409,17 @@ public class RetouchView extends Plugin {
             GLES30.glGenTextures(8, tex, 0);
             passTex.put(idx, tex);
         }
-        upload(tex[1], 1, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t1")), false);
-        upload(tex[2], 2, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t2")), false);
-        upload(tex[3], 3, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("t3")), false);
-        upload(tex[4], 4, mw, mh, GLES30.GL_RG32F, GLES30.GL_RG, GLES30.GL_FLOAT, buf(d.getString("t4")), false);
-        upload(tex[5], 5, d.getInt("hw"), d.getInt("hh"), GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(d.getString("hash")), false);
+        // "=" = the same as last time for this face (the page only sends what changed: a new look mostly changes colours)
+        String t1 = d.getString("t1"), t2 = d.getString("t2"), t3 = d.getString("t3"), t4 = d.getString("t4"), hs = d.getString("hash");
+        if (!"=".equals(t1)) upload(tex[1], 1, mw, mh, GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(t1), false);
+        // t2 / t3 (the region maps, 0…1) may come as bytes ("u8"): 4× less to carry; the shader reads them 0…1 either way
+        boolean u2 = "u8".equals(d.optString("q2", "")), u3 = "u8".equals(d.optString("q3", ""));
+        if (!"=".equals(t2)) upload(tex[2], 2, mw, mh, u2 ? GLES30.GL_RGBA8 : GLES30.GL_RGBA32F, GLES30.GL_RGBA, u2 ? GLES30.GL_UNSIGNED_BYTE : GLES30.GL_FLOAT, buf(t2), false);
+        if (!"=".equals(t3)) upload(tex[3], 3, mw, mh, u3 ? GLES30.GL_RGBA8 : GLES30.GL_RGBA32F, GLES30.GL_RGBA, u3 ? GLES30.GL_UNSIGNED_BYTE : GLES30.GL_FLOAT, buf(t3), false);
+        if (!"=".equals(t4)) upload(tex[4], 4, mw, mh, GLES30.GL_RG32F, GLES30.GL_RG, GLES30.GL_FLOAT, buf(t4), false);
+        if (!"=".equals(hs)) upload(tex[5], 5, d.getInt("hw"), d.getInt("hh"), GLES30.GL_RGBA32F, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf(hs), false);
         String lash = d.getString("lash");
+        if ("=".equals(lash)) return;
         if (lash != null && !lash.isEmpty()) upload(tex[7], 7, d.getInt("lw"), d.getInt("lh"), GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, buf(lash), false);
         else upload(tex[7], 7, 1, 1, GLES30.GL_R32F, GLES30.GL_RED, GLES30.GL_FLOAT, ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()), false);
     }
@@ -629,7 +634,8 @@ public class RetouchView extends Plugin {
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
-        GLES30.glClearColor(0, 0, 0, 0);
+        // the stage's own colour round the photo: this view is BEHIND the page now, seen through its hole
+        GLES30.glClearColor(bgR, bgG, bgB, 1);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
         GLES30.glUseProgram(pShow);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE6);
@@ -686,7 +692,10 @@ public class RetouchView extends Plugin {
             view.setEGLContextClientVersion(3);
             view.setEGLConfigChooser(8, 8, 8, 8, 0, 0);
             view.getHolder().setFormat(PixelFormat.TRANSLUCENT);
-            view.setZOrderOnTop(true);
+            // BEHIND the page (22 Dec): the page shows it through a transparent hole where the photo is, so its panels,
+            // guides and buttons always stay on top (on top of everything it landed over the panels when misplaced)
+            view.setZOrderOnTop(false);
+            view.setZOrderMediaOverlay(false);
             view.setPreserveEGLContextOnPause(true);
             view.setRenderer(new GLSurfaceView.Renderer() {
                 public void onSurfaceCreated(GL10 g, EGLConfig c) {
@@ -717,17 +726,27 @@ public class RetouchView extends Plugin {
             });
             view.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
             ViewGroup parent = (ViewGroup) bridge.getWebView().getParent();
-            parent.addView(view, new ViewGroup.LayoutParams(2, 2));
+            parent.addView(view, 0, new ViewGroup.LayoutParams(2, 2));
+            // the page must let it through where its hole is (elsewhere the page paints its own background)
+            bridge.getWebView().setBackgroundColor(android.graphics.Color.TRANSPARENT);
             view.setX(-10000);
             call.resolve();
         });
     }
 
-    /** Where the photo is (x, y, w, h) and the frame clipping it (cx, cy, cw, ch), in CSS px of the page. */
+    /** Where the photo is (x, y, w, h) and the frame clipping it (cx, cy, cw, ch), in CSS px of the page; bg = the stage's colour 0…1. */
     @PluginMethod
     public void place(PluginCall call) {
         double x = call.getDouble("x"), y = call.getDouble("y"), w = call.getDouble("w"), h = call.getDouble("h");
         double cx = call.getDouble("cx"), cy = call.getDouble("cy"), cw = call.getDouble("cw"), ch = call.getDouble("ch");
+        try {
+            org.json.JSONArray bg = call.getArray("bg");
+            if (bg != null && bg.length() == 3) {
+                bgR = (float) bg.getDouble(0);
+                bgG = (float) bg.getDouble(1);
+                bgB = (float) bg.getDouble(2);
+            }
+        } catch (Exception ignored) {}
         getActivity().runOnUiThread(() -> {
             if (view == null) {
                 call.reject("not open");
@@ -746,6 +765,8 @@ public class RetouchView extends Plugin {
             vw = (int) Math.round(w * k);
             vh = (int) Math.round(h * k);
             viewH = lp.height;
+            // moved / zoomed with the same size: draw again where the photo now is
+            view.requestRender();
             call.resolve();
         });
     }
@@ -1021,6 +1042,8 @@ public class RetouchView extends Plugin {
 
     private volatile double lastMs;
     private volatile int drawn;
+    /** the page's stage colour round the photo (place) */
+    private volatile float bgR = 14 / 255f, bgG = 14 / 255f, bgB = 16 / 255f;
 
     @PluginMethod
     public void hide(PluginCall call) {
@@ -1036,6 +1059,7 @@ public class RetouchView extends Plugin {
             if (view != null) ((ViewGroup) view.getParent()).removeView(view);
             view = null;
             last = null;
+            bridge.getWebView().setBackgroundColor(0xFF0E0E10);
             call.resolve();
         });
     }
