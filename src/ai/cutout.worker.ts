@@ -86,7 +86,7 @@ self.onmessage = async (e: MessageEvent<CutoutRequest>) => {
     const name = s.inputNames[0];
     let out: ort.InferenceSession.OnnxValueMapType;
     try {
-      out = await s.run({ [name]: new s.Tensor('float32', x, [1, 3, h, w]) });
+      out = await s.run({ [name]: new s.Tensor('float32', x, [1, 3, h, w]) }, { norm: { [name]: { mean, std } } });
     } catch (err) {
       // fp16 exports want a float16 input
       if (!/float16|type/i.test(String(err))) throw err;

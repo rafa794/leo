@@ -14,7 +14,7 @@ import type { ObjectArgs, On } from './objectTrack';
  */
 
 /** `q: 'u8'` = float32 values sent as one byte each (n / 255; docs/agents/native-engine.md, "Bridge") */
-type Feed = { name: string; type: string; dims: number[]; data: string; q?: string };
+type Feed = { name: string; type: string; dims: number[]; data: string; q?: string; mean?: number[]; std?: number[] };
 interface NativeAiApi {
   has(o: { key: string }): Promise<{ ok: boolean }>;
   hasGpu(o: { files: string[] }): Promise<{ ok: boolean }>;
@@ -361,7 +361,7 @@ export async function speakNative(o: VoiceArgs, on: (p: number, fetching: boolea
 type Req =
   | { rid: number; op: 'open'; name: string; key: string; url?: string }
   | { rid: number; op: 'put'; key: string; bytes: Uint8Array; first: boolean; last: boolean }
-  | { rid: number; op: 'run'; sid: number; name: string; ep: string; feeds: { name: string; type: string; dims: number[]; bytes: Uint8Array; q?: string }[]; u8Out?: boolean }
+  | { rid: number; op: 'run'; sid: number; name: string; ep: string; feeds: { name: string; type: string; dims: number[]; bytes: Uint8Array; q?: string; mean?: number[]; std?: number[] }[]; u8Out?: boolean }
   | { rid: number; op: 'close'; sid: number };
 
 /** The native models a worker has open: closed when it is terminated (nobody else can tell the native side). */
@@ -447,7 +447,7 @@ async function serve(port: MessagePort, m: Req, own: Owned) {
     }
     if (m.op === 'run') {
       const t = performance.now();
-      const feeds = await Promise.all(m.feeds.map(async (f) => ({ name: f.name, type: f.type, dims: f.dims, q: f.q, data: await toB64(f.bytes) })));
+      const feeds = await Promise.all(m.feeds.map(async (f) => ({ name: f.name, type: f.type, dims: f.dims, q: f.q, mean: f.mean, std: f.std, data: await toB64(f.bytes) })));
       const r = await N.run({ sid: m.sid, feeds, u8Out: m.u8Out });
       const outs = await Promise.all(r.outputs.map(async (o) => ({ name: o.name, type: o.type, dims: o.dims, q: o.q, bytes: await fromB64(o.data) })));
       nativeAiLog.push({ name: m.name, ep: m.ep, op: 'run', ms: r.ms, total: performance.now() - t });

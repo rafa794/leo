@@ -28,7 +28,28 @@ export interface OrtSession {
 }
 
 type Opts = ort.InferenceSession.SessionOptions;
-export interface RunOpts { u8Out?: boolean }
+/**
+ * u8Out: outputs back as bytes (0…1 values). norm: a float32 picture feed made as (byte / 255 − mean[c]) / std[c]
+ * (planar channels) goes to the native side as its bytes + mean / std, 4× less to carry (ISNet: 16.8 → 4.2 MB).
+ */
+export interface RunOpts { u8Out?: boolean; norm?: Record<string, { mean: number[]; std: number[] }> }
+
+/** the bytes of a normalised planar picture (see RunOpts.norm), or null when it isn't one */
+function asU8Norm(t: ort.Tensor, mean: number[], std: number[]) {
+  if (t.type !== 'float32' || t.dims.length < 3) return null;
+  const d = t.data as Float32Array;
+  const C = t.dims[t.dims.length - 3];
+  if (C !== mean.length || C !== std.length) return null;
+  const plane = d.length / C;
+  const u = new Uint8Array(d.length);
+  for (let i = 0; i < d.length; i++) {
+    const c = (i / plane) | 0;
+    const q = Math.round((d[i] * std[c] + mean[c]) * 255);
+    if (!(q >= 0 && q <= 255) || Math.abs((q / 255 - mean[c]) / std[c] - d[i]) > 1e-4) return null;
+    u[i] = q;
+  }
+  return u;
+}
 
 const cpu = (bytes: Uint8Array, opts: Opts) => ort.InferenceSession.create(bytes, { graphOptimizationLevel: 'all', ...opts, executionProviders: ['wasm'] });
 
@@ -254,6 +275,9 @@ function wrapNative(o: Record<string, unknown>, name: string): OrtSession {
   let queue: Promise<unknown> = Promise.resolve();
   const run = async (feeds: Record<string, ort.Tensor>, opts?: RunOpts) => {
     const fs = Object.entries(feeds).map(([n, t]) => {
+      const nm = opts?.norm?.[n];
+      const un = nm ? asU8Norm(t, nm.mean, nm.std) : null;
+      if (un && nm) return { name: n, type: t.type, dims: [...t.dims], bytes: un, q: 'u8n', mean: nm.mean, std: nm.std };
       const u = t.dims.length ? asU8(t) : null; // (a scalar isn't worth it)
       return { name: n, type: t.type, dims: [...t.dims], bytes: u ?? rawBytes(t), q: u ? 'u8' : undefined };
     });

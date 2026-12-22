@@ -33,7 +33,10 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        controller and its leftover listener killed the cutout worker → ISNet reopened each time (3.6 s warm, 9–11 s
        cold). `cutout.ts autoMask` now only stops a job still pending. S22: Preciso again **5.4 → 1.75–1.97 s**. Left:
        its run = 0.52 s GPU + ~0.9 s bridge (16.8 MB of normalised floats, not u8) + 260–450 ms long tasks on the page.
-     - Next: Preciso's bridge / page work, Mejorar's jank, Texto open.
+     - **Bridge: normalised pictures as bytes (22 Dec)**: `RunOpts.norm` (ortSession.ts) sends a (b/255 − mean)/std
+       planar feed as its bytes + mean/std (`q: 'u8n'`, `feedBuffer` in NativeAiPlugin rebuilds the floats). ISNet
+       16.8 → 4.2 MB; Preciso **1.8 → 1.1 s**, long tasks 260–450 → 55–70 ms. Any worker can pass `norm` the same way.
+     - Next: Mejorar's jank, Texto open.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.

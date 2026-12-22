@@ -403,6 +403,21 @@ public class NativeAiPlugin extends Plugin {
     private static ByteBuffer feedBuffer(JSONObject f) throws Exception {
         byte[] b = Base64.decode(f.getString("data"), Base64.DEFAULT);
         boolean u8 = "u8".equals(f.optString("q", ""));
+        if ("u8n".equals(f.optString("q", ""))) {
+            // a normalised planar picture as bytes: (b / 255 − mean[c]) / std[c] (ortSession.ts RunOpts.norm)
+            JSONArray mean = f.getJSONArray("mean"), std = f.getJSONArray("std");
+            int C = mean.length(), plane = b.length / C;
+            float[] mu = new float[C], sd = new float[C];
+            for (int c = 0; c < C; c++) { mu[c] = (float) mean.getDouble(c); sd[c] = (float) std.getDouble(c); }
+            ByteBuffer nb = ByteBuffer.allocateDirect(b.length * 4).order(ByteOrder.nativeOrder());
+            java.nio.FloatBuffer fb = nb.asFloatBuffer();
+            for (int i = 0; i < b.length; i++) {
+                int c = Math.min(C - 1, i / plane);
+                fb.put(((b[i] & 255) / 255f - mu[c]) / sd[c]);
+            }
+            nb.rewind();
+            return nb;
+        }
         ByteBuffer buf = ByteBuffer.allocateDirect(u8 ? b.length * 4 : b.length).order(ByteOrder.nativeOrder());
         if (u8) {
             java.nio.FloatBuffer fb = buf.asFloatBuffer();
