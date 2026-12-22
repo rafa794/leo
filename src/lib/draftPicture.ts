@@ -85,10 +85,13 @@ export async function settledUrl(url: string): Promise<string> {
  */
 export async function draftPicture(o: { from?: string; shown: HTMLCanvasElement; width: number; height: number; name: string; type: string; make: () => Promise<Blob>; failed: (e: unknown) => void; task?: boolean }): Promise<MediaItem> {
   const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-  const th = newCanvas(Math.max(1, Math.round((o.width / o.height) * 120)), 120);
-  th.getContext('2d')!.drawImage(o.shown, 0, 0, th.width, th.height);
   for (const k of standIns.keys()) if (standIns.size > 3 && !jobs.has(k)) dropStandIn(k); // (undone ones nobody drew again)
-  standIns.set(id, await createImageBitmap(o.shown));
+  const bmp = await createImageBitmap(o.shown);
+  standIns.set(id, bmp);
+  // the thumbnail from the copy, in a task of its own: read from `shown` it waited for the GPU to finish drawing it, in the
+  // closing tap's task (Quitar fondo: ~85 ms on a Galaxy S22)
+  const th = newCanvas(Math.max(1, Math.round((o.width / o.height) * 120)), 120);
+  th.getContext('2d')!.drawImage(bmp, 0, 0, th.width, th.height);
   const item: MediaItem = {
     id, name: o.name, kind: 'image', file: new File([], o.name, { type: o.type }), url: PENDING + id, duration: 5, width: o.width, height: o.height,
     hasAudio: false, thumbnails: [th.toDataURL('image/png')], generated: true,
