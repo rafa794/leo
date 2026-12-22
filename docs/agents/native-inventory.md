@@ -207,6 +207,15 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        `warmBrows` still calls `toNative(small, true)` during the opening (job start warm1 at +2 s) — gate it too.
        Next: profile that first tile (CDP Profiler via h.mjs `send`) and split / move its cold work (to the prefetch
        right after the faces, in slices with yields, or to the GPU).
+       **Profile (17:45, `mkprofopen.mjs` + `symprof.mjs` with the hidden maps of build3.sh)** of entering right after
+       opening the project, 6 s: CPU makeup `renderRetouchSteps` / `makeupFacePixelsSteps` 2.3–3.1 s (`boxBlur`
+       ~1.1 s) — mostly the Maquillaje warm-up effect (`renderRetouch(half / small, WARM_ALL)` 300 ms after opening),
+       face thumbnails `useMemo` `toDataURL` 0.77 s, «Maquillar a mano» pad cut 0.72 s, `warmMakeupGL` 0.61 s
+       (prefetch), `toNative` from `warmBrows` 0.43 s, face mesh `blurRaster` 0.67 s (`buildFace` masks).
+       **Done, NOT MEASURED (phone disconnected at 17:46)**: `opened` state (set by `endOpening`) gates the face
+       thumbnails, the WARM_ALL warm-up effect, the pad cut and `warmBrows`' native call. Next: reconnect the S22,
+       `build3.sh`, run `mkfilm.mjs` (WAIT=300) twice and compare `first 5 … in …` (was 4.5–5.6 s) and the cover end
+       (was 4.6–5.6 s); then the black moment (video).
      - **Uncommitted WIP in the tree that is NOT ours** (he doesn't know what it is either, 22 Dec) (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
