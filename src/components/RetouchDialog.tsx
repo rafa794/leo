@@ -575,6 +575,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     (async () => {
       try {
         wanted = true;
+        nativeRetouchStats.tiles.push(`dialog @${Math.round(performance.now())}`);
         const pre = media.kind === 'image' ? await facePrefetch.get(faceKey(clip, media))?.catch(() => null) : null;
         if (!alive) return;
         const open = pre ? { frame: pre.full, width: pre.full.width, height: pre.full.height, draft: false } : await openFrame(clip, media, useEditor.getState().time);
@@ -598,6 +599,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         if (!pre) warmMakeupGL();
         if (!alive) return;
         setDl(null);
+        nativeRetouchStats.tiles.push(`faces @${Math.round(performance.now())} pre${+!!pre} known${+!!known}`);
         setFaces(found);
         // one face: it is the one retouched; the photo opens whole and centred (tap the face to look closely)
         if (found.length === 1) (setOnly(0), compact && setZoomed(true)); // phones: you make up looking at her face

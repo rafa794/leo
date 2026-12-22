@@ -7,16 +7,29 @@
  * `quiet` ms, it only shows if not done by then (a fast job shows nothing at all).
  * Same look as lib/prepOverlay.ts (CSS `.prep-cover`).
  */
+import { cancelPrepare } from './prepOverlay';
+
 let current: { cancel: () => void } | null = null;
 export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: number } = {}) {
-  // never two at once: a new one replaces the one still showing (two stacked covers, his report 22 Dec)
+  // never two at once: a new one replaces the one still showing (two stacked covers, his report 22 Dec), and takes
+  // over «Preparando tus clips» (prepOverlay) at once, blurred already, instead of waiting for it (it stayed ~5 s
+  // at «Listo» while the phone was busy, and Maquillaje's own cover then never came)
   current?.cancel();
+  const old = document.querySelector<HTMLElement>('.prep-cover');
+  const taking = !!old;
+  // (it goes on from where the other one was, no jump in blur)
+  const from = old ? Math.min(0.9, Number(old.style.getPropertyValue('--prep')) || 0) : 0;
+  if (taking) {
+    cancelPrepare();
+    document.querySelectorAll('.prep-cover').forEach((e) => e.remove());
+    quiet = 0;
+  }
   const app = document.getElementById('root');
   const cover = document.createElement('div');
   cover.className = 'prep-cover';
   cover.innerHTML = '<div class="prep-label"><div class="prep-row"><span></span><b translate="no"></b></div><i><em></em></i></div>';
   const txt = cover.querySelector('span')!, pct = cover.querySelector('b')!, bar = cover.querySelector('em')!;
-  let label = firstLabel, target = 0.02, shown = 0, vis = 0, raf = 0, on = false, over = false;
+  let label = firstLabel, target = Math.max(0.02, from), shown = from, vis = from, raf = 0, on = false, over = false;
   // drawn every frame, easing towards `shown`, so the blur never moves in steps
   const draw = () => {
     vis = shown >= 1 && vis > 0.98 ? 1 : vis + (shown - vis) * (shown >= 1 ? 0.25 : 0.12);
@@ -36,7 +49,8 @@ export function progressCover(firstLabel: string, { quiet = 0 }: { quiet?: numbe
     document.body.appendChild(cover);
     draw();
   };
-  let late = window.setTimeout(show, quiet);
+  let late = taking ? 0 : window.setTimeout(show, quiet);
+  if (taking) show();
   // smooth: eases towards the known progress; with nothing new it still creeps on slowly (never 100 % before the end)
   const tick = window.setInterval(() => {
     const cap = target >= 1 ? 1 : Math.min(0.97, target + 0.25);
