@@ -131,6 +131,63 @@ function call(msg: Record<string, unknown>, signal?: AbortSignal, progress?: (l:
 /* ---------------- canvas work ---------------- */
 
 
+/**
+ * «Mejorar»'s clarity + levels on the GPU (WebGL2): v + (v − soft)·0.35, then (· − lo)·span; alpha kept. `soft` is the
+ * small blurred copy, enlarged by the texture filter. null = no WebGL2 / too big: the caller does it on the CPU.
+ */
+let clarity: { c: HTMLCanvasElement; gl: WebGL2RenderingContext; p: WebGLProgram } | null | false = null;
+function clarityGpu(pic: HTMLCanvasElement, soft: HTMLCanvasElement, lo: number, span: number): HTMLCanvasElement | null {
+  if (clarity === false) return null;
+  if (!clarity) {
+    const c = newCanvas(1, 1);
+    const gl = c.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false });
+    if (!gl) return (clarity = false), null;
+    const sh = (t: number, s: string) => {
+      const x = gl.createShader(t)!;
+      gl.shaderSource(x, s);
+      gl.compileShader(x);
+      return x;
+    };
+    const p = gl.createProgram()!;
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es
+      out vec2 uv; void main(){ vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; uv = q; gl_Position = vec4(q * 2.0 - 1.0, 0, 1); }`));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float; in vec2 uv; uniform sampler2D pic, soft; uniform float lo, span; out vec4 o;
+      void main(){ vec2 t = vec2(uv.x, 1.0 - uv.y); vec4 v = texture(pic, t) * 255.0; vec3 b = texture(soft, t).rgb * 255.0;
+        vec3 r = (v.rgb + (v.rgb - b) * 0.35 - lo) * span; o = vec4(clamp(floor(r + 0.5), 0.0, 255.0) / 255.0, v.a / 255.0); }`));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return (clarity = false), null;
+    clarity = { c, gl, p };
+  }
+  const { c, gl, p } = clarity;
+  const W = pic.width;
+  const H = pic.height;
+  if (Math.max(W, H) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
+  c.width = W;
+  c.height = H;
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(p);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  const texs = [pic, soft].map((src, i) => {
+    const t = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, i ? gl.LINEAR : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    return t;
+  });
+  gl.uniform1i(gl.getUniformLocation(p, 'pic'), 0);
+  gl.uniform1i(gl.getUniformLocation(p, 'soft'), 1);
+  gl.uniform1f(gl.getUniformLocation(p, 'lo'), lo);
+  gl.uniform1f(gl.getUniformLocation(p, 'span'), span);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  texs.forEach((t) => gl.deleteTexture(t));
+  return gl.isContextLost() ? null : c;
+}
+
 /** True when some pixel isn't fully opaque (read in strips, so a big photo isn't copied whole). */
 function hasAlpha(c: HTMLCanvasElement) {
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
@@ -390,17 +447,15 @@ export async function quickEnhanceClip(clipId: string) {
     const sctx = soft.getContext('2d', { willReadFrequently: true })!;
     sctx.filter = 'blur(2px)';
     sctx.drawImage(out, 0, 0, soft.width, soft.height);
-    const big = newCanvas(ow, oh);
-    const bctx = big.getContext('2d', { willReadFrequently: true })!;
-    bctx.imageSmoothingQuality = 'high';
-    bctx.drawImage(soft, 0, 0, ow, oh);
-    const img = octx.getImageData(0, 0, ow, oh);
-    const d = img.data;
-    const b = bctx.getImageData(0, 0, ow, oh).data;
+    // levels from a quarter-size copy (the full picture is never read back: 9 MP took ~1 s of frozen screen on the S22)
+    const probe = newCanvas(Math.max(8, Math.round(ow / 4)), Math.max(8, Math.round(oh / 4)));
+    const pctx = probe.getContext('2d', { willReadFrequently: true })!;
+    pctx.drawImage(out, 0, 0, probe.width, probe.height);
+    const pd = pctx.getImageData(0, 0, probe.width, probe.height).data;
     const hist = new Uint32Array(256);
-    for (let i = 0; i < d.length; i += 16) hist[(d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++;
+    for (let i = 0; i < pd.length; i += 4) hist[(pd[i] * 77 + pd[i + 1] * 150 + pd[i + 2] * 29) >> 8]++;
     let n = 0;
-    const total = d.length / 16;
+    const total = pd.length / 4;
     let lo = 0;
     let hi = 255;
     for (let v = 0; v < 256; v++) if ((n += hist[v]) > total * 0.004) { lo = v; break; }
@@ -411,16 +466,30 @@ export async function quickEnhanceClip(clipId: string) {
     hi = 255 - (255 - Math.max(hi, 215)) * 0.5;
     const span = 255 / Math.max(1, hi - lo);
     await step(0.7);
-    for (let i = 0; i < d.length; i += 4) {
-      for (let c = 0; c < 3; c++) {
-        const v = d[i + c];
-        const clar = v + (v - b[i + c]) * 0.35;
-        d[i + c] = (clar - lo) * span;
+    const gpu = localStorage.getItem('orion.enhanceGpu') === '0' ? null : clarityGpu(out, soft, lo, span);
+    if (gpu) {
+      octx.clearRect(0, 0, ow, oh);
+      octx.drawImage(gpu, 0, 0);
+    } else {
+      const big = newCanvas(ow, oh);
+      const bctx = big.getContext('2d', { willReadFrequently: true })!;
+      bctx.imageSmoothingQuality = 'high';
+      bctx.drawImage(soft, 0, 0, ow, oh);
+      const img = octx.getImageData(0, 0, ow, oh);
+      const d = img.data;
+      const b = bctx.getImageData(0, 0, ow, oh).data;
+      for (let i = 0; i < d.length; i += 4) {
+        for (let c = 0; c < 3; c++) {
+          const v = d[i + c];
+          const clar = v + (v - b[i + c]) * 0.35;
+          d[i + c] = (clar - lo) * span;
+        }
       }
+      octx.putImageData(img, 0, 0);
     }
-    octx.putImageData(img, 0, 0);
     await step(0.85);
-    const png = hasAlpha(src);
+    // a JPEG has no transparency: don't scan 9 MP for it
+    const png = !/\.jpe?g$/i.test(media.name) && hasAlpha(src);
     const type = png ? 'image/png' : 'image/jpeg';
     const blob = await canvasBlob(out, type, 0.95);
     if (!blob) throw new Error('La imagen es demasiado grande para este dispositivo');

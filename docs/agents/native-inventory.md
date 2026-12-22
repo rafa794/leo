@@ -36,7 +36,11 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
      - **Bridge: normalised pictures as bytes (22 Dec)**: `RunOpts.norm` (ortSession.ts) sends a (b/255 − mean)/std
        planar feed as its bytes + mean/std (`q: 'u8n'`, `feedBuffer` in NativeAiPlugin rebuilds the floats). ISNet
        16.8 → 4.2 MB; Preciso **1.8 → 1.1 s**, long tasks 260–450 → 55–70 ms. Any worker can pass `norm` the same way.
-     - Next: Mejorar's jank, Texto open.
+     - **Mejorar on the GPU (22 Dec)**: `quickEnhanceClip` read the whole 9 MP back (getImageData 520 ms + loop 270 ms
+       + `hasAlpha` 307 ms on a JPEG). Now clarity + levels in one WebGL2 pass (`clarityGpu`), levels from a ¼ copy,
+       no alpha scan for JPEGs. S22: **2.74 s (1.6 s blocked) → 1.2 s (0.3–0.65 s of long tasks)**, same picture
+       (PSNR 64.7 dB vs the CPU path, `orion.enhanceGpu='0'`). Harness `upprof.mjs`, `upcmp.mjs`.
+     - Next: Texto open (750 ms long tasks), then the Filtros cold-open freeze.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
