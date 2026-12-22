@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { MAKEUP_FS, passExtras, passTextures, passUniforms } from './makeupGL';
 import { stillPixels } from './canvas';
+import { sendBytes } from './nativePhotoSave';
 import { RETOUCH_SHADERS, type retouchNative } from './faceRetouch';
 import type { ArtLayer, BrowLayer } from './faceArt';
 import type { EyeLayer } from './makeup';
@@ -24,8 +25,8 @@ type Input = Parameters<typeof passUniforms>[0];
 interface Api {
   open(o: { fs: string; bil: string; fin: string; light: string }): Promise<void>;
   place(o: { x: number; y: number; w: number; h: number; cx: number; cy: number; cw: number; ch: number; bg?: number[] }): Promise<void>;
-  base(o: { w: number; h: number; pix: string }): Promise<void>;
-  masks(o: { w: number; h: number; a: string; b: string }): Promise<void>;
+  base(o: { w: number; h: number; pix?: string; id?: number }): Promise<void>;
+  masks(o: { w: number; h: number; a?: string; b?: string; aId?: number; bId?: number }): Promise<void>;
   brow(o: { id: number; x: number; y: number; w: number; h: number; cov: string; lit: string; moves: { X: number; Y: number; BW: number; BH: number; g: number; gw: number; gh: number; d: string }[] }): Promise<void>;
   art(o: { id: number; x: number; y: number; w: number; h: number; skinL: number; aux1: string; aux2: string; layers: { ch: number; px: string }[] }): Promise<void>;
   eye(o: { id: number; x: number; y: number; w: number; h: number; data: string }): Promise<void>;
@@ -380,8 +381,12 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
   const g = gen;
   const job = async () => {
     if (g !== gen && !warm) return;
+    const T = (s: string, t: number) => nativeRetouchStats.tiles.push(`${s} ${Math.round(performance.now() - t)}`);
+    let t = performance.now();
+    if (src !== sentBase) nativeRetouchStats.tiles.push(`job start @${Math.round(t)} warm${+warm}`);
     opened ??= Native!.open({ fs: MAKEUP_FS, bil: RETOUCH_SHADERS.bil(), fin: RETOUCH_SHADERS.fin(), light: LIGHT_FS });
     await opened;
+    if (src !== sentBase) T('open', t);
     viewEl = view;
     const pa = placeArgs(view);
     if (pa.key !== placed && !warm) {
@@ -391,19 +396,31 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
     // the photo (premultiplied, as the web pass's texture) and the skin masks: once each; the skin pass runs natively per frame
     if (src !== sentBase) {
       nativeRetouchStats.why.push(-2);
+      t = performance.now();
       const px = new Uint8Array(stillPixels(src));
+      T(`pixels ${src.width}x${src.height}`, t), (t = performance.now());
       for (let i = 0; i < px.length; i += 4) {
         const a = px[i + 3];
         if (a < 255) (px[i] = (px[i] * a + 127) / 255), (px[i + 1] = (px[i + 1] * a + 127) / 255), (px[i + 2] = (px[i + 2] * a + 127) / 255);
       }
-      await Native!.base({ w: src.width, h: src.height, pix: await pack(px) });
+      T('premul', t), (t = performance.now());
+      // as one binary message (PhotoSave's channel); else plain base64 (deflating a photo took 1.6–1.8 s on the S22
+      // while the CPU tiles ran and hardly shrank it: 3.9 → 1.7 MB)
+      const id = sendBytes(px);
+      T(`pack ${id ? 'bin' : 'b64'}`, t), (t = performance.now());
+      await Native!.base(id ? { w: src.width, h: src.height, id } : { w: src.width, h: src.height, pix: b64(px) });
+      T('base', t);
       sentBase = src;
       sentMapsBy = [];
       nativeRetouchStats.sent++;
     }
     if (colour.masks !== sentMasks) {
       const m = colour.masks;
-      await Native!.masks({ w: m.w, h: m.h, a: await pack(m.a), b: await pack(m.b) });
+      t = performance.now();
+      // binary too (deflating them took ~1 s on the S22 while the CPU tiles ran)
+      const aId = sendBytes(m.a), bId = aId ? sendBytes(m.b) : null;
+      await Native!.masks(aId && bId ? { w: m.w, h: m.h, aId, bId } : { w: m.w, h: m.h, a: await pack(m.a), b: await pack(m.b) });
+      T(`masks ${m.w}x${m.h}`, t);
       sentMasks = m;
       nativeRetouchStats.sent++;
     }

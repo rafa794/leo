@@ -75,6 +75,10 @@ export async function encodeOnPhone(canvas: HTMLCanvasElement, type: string, qua
   }
 }
 
+/** Bytes to native as one binary message; native takes them by the returned id (PhotoSave.takeBytes). */
+export function sendBytes(b: ArrayBufferView): number | null {
+  return Native && channel() ? send(b) : null;
+}
 function send(b: ArrayBufferView): number {
   const id = ++seq;
   const a = new Uint8Array(4 + b.byteLength);

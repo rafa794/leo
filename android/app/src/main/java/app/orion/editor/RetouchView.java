@@ -867,7 +867,15 @@ public class RetouchView extends Plugin {
     @PluginMethod
     public void base(PluginCall call) {
         int w = call.getInt("w"), h = call.getInt("h");
-        ByteBuffer px = buf(call.getString("pix"));
+        ByteBuffer px;
+        try {
+            // the photo as a binary message (id) when the page could: 5 MB of base64 text took ~1–1.6 s on the S22
+            Integer id = call.getInt("id");
+            px = id != null ? PhotoSave.takeBytes(id) : buf(call.getString("pix"));
+        } catch (Exception e) {
+            call.reject(String.valueOf(e));
+            return;
+        }
         onGL(call, () -> {
             setBase(w, h, px);
             return false;
@@ -1100,11 +1108,24 @@ public class RetouchView extends Plugin {
     @PluginMethod
     public void masks(PluginCall call) {
         int w = call.getInt("w"), h = call.getInt("h");
-        ByteBuffer a = buf(call.getString("a")), b = buf(call.getString("b"));
+        ByteBuffer a, b;
+        try {
+            a = bytesOf(call, "a");
+            b = bytesOf(call, "b");
+        } catch (Exception e) {
+            call.reject(String.valueOf(e));
+            return;
+        }
         onGL(call, () -> {
             setMasks(w, h, a, b);
             return false;
         });
+    }
+
+    /** `<key>Id` = bytes sent as a binary message (PhotoSave.takeBytes), else `<key>` = base64 text (buf) */
+    private static ByteBuffer bytesOf(PluginCall call, String key) throws Exception {
+        Integer id = call.getInt(key + "Id");
+        return id != null ? PhotoSave.takeBytes(id) : buf(call.getString(key));
     }
 
     @PluginMethod

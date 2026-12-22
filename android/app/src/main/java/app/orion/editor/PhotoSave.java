@@ -68,7 +68,16 @@ public class PhotoSave extends Plugin {
                 }
             });
         channel = true;
+        self = this;
     }
+
+    /** Bytes the page sent by `sendBytes` (nativePhotoSave.ts), for other plugins (RetouchView). */
+    static ByteBuffer takeBytes(int id) throws Exception {
+        PhotoSave p = self;
+        if (p == null) throw new Exception("no binary channel");
+        return p.take(id);
+    }
+    private static PhotoSave self;
 
     private ByteBuffer take(int id) throws Exception {
         long end = System.currentTimeMillis() + 10000;
