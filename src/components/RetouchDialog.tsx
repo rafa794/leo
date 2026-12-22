@@ -47,7 +47,7 @@ import { applyLight, hasLight, lightInputs, type Hair } from '../lib/portraitLig
 import { portraitMasks, warmPortraitMasks } from '../ai/segmenter';
 import { useToolMemory } from '../lib/toolMemory';
 import { onToolRelease, releaseToolMemory } from '../lib/toolMemory';
-import { copyCanvas, newCanvas } from '../lib/canvas';
+import { copyCanvas, newCanvas, stillPixels } from '../lib/canvas';
 import { sleep } from '../lib/util';
 
 /** ms per pixel of the last full-size save (Retrato / Maquillaje), to move the loader's percentage; ~0.3 µs/px on a Galaxy S22 */
@@ -218,11 +218,18 @@ function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string) {
   const cctx = crop.getContext('2d', { willReadFrequently: true })!;
   cctx.imageSmoothingQuality = 'high';
   cctx.drawImage(small, x0, y0, side, side, 0, 0, T, T);
+  stillPixels(crop); // (read once: every tile's passes then work on these pixels, no canvas read-backs)
   const points = new Float32Array(f.points.length);
   for (let i = 0; i < points.length; i++) points[i] = (f.points[i] - (i % 2 ? y0 : x0)) * k;
   const face: Face = { points, width: T, height: T, box: { x: (b.x - x0) * k, y: (b.y - y0) * k, w: b.w * k, h: b.h * k } };
-  return MAKEUP_LOOKS.map((l) => ({ key: l.id, cache: `${sig}|${l.id}`, make: () => jpegUrl(renderRetouch(crop, oneFace(face), lookParams(l, 1), document.createElement('canvas')), 0.85) }));
+  return MAKEUP_LOOKS.map((l) => ({ key: l.id, cache: `${sig}|${l.id}`, make: () => jpegUrl(renderRetouch(crop, oneFace(face), lookParams(l, 1), tileOut()), 0.85) }));
 }
+/** A tile's output canvas: a software one, so encoding it (toBlob) needs no read-back from the GPU. */
+const tileOut = () => {
+  const c = document.createElement('canvas');
+  c.getContext('2d', { willReadFrequently: true });
+  return c;
+};
 
 /**
  * Android: the look tiles on the native GPU (nativeRetouch.ts nativeRetouchTiles), 4 per call, each batch only when
@@ -952,6 +959,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const cctx = crop.getContext('2d', { willReadFrequently: true })!;
       cctx.imageSmoothingQuality = 'high';
       cctx.drawImage(small, x0, y0, cw, ch, 0, 0, TW, TH);
+      stillPixels(crop); // (read once: every tile's passes then work on these pixels, no canvas read-backs)
       const points = new Float32Array(f.points.length);
       for (let i = 0; i < points.length; i++) points[i] = (f.points[i] - (i % 2 ? y0 : x0)) * k;
       const b = f.box;
@@ -980,7 +988,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         variants.map(([key, params]) => ({
           key,
           cache: `${sig}|${key}${key.startsWith('ps:') || key.startsWith('lens:') ? '' : `|${eyeKey}`}`,
-          make: () => jpegUrl(renderRetouch(crop, oneFace(face), params, document.createElement('canvas')), 0.88),
+          make: () => jpegUrl(renderRetouch(crop, oneFace(face), params, tileOut()), 0.88),
         })),
         tileCache.current,
         () => alive,

@@ -77,10 +77,11 @@ let out = new Float32Array(0);
 
 /**
  * Blurs `data` (w × h, one channel) in place. `round`: round after each axis (as a Uint8 store does). Small pictures
- * stay on the CPU (the round trip costs more than the blur). False → not done, run the CPU path.
+ * stay on the CPU: the synchronous read-back waits for the GPU (≥ ~16 ms on a Galaxy S22), more than the CPU blur of
+ * anything under ~300 × 300 (the look tiles' 160 × 160 masks: ~3–8 ms). False → not done, run the CPU path.
  */
 export function gpuBoxBlur(data: Float32Array | Uint8Array, w: number, h: number, rad: number, iters: number, round: boolean): boolean {
-  if (rad < 1 || w * h < 16_384) return false;
+  if (rad < 1 || w * h < 90_000) return false;
   const G = setup();
   if (!G || G.gl.isContextLost()) return false;
   const { gl, u } = G;

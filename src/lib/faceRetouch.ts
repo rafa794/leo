@@ -1251,6 +1251,10 @@ interface ColourJob { take(): HTMLCanvasElement | null | 'lost' }
 
 function colourCPU(src: HTMLCanvasElement, masks: FaceMasks, p: RetouchParams): HTMLCanvasElement {
   const w = src.width, h = src.height;
+  // pixels already known (look tiles' crop): no canvas round trip, and the result's pixels stay known for the makeup
+  // (a getImageData here was ~50 ms a tile on a Galaxy S22 while Maquillaje opened, 22 Dec)
+  const known = knownPixels(src);
+  if (known) return canvasOf(retouchPixels(known, w, h, masks, p) as Uint8ClampedArray<ArrayBuffer>, w, h, true);
   const c = newCanvas(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(src, 0, 0);
@@ -1392,7 +1396,7 @@ function* renderRetouchSteps(src: HTMLCanvasElement, faces: Face[], p: RetouchPa
   // the makeup kit (lips, eyes, foundation…) on a 2D copy, before the shape changes so it moves with the features
   if (!lean && faces.length && hasMakeup(p)) {
     // once: no `pixSrc` (its memos are two more face-size copies, useless for a one-off save)
-    const made = yield* applyMakeupSteps(lagMs > 0 && knownPixels(pic) ? canvasOf(knownPixels(pic)!, w, h) : copyCanvas(pic, true), faces, p, hint, src, once ? undefined : pic, lagMs > 0);
+    const made = yield* applyMakeupSteps((lagMs > 0 || !once) && knownPixels(pic) ? canvasOf(knownPixels(pic)!, w, h) : copyCanvas(pic, true), faces, p, hint, src, once ? undefined : pic, lagMs > 0);
     drop(pic);
     pic = made;
     if (once) {

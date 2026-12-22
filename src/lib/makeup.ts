@@ -1409,8 +1409,9 @@ export function fillShape(ctx: Ctx, g: EyeGeo, shape: number[][]) {
 const css = (c: ArrayLike<number>) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
 
 /** `under`: what is on `ctx` already, known by the caller — `true` when nothing round the eyes is see-through, or its pixels
- *  (RGBA, ctx's size). Then the lashes don't read back a canvas just drawn on to keep its transparency (5–20 ms on a phone). */
-export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number, number, number] = [1, 1, 1], under?: true | Uint8ClampedArray) {
+ *  (RGBA, ctx's size), or a box (x0, y0, x1, y1) known to be opaque (true when the lash layer, inside the canvas, is in it).
+ *  Then the lashes don't read back a canvas just drawn on to keep its transparency (5–20 ms on a phone). */
+export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number, number, number] = [1, 1, 1], under?: true | Uint8ClampedArray | [number, number, number, number]) {
   const lit = (hex: string | undefined, fb: string) => rgbOf(hex, fb).map((v, c) => clamp01(v * L[c]));
   const liner = num(p.liner);
   if (liner > 0) {
@@ -1450,6 +1451,11 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
     const quick = quickLashes(`${x0},${y0},${lw},${lh},${colour},${p.lashStyle},${g.ew}`, lw, lh, lashes, blurPx, (c) => hairs(c, 1));
     let layer = quick;
     if (!layer) hairs((layer = newCanvas(lw, lh)), lashes);
+    // a box known to be opaque that holds the layer (where it is inside the canvas): nothing to keep
+    if (Array.isArray(under)) {
+      const W = ctx.canvas.width, H = ctx.canvas.height, [b0, b1, b2, b3] = under;
+      under = Math.max(0, x0) >= b0 && Math.max(0, y0) >= b1 && Math.min(W, x0 + layer.width) <= b2 && Math.min(H, y0 + layer.height) <= b3 ? true : undefined;
+    }
     // a see-through photo (Quitar fondo): the white layer would fill the empty background round the eye, so what is there
     // keeps its own transparency
     const keep = under === true ? null : newCanvas(layer.width, layer.height);
@@ -2129,7 +2135,9 @@ export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly F
       yield* drawFaceArtSteps(ctx, f, p, light, skin, hint ?? null);
       yield;
     }
-    for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light);
+    // the face's region is opaque (a photo, not a cut-out): the lashes needn't read the canvas back to keep its transparency
+    const opaque: [number, number, number, number] | undefined = opaqueIn(id.data, w, 0, 0, w, h) ? [x, y, x + w, y + h] : undefined;
+    for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light, opaque);
     // «Dibujar labios» products: the liner engine on the mouth
     const lipNew = lipArtOn(p) ? p.lipArtStrokes!.filter(isLipArt) : [];
     if (lipNew.length) drawEyeArt(ctx, mouthGeo(f), lipNew as EyeStroke[], num(p.lipArt ?? 1), (c) => litCss(c, light));
