@@ -99,7 +99,8 @@ function keepFaces(id: string, f: Face[]) {
 // tapping (it froze the first Filtros open on a Galaxy S22 by ~0.8 s) and goes on 2 s after the last touch
 let lastInput = 0;
 const noteInput = () => (lastInput = performance.now());
-if (typeof window !== 'undefined') for (const t of ['pointerdown', 'click', 'keydown']) window.addEventListener(t, noteInput, { capture: true, passive: true });
+// (touches too: sliding the look tiles pauses the background tiles; not `scroll`, which fires by itself)
+if (typeof window !== 'undefined') for (const t of ['pointerdown', 'click', 'keydown', 'touchstart', 'touchmove']) window.addEventListener(t, noteInput, { capture: true, passive: true });
 let wanted = false; // Retrato / Maquillaje is waiting for the faces: no more stepping aside
 // a tool sheet open (Filtros, Ajustar…) counts as busy too: its own tiles / redraws come first
 const quietUntil = () => (wanted ? 0 : document.querySelector('.m-sheet') ? performance.now() + 150 : lastInput + 2000);
@@ -138,14 +139,15 @@ export async function prefetchFaces(clipId: string) {
     async ({ full, faces }) => {
       await whenQuiet();
       warmMakeupGL();
-      // one face: her look tiles too (same canvas size and keys as the dialog), so Maquillaje opens with them
+      // one face: her first 5 look tiles (the ones on screen; same canvas size and keys as the dialog), so Maquillaje
+      // opens with them; the rest are made in the dialog while nobody touches (his rule, 22 Dec)
       if (faces.length !== 1) return;
       const sc = Math.min(1, 1280 / Math.max(full.width, full.height));
       const small = newCanvas(Math.round(full.width * sc), Math.round(full.height * sc));
       const sctx = small.getContext('2d', { willReadFrequently: true })!;
       sctx.imageSmoothingQuality = 'high';
       sctx.drawImage(full, 0, 0, small.width, small.height);
-      void renderTiles(lookJobs(small, faces[0], `look|${k}|0|${small.width}`), tileStore, () => true, quietUntil, () => {}).then(async () => {
+      void renderTiles(lookJobs(small, faces[0], `look|${k}|0|${small.width}`).slice(0, 5), tileStore, () => true, quietUntil, () => {}).then(async () => {
         await whenQuiet();
         // and the makeup's photo-only data (masks, skin / lips / lash maps) at the dialog's two preview sizes: those
         // caches are keyed by region + face + pixels, so the dialog's first frames find them ready
@@ -204,11 +206,11 @@ function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string) {
 }
 
 /**
- * Android: the look tiles on the native GPU (nativeRetouch.ts nativeRetouchTiles): the 5 on screen first, then 8 per
- * call, into the same cache / keys as the CPU tiles (lookJobs: same crop, eyebrows to chin of `f0`). Each look's maps
- * and layers are worked out by the page (from memos, mostly sent ahead by the prewarm); native draws them off-screen.
+ * Android: the look tiles on the native GPU (nativeRetouch.ts nativeRetouchTiles), 4 per call, each batch only when
+ * `quiet()` says nobody touches, into the same cache / keys as the CPU tiles (lookJobs: same crop, eyebrows to chin of
+ * `f0`); `show` gets each batch. Each look's maps and layers are worked out by the page; native draws them off-screen.
  */
-async function nativeLookTiles(small: HTMLCanvasElement, faces: Face[], f0: Face, sig: string, cache: Map<string, string>, alive: () => boolean, each: (made: number) => void, onFirst: () => void) {
+async function nativeLookTiles(small: HTMLCanvasElement, faces: Face[], f0: Face, sig: string, cache: Map<string, string>, alive: () => boolean, each: (made: number) => void, quiet: () => Promise<void>, show: (part: Record<string, string>) => void) {
   const f = scaleFace(f0, small.width, small.height), b = f.box;
   const side = 0.78 * Math.max(b.w, b.h);
   const crop: [number, number, number] = [b.x + b.w / 2 - side / 2, b.y + b.h * 0.6 - side / 2, side];
@@ -216,8 +218,9 @@ async function nativeLookTiles(small: HTMLCanvasElement, faces: Face[], f0: Face
   const todo = MAKEUP_LOOKS.filter((l) => !cache.has(`${sig}|${l.id}`));
   const onScreen = MAKEUP_LOOKS.slice(0, 5).map((l) => `${sig}|${l.id}`);
   for (let i = 0; i < todo.length; ) {
+    await quiet();
     if (!alive()) return;
-    const batch = todo.slice(i, i + 8); // (first batch 8 too: the 5 on screen + a margin, his choice 22 Dec)
+    const batch = todo.slice(i, i + 4); // (small batches: each one's page work is a short task, 22 Dec)
     i += batch.length;
     const looks: TileLook[] = [];
     const tb = performance.now();
@@ -240,9 +243,10 @@ async function nativeLookTiles(small: HTMLCanvasElement, faces: Face[], f0: Face
     const urls = await nativeRetouchTiles(looks, crop, 160);
     if (!urls || urls.length !== batch.length) return void nativeRetouchStats.tiles.push(`urls ${urls?.length ?? 'null'}`);
     nativeRetouchStats.tiles.push(`ok ${urls.length} prep ${Math.round(tp - tb)} send+gpu ${Math.round(performance.now() - tp)}`);
-    batch.forEach((l, k) => cache.set(`${sig}|${l.id}`, urls[k]));
+    const part: Record<string, string> = {};
+    batch.forEach((l, k) => (cache.set(`${sig}|${l.id}`, urls[k]), (part[l.id] = urls[k])));
     each(onScreen.filter((c) => cache.has(c)).length);
-    if (onScreen.every((c) => cache.has(c))) onFirst();
+    show(part);
     await tick();
   }
 }
@@ -475,7 +479,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const openAt = useRef(performance.now());
   const coverOver = useRef(false); // one opening cover per dialog, never a second one after it (his rule, 22 Dec)
   useEffect(() => {
-    const ready = (!!faces && (!faces.length || looksReady)) || performance.now() - openAt.current > 8000;
+    const ready = (!!faces && (!faces.length || looksReady)) || performance.now() - openAt.current > 3000;
     if (ready || coverOver.current) {
       coverOver.current = true;
       const c = openCover.current;
@@ -488,7 +492,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     openCover.current.set(faces ? 0.35 + 0.65 * Math.min(1, tilesMade / 5) : 0.12, faces ? 'Preparando los looks' : 'Buscando la cara');
   }, [faces, looksReady, tilesMade, dl]);
   useEffect(() => {
-    const t = window.setTimeout(() => ((coverOver.current = true), openCover.current?.done(), (openCover.current = null)), 8000);
+    const t = window.setTimeout(() => ((coverOver.current = true), openCover.current?.done(), (openCover.current = null)), 3000); // his rule: never more than 3 s
     return () => (clearTimeout(t), openCover.current?.cancel());
   }, []);
   const [busy, setBusy] = useState(false);
@@ -818,50 +822,33 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const same = `look|${clip?.id}|`;
       for (const [key, url] of tileCache.current) if (key.startsWith(same)) old[key.slice(key.lastIndexOf('|') + 1)] = url;
       if (Object.keys(old).length >= 8 && !tileCache.current.has(`${sig}|${MAKEUP_LOOKS[0].id}`)) (setLookThumbs(old), setLooksReady(true), (first = false));
-      // Android: the tiles on the native GPU, 8 looks per call (~0.1 s a batch on the GPU vs ~150–430 ms a tile on the
-      // CPU), side by side with the CPU tiles below: native starts as soon as its picture holds the photo (~1–1.5 s
-      // after opening since photo / masks / maps go as binary messages) and whatever is made first is used (the CPU
-      // loop skips tiles already in the cache).
-      let nat: Promise<void> | null = null;
-      if (nativeRetouchOn() && used && localStorage.getItem('orion.nativeTiles') !== '0') {
-        const t0 = performance.now();
-        nat = (async () => {
-          while (alive && !nativeRetouchReady() && performance.now() - t0 < 8000) await sleep(100);
-          nativeRetouchStats.tiles.push(`ready after ${Math.round(performance.now() - t0)}`);
-          if (!alive || !nativeRetouchReady()) return;
-          await nativeLookTiles(small, used, f0, sig, tileCache.current, () => alive, (made) => alive && setTilesMade(made), () => {
-            // the ones on screen are there: shown at once and the cover can go (the rest follow, a batch at a time)
-            if (!alive) return;
-            const part: Record<string, string> = {};
-            for (const l of MAKEUP_LOOKS) {
-              const u = tileCache.current.get(`${sig}|${l.id}`);
-              if (u) part[l.id] = u;
-            }
-            setLookThumbs((o) => (first ? part : { ...o, ...part }));
-            first = false;
-            setLooksReady(true);
-          });
-        })();
-      }
+      // His rule (22 Dec): the opening cover (≤ 3 s) waits only for the face and the first 5 tiles (made ahead by
+      // prefetchFaces when the photo opened, if she gave it time); the other ~52 are made only while nobody touches the
+      // screen (a scroll of the tiles or a tap pauses them; they go on ~0.7 s after), a few at a time, so she never
+      // feels them. Native GPU for those when its picture already holds the photo, else the CPU.
       if (!alive) return;
       const jobs = lookJobs(small, f0, sig);
-      const cpu = (list: typeof jobs) =>
+      const quiet = () => Math.max(editUntil.current, lastInput + 700, fingers.current > 0 ? performance.now() + 150 : 0);
+      const cpu = (list: typeof jobs, busy: () => number) =>
         renderTiles(
           list,
           tileCache.current,
           () => alive,
-          () => editUntil.current,
+          busy,
           (part) => (setLookThumbs((o) => (first ? part : { ...o, ...part })), (first = false)),
-          // the ones on screen (a phone shows ~4.5 tiles in a row): they appear together, the rest follow under the finger
+          // the ones on screen (a phone shows ~4.5 tiles in a row): they appear together
           { n: 5, done: () => alive && setLooksReady(true), each: (made) => alive && setTilesMade(made) },
         );
-      // with native on, the CPU only races it for the first 8 (the rest would just take the main thread from it); what
-      // native couldn't make is made after it
-      await cpu(nat ? jobs.slice(0, 8) : jobs);
-      if (nat) {
-        await nat;
-        if (alive) await cpu(jobs);
-      }
+      const t5 = performance.now();
+      await cpu(jobs.slice(0, 5), () => editUntil.current);
+      nativeRetouchStats.tiles.push(`first 5 @${Math.round(t5)} in ${Math.round(performance.now() - t5)}`);
+      if (!alive) return;
+      setLooksReady(true);
+      if (nativeRetouchOn() && used && nativeRetouchReady() && localStorage.getItem('orion.nativeTiles') !== '0')
+        await nativeLookTiles(small, used, f0, sig, tileCache.current, () => alive, () => {}, async () => {
+          while (alive && performance.now() < quiet()) await sleep(120);
+        }, (part) => alive && setLookThumbs((o) => ({ ...o, ...part })));
+      if (alive) await cpu(jobs, quiet);
       if (alive) setLooksReady(true);
     })();
     return () => {
