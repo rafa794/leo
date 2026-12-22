@@ -183,6 +183,13 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        the background. WAIT 2500 → «Preparando tus clips» (project open) is still up until ~4.4–6 s, the tiles come
        at ~6 s under it. Left: background long tasks up to ~1 s each (a tap then may wait up to 1 s) — next thing to cut.
        Script fixed: `fiveAt` is now measured from the tap (it used to start after the cover wait = a fake 8.2 s).
+     - **RESUME HERE (22 Dec, late)**: cover capped by `COVER_MAX` = 1300 ms (+ run to 100 % / fade ≈ 2 s on screen,
+       measured 1.9–2.0 s) and the face prefetch (RetouchLazy) starts 300 ms after a photo opens (was 1500).
+       Native FaceLandmarker stays off: measured 19 Dec slower cold (4.1 s vs web 2.3 s). S22: entering 1.5 s after
+       opening → 5 tiles under the cover at +0.6 s; entering at 0.3 s → the cover goes at +2.4 s with tiles still
+       missing, they come at +4.8 s (the cold first tile, `buildFace` masks / `blurRaster` / `boxBlur`, ~1.6 s on the
+       main thread). Next: that cold work to a worker (OffscreenCanvas) or makeupGL, then the hole / native first
+       frame (+3.2 s) that delays the tiles' paint.
      - **RESUME HERE (22 Dec, evening)**: measured on the S22 (mkfilm, WAIT=300, faces cleared). His report: the
        see-through cover let the photo be seen re-fitting under it, and Maquillaje showed before the cover. Done:
        `progressCover(…, { solid: true })` (opaque `--bg`, no blur on #root, fades out whole) put up in a

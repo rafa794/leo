@@ -39,7 +39,7 @@ export default function RetouchLazy() {
         void load().then((mod) => mod.prefetchFaces(base.id));
         // and Filtros / Efectos' passes, so their first tiles don't stop the page
         void import('../lib/lookPreview').then((m) => m.warmLooks());
-      }, 1500);
+      }, 300); // (soon: she often goes straight into Maquillaje, and the face takes ~2 s cold)
     };
     check();
     const un = useEditor.subscribe(check);
