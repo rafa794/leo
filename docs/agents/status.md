@@ -14,6 +14,7 @@ State only, no history (that's `git log`). Update your area's line when you fini
 - **Import**: «Descargar desde URL» merged (computers and Android). Before Google Play: its rules usually forbid YouTube downloaders, ask him about leaving it out of that build.
 - **Web**: AI on the GPU and the iPhone «Añadir a pantalla de inicio» hint merged, not deployed.
 - **Photo editor / effects**: block 6 (photos) and the rest of the photo editor done 20 Dec, measured on the S22 (table: performance.md): closing a tool 8–17 s → ≤ 0.25 s with the result on screen (the full-size file 2–6 s later, `draftPicture.ts`), sliders at their limit, no freezes over ~0.2 s known but the first stroke by hand (0.4 s). Tools open on the screen copy right after another one and the full-size photos queue behind, pausing while touched (emulator; S22 pending). Pending: his try by hand (Borrar undo / redo, Lazo, tap to select); several faces, turned photos; other phones.
+- **Photo pass on the S22 (22 Dec, night)**: Pincel / Borrar / Ajustes / Filtros fluid; **Retrato is not** (open 10.5 s, sliders 3–5 redraws/s, close 6.8 s); Efectos IA first tile 10 s; tool closes 2.5–4 s with 0.3–0.6 s blocks. Table: performance.md.
 
 ## Done but NOT measured on the S22 (his list, add to it; remove an item once measured)
 

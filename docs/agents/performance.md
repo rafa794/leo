@@ -91,6 +91,20 @@ Raw: `tests/perf/s22-2026-12-07.json`. ms unless noted; frames = during a real s
 | Luz | slider | **191 ms avg, 4 redraws/s** |
 | Maquillaje, video, export | — | not measured yet (crash above) |
 
+## S22 photo pass, 22 Dec 2026 (night) — `perf.mjs --only photo`, two runs (Texto skipped: its open waits for a panel
+that no longer appears, «Selecciona un texto» → 30 s timeout and the rest «no encontrado»; fix the script)
+
+| Tool | Numbers |
+|---|---|
+| Filtros / Efectos / Efectos IA / Texturas / Marco | open 0.27–1.3 s; first tile 1.1 s (Filtros), **10.1 s** (Efectos IA, first AI model run), next 11–58 ms; intensity ~45 redraws/s, no long tasks |
+| Ajustar / Niveles / Curvas | open 0.23–0.33 s; 87–107 redraws/s |
+| Pincel | open 98 ms; stroke 84 redraws/s (was 2.5); close 2.5 s (block 326 ms) |
+| Remodelar | open 1.1 s; stroke 78/s; close 2.8 s (block 421 ms) |
+| Borrar | open 0.61 s (was 1.9); stroke 58/s; close 9 ms |
+| Quitar fondo | open 0.44 s; close 4.0 s (block 570 ms) |
+| Retrato | **open 10.5 s**; Automático 0.66 s; sliders (Suavizar, Ojeras, Cara, Ojos, Luz) **3–5 redraws/s, ~140 ms a frame**, 0.3–0.6 s after lift; close 6.8 s (block 627 ms) |
+| Maquillaje | open 8.7 s by this script (it waits for many tiles, run right after Retrato; the opening film: 5 tiles at 1.35 s); looks 12–21 ms; sliders show 0 redraws/s = drawn by the native picture, which the script can't see (not judged) |
+
 Older Maquillaje numbers (previous sessions, see `makeup.md`): 35 look tiles ~0.47 s after tapping Maquillaje,
 Labios slider 13–16 ms frames, Looks intensity 20–30 ms.
 
