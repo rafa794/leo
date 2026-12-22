@@ -58,21 +58,21 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        Cambiar color 45, Texturas 47, Efectos 46; no long task while dragging, first change ≤ 137 ms. Fluid, no change.
        Not measured: Curvas (no slider, its curve is dragged), Remodelar / Borrar / Pincel strokes (he checks by eye).
      - Next: he checks by eye the drawn strokes on the native picture (item 3). Photo pass otherwise done; then block 7.
-     - **Maquillaje, his report (22 Dec, 11:40)**: (a) a tap (look, Corrector, Pestañas, Labios…) showed a half-size web
-       frame, then the sharp one ~0.5–1.4 s later. Now a tap also goes to the native picture (`toNative(small)` in
-       `drawNext`, then only `warmBrows`), which draws the exact frame at full preview size at once. S22 Corrector: page
-       repaints 2 (last at 1443 ms) → 1 (91 ms). **He must confirm by eye** that no blur → sharp step is left
-       (Pestañas / Labios too). (b) The «IA» cover on opening: faces now kept on the device (`leo.faces.v1`, last 30
-       photos; `storedFaces` / `keepFaces`), no detection after reopening; the cover still waits for the first 8 look
-       tiles: 2.07 → 1.70 s cold. (c) Look taps: 57 ms once the tiles are done (the ~1.2 s of long tasks right after
-       opening are the tiles still being made). (d) **Open**: entering Corrector (the tabs with guides) runs
-       `primePadMemo` (RetouchDialog ~1020): `drawFaceArtSteps` slices of up to ~330 ms (getImageData + boxBlur on the
-       CPU in faceArt.ts) = ~1.1 s of stutter. Fix = finer yields inside faceArt's generator or its masks on the GPU.
-       Harness: `mkmeas.mjs` (OPEN=1 cover time; taps → page repaints), `mkprof.mjs` (TAB, IDX).
-       **Bug from (a), fixed 11:55**: on opening Maquillaje the native picture was shown on the first draw while the view
-       was still moving / zooming to the face → a second, misplaced photo over the panels (until leaving the tool). The
-       tap path now needs a page frame already on screen, a real change of the settings and 900 ms since the view last
-       moved (`movedAt` / `zoomMoving`: zoom, face, studio). **He must confirm on the phone.**
+     - **Maquillaje, his report (22 Dec, 11:40)**: (a) a tap (look, Corrector, Pestañas, Labios…) shows a half-size web
+       frame, then the sharp one ~0.5–1.4 s later. **Tried and REVERTED (12:00)**: sending taps to the native picture
+       (`toNative(small)` in `drawNext`). On his phone it was worse: the answer waited for the sharp frame (slower
+       than the quick blurry one), and the native picture showed misplaced OVER the panels (a second photo) on opening
+       and after tapping looks; a 900 ms «view settled» guard didn't fix it. Taps are back to quick copy → sharp
+       (`overlay.mjs` checks that the native picture isn't over the panels: 0/15 skin pixels after 4 looks).
+       Lesson: the native view is only safe while a finger drags (its place is known then); the blur → sharp step needs
+       another way (e.g. the sharp frame sooner on the web, or the native view placed by the same layout pass as the canvas).
+       (b) The «IA» cover on opening: faces now kept on the device (`leo.faces.v1`, last 30 photos; `storedFaces` /
+       `keepFaces`), no detection after reopening; the cover still waits for the first 8 look tiles: 2.07 → 1.70 s
+       cold. (c) Look taps: 57 ms once the tiles are done (the ~1.2 s of long tasks right after opening are the tiles
+       still being made). (d) **Open**: entering Corrector (the tabs with guides) runs `primePadMemo` (RetouchDialog
+       ~1020): `drawFaceArtSteps` slices of up to ~330 ms (getImageData + boxBlur on the CPU in faceArt.ts) = ~1.1 s
+       of stutter. Fix = finer yields inside faceArt's generator or its masks on the GPU.
+       Harness: `mkmeas.mjs` (OPEN=1 cover time; taps → page repaints), `mkprof.mjs` (TAB, IDX), `overlay.mjs`.
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.

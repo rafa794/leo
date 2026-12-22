@@ -415,10 +415,6 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const smallRef = useRef<HTMLCanvasElement | null>(null); // a ≤ 1280 px copy for the live preview
   const viewRef = useRef<HTMLCanvasElement>(null);
   const viewFor = useRef<unknown>(null); // the settings the view shows
-  // the view's place changes (opening, zoom to the face, another face, a tab that resizes the stage): the native picture
-  // must not be shown over it until it has settled
-  const movedAt = useRef(performance.now());
-  const zoomMoving = () => performance.now() - movedAt.current < 900;
   // Warm-up: on entering Maquillaje, every product's photo-only data (masks, skin / lips / lash maps, at the quick
   // and the full preview size) is computed once in the background, so the first touch of any slider is already fast.
   const warmed = useRef('');
@@ -444,7 +440,6 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const [pad, setPad] = useState<FacePad | null>(null);
   const [studio, setStudio] = useState<{ tool?: StudioTool; tutorial?: boolean } | null>(null);
   const studioShown = !!(studio && pad); // the studio covers the whole screen: the photo under it needn't be redrawn
-  useEffect(() => void (movedAt.current = performance.now()), [zoomed, only, studioShown]);
   const lastChange = useRef(0);
   const fingers = useRef(0); // pointers down anywhere: the full-quality frame waits for them to lift
   useEffect(() => {
@@ -646,17 +641,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     // the frame (moving finger: every move cancelled the frame asked for by the one before, ~2 of 3 never came)
     drawNext.current = () => {
       if (!live) return;
-      // a tap (a look, a concealer, lashes, lips…) on Android: the native picture draws the final frame at the full preview
-      // size at once (it was a half-size web frame, then the sharp one ~0.5 s later: a visible blur → sharp step).
-      // Only for a real change of the makeup after a page frame is on screen: on opening / zooming the view is still
-      // moving and the native picture landed over the panels, misplaced (22 Dec)
-      if (!dragging && nativeRetouchOn() && viewFor.current && viewFor.current !== p && !zoomMoving()) {
-        try {
-          if (toNative(small)) return void warmBrows(small);
-        } catch (e) {
-          nativeRetouchStats.err = `tap: ${String(e)}`;
-        }
-      }
+      // (a tap through the native picture was tried on 22 Dec and reverted: slower to answer than the quick half-size
+      // frame, and the native picture showed over the panels, misplaced. Taps stay: quick copy now, sharp after.)
       // a single tap (a look, a colour) also answers at once from the quick copy; full quality follows
       if (!dragging && small.width * small.height < 400_000) return draw(small);
       if (!halfRef.current || halfRef.current.src !== small) {
