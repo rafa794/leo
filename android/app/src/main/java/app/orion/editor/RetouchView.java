@@ -11,6 +11,7 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
@@ -534,6 +535,11 @@ public class RetouchView extends Plugin {
     }
 
     private void render(JSObject d) throws Exception {
+        render(d, true);
+    }
+
+    /** the whole picture into fboTex; `toScreen`: then shown in the view (false: look tiles, see tiles()) */
+    private void render(JSObject d, boolean toScreen) throws Exception {
         if (W == 0 || !hasMasks) return;
         colourPass(d.getJSONObject("colour"), d.getInt("sw"), d.getInt("sh"));
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo);
@@ -720,6 +726,7 @@ public class RetouchView extends Plugin {
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
         }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        if (!toScreen) return;
         // the stage's own colour round the photo: this view is BEHIND the page now, seen through its hole
         GLES30.glClearColor(bgR, bgG, bgB, 1);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
@@ -1106,6 +1113,78 @@ public class RetouchView extends Plugin {
         onGL(call, () -> {
             setPass(d);
             return false;
+        });
+    }
+
+    // ---- look tiles on the GPU (22 Dec): each look drawn off-screen, its face crop shrunk to a tile, JPEG back ----
+    private int tileTex, tileFbo;
+
+    /**
+     * {looks: [{passes: [setPass data with ids], draw: draw data}], crop: [x, y, side] in picture px, size} →
+     * {tiles: [data URL…], ms}. The maps / layers / masks were sent before (prewarm); a look costs one GPU frame.
+     */
+    @PluginMethod
+    public void tiles(PluginCall call) {
+        JSObject d = call.getData();
+        if (view == null) {
+            call.reject("not open");
+            return;
+        }
+        view.queueEvent(() -> {
+            try {
+                long t0 = System.nanoTime();
+                JSONArray looks = d.getJSONArray("looks"), crop = d.getJSONArray("crop");
+                int T = d.optInt("size", 160);
+                double cx = crop.getDouble(0), cy = crop.getDouble(1), side = crop.getDouble(2);
+                if (tileTex == 0) {
+                    int[] t = new int[1], f = new int[1];
+                    GLES30.glGenTextures(1, t, 0);
+                    GLES30.glGenFramebuffers(1, f, 0);
+                    tileTex = t[0];
+                    tileFbo = f[0];
+                }
+                upload(tileTex, 6, T, T, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null, true);
+                attach(tileFbo, tileTex);
+                ByteBuffer px = ByteBuffer.allocateDirect(T * T * 4).order(ByteOrder.nativeOrder());
+                byte[] a = new byte[T * T * 4], flip = new byte[T * T * 4];
+                double k = T / side;
+                JSArray out = new JSArray();
+                for (int i = 0; i < looks.length(); i++) {
+                    JSONObject L = looks.getJSONObject(i);
+                    JSONArray ps = L.optJSONArray("passes");
+                    for (int j = 0; ps != null && j < ps.length(); j++) setPass(new JSObject(ps.getJSONObject(j).toString()));
+                    render(new JSObject(L.getJSONObject("draw").toString()), false);
+                    GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, tileFbo);
+                    GLES30.glClearColor(bgR, bgG, bgB, 1);
+                    GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+                    GLES30.glUseProgram(pShow);
+                    GLES30.glActiveTexture(GLES30.GL_TEXTURE6);
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTex);
+                    GLES30.glUniform1i(GLES30.glGetUniformLocation(pShow, "uPic"), 6);
+                    // the whole picture scaled so the crop fills the tile (as the view shows it: origin bottom left)
+                    int vw = (int) Math.round(W * k), vh = (int) Math.round(H * k), vx = (int) Math.round(-cx * k), vy = (int) Math.round(-cy * k);
+                    GLES30.glViewport(vx, T - vy - vh, vw, vh);
+                    GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+                    px.clear();
+                    GLES30.glReadPixels(0, 0, T, T, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, px);
+                    px.get(a);
+                    for (int r = 0; r < T; r++) System.arraycopy(a, r * T * 4, flip, (T - 1 - r) * T * 4, T * 4);
+                    android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(T, T, android.graphics.Bitmap.Config.ARGB_8888);
+                    bm.copyPixelsFromBuffer(ByteBuffer.wrap(flip));
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(T * T / 2);
+                    bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bo);
+                    bm.recycle();
+                    out.put("data:image/jpeg;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
+                }
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+                JSObject r = new JSObject();
+                r.put("tiles", out);
+                r.put("ms", (System.nanoTime() - t0) / 1e6);
+                call.resolve(r);
+            } catch (Exception e) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+                call.reject(String.valueOf(e));
+            }
         });
     }
 

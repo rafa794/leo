@@ -33,6 +33,7 @@ interface Api {
   lightMap(o: { k: number; w: number; h: number; px: string }): Promise<void>;
   pass(o: Record<string, unknown>): Promise<void>;
   map(o: { id: number; w: number; h: number; f: number; data: string }): Promise<void>;
+  tiles(o: { looks: unknown[]; crop: number[]; size: number }): Promise<{ tiles: string[]; ms: number }>;
   draw(o: { passes: { idx: number; ints: Record<string, number[]>; floats: Record<string, number[]>; rect: number[]; img: number[] }[]; colour: Record<string, number[]>; sw: number; sh: number; brows: { id: number; amt: number; C: number[] }[]; arts: { id: number; scale: number }[]; light: number[]; eyes: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[]; warp: boolean; lux: Record<string, unknown> | null }): Promise<{ ms: number; drawn: number }>;
   hide(): Promise<void>;
   close(): Promise<void>;
@@ -151,6 +152,71 @@ export async function nativeRetouchMaps(inps: Input[]) {
   for (const inp of inps) if (!(await sendMaps(inp))) return false;
   return true;
 }
+
+/**
+ * The native picture has this photo and its skin masks (a first frame was drawn): tiles can be made. (No makeup pass
+ * needed: a photo opened without makeup draws none — 22 Dec, why the tiles never ran.)
+ */
+export const nativeRetouchReady = () => nativeRetouchOn() && !!opened && !mapsOff && !!sentBase && !!sentMasks;
+
+/** One look for the look tiles: what its frame needs, as worked out by the page (RetouchDialog nativeTiles). */
+export interface TileLook {
+  colour: NonNullable<ReturnType<typeof retouchNative>>;
+  inps: Input[];
+  brows: BrowLayer[];
+  arts: ArtLayer[];
+  eyes: EyeLayer[];
+  light: number[];
+}
+/**
+ * Android: the look tiles on the native GPU (RetouchView.tiles): each look drawn off-screen with the photo, masks,
+ * maps and layers already there (only ids and numbers cross; new maps / layers are sent first), its face crop shrunk
+ * to `size` px, JPEG data URLs back. null = not possible now (no frame drawn yet, other masks, native off).
+ * Was ~150–430 ms a tile on the CPU (S22, 22 Dec).
+ */
+export async function nativeRetouchTiles(looks: TileLook[], crop: [number, number, number], size: number): Promise<string[] | null> {
+  const why = (s: string) => (nativeRetouchStats.tiles.push(s), null);
+  if (!nativeRetouchOn() || !opened || mapsOff || !sentBase) return why(`pre ${nativeReadyWhy()}`);
+  await opened;
+  const out: unknown[] = [];
+  // per face: the hash grid / lash map native's pass textures hold now (sent once, then "=")
+  const had = looks[0]?.inps.map((_, fi) => (sentMapsBy[fi] ? sentTex[fi] : undefined)) ?? [];
+  for (const L of looks) {
+    if (L.colour.masks !== sentMasks) return why('masks');
+    const passes: unknown[] = [];
+    for (let fi = 0; fi < L.inps.length; fi++) {
+      const inp = L.inps[fi];
+      const ids = await sendMaps(inp);
+      if (!ids) return why('maps');
+      const x = passExtras(inp), prevX = had[fi];
+      const same = !!prevX && prevX.mw === inp.mw && prevX.mh === inp.mh;
+      passes.push({
+        idx: fi, w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh, ids,
+        hash: same && sameFloats(x.hash, prevX.hash) ? '=' : await pack(x.hash), hw: x.hw, hh: x.hh,
+        lash: same && (x.lash ? sameFloats(x.lash.a, prevX.lash ?? undefined) : !prevX.lash) ? '=' : x.lash ? await pack(x.lash.a) : '',
+        lw: x.lash?.w ?? 0, lh: x.lash?.h ?? 0,
+      });
+      had[fi] = { mw: inp.mw, mh: inp.mh, t: [], hash: x.hash, lash: x.lash?.a ?? null };
+    }
+    const { bl, al, el } = await sendLayers(L.brows, L.arts, L.eyes);
+    const drawPasses = L.inps.map((inp, fi) => {
+      const u = passUniforms(inp);
+      return { idx: fi, ints: u.i, floats: u.f, rect: [...inp.rect], img: [inp.imgX, inp.imgY] };
+    });
+    out.push({ passes, draw: { passes: drawPasses, colour: L.colour.uni, sw: L.colour.sw, sh: L.colour.sh, brows: bl, arts: al, light: L.light, eyes: el, warp: false, lux: null } });
+  }
+  try {
+    const r = await Native!.tiles({ looks: out, crop, size });
+    nativeRetouchStats.jobMs.push(-Math.round(r.ms)); // (negative: a tiles job, for the scripts)
+    return r.tiles;
+  } catch (e) {
+    nativeRetouchStats.err = `tiles: ${String(e)}`;
+    return null;
+  } finally {
+    // native's pass textures now hold the last tile's look: the next frame sends its own pass again (ids: cheap)
+    sentMapsBy = [];
+  }
+}
 /** 0…1 floats as bytes (null when any value is outside) */
 function toU8(a: Float32Array) {
   const u = new Uint8Array(a.length);
@@ -175,7 +241,9 @@ let busy = false;
 let gen = 0;
 let next: (() => Promise<void>) | null = null;
 /** ms each native frame took to draw (for the test scripts) */
-export const nativeRetouchStats = { frames: 0, ms: 0, sent: 0, why: [] as number[], calls: 0, err: '', jobMs: [] as number[], hides: 0, closes: 0, drawn: 0 };
+export const nativeRetouchStats = { frames: 0, ms: 0, sent: 0, why: [] as number[], calls: 0, err: '', jobMs: [] as number[], hides: 0, closes: 0, drawn: 0, tiles: [] as string[] };
+/** why the native look tiles did / didn't run (scripts): opened, base, maps of face 0, maps off */
+export const nativeReadyWhy = () => `o${+!!opened}b${+!!sentBase}k${+!!sentMasks}x${+mapsOff}`;
 
 const mapsKey = (i: Input, b: unknown) => [b, i.lr, i.lg, i.lb, i.skinMap, ...i.g, i.minL, i.lash?.a, i.w, i.h, i.mw, i.mh, i.cell, i.imgX, i.imgY];
 const sameKey = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, k) => v === b[k]);

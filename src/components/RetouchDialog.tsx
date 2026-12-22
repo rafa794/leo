@@ -11,7 +11,7 @@ import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture'
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, preparedBrowLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, paintLayers, type MakeupParams } from '../lib/makeup';
-import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, nativeRetouchMaps, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
+import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, nativeRetouchMaps, nativeRetouchTiles, nativeRetouchReady, type TileLook, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
@@ -201,6 +201,50 @@ function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string) {
   for (let i = 0; i < points.length; i++) points[i] = (f.points[i] - (i % 2 ? y0 : x0)) * k;
   const face: Face = { points, width: T, height: T, box: { x: (b.x - x0) * k, y: (b.y - y0) * k, w: b.w * k, h: b.h * k } };
   return MAKEUP_LOOKS.map((l) => ({ key: l.id, cache: `${sig}|${l.id}`, make: () => jpegUrl(renderRetouch(crop, oneFace(face), lookParams(l, 1), document.createElement('canvas')), 0.85) }));
+}
+
+/**
+ * Android: the look tiles on the native GPU (nativeRetouch.ts nativeRetouchTiles): the 5 on screen first, then 8 per
+ * call, into the same cache / keys as the CPU tiles (lookJobs: same crop, eyebrows to chin of `f0`). Each look's maps
+ * and layers are worked out by the page (from memos, mostly sent ahead by the prewarm); native draws them off-screen.
+ */
+async function nativeLookTiles(small: HTMLCanvasElement, faces: Face[], f0: Face, sig: string, cache: Map<string, string>, alive: () => boolean, each: (made: number) => void, onFirst: () => void) {
+  const f = scaleFace(f0, small.width, small.height), b = f.box;
+  const side = 0.78 * Math.max(b.w, b.h);
+  const crop: [number, number, number] = [b.x + b.w / 2 - side / 2, b.y + b.h * 0.6 - side / 2, side];
+  const fs = faces.map((x) => scaleFace(x, small.width, small.height));
+  const todo = MAKEUP_LOOKS.filter((l) => !cache.has(`${sig}|${l.id}`));
+  const onScreen = MAKEUP_LOOKS.slice(0, 5).map((l) => `${sig}|${l.id}`);
+  for (let i = 0; i < todo.length; ) {
+    if (!alive()) return;
+    const batch = todo.slice(i, i + (i === 0 ? 5 : 8));
+    i += batch.length;
+    const looks: TileLook[] = [];
+    const tb = performance.now();
+    for (const l of batch) {
+      const q = lookParams(l, 1);
+      const colour = retouchNative(small, faces, q);
+      const mi = colour ? makeupInputs(small, faces, q, small) : null;
+      if (!colour || !mi) return void nativeRetouchStats.tiles.push(`look ${l.id} c${+!!colour} m${+!!mi}`);
+      const light0 = mi.lights[0] ?? ([1, 1, 1] as [number, number, number]);
+      const brows: ReturnType<typeof browLayers> = [], arts: ReturnType<typeof artLayers> = [], eyes: ReturnType<typeof eyeLayers> = [];
+      fs.forEach((ff, k) => {
+        const L = mi.lights[k] ?? light0;
+        brows.push(...browLayers(ff, q, L, small));
+        arts.push(...artLayers(ff, q, L, mi.skins[k] ?? [0.6, 0.45, 0.4], null, small));
+        eyes.push(...eyeLayers(ff, q, L));
+      });
+      looks.push({ colour, inps: mi.inps, brows, arts, eyes, light: light0 });
+    }
+    const tp = performance.now();
+    const urls = await nativeRetouchTiles(looks, crop, 160);
+    if (!urls || urls.length !== batch.length) return void nativeRetouchStats.tiles.push(`urls ${urls?.length ?? 'null'}`);
+    nativeRetouchStats.tiles.push(`ok ${urls.length} prep ${Math.round(tp - tb)} send+gpu ${Math.round(performance.now() - tp)}`);
+    batch.forEach((l, k) => cache.set(`${sig}|${l.id}`, urls[k]));
+    each(onScreen.filter((c) => cache.has(c)).length);
+    if (onScreen.every((c) => cache.has(c))) onFirst();
+    await tick();
+  }
 }
 
 async function renderTiles(jobs: { key: string; cache: string; make: () => string | Promise<string> }[], cache: Map<string, string>, alive: () => boolean, busyUntil: () => number, show: (part: Record<string, string>) => void, first?: { n: number; done: () => void; each?: (made: number) => void }) {
@@ -772,6 +816,24 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const same = `look|${clip?.id}|`;
       for (const [key, url] of tileCache.current) if (key.startsWith(same)) old[key.slice(key.lastIndexOf('|') + 1)] = url;
       if (Object.keys(old).length >= 8 && !tileCache.current.has(`${sig}|${MAKEUP_LOOKS[0].id}`)) (setLookThumbs(old), setLooksReady(true), (first = false));
+      // Android: the tiles on the native GPU, a few looks per call (his choice, 22 Dec: ~0.1 s a batch of 8 on the GPU vs
+      // ~150–430 ms a tile on the CPU), only when the native picture already holds this photo. Not waited for on opening:
+      // its first frame (~3 s) + the first batch's maps (~2.2 s) made the cover 6.8 s vs 4.75 s on the CPU (S22).
+      if (nativeRetouchOn() && used && nativeRetouchReady()) {
+        await nativeLookTiles(small, used, f0, sig, tileCache.current, () => alive, (made) => alive && setTilesMade(made), () => {
+          // the ones on screen are there: shown at once and the cover can go (the rest follow, a batch at a time)
+          if (!alive) return;
+          const part: Record<string, string> = {};
+          for (const l of MAKEUP_LOOKS) {
+            const u = tileCache.current.get(`${sig}|${l.id}`);
+            if (u) part[l.id] = u;
+          }
+          setLookThumbs((o) => (first ? part : { ...o, ...part }));
+          first = false;
+          setLooksReady(true);
+        });
+      }
+      if (!alive) return;
       await renderTiles(
         lookJobs(small, f0, sig),
         tileCache.current,
