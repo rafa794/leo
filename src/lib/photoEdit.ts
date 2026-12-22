@@ -65,6 +65,19 @@ export async function loadPicture(from: string) {
   });
 }
 
+/**
+ * The photo as a w × h bitmap, decoded and shrunk OFF the main thread (from its file: on Android's WebView
+ * createImageBitmap of an <img> runs on the main thread, ~170 ms for 9 MP). null = couldn't: draw the <img>.
+ */
+export async function smallPicture(from: string, w: number, h: number): Promise<ImageBitmap | null> {
+  try {
+    const blob = await (await fetch(await settledUrl(from))).blob();
+    return await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w)), resizeHeight: Math.max(1, Math.round(h)), resizeQuality: 'high' });
+  } catch {
+    return null;
+  }
+}
+
 /** What a tool can look at at once: the screen copy while the tool before is still writing the photo, else the photo.
  *  Only for previews and measuring: what must be full size awaits `loadPicture`. */
 export async function seenPicture(from: string): Promise<{ img: CanvasImageSource; w: number; h: number }> {

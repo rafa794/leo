@@ -151,18 +151,27 @@ export function TexturesPanel() {
   const tex = useEditor((s) => s.settings.texture);
   const thumb = useBaseThumb();
   const st = useEditor.getState();
-  const tiles = useMemo(() => {
-    if (!thumb) return new Map<string, string>();
+  // tiles made one per frame (all at once froze the opening ~0.4 s on the S22); the panel shows at once
+  const [tiles, setTiles] = useState<Map<string, string>>(() => new Map());
+  useEffect(() => {
+    if (!thumb) return;
+    let i = 0;
+    let raf = 0;
     const out = new Map<string, string>();
-    for (const t of TEXTURES) {
+    const next = () => {
+      const t = TEXTURES[i++];
+      if (!t) return;
       const c = newCanvas(thumb.width, thumb.height);
       const ctx = c.getContext('2d')!;
       ctx.drawImage(thumb, 0, 0);
       // tiles are tiny: draw the texture at a bigger size so its details show like on the photo
       drawTexture(ctx, c.width, c.height, { id: t.id, amount: Math.min(100, t.amount + 15), seed: 1, angle: 0 });
       out.set(t.id, c.toDataURL('image/jpeg', 0.8));
-    }
-    return out;
+      setTiles(new Map(out));
+      raf = requestAnimationFrame(next);
+    };
+    raf = requestAnimationFrame(next);
+    return () => cancelAnimationFrame(raf);
   }, [thumb]);
   const choose = (id: string) => {
     if (!id) return st.setSettings({ texture: undefined });

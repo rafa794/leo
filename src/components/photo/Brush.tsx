@@ -4,7 +4,7 @@ import { Brush as BrushIcon, Eraser, Eye, Trash2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
 import { LOCAL_PRESETS, NO_LOCAL, applyLocal, type LocalAdjust } from '../../lib/localAdjust';
-import { closePhotoTool, loadPicture, seenPicture } from '../../lib/photoEdit';
+import { closePhotoTool, loadPicture, seenPicture, smallPicture } from '../../lib/photoEdit';
 import { encodePicture, pictureSoon, replacePicture } from '../../lib/objectRemoval';
 import { screenOfUrl } from '../../lib/draftPicture';
 import { Slider } from './Crop';
@@ -45,7 +45,10 @@ async function prepare(clip: MediaClip) {
   const k = Math.min(1, PREVIEW_MAX / Math.max(w, h));
   const c = newCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0, c.width, c.height);
+  // decoded and shrunk off the main thread (drawing the full photo here froze the opening ~170 ms on the S22)
+  const small = img instanceof HTMLImageElement ? await smallPicture(media.url, c.width, c.height) : null;
+  ctx.drawImage(small ?? img, 0, 0, c.width, c.height);
+  small?.close();
   base = { url: media.url, canvas: c, data: ctx.getImageData(0, 0, c.width, c.height).data };
   mask = document.createElement('canvas');
   mask.width = c.width;

@@ -3,7 +3,7 @@ import { Pipette, Undo2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
 import type { Curves, Levels, MediaClip, ReplaceColor } from '../../types';
 import { DEFAULT_CURVE, DEFAULT_LEVELS, applyLevels, curveFn } from '../../lib/tone';
-import { loadPicture } from '../../lib/photoEdit';
+import { loadPicture, smallPicture } from '../../lib/photoEdit';
 import { isPickingColor, onColorPickChange, startColorPick } from '../Preview';
 import { Slider } from './Crop';
 import { newCanvas } from '../../lib/canvas';
@@ -18,12 +18,20 @@ function useHistogram(clip: MediaClip) {
   useEffect(() => {
     let alive = true;
     if (!media) return;
-    loadPicture(media.url)
-      .then((img) => {
-        const k = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
-        const c = newCanvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
+    (async () => {
+      const k = Math.min(1, 320 / Math.max(media.width || 1, media.height || 1));
+      // decoded and shrunk off the main thread (drawing the full photo here froze the panel's opening ~160 ms on the S22)
+      const small = media.width && media.height ? await smallPicture(media.url, media.width * k, media.height * k) : null;
+      return small ?? (await loadPicture(media.url));
+    })()
+      .then(async (img) => {
+        const iw = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
+        const ih = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
+        const k = Math.min(1, 320 / Math.max(iw, ih));
+        const c = newCanvas(Math.max(1, Math.round(iw * k)), Math.max(1, Math.round(ih * k)));
         const ctx = c.getContext('2d', { willReadFrequently: true })!;
         ctx.drawImage(img, 0, 0, c.width, c.height);
+        if (!(img instanceof HTMLImageElement)) img.close();
         const d = ctx.getImageData(0, 0, c.width, c.height).data;
         const l = new Float32Array(256);
         const r = new Float32Array(256);

@@ -47,7 +47,13 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        uploads or shader compile. What's left is page JS: `lookThumb` (lookPreview.ts:106, ~80 ms, of it `toDataURL`
        ~43 ms for the tiles) + `makeLut` ~17 ms + the viewer redraw. Next idea if he still feels it: tiles as
        canvases / `toBlob` off the first frame instead of `toDataURL`. `openprof.mjs <tool>` = profiled open.
-     - Next: he checks by eye the drawn strokes on the native picture (item 3), then the full photo pass.
+     - **Pass over the other photo tools, open (22 Dec, his «chica» project, `tooltour.mjs`)**: Recortar, Girar,
+       Perspectiva, Tamaño, Ajustar, Cambiar color, Efectos, Máscara, Fondo, Stickers, Pincel: no long task > 110 ms.
+       Fixed: **Texturas** made its ~30 tiles in one go (326 + 424 ms) → one per frame, 0 long tasks; **Niveles /
+       Curvas / Pincel de ajustes** drew the full photo to get a small copy (decode on the main thread; and
+       createImageBitmap of an <img> is ALSO main-thread on this WebView) → `photoEdit.ts smallPicture` decodes the
+       file shrunk off the thread: 177 → 70, 150 → 66, 217 → 94 ms. Remodelar / Borrar / Marco settle in 1.4–2.2 s but
+       without blocking (animations / model loading).
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
