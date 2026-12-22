@@ -19,6 +19,20 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
      Harness: `topen.mjs <ids>` (open), `tapply.mjs '<button re>'` (apply), `q.mjs '<js>'`; wrap every call in
      `perl -e 'alarm N; exec @ARGV'` (macOS has no `timeout`). **Cause of the old 300 s hang: Leo in the background
      (WebView paused, evaluate never answers)** — check `dumpsys window | grep mCurrentFocus`, `am start` brings it back.
+     - **Ampliar IA DONE (22 Dec)**: the 28.4 s was a bad first run; real numbers (2252×4000 photo, «Libre», 12 windows
+       of 512): cold 15.8 s, warm 12.75 s = per window 670 ms GPU + ~200 ms bridge (base64 1.4 MB in, 4 MB out) + ~150 ms
+       page. Now **one native call** (`NativeAiPlugin.expandFill` ← `nativeAi.ts expandFillNative` ← `aiExpand.ts
+       fillOutside`) on the LaMa GPU session the eraser worker already has open (`gpuSids`, no second copy of the model):
+       **warm 9.7–10.5 s, cold ~13.5 s**, now model-bound (8.5 s of it). Same picture as the web path (mean 0.23/255,
+       0 % > 8; native run-to-run identical). `orion.expandNative='0'` = the old per-window path.
+       **Bug found and fixed on the way (all platforms)**: the web fill came out BLACK away from the photo (the empty
+       border pixels have alpha 0, so the canvas dropped the fill's colour); `fillOutside` now makes them opaque first.
+       Harness: `expprof.mjs` (timeline of native calls), `expcmp.mjs` (native vs web on screen). Build with the
+       unrelated uncommitted WIP stashed (see below).
+     - Next: Preciso (~5 s), Mejorar's jank, Texto open.
+     - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
+       `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
+       with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.
   2. Filtros cold open freezes ~0.28 s, cause unknown (`warmLooks` and createImageBitmap tried and reverted). Next idea: a
      trace of the first paint.
   3. He still has to check by eye the drawn strokes (brush, eraser, liner, lips) on the native picture.
@@ -1401,7 +1415,7 @@ Retrato / Maquillaje, sound preview and the export's **audio mix and overlay pic
 |---|---|---|---|---|---|---|---|
 | H1 | Subtítulos | `src/ai/captions.ts:114` `transcribe` → `nativeTranscribe`, web fallback `:129` `transcribeWeb` (`whisper.worker.ts`, transformers.js) | nGPU whisper.cpp | ~25 s / 76.8 s; CapCut 12–13 s | slower than CapCut | done; GPU has little left (`effects-ai.md`) | — · P4 |
 | H2 | Quitar fondo (photo) | `src/lib/cutout.ts:47` `autoMask`, `cutout.worker.ts` via `createSessionLazy` | nGPU (MODNet / ISNet ncnn) | 0.5 s / 1.3 s | — | done | — |
-| H3 | Borrar (MI-GAN / LaMa), Expandir | `src/lib/objectRemoval.ts:143` `eraseOnCanvas`, `inpaint.worker.ts`; `src/lib/aiExpand.ts:157` | nGPU MI-GAN, nCPU LaMa | MI-GAN 1.2 s, LaMa 14.7 s | — | LaMa on the GPU (block 5): 1.2 s | — |
+| H3 | Borrar (MI-GAN / LaMa), Expandir | `src/lib/objectRemoval.ts:143` `eraseOnCanvas`, `inpaint.worker.ts`; `src/lib/aiExpand.ts:157` | nGPU MI-GAN, nCPU LaMa | MI-GAN 1.2 s, LaMa 14.7 s | — | LaMa on the GPU (block 5): 1.2 s; Expandir as one native call (`expandFill`, 22 Dec): 12.75 → ~10 s warm | — |
 | H4 | Borrar en vídeo | `objectRemoval.ts:376` `eraseInVideo`; `src/lib/videoErase.ts:9` `PHONE_MAX_SECONDS` | native job, LaMa on the GPU (block 4) | 5 s still, 33 s moving (4.8 s clip) | — | done 19 Dec | — |
 | H5 | Ampliar | `src/lib/aiUpscale.ts:164` `upscaleCanvas`, `upscale.worker.ts` | nGPU | 2.2–2.5 s | — | done | — |
 | H6 | Cámara lenta fluida | see §0 | nGPU + nCPU | 5.0 / 6.8 s vs CapCut 2 s | slower than CapCut | NEON / GPU detail pass (`native-engine.md` next steps) | M · med · P3 |

@@ -714,6 +714,184 @@ public class NativeAiPlugin extends Plugin {
         });
     }
 
+    // ---- «Ampliar con IA» (photos) as one call: every 512 px window on the GPU, no bridge trip per window ----
+    private final java.util.concurrent.atomic.AtomicBoolean expandCancel = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * {sid (LaMa open on the GPU), w, h, x, y, bw, bh, data (base64 RGBA w×h, the photo inside the box)} →
+     * {data, ms, modelMs, runs}. Same windows, order, grown hole and paste-back as aiExpand.ts fillOutside +
+     * objectRemoval.ts eraseOnCanvas with 512 px windows (there the crop is the window, so the model's pixels go back
+     * as they are). Progress "expandProgress" {p}; cancelExpand stops it.
+     */
+    @PluginMethod
+    public void expandFill(PluginCall call) {
+        expandCancel.set(false);
+        runner.execute(() -> {
+            try {
+                int sid = call.getInt("sid", 0);
+                Long gh = gpuNets.get(sid);
+                if (gh == null) throw new Exception("no gpu");
+                final int T = 512, n = T * T;
+                int W = call.getInt("w", 0), H = call.getInt("h", 0);
+                int bx = call.getInt("x", 0), by = call.getInt("y", 0), bw = call.getInt("bw", 0), bh = call.getInt("bh", 0);
+                if (W < T || H < T) throw new Exception("too small");
+                byte[] px = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
+                if (px.length != W * H * 4) throw new Exception("size");
+                boolean[] known = new boolean[W * H];
+                for (int y = by; y < by + bh; y++) for (int x = bx; x < bx + bw; x++) known[y * W + x] = true;
+                int[][] wins = expandTiles(W, H, bx, by, bw, bh, T);
+                byte[] m = new byte[n];
+                float[] img = new float[3 * n], hole = new float[n];
+                String mdl = gpuModelOf.get(sid);
+                long t0 = System.nanoTime();
+                double modelMs = 0;
+                int runs = 0;
+                for (int i = 0; i < wins.length; i++) {
+                    if (expandCancel.get()) throw new Exception("cancelled");
+                    int wx = wins[i][0], wy = wins[i][1];
+                    int x0 = T, y0 = T, x1 = -1, y1 = -1;
+                    for (int r = 0; r < T; r++)
+                        for (int c = 0; c < T; c++) {
+                            boolean u = !known[(wy + r) * W + wx + c];
+                            m[r * T + c] = (byte) (u ? 1 : 0);
+                            if (u) {
+                                if (c < x0) x0 = c;
+                                if (c > x1) x1 = c;
+                                if (r < y0) y0 = r;
+                                if (r > y1) y1 = r;
+                            }
+                        }
+                    if (x1 < 0) continue;
+                    int grow = Math.round(Math.min(36f, Math.max(4f, Math.max(x1 - x0, y1 - y0) * 0.04f)));
+                    byte[] d = dilate(m, T, T, Math.max(1, Math.round(grow * 0.75f)));
+                    for (int k = 0, r = 0; r < T; r++)
+                        for (int c = 0; c < T; c++, k++) {
+                            boolean h0 = d[k] != 0;
+                            hole[k] = h0 ? 1f : 0f;
+                            int j = ((wy + r) * W + wx + c) * 4;
+                            // the hole goes in empty (the GPU model counts on it)
+                            img[k] = h0 ? 0f : (px[j] & 255) / 255f;
+                            img[n + k] = h0 ? 0f : (px[j + 1] & 255) / 255f;
+                            img[2 * n + k] = h0 ? 0f : (px[j + 2] & 255) / 255f;
+                        }
+                    int[] od = new int[3];
+                    gpuBusy(mdl);
+                    long r0 = System.nanoTime();
+                    float[] out = gpuRun(gh, new Object[] { img, hole }, new Object[] { new int[] { 3, T, T }, new int[] { 1, T, T } }, od);
+                    modelMs += (System.nanoTime() - r0) / 1e6;
+                    if (out == null || out.length < 3 * n) {
+                        gpuBusy(null);
+                        throw new Exception("gpu run failed");
+                    }
+                    gpuOk(mdl);
+                    runs++;
+                    float top = 0;
+                    for (float v : out) if (v > top) top = v;
+                    double K = top <= 2 ? 255.0 : 1.0;
+                    // paste back only the pixels that were unknown (the real photo stays exactly as it was)
+                    for (int k = 0, r = 0; r < T; r++)
+                        for (int c = 0; c < T; c++, k++) {
+                            if (m[k] == 0) continue;
+                            int at = (wy + r) * W + wx + c, j = at * 4;
+                            px[j] = u8(out[k] * K);
+                            px[j + 1] = u8(out[n + k] * K);
+                            px[j + 2] = u8(out[2 * n + k] * K);
+                            px[j + 3] = (byte) 255;
+                            known[at] = true;
+                        }
+                    JSObject p = new JSObject();
+                    p.put("p", (i + 1) / (double) wins.length);
+                    notifyListeners("expandProgress", p);
+                }
+                JSObject r = new JSObject();
+                r.put("data", Base64.encodeToString(px, Base64.NO_WRAP));
+                r.put("ms", (System.nanoTime() - t0) / 1e6);
+                r.put("modelMs", modelMs);
+                r.put("runs", runs);
+                call.resolve(r);
+            } catch (Throwable e) {
+                call.reject(String.valueOf(e));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelExpand(PluginCall call) {
+        expandCancel.set(true);
+        call.resolve();
+    }
+
+    /** like a Uint8ClampedArray store of a double (as the worker does): rounds half to even, clamps */
+    private static byte u8(double v) {
+        double r = Math.rint(v);
+        return (byte) (r <= 0 ? 0 : r >= 255 ? 255 : (int) r);
+    }
+
+    /** aiExpand.ts expandTiles: T×T windows covering every unknown pixel, overlapping by a quarter, nearest to the box first */
+    private static int[][] expandTiles(int W, int H, int bx, int by, int bw, int bh, int T) {
+        int step = Math.max(1, (int) Math.floor(T * 0.75));
+        int[] xs = tilePos(W, T, step), ys = tilePos(H, T, step);
+        java.util.List<double[]> wins = new java.util.ArrayList<>();
+        for (int y : ys)
+            for (int x : xs) {
+                if (x >= bx && y >= by && x + T <= bx + bw && y + T <= by + bh) continue;
+                double cx = x + T / 2.0, cy = y + T / 2.0;
+                double dx = Math.max(Math.max(bx - cx, 0), cx - (bx + bw));
+                double dy = Math.max(Math.max(by - cy, 0), cy - (by + bh));
+                wins.add(new double[] { x, y, Math.hypot(dx, dy) });
+            }
+        wins.sort((a, b) -> Double.compare(a[2], b[2])); // stable, like Array.sort
+        int[][] out = new int[wins.size()][];
+        for (int i = 0; i < out.length; i++) out[i] = new int[] { (int) wins.get(i)[0], (int) wins.get(i)[1] };
+        return out;
+    }
+
+    private static int[] tilePos(int n, int T, int step) {
+        java.util.LinkedHashSet<Integer> s = new java.util.LinkedHashSet<>();
+        for (int p = 0; ; p += step) {
+            if (p + T >= n) {
+                s.add(Math.max(0, n - T));
+                break;
+            }
+            s.add(p);
+        }
+        int[] a = new int[s.size()];
+        int i = 0;
+        for (int v : s) a[i++] = v;
+        return a;
+    }
+
+    /** objectRemoval.ts dilateMask's square pass (radius `rad`) */
+    private static byte[] dilate(byte[] src, int w, int h, int rad) {
+        byte[] tmp = new byte[src.length], out = new byte[src.length];
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            int last = -1000000000;
+            for (int x = 0; x < w; x++) {
+                if (src[row + x] != 0) last = x;
+                if (x - last <= rad) tmp[row + x] = 1;
+            }
+            last = 1000000000;
+            for (int x = w - 1; x >= 0; x--) {
+                if (src[row + x] != 0) last = x;
+                if (last - x <= rad) tmp[row + x] = 1;
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            int last = -1000000000;
+            for (int y = 0; y < h; y++) {
+                if (tmp[y * w + x] != 0) last = y;
+                if (y - last <= rad) out[y * w + x] = 1;
+            }
+            last = 1000000000;
+            for (int y = h - 1; y >= 0; y--) {
+                if (tmp[y * w + x] != 0) last = y;
+                if (last - y <= rad) out[y * w + x] = 1;
+            }
+        }
+        return out;
+    }
+
     // ---- «Cámara lenta fluida» as one native job (SmoothSlow.java + cpp/smooth.cpp) ----
     private final ExecutorService smoothEx = Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean smoothCancel = new java.util.concurrent.atomic.AtomicBoolean();

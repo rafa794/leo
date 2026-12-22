@@ -2,7 +2,9 @@ import { MAIN_TRACK, useEditor } from '../store/editor';
 import { isMediaClip, isTextClip, type MediaClip } from '../types';
 import { syncTasks } from './busy';
 import { newCanvas } from './canvas';
-import { eraseOnCanvas, replacePicture, sourceFrame } from './objectRemoval';
+import { eraseOnCanvas, replacePicture, sourceFrame, warmupEraser } from './objectRemoval';
+import { expandFillNative } from './nativeAi';
+import { isNative } from './platform';
 
 /**
  * «Ampliar con IA» (photos): the picture gets a new shape (or simply more room) and the new borders are filled by
@@ -102,6 +104,17 @@ async function fillOutside(canvas: HTMLCanvasElement, box: { x: number; y: numbe
   const known = new Uint8Array(W * H);
   for (let y = box.y; y < box.y + box.h; y++) known.fill(1, y * W + box.x, y * W + box.x + box.w);
   const ctx = canvas.getContext('2d')!;
+  // Android with LaMa on the GPU: every window in one native call (no bridge trip per window; S22 12.8 → see hand-over)
+  if (isNative && W >= TILE && H >= TILE) {
+    await warmupEraser('high');
+    const img = ctx.getImageData(0, 0, W, H);
+    const out = await expandFillNative(img.data, W, H, box, signal, progress);
+    if (out) {
+      img.data.set(out);
+      ctx.putImageData(img, 0, 0);
+      return progress(1);
+    }
+  }
   const wins = expandTiles(W, H, box);
   const T = Math.min(TILE, W, H);
   for (let i = 0; i < wins.length; i++) {

@@ -50,6 +50,9 @@ interface NativeAiApi {
   warmSmooth(o: { portrait: boolean; url: string }): Promise<void>;
   removeFile(o: { path: string }): Promise<void>;
   addListener(ev: 'smoothProgress', cb: (e: { progress: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  expandFill(o: { sid: number; w: number; h: number; x: number; y: number; bw: number; bh: number; data: string }): Promise<{ data: string; ms: number; modelMs: number; runs: number }>;
+  cancelExpand(): Promise<void>;
+  addListener(ev: 'expandProgress', cb: (e: { p: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 const Native = Capacitor.getPlatform() === 'android' ? registerPlugin<NativeAiApi>('NativeAi') : null;
@@ -364,6 +367,40 @@ type Req =
 /** The native models a worker has open: closed when it is terminated (nobody else can tell the native side). */
 type Owned = { sids: Set<number>; dead: boolean };
 
+/** GPU-only models a worker has open, by id ('lama'…): the page can run whole jobs on them in one call */
+const gpuSids = new Map<string, number>();
+const forgetSid = (sid: number) => {
+  for (const [k, v] of gpuSids) if (v === sid) gpuSids.delete(k);
+};
+
+/**
+ * Android: «Ampliar con IA»'s fill (every 512 px window) in ONE native call on the LaMa GPU session the eraser worker
+ * has open (open it first: objectRemoval.ts warmupEraser('high')), instead of a bridge trip per window. `rgba` = the
+ * w × h working copy, the photo inside `box`; returns it filled, or null (no GPU session / failed: the web way).
+ */
+export async function expandFillNative(rgba: Uint8ClampedArray, w: number, h: number, box: { x: number; y: number; w: number; h: number }, signal: AbortSignal, progress: (p: number) => void): Promise<Uint8Array | null> {
+  const sid = gpuSids.get('lama');
+  if (!Native || sid === undefined || localStorage.getItem('orion.expandNative') === '0') return null;
+  const N = Native;
+  const sub = await N.addListener('expandProgress', (e) => progress(e.p));
+  const stop = () => void N.cancelExpand().catch(() => {});
+  signal.addEventListener('abort', stop);
+  try {
+    const t = performance.now();
+    const r = await N.expandFill({ sid, w, h, x: box.x, y: box.y, bw: box.w, bh: box.h, data: await toB64(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength)) });
+    const out = await fromB64(r.data);
+    nativeAiLog.push({ name: 'ampliar', ep: 'gpu', op: 'run', ms: r.modelMs, total: performance.now() - t });
+    return out.length === w * h * 4 ? out : null;
+  } catch (e) {
+    if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
+    noteEngine('ai:expand', 'web', `native failed: ${String(e)}`);
+    return null;
+  } finally {
+    signal.removeEventListener('abort', stop);
+    void sub.remove();
+  }
+}
+
 async function serve(port: MessagePort, m: Req, own: Owned) {
   const N = Native!;
   /** downloads done by the native side, told to the worker as they go */
@@ -395,6 +432,7 @@ async function serve(port: MessagePort, m: Req, own: Owned) {
         return port.postMessage({ rid: m.rid, error: 'no gpu' });
       }
       own.sids.add(r.sid);
+      if (m.key.startsWith('gpu:')) gpuSids.set(m.key.slice(4), r.sid);
       nativeAiLog.push({ name: m.name, ep: r.ep, op: 'open', ms: r.ms, total: performance.now() - t });
       console.info(`Leo: ${m.name} nativo (${r.ep}${r.device ? ` · ${r.device}` : ''})`);
       return port.postMessage({ rid: m.rid, ...r });
@@ -418,6 +456,7 @@ async function serve(port: MessagePort, m: Req, own: Owned) {
     }
     if (m.op === 'close') {
       own.sids.delete(m.sid);
+      forgetSid(m.sid);
       await N.close({ sid: m.sid });
       return port.postMessage({ rid: m.rid, ok: true });
     }
@@ -447,7 +486,10 @@ export function installNativeAi() {
     terminate() {
       super.terminate();
       this.own.dead = true;
-      for (const sid of this.own.sids) void Native!.close({ sid }).catch(() => {});
+      for (const sid of this.own.sids) {
+        forgetSid(sid);
+        void Native!.close({ sid }).catch(() => {});
+      }
       this.own.sids.clear();
     }
   }
