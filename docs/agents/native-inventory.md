@@ -90,6 +90,17 @@ A session can expire at any moment; the next one (Claude, Copilot, Codex) must b
        in the centre, tab area not covered). **He must try it by eye** (taps, drags, zoom / pan, Corrector studio).
        Next for speed: the first look (1.5 s: what is sent the first time), then the page's own work per look
        (makeupInputs on the CPU ~150 ms) — ideally those maps made on the GPU natively.
+     - **Lower still (22 Dec, 12:44, «sigue bajando»)**: (a) big buffers deflated before base64 (`pack`: the browser's
+       CompressionStream; Java `buf` inflates `"z:…"`): a look's pass 5–11 MB → 0.2–1.2 MB. (b) Every look's liner /
+       lashes / brows / face art made and sent AHEAD while nobody touches (`prewarmLooks` in RetouchDialog →
+       `nativeRetouchLayers` → `sendLayers`, once per photo / faces; eye cache 20 → 80 entries, keys are style + place):
+       a tap no longer sends eye layers (they were 100–150 ms each of page CPU + bridge). (c) The clip frame found once
+       per view (`placeArgs`; getComputedStyle up the tree each screen frame was ~40 ms a tap). S22, look tap → native
+       frame: **0.26–0.38 s** (was 0.33–0.49 / 0.65–0.73 with new eyes); first look after opening ~0.87 s (t1 / t4 are
+       light floats, they don't compress). Native vs web mean 0, off8 ≤ 0.01. What's left per tap: ~150–270 ms of
+       page work before the pass (React re-render of the dialog + makeupInputs on the CPU) + 25–60 ms bridge.
+       The real next step: the makeup maps (makeupInputs) computed natively on the GPU from the look's parameters, so a
+       tap sends only numbers. Harness: `lookbd.mjs` (per-tap timeline of native calls).
      - **Uncommitted WIP in the tree that is NOT ours** (segmenter.ts, MediaInspector.tsx — it breaks `tsc`:
        `aiFxThumbReady` import removed but still used —, RetouchLazy.tsx, lookPreview.ts): left untouched; builds are made
        with `git stash push -- <those 4>` and `git stash pop` after. Ask him what it is.

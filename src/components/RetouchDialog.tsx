@@ -11,7 +11,7 @@ import { madeNow, sameLayout, settled, shapeChanged } from '../lib/draftPicture'
 import { strokesAdded, strokesOnTop } from '../lib/handStrokes';
 import { drawFaceArt, drawFaceArtSteps, type RubbedPart, prepareBrows, browLayers, preparedBrowLayers, artLayers, faceSpace, hexOf, type FaceArtMemo, type SkinHint, type StudioTool } from '../lib/faceArt';
 import { LOOK_KEYS, MAKEUP_LOOKS, PRODUCT_STYLES, faceLightOn, handLight, primeHandLight, drawNewHandArt, litCss, eyeGeo, lookParams, makeupInputs, eyeLayers, paintLayers, type MakeupParams } from '../lib/makeup';
-import { nativeRetouchOn, nativeRetouchFrame, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
+import { nativeRetouchOn, nativeRetouchFrame, nativeRetouchLayers, hideNativeRetouch, closeNativeRetouch, setExactFrame, nativeRetouchStats } from '../lib/nativeRetouch';
 import Range from './Range';
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
@@ -415,6 +415,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const smallRef = useRef<HTMLCanvasElement | null>(null); // a ≤ 1280 px copy for the live preview
   const viewRef = useRef<HTMLCanvasElement>(null);
   const viewFor = useRef<unknown>(null); // the settings the view shows
+  const prewarmed = useRef(''); // the photo / faces every look's layers were sent to native for
   // Warm-up: on entering Maquillaje, every product's photo-only data (masks, skin / lips / lash maps, at the quick
   // and the full preview size) is computed once in the background, so the first touch of any slider is already fast.
   const warmed = useRef('');
@@ -638,6 +639,38 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       } else ctx.drawImage(out, 0, 0, view.width, view.height);
     };
     let full = 0;
+    let prewarm = 0;
+    // Android, native picture: every look's liner / lashes / brows / face art made and sent ahead, one look at a time
+    // while nobody touches (a tap on a look then only sends its colour pass). Done once per photo and face.
+    const prewarmLooks = (src: HTMLCanvasElement) => {
+      const sig = `${src.width}x${src.height}|${used.length}|${clip?.id}`;
+      if (!live || !used.length || prewarmed.current === sig) return;
+      const colour = retouchNative(src, used, p);
+      const mi = colour ? makeupInputs(src, used, p, src) : null;
+      if (!mi) return;
+      const fs = used.map((f) => scaleFace(f, src.width, src.height));
+      const light0 = mi.lights[0] ?? ([1, 1, 1] as [number, number, number]);
+      const amt = (lookAmt || 70) / 100;
+      let i = 0;
+      const step = async () => {
+        if (!live) return;
+        // only while nobody touches: wait for the finger / a fresh change to settle
+        if (fingers.current > 0 || performance.now() - lastChange.current < 700) return void (prewarm = window.setTimeout(step, 300));
+        const l = MAKEUP_LOOKS[i];
+        if (!l) return void (prewarmed.current = sig);
+        const q = { ...p, ...lookParams(l, amt) };
+        const brows: ReturnType<typeof browLayers> = [], arts: ReturnType<typeof artLayers> = [], eyes: ReturnType<typeof eyeLayers> = [];
+        fs.forEach((f, k) => {
+          const L = mi.lights[k] ?? light0;
+          brows.push(...browLayers(f, q, L, src));
+          arts.push(...artLayers(f, q, L, mi.skins[k] ?? [0.6, 0.45, 0.4], skinHint() ?? null, src));
+          eyes.push(...eyeLayers(f, q, L));
+        });
+        if (await nativeRetouchLayers(brows, arts, eyes)) i++;
+        if (live) prewarm = window.setTimeout(step, 40);
+      };
+      prewarm = window.setTimeout(step, 0);
+    };
     // one draw per screen frame, always with the newest values: a new value replaces what will be drawn, it doesn't cancel
     // the frame (moving finger: every move cancelled the frame asked for by the one before, ~2 of 3 never came)
     drawNext.current = () => {
@@ -648,7 +681,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       if (nativeRetouchOn()) {
         try {
           if (toNative(small)) {
-            if (!dragging && fingers.current <= 0) warmBrows(small);
+            if (!dragging && fingers.current <= 0) {
+              warmBrows(small);
+              prewarm = window.setTimeout(() => prewarmLooks(small), 900);
+            }
             return;
           }
         } catch (e) {
@@ -678,7 +714,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       drawFrame.current = 0;
       drawNext.current?.();
     });
-    return () => ((live = false), clearTimeout(full));
+    return () => ((live = false), clearTimeout(full), clearTimeout(prewarm));
   }, [p, faces, only, compare, hairTick, studioShown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const small = smallRef.current;

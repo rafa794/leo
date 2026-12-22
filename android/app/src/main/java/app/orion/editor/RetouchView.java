@@ -193,7 +193,19 @@ public class RetouchView extends Plugin {
     private volatile int vx, vy, vw, vh, viewH;
 
     private static ByteBuffer buf(String b64) {
-        byte[] b = Base64.decode(b64, Base64.DEFAULT);
+        byte[] b;
+        if (b64 != null && b64.startsWith("z:")) {
+            // deflated by the page (zlib, nativeRetouch.ts pack): masks are mostly empty, 10–50× less over the bridge
+            byte[] z = Base64.decode(b64.substring(2), Base64.DEFAULT);
+            try (java.util.zip.InflaterInputStream in = new java.util.zip.InflaterInputStream(new java.io.ByteArrayInputStream(z), new java.util.zip.Inflater(), 1 << 16);
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(z.length * 8)) {
+                byte[] chunk = new byte[1 << 16];
+                for (int n; (n = in.read(chunk)) > 0; ) out.write(chunk, 0, n);
+                b = out.toByteArray();
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        } else b = Base64.decode(b64, Base64.DEFAULT);
         ByteBuffer bb = ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder());
         bb.put(b).position(0);
         return bb;

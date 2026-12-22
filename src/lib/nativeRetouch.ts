@@ -42,6 +42,17 @@ let broken = false;
 // any failure sends the rest of the session back to the page (noted in the engine log)
 export const nativeRetouchOn = () => !!Native && !broken && localStorage.getItem('orion.nativeRetouch') !== '0';
 
+/**
+ * Big buffers deflated (zlib, the browser's own, off the main thread) before base64: the makeup masks are mostly empty,
+ * so a look's 2 × 2.7 MB of region maps shrink many times. RetouchView.buf inflates "z:…". Small ones go as they are.
+ */
+async function pack(a: ArrayBufferView): Promise<string> {
+  if (a.byteLength < 1 << 16 || typeof CompressionStream === 'undefined') return b64(a);
+  const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const z = new Uint8Array(await new Response(new Blob([u as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  return z.length < u.length * 0.8 ? 'z:' + b64(z) : b64(a);
+}
+
 const B64 = new TextEncoder().encode('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/');
 const ascii = new TextDecoder();
 /**
@@ -130,10 +141,14 @@ function clipEl(el: HTMLElement): HTMLElement | null {
  * again (hideNativeRetouch) the class goes and the page covers it.
  */
 let viewEl: HTMLCanvasElement | null = null;
+let clipFor: HTMLCanvasElement | null = null;
+let clipBox: HTMLElement | null = null;
 let stageBg: number[] = [14 / 255, 14 / 255, 16 / 255];
 const hole = (on: boolean) => document.documentElement.classList.toggle('native-hole', on);
 function placeArgs(view: HTMLCanvasElement) {
-  const r = view.getBoundingClientRect(), ce = clipEl(view), c = ce?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  // the clipping frame found once per view (getComputedStyle up the tree every screen frame cost ~40 ms a tap)
+  if (clipFor !== view) (clipFor = view), (clipBox = clipEl(view));
+  const r = view.getBoundingClientRect(), ce = clipBox, c = ce?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
   // the stage's colour (themes): read while the page still paints it
   if (ce && !document.documentElement.classList.contains('native-hole')) {
     const m = getComputedStyle(ce).backgroundColor.match(/[\d.]+/g);
@@ -159,6 +174,77 @@ function follow() {
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
+}
+
+/** The brow covers, face art stages and liner / lashes native doesn't have yet (kept there by id); their draw list. */
+async function sendLayers(brows: BrowLayer[], arts: ArtLayer[], eyes: EyeLayer[]) {
+  // the brow covers (one per style and shape step)
+  const bl: { id: number; amt: number; C: number[] }[] = [];
+  for (const b of brows) {
+    let id = browIds.get(b.key);
+    if (!id) {
+      id = ++browSeq;
+      const d = b.dense();
+      // a shaped style's hair moves (moveBrow), applied before its mix: each a displacement grid (dx, dy interleaved)
+      const moves = b.moves.map((m) => {
+        const g = new Float32Array(m.gw * m.gh * 2);
+        for (let i = 0; i < m.gw * m.gh; i++) (g[i * 2] = m.DX[i]), (g[i * 2 + 1] = m.DY[i]);
+        return { X: m.X, Y: m.Y, BW: m.BW, BH: m.BH, g: m.g, gw: m.gw, gh: m.gh, d: b64(g) };
+      });
+      await Native!.brow({ id, x: b.x, y: b.y, w: b.w, h: b.h, cov: await pack(d.cov), lit: await pack(d.lit), moves });
+      browIds.set(b.key, id);
+      nativeRetouchStats.sent++;
+    }
+    bl.push({ id, amt: b.amt, C: b.C });
+  }
+  // the face art stages likewise (after the brows, as quickArt draws them)
+  const al: { id: number; scale: number }[] = [];
+  for (const a of arts) {
+    let id = browIds.get(a.key);
+    if (!id) {
+      id = ++browSeq;
+      const d = a.dense();
+      await Native!.art({ id, x: a.x, y: a.y, w: a.w, h: a.h, skinL: a.skinL, aux1: b64(d.aux1), aux2: b64(d.aux2), layers: d.layers.map((l) => ({ ch: l.ch, px: b64(l.px) })) });
+      browIds.set(a.key, id);
+      nativeRetouchStats.sent++;
+    }
+    al.push({ id, scale: a.scale });
+  }
+  // liner and lashes (after the face art, as drawEyeVectors comes after quickArt); keyed by style and place, not by
+  // amount: a photo has a few dozen at most (all the looks are made ahead, see nativeRetouchLayers)
+  const el: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[] = [];
+  for (const e of eyes) {
+    let id = eyeIds.get(e.key);
+    if (!id) {
+      id = ++browSeq;
+      await Native!.eye({ id, x: e.x, y: e.y, w: e.w, h: e.h, data: await pack(e.dense()) });
+      if (eyeIds.size > 80) eyeIds.clear();
+      eyeIds.set(e.key, id);
+      nativeRetouchStats.sent++;
+    }
+    el.push({ id, kind: e.kind, amt: e.amt, C: e.C, ks: e.ks });
+  }
+  return { bl, al, el };
+}
+
+/**
+ * Made ahead while nobody touches (RetouchDialog, after opening): the layers of other looks, sent to native so a tap on
+ * a look only has to send its colour pass (S22: a look with new liner / lashes 650–730 ms → the colour pass alone).
+ * One call at a time, after the frame jobs; false = not now (native off / busy).
+ */
+let layering = false;
+export async function nativeRetouchLayers(brows: BrowLayer[], arts: ArtLayer[], eyes: EyeLayer[]) {
+  if (!nativeRetouchOn() || !opened || busy || layering) return false;
+  layering = true;
+  try {
+    await opened;
+    await sendLayers(brows, arts, eyes);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    layering = false;
+  }
 }
 
 /**
@@ -187,14 +273,14 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
         const a = px[i + 3];
         if (a < 255) (px[i] = (px[i] * a + 127) / 255), (px[i + 1] = (px[i + 1] * a + 127) / 255), (px[i + 2] = (px[i + 2] * a + 127) / 255);
       }
-      await Native!.base({ w: src.width, h: src.height, pix: b64(px) });
+      await Native!.base({ w: src.width, h: src.height, pix: await pack(px) });
       sentBase = src;
       sentMapsBy = [];
       nativeRetouchStats.sent++;
     }
     if (colour.masks !== sentMasks) {
       const m = colour.masks;
-      await Native!.masks({ w: m.w, h: m.h, a: b64(m.a), b: b64(m.b) });
+      await Native!.masks({ w: m.w, h: m.h, a: await pack(m.a), b: await pack(m.b) });
       sentMasks = m;
       nativeRetouchStats.sent++;
     }
@@ -208,19 +294,22 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       // and resending all of them was ~1 s of a tap on the S22 (bridge + Java decode)
       const prev = sentMapsBy[fi] ? sentTex[fi] : undefined;
       const keep = (a: Float32Array | undefined, b: Float32Array | undefined) => !!prev && prev.mw === inp.mw && prev.mh === inp.mh && sameFloats(a, b);
-      const enc = (a: Float32Array, b: Float32Array | undefined) => (keep(a, b) ? '=' : b64(a));
+      const enc = (a: Float32Array, b: Float32Array | undefined) => (keep(a, b) ? '=' : pack(a));
       // the region maps (0…1) as bytes when they fit: a new look changes them, 2 × 10.9 MB of base64 as floats
-      const encMap = (a: Float32Array, b: Float32Array | undefined): [string, string] => {
+      const encMap = async (a: Float32Array, b: Float32Array | undefined): Promise<[string, string]> => {
         if (keep(a, b)) return ['=', ''];
         const u = toU8(a);
-        return u ? [b64(u), 'u8'] : [b64(a), ''];
+        return u ? [await pack(u), 'u8'] : [await pack(a), ''];
       };
-      const [m2, q2] = encMap(t.t[1], prev?.t[1]), [m3, q3] = encMap(t.t[2], prev?.t[2]);
-      const lashKeep = prev && prev.mw === inp.mw && prev.mh === inp.mh && (t.lash ? sameFloats(t.lash.a, prev.lash ?? undefined) : !prev.lash);
+      // all packed at once (the deflates run side by side)
+      const [[m2, q2], [m3, q3], e1, e4, eh, el] = await Promise.all([
+        encMap(t.t[1], prev?.t[1]), encMap(t.t[2], prev?.t[2]), enc(t.t[0], prev?.t[0]), enc(t.t[3], prev?.t[3]), enc(t.hash, prev?.hash),
+        prev && prev.mw === inp.mw && prev.mh === inp.mh && (t.lash ? sameFloats(t.lash.a, prev.lash ?? undefined) : !prev.lash) ? '=' : t.lash ? pack(t.lash.a) : '',
+      ]);
       await Native!.pass({
         idx: fi, w: inp.w, h: inp.h, mw: inp.mw, mh: inp.mh,
-        t1: enc(t.t[0], prev?.t[0]), t2: m2, q2, t3: m3, q3, t4: enc(t.t[3], prev?.t[3]),
-        hash: enc(t.hash, prev?.hash), hw: t.hw, hh: t.hh, lash: lashKeep ? '=' : t.lash ? b64(t.lash.a) : '', lw: t.lash?.w ?? 0, lh: t.lash?.h ?? 0,
+        t1: e1, t2: m2, q2, t3: m3, q3, t4: e4,
+        hash: eh, hw: t.hw, hh: t.hh, lash: el, lw: t.lash?.w ?? 0, lh: t.lash?.h ?? 0,
       });
       sentTex[fi] = { mw: inp.mw, mh: inp.mh, t: t.t, hash: t.hash, lash: t.lash?.a ?? null };
       sentMapsBy[fi] = nk;
@@ -230,51 +319,7 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       const u = passUniforms(inp);
       return { idx: fi, ints: u.i, floats: u.f, rect: [...inp.rect], img: [inp.imgX, inp.imgY] };
     });
-    // the brow covers native doesn't have yet (one per style and shape step; kept there by id)
-    const bl: { id: number; amt: number; C: number[] }[] = [];
-    for (const b of brows) {
-      let id = browIds.get(b.key);
-      if (!id) {
-        id = ++browSeq;
-        const d = b.dense();
-        // a shaped style's hair moves (moveBrow), applied before its mix: each a displacement grid (dx, dy interleaved)
-        const moves = b.moves.map((m) => {
-          const g = new Float32Array(m.gw * m.gh * 2);
-          for (let i = 0; i < m.gw * m.gh; i++) (g[i * 2] = m.DX[i]), (g[i * 2 + 1] = m.DY[i]);
-          return { X: m.X, Y: m.Y, BW: m.BW, BH: m.BH, g: m.g, gw: m.gw, gh: m.gh, d: b64(g) };
-        });
-        await Native!.brow({ id, x: b.x, y: b.y, w: b.w, h: b.h, cov: b64(d.cov), lit: b64(d.lit), moves });
-        browIds.set(b.key, id);
-        nativeRetouchStats.sent++;
-      }
-      bl.push({ id, amt: b.amt, C: b.C });
-    }
-    // the face art stages likewise (after the brows, as quickArt draws them)
-    const al: { id: number; scale: number }[] = [];
-    for (const a of arts) {
-      let id = browIds.get(a.key);
-      if (!id) {
-        id = ++browSeq;
-        const d = a.dense();
-        await Native!.art({ id, x: a.x, y: a.y, w: a.w, h: a.h, skinL: a.skinL, aux1: b64(d.aux1), aux2: b64(d.aux2), layers: d.layers.map((l) => ({ ch: l.ch, px: b64(l.px) })) });
-        browIds.set(a.key, id);
-        nativeRetouchStats.sent++;
-      }
-      al.push({ id, scale: a.scale });
-    }
-    // liner and lashes (after the face art, as drawEyeVectors comes after quickArt)
-    const el: { id: number; kind: number; amt: number; C: number[]; ks: number[] }[] = [];
-    for (const e of eyes) {
-      let id = eyeIds.get(e.key);
-      if (!id) {
-        id = ++browSeq;
-        await Native!.eye({ id, x: e.x, y: e.y, w: e.w, h: e.h, data: b64(e.dense()) });
-        if (eyeIds.size > 20) eyeIds.clear();
-        eyeIds.set(e.key, id);
-        nativeRetouchStats.sent++;
-      }
-      el.push({ id, kind: e.kind, amt: e.amt, C: e.C, ks: e.ks });
-    }
+    const { bl, al, el } = await sendLayers(brows, arts, eyes);
     // a shape change: its displacement grid, sent when it changes (the exact frame's own, full precision)
     const wp = colour.warp;
     if (wp && wp !== sentWarp) {
