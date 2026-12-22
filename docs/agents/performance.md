@@ -61,6 +61,14 @@ the MP4 lands in DCIM/Leo on the phone, ask first), `--save file.json`, `--write
 
 ## Known problems found (fix or work around)
 
+- **Main-thread traps found closing Retrato (23 Dec)**, all measured on the S22 with a CPU profile split by the page's own
+  long tasks (harness `cprof4.mjs`, counts the browser's «(program)» time too — leaving it out hid the biggest blocks):
+  `createImageBitmap(blob, crop / resize)` on the page decodes in the background but **crops and shrinks on the main
+  thread** (0.15–0.3 s a photo: use `bitmapOffPage`, lib/bitmapOff.ts); `createImageBitmap(<img>, resize)` and the first
+  `drawImage` of a big `<img>` decode / shrink it on the page; the first `readPixels` after a GPU pass waits for the GPU
+  (wait on a `fenceSync` between pauses); one big `postMessage` of bytes (send in parts); `loseContext` of several
+  contexts at once; the first use of a WebGL context compiles its shaders (~25–55 ms: give it a task of its own).
+
 - **Leo closed when Retrato saved** («Cerrar (se guarda)») after ~15 tools in one session: probably memory piling
   up. Next run: in short parts with a Leo restart between them (`--only photo --skip retrato,makeup`, then
   `--only photo --skip photo.` for Retrato + Maquillaje, then `--only video`).
@@ -104,6 +112,7 @@ that no longer appears, «Selecciona un texto» → 30 s timeout and the rest «
 | Quitar fondo | open 0.44 s; close 4.0 s (block 570 ms) |
 | Retrato | **open 10.5 s**; Automático 0.66 s; sliders (Suavizar, Ojeras, Cara, Ojos, Luz) **3–5 redraws/s, ~140 ms a frame**, 0.3–0.6 s after lift; close 6.8 s (block 627 ms) |
 | Retrato, 23 Dec (after) | open: face 13 ms (prefetched), first native frame ~0.6 s (no longer waits for the makeup look tiles); sliders all native: Suavizar 99, Cara 46, Luz 27 frames/s (`__orionNativeRetouch.drawn`), page draws 0; close 0.13–0.35 s, then 5–6 long tasks ≤ 541 ms (background save). The 22 Dec «3–5 redraws/s» counted page draws, not the native picture |
+| Retrato, 23 Dec (close + sliders) | sliders measured right (the native counter's **change** while the finger moves, `lfps.mjs`): Luz 55–57, Cara 40–56, Suavizar 56–58 frames/s = the rate `adb input swipe` sends (page = native); the GPU draws the whole chain at 120/s, the screen's ceiling (`gbench.mjs`). The «Luz 27» was `rp2.mjs` dividing the native counter **since opening** by the run's time. Close: dialog gone in 0.10–0.22 s, then 4 long tasks of 52–62 ms (before 6–9, up to 300–629 ms); save.bake 1.4 s + save.replace 1.2 s, all in the background |
 | Maquillaje | open 8.7 s by this script (it waits for many tiles, run right after Retrato; the opening film: 5 tiles at 1.35 s); looks 12–21 ms; sliders show 0 redraws/s = drawn by the native picture, which the script can't see (not judged) |
 
 Older Maquillaje numbers (previous sessions, see `makeup.md`): 35 look tiles ~0.47 s after tapping Maquillaje,

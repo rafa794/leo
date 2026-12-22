@@ -4,8 +4,12 @@
 
 **Retrato fluido (23 Dec)**: Retrato's sliders already ran on the native picture (RetouchView: skin, shape warp, Luz);
 opening waited for Maquillaje's look tiles made on the CPU — now Retrato ends its cover on the face alone and the tiles
-start 3 s later (or when Maquillaje opens). Numbers: performance.md. Left: Luz ~27 frames/s (native side; placeArgs'
-getBoundingClientRect per frame is ~6 %), the save after closing blocks the page up to 0.54 s. Trap: a build from a git
+start 3 s later (or when Maquillaje opens). Closing (23 Dec): the stand-in is the native frame (`RetouchView.snap`),
+photo copies are cropped / shrunk in a worker (`bitmapOff.ts`; on the page Chromium does only the decoding off the main
+thread), the save's GPU passes wait on fences between pauses and are read in bands, big bytes go to native in 2 MB parts
+(PhotoSave joins them): after closing no task over ~60 ms. Luz was never at 27 frames/s (a measuring error: `rp2.mjs`
+divides the native counter since opening): ~55/s with adb's swipe, 120/s possible; nothing left there. Numbers:
+performance.md. Trap: a build from a git
 worktree needs the ignored `public/mediapipe-wasm/` (and `android/app/ncnn`, `opencv`, `local.properties`) copied in,
 or the web face detector hangs forever and Retrato does nothing.
 
