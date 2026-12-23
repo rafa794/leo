@@ -173,9 +173,14 @@ async function redoOn(pic: HTMLCanvasElement, steps: Done[], width: number): Pro
       const m = document.createElement("canvas");
       m.width = pic.width;
       m.height = pic.height;
-      const g = m.getContext("2d", { willReadFrequently: true })!;
+      const g = m.getContext("2d", { willReadFrequently: d.quality !== "high" })!;
       g.imageSmoothingQuality = "high";
       g.drawImage(d.mask, 0, 0, m.width, m.height);
+      if (d.quality === "high") {
+        await eraseOnCanvas(pic, m, d.quality); // (LaMa: the mask canvas as it is, GPU work)
+        m.width = m.height = 0;
+        continue;
+      }
       const px = g.getImageData(0, 0, m.width, m.height).data, bytes = new Uint8Array(m.width * m.height);
       m.width = m.height = 0;
       for (let i = 0; i < bytes.length; i++) if (px[i * 4 + 3] > 20) bytes[i] = 255;
@@ -247,6 +252,7 @@ function EraseEditor({
   const [error, setError] = useState<string | null>(null);
   const [painted, setPainted] = useState(false);
   const [edited, setEdited] = useState(false); // something baked into the working picture
+  const [, setRedoTick] = useState(0); // (redo's button follows refs: a render when they change)
   const [cloneFrom, setCloneFrom] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -278,6 +284,7 @@ function EraseEditor({
   /** opened on what is on screen of a photo the tool before is still writing: its real size (null: the real pixels are here) */
   const real = useRef<{ w: number; h: number } | null>(null);
   const done = useRef<Done[]>([]); // one per entry of `pictures`
+  const undonePics = useRef<{ pic: HTMLCanvasElement; done?: Done }[]>([]); // «Eliminar»s undone (redo brings them back)
   const segs = useRef<Seg[]>([]); // the hand stroke in progress
   const strokesDone = useRef<HandStroke[]>([]), strokesUndone = useRef<HandStroke[]>([]);
 
@@ -379,6 +386,7 @@ function EraseEditor({
   const begin = (): HTMLCanvasElement | undefined => {
     pending.current = new Map();
     redoStack.current = [];
+    undonePics.current = [];
     segs.current = [];
     strokesUndone.current = [];
     return undefined;
@@ -718,6 +726,7 @@ function EraseEditor({
     // no strokes left: step back over the last «Eliminar»
     const pic = !handMode && pictures.current.pop();
     if (pic) {
+      undonePics.current.push({ pic: frameRef.current!, done: real.current ? done.current[done.current.length - 1] : undefined });
       frameRef.current = pic;
       done.current.pop();
       showPicture();
@@ -726,7 +735,18 @@ function EraseEditor({
   };
   const redo = () => {
     const next = redoStack.current.pop();
-    if (!next) return;
+    if (!next) {
+      // an «Eliminar» that was undone comes back (only before any new stroke: a stroke starts a new branch)
+      const u = !handMode && undonePics.current.pop();
+      if (!u) return;
+      pictures.current.push(frameRef.current!);
+      if (u.done) done.current.push(u.done);
+      frameRef.current = u.pic;
+      showPicture();
+      setEdited(true);
+      setRedoTick((t) => t + 1);
+      return;
+    }
     history.current.push(swap(next));
     if (handMode) {
       const s = strokesUndone.current.pop();
@@ -742,9 +762,11 @@ function EraseEditor({
 
   /** «Eliminar»: the AI fills the painted part; the result becomes the working picture (keep erasing, or ✓). */
   const eliminate = async () => {
-    const m = maskBytes();
-    if (!m || !frameRef.current || !clip) return;
-    if (isVideo) {
+    if (!frameRef.current || !clip) return;
+    // photos with LaMa: the mask canvas itself (reading it as bytes was a 28 MP pass on the page)
+    const m = !isVideo && quality === "high" ? maskRef.current! : maskBytes();
+    if (!m) return;
+    if (isVideo && m instanceof Uint8Array) {
       // video: the same area on every frame, in the background (bottom-right card) so you can keep editing
       const el = maskRef.current!;
       void eraseInVideo(clip.id, m, el.width, el.height);
@@ -760,6 +782,7 @@ function EraseEditor({
       const c = copy(frameRef.current);
       await eraseOnCanvas(c, m, quality, progress);
       pictures.current.push(frameRef.current);
+      undonePics.current = [];
       if (real.current) done.current.push({ mask: copy(maskRef.current!), quality });
       frameRef.current = c;
       prepPhotoMasks(c);
@@ -936,7 +959,7 @@ function EraseEditor({
         </div>
       ) : (
         <div className="doodle-panel">
-          <ToolHead onUndo={undo} canUndo={!busy && !job} onRedo={redo} canRedo={!busy && !job && redoStack.current.length > 0}>
+          <ToolHead onUndo={undo} canUndo={!busy && !job} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)}>
             {handMode ? (
               <span className="spacer" />
             ) : (

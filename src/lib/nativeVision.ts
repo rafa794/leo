@@ -232,19 +232,31 @@ export function prepPhotoMasks(img: HTMLCanvasElement) {
   if (!Native || prepared.has(img)) return;
   const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
   const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  // scaled on the GPU into a small GPU canvas, only that one read (a CPU-side resize read all 28 MP back: 0.5 s); a
+  // moment later, so the GPU has finished what was just drawn (right after «Eliminar» the read waited 0.3 s for it)
   prepared.set(
     img,
-    createImageBitmap(img, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }).then(async (b) => {
-      const c = new OffscreenCanvas(w, h);
-      c.getContext('2d')!.drawImage(b, 0, 0);
-      b.close();
-      const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.95 })).arrayBuffer());
-      let s = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return btoa(s);
-    }),
+    new Promise<void>((ok) => setTimeout(ok, 700))
+      .then(() => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const g = c.getContext('2d')!;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, w, h);
+        return new Promise<Blob | null>((ok) => setTimeout(() => c.toBlob(ok, 'image/jpeg', 0.95), 300));
+      })
+      .then(async (blob) => {
+        if (!blob) throw new Error('jpeg');
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let s = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+      }),
   );
 }
+
+
 
 /** Are photos looked at natively? (Android, and it hasn't failed) */
 export const nativePhotos = (kind: 'tap' | 'maps') => !!Native && localStorage.getItem('orion.nativeVision') !== '0' && !broken.has(`masks-${kind}`);
