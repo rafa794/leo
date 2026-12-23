@@ -1,4 +1,4 @@
-import AiLoader from './AiLoader';
+import WorkLoader from './loaders/WorkLoader';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DesignEditor from './DesignEditor';
 import AvatarPanel from './AvatarPanel';
@@ -816,7 +816,8 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
       {clip.removeBg && video && <CutTarget clip={clip} />}
       {clip.removeBg && !object && segState === 'loading' && (
         <div className="seg-loading" data-testid="bg-loading">
-          <AiLoader context="photo" label={segPct < 1 ? 'Descargando la IA (solo la primera vez)' : 'Preparando la IA…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} />
+          {/* loader 2 (his choice 23 Dec); Cancelar = the switch off again */}
+          <WorkLoader label={segPct > 0 && segPct < 1 ? 'Preparando la IA que encuentra a la persona…' : 'Buscando a la persona…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} onCancel={() => store.updateClip(clip.id, { removeBg: false })} />
         </div>
       )}
       {clip.removeBg && !object && segState === 'ready' && <p className="hint">Listo: el fondo se quita en el visor y al exportar.</p>}
@@ -1854,9 +1855,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
         ))}
       </div>
       {fx && slow && segState === 'loading' && (
-        <p className="hint" data-testid="aifx-loading">
-          {segPct > 0 && segPct < 1 ? `Descargando la IA que encuentra a la persona… ${Math.round(segPct * 100)} %` : 'Preparando la IA que encuentra a la persona…'}
-        </p>
+        <WorkLoader label={segPct > 0 && segPct < 1 ? 'Preparando la IA que encuentra a la persona…' : 'Buscando a la persona…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} onCancel={() => choose('')} />
       )}
       {fx && segState === 'ready' && person >= 0 && person < 0.004 && (
         <p className="ai-noperson" data-testid="aifx-noperson">

@@ -29,6 +29,11 @@ const pop = () => {
   if (fallback?.()) return rearm();
   armed = false; // nothing to do here: the next back press does what the system does
 };
+/** What the phone's back does, from a button (the loaders' ✕): the newest handler, else the editor's own. */
+export function pressBack() {
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i]()) return true;
+  return !!fallback?.();
+}
 const rearm = () => {
   history.pushState({ leoBack: 1 }, '');
   armed = true;

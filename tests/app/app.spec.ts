@@ -535,9 +535,9 @@ test('photo: erase an object with AI (beta), then save the picture', async () =>
   await page.locator('.panel.right [data-tool="erase"]').click();
   const dialog = page.getByTestId('erase-dialog');
   await expect(dialog).toBeVisible();
-  await expect(page.locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
-  // photos open on «Básico / Avanzado»; «Básico» → the brush, paint over the red block (x 300–360, y 180–300 of the 640×400 photo)
-  await page.locator('.erase-picks [data-quality="fast"]').click();
+  await expect(page.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 20_000 });
+  // photos open on «Borrar» (LaMa) and the modes without AI; «Borrar» → the brush, paint over the red block (x 300–360, y 180–300 of the 640×400 photo)
+  await page.locator('.erase-picks [data-quality="high"]').click();
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   const at = (x: number, y: number) => [b.x + (x * b.width) / 640, b.y + (y * b.height) / 400] as const;
   for (let y = 172; y <= 308; y += 12) {
@@ -593,7 +593,7 @@ test('erasing in a video runs in the background («En marcha» pill) and can be 
   const video = page.locator('.tl-clip', { hasText: 'clip1.mp4' }).first();
   await video.click({ position: { x: 12, y: 20 } });
   await page.locator('.panel.right [data-tool="erase"]').click();
-  await expect(page.locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 20_000 });
   // videos open straight on the brush; «Eliminar» (erase-apply on videos) runs the job outside the dialog
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   await page.mouse.move(b.x + b.width * 0.4, b.y + b.height * 0.4);

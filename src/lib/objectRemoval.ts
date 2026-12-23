@@ -209,8 +209,167 @@ function touched(mask: Uint8Array, w: number, h: number) {
   return { g, box: { x, y, w: Math.min(w, bb.x1 + m + 1) - x, h: Math.min(h, bb.y1 + m + 1) - y } };
 }
 
-/** Fills the painted area of a canvas (in place). `mask` is the canvas size, 255 = erase. */
-export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, mask0: Uint8Array, quality: EraseQuality = 'fast', progress?: (p: number) => void) {
+/** A mask canvas (painted = alpha) as bytes, the canvas size, 255 = erase. */
+function bytesOf(m: HTMLCanvasElement | OffscreenCanvas): Uint8Array {
+  const g = m.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const px = g.getImageData(0, 0, m.width, m.height).data;
+  const out = new Uint8Array(m.width * m.height);
+  for (let i = 0; i < out.length; i++) if (px[i * 4 + 3] > 20) out[i] = 255;
+  return out;
+}
+
+/**
+ * LaMa with the mask as a canvas, every full-size step on the GPU (23 Dec, S22: a person on a 28 MP photo makes the
+ * crop the whole picture, and the old blend — getImageData, dilations, soft edge, grain, putImageData, all loops over
+ * 28 MP on the page — was a 6 s task plus a 1 s one, the loader jumping). Here only 512 px pictures are read; the fill
+ * goes back enlarged with its soft edge as alpha, the photo's grain added by a noise pattern, in 1024 px tiles.
+ */
+async function eraseLamaGpu(canvas: HTMLCanvasElement, maskC: HTMLCanvasElement | OffscreenCanvas, progress?: (p: number) => void) {
+  const w = canvas.width, h = canvas.height;
+  // 1) where the paint is, from a ≤ 512 px look at the mask (one cell of margin)
+  const k0 = Math.min(1, 512 / Math.max(w, h));
+  const lw = Math.max(1, Math.round(w * k0)), lh = Math.max(1, Math.round(h * k0));
+  const look = new OffscreenCanvas(lw, lh).getContext('2d')!; // (a GPU canvas: drawing the 28 MP mask into a CPU one read all of it back)
+  look.drawImage(maskC, 0, 0, lw, lh);
+  const la = look.getImageData(0, 0, lw, lh).data;
+  let bx0 = lw, by0 = lh, bx1 = -1, by1 = -1;
+  for (let y = 0; y < lh; y++)
+    for (let x = 0; x < lw; x++)
+      if (la[(y * lw + x) * 4 + 3]) (x < bx0 && (bx0 = x), x > bx1 && (bx1 = x), y < by0 && (by0 = y), y > by1 && (by1 = y));
+  if (bx1 < 0) return;
+  const box0 = { x0: Math.max(0, Math.floor((bx0 - 1) / k0)), y0: Math.max(0, Math.floor((by0 - 1) / k0)), x1: Math.min(w, Math.ceil((bx1 + 2) / k0)), y1: Math.min(h, Math.ceil((by1 + 2) / k0)) };
+  const g = growBy(box0), fe = featherOf(box0);
+  await lamaHere('high', progress);
+  const c = cropAround({ x0: box0.x0 - g, y0: box0.y0 - g, x1: box0.x1 + g, y1: box0.y1 + g }, w, h, 512, 3);
+  // 2) the model's picture and mask (512 × 512)
+  const S = 512, ks = S / Math.max(c.w, c.h); // (px of the model per photo px, the crop's long side)
+  const pic = new OffscreenCanvas(S, S).getContext('2d')!;
+  pic.imageSmoothingQuality = 'high';
+  pic.drawImage(canvas, c.x, c.y, c.w, c.h, 0, 0, S, S);
+  const px = pic.getImageData(0, 0, S, S);
+  const mk = new OffscreenCanvas(S, S).getContext('2d')!;
+  mk.drawImage(maskC, c.x, c.y, c.w, c.h, 0, 0, S, S);
+  const ma = mk.getImageData(0, 0, S, S).data;
+  let m: Uint8Array = new Uint8Array(S * S);
+  for (let i = 0; i < m.length; i++) if (ma[i * 4 + 3] > 20) m[i] = 255;
+  m = dilateMask(m, S, S, Math.max(1, Math.round(g * ks))); // edges / shadows too
+  const hole = dilateMask(m, S, S, 1); // (a thin stroke shrunk to 512 px must not slip through)
+  const out = await call({ model: 'lama', width: S, height: S, rgba: px.data, mask: hole }, [px.data.buffer, hole.buffer], progress);
+  if (!out) return;
+  // 3) the fill with its soft edge as alpha, at 512
+  const soft = softMask(m, S, S, Math.max(1, Math.round(fe * ks)));
+  const fill = new ImageData(new Uint8ClampedArray(out), S, S);
+  let sx0 = S, sy0 = S, sx1 = -1, sy1 = -1;
+  for (let i = 0; i < soft.length; i++) {
+    fill.data[i * 4 + 3] = soft[i];
+    if (soft[i]) {
+      const x = i % S, y = (i - x) / S;
+      if (x < sx0) sx0 = x;
+      if (x > sx1) sx1 = x;
+      if (y < sy0) sy0 = y;
+      sy1 = y;
+    }
+  }
+  if (sx1 < 0) return;
+  const fo = new OffscreenCanvas(S, S); // the fill, opaque (the grain is laid on it)
+  fo.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(out).map((v, i) => ((i & 3) === 3 ? 255 : v)), S, S), 0, 0);
+  const fc = new OffscreenCanvas(S, S); // the same with its soft edge as alpha
+  fc.getContext('2d')!.putImageData(fill, 0, 0);
+  // 4) the photo's own fine grain, measured on a few full-size patches just outside the hole
+  const kx = c.w / S, ky = c.h / S;
+  const hb = { x: Math.max(0, Math.floor(c.x + (sx0 - 1) * kx)), y: Math.max(0, Math.floor(c.y + (sy0 - 1) * ky)) } as { x: number; y: number; w: number; h: number };
+  hb.w = Math.min(w, Math.ceil(c.x + (sx1 + 2) * kx)) - hb.x;
+  hb.h = Math.min(h, Math.ceil(c.y + (sy1 + 2) * ky)) - hb.y;
+  const sd = kx > 1.3 ? grainAround(canvas, hb) : 0;
+  let noise: CanvasPattern | null = null;
+  const tile = document.createElement('canvas');
+  const T = 1024;
+  tile.width = Math.min(T, hb.w);
+  tile.height = Math.min(T, hb.h);
+  const tg = tile.getContext('2d')!;
+  if (sd >= 0.6) {
+    const n = new OffscreenCanvas(256, 256), ng = n.getContext('2d')!, img = ng.createImageData(256, 256);
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    for (let i = 0; i < 256 * 256; i++) {
+      // overlay with mid-grey ≈ adding (v − 128) × 2 · base: centred noise of the measured strength
+      const v = 128 + (rnd() + rnd() + rnd() - 1.5) * sd * 0.9 * 0.5;
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
+      img.data[i * 4 + 3] = 255;
+    }
+    ng.putImageData(img, 0, 0);
+    noise = tg.createPattern(n, 'repeat');
+  }
+  // 5) back onto the photo, tile by tile (no 28 MP scratch canvas: big canvases pushed the S22 off the GPU)
+  const ctx = canvas.getContext('2d')!;
+  const src = (x: number, y: number, tw: number, th: number) => [(x - c.x) / kx, (y - c.y) / ky, tw / kx, th / ky] as const;
+  for (let y = hb.y; y < hb.y + hb.h; y += T)
+    for (let x = hb.x; x < hb.x + hb.w; x += T) {
+      const tw = Math.min(T, hb.x + hb.w - x), th = Math.min(T, hb.y + hb.h - y);
+      tg.globalCompositeOperation = 'copy';
+      tg.imageSmoothingEnabled = true;
+      tg.imageSmoothingQuality = 'high';
+      tg.drawImage(fo, ...src(x, y, tw, th), 0, 0, tw, th);
+      if (noise) {
+        // the grain on the opaque fill (pattern anchored to the photo, so tiles join)
+        tg.globalCompositeOperation = 'overlay';
+        tg.save();
+        tg.translate(-(x % 256), -(y % 256));
+        tg.fillStyle = noise;
+        tg.fillRect(x % 256, y % 256, tw, th);
+        tg.restore();
+      }
+      // its soft edge: the fill's alpha
+      tg.globalCompositeOperation = 'destination-in';
+      tg.drawImage(fc, ...src(x, y, tw, th), 0, 0, tw, th);
+      ctx.drawImage(tile, 0, 0, tw, th, x, y, tw, th);
+    }
+  tile.width = tile.height = 0;
+}
+
+/** The photo's fine-grain strength (sd of luminance minus its 4 neighbours) on patches around a box. */
+function grainAround(canvas: HTMLCanvasElement, b: { x: number; y: number; w: number; h: number }): number {
+  const P = 96, W = canvas.width, H = canvas.height;
+  if (W < P || H < P) return 0;
+  const spots = [
+    [b.x - P - 4, b.y + b.h / 2 - P / 2],
+    [b.x + b.w + 4, b.y + b.h / 2 - P / 2],
+    [b.x + b.w / 2 - P / 2, b.y - P - 4],
+    [b.x + b.w / 2 - P / 2, b.y + b.h + 4],
+  ];
+  // the patches copied (GPU) side by side into one 512 px canvas, read once: never a read of the photo itself
+  const g = new OffscreenCanvas(512, 512).getContext('2d')!;
+  let k = 0;
+  for (const [sx, sy] of spots) {
+    const x = Math.round(Math.max(0, Math.min(W - P, sx))), y = Math.round(Math.max(0, Math.min(H - P, sy)));
+    if (x + P > b.x && x < b.x + b.w && y + P > b.y && y < b.y + b.h) continue; // (no room outside the hole there)
+    g.drawImage(canvas, x, y, P, P, k * P, 0, P, P);
+    k++;
+  }
+  if (!k) return 0;
+  const o = g.getImageData(0, 0, k * P, P).data, RW = k * P;
+  const L = (i: number) => o[i * 4] * 0.299 + o[i * 4 + 1] * 0.587 + o[i * 4 + 2] * 0.114;
+  let sum = 0, sum2 = 0, n = 0;
+  for (let q = 0; q < k; q++)
+    for (let yy = 1; yy < P - 1; yy++)
+      for (let xx = q * P + 1; xx < (q + 1) * P - 1; xx++) {
+        const i = yy * RW + xx;
+        const hf = L(i) - (L(i - 1) + L(i + 1) + L(i - RW) + L(i + RW)) / 4;
+        sum += hf;
+        sum2 += hf * hf;
+        n++;
+      }
+  if (n < 50) return 0;
+  return Math.min(14, Math.sqrt(Math.max(0, sum2 / n - (sum / n) ** 2)));
+}
+
+/**
+ * Fills the painted area of a canvas (in place). `mask` is the canvas size: bytes (255 = erase) or a canvas whose
+ * painted pixels (alpha) are the area — with LaMa on a page canvas that one goes the GPU way (eraseLamaGpu).
+ */
+export async function eraseOnCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, maskIn: Uint8Array | HTMLCanvasElement | OffscreenCanvas, quality: EraseQuality = 'fast', progress?: (p: number) => void) {
+  if (!(maskIn instanceof Uint8Array) && quality === 'high' && canvas instanceof HTMLCanvasElement) return eraseLamaGpu(canvas, maskIn, progress);
+  const mask0 = maskIn instanceof Uint8Array ? maskIn : bytesOf(maskIn);
   const w = canvas.width;
   const h = canvas.height;
   const box0 = maskBox(mask0, w, h);

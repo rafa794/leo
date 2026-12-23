@@ -45,7 +45,7 @@ const keyPoints = (f: Face): Vec[] =>
 const canvas = (w: number, h: number) => newCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
 const largest = (fs: Face[]) => fs.slice().sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h)[0];
 
-export async function integrateLayer(clipId: string, o: IntegrateOptions, onProgress?: (p: number) => void) {
+export async function integrateLayer(clipId: string, o: IntegrateOptions, onProgress?: (p: number) => void, signal?: AbortSignal) {
   const s = useEditor.getState();
   const clip = s.clips.find((c) => c.id === clipId) as MediaClip | undefined;
   if (!clip || clip.trackId === MAIN_TRACK) throw new Error('Elige una foto que esté encima de otra');
@@ -53,7 +53,11 @@ export async function integrateLayer(clipId: string, o: IntegrateOptions, onProg
   const media = s.media.find((m) => m.id === fromId);
   const cur = s.media.find((m) => m.id === clip.mediaId);
   if (!media || !cur) throw new Error('No se encuentra la foto');
-  const step = (p: number) => onProgress?.(p);
+  // (Cancelar on the loader: stops at the next step, the photo untouched)
+  const step = (p: number) => {
+    signal?.throwIfAborted();
+    onProgress?.(p);
+  };
 
   // the layer as it was before any «Integrar», and what is under it (the tracks below), the project's size
   const L = await sourceFrame({ ...clip, mediaId: fromId }, media, s.time);
@@ -247,6 +251,7 @@ export async function integrateLayer(clipId: string, o: IntegrateOptions, onProg
     const nt: Transform = { ...t, x: (place.c.x - BW / 2) / BW, y: (place.c.y - BH / 2) / BH, scale: place.s, rotation: (place.ang * 180) / Math.PI };
     patch.transform = nt;
   }
+  signal?.throwIfAborted();
   await replacePicture(clipId, cur, out, 'integrada', note ?? 'Integrado', true, patch);
   step(1);
 }

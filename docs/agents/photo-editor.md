@@ -16,6 +16,30 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   (`softMask`): strokes never cover an object's edge / shadow, and a hard seam looked like a smudge. "Selección
   inteligente" = tap an object (MediaPipe Interactive Segmenter "MagicTouch", legacy API). The same dialog
   (`EraseDialog`, modes) also does Clonar / Mosaico / Desenfoque by hand on photos (baked into a new picture).
+- **Borrar, how it stays fluid (23 Dec)**: «Tocar objeto» (1st tap: colour flood fill) and «Lazo» (colours on the loop
+  line, then MagicTouch at 5 points) work on a ≤ 1024 / 640 px copy of the tap window / loop box in
+  `ai/eraseSelect.worker.ts` (`lib/eraseSelect.ts`, pure parts in `lib/lassoPick.ts`: `tapRegion`, `lassoColours`);
+  the pick comes back as a small red ImageBitmap drawn enlarged on the mask, kept for undo as ONE patch (`touchRect`).
+  MagicTouch gives its small mask (`selectMaskAt`), drawn enlarged; its 512 px JPEG is made once per working picture
+  (`prepPhotoMasks`). «Eliminar» with LaMa takes the mask canvas (`eraseOnCanvas(canvas, maskCanvas, 'high')` →
+  `eraseLamaGpu`): only 512 px pictures are read, the fill goes back with its soft edge as alpha + the photo's grain as
+  an overlay pattern, in 1024 px tiles (MI-GAN / video / bytes keep the old path). Redo brings back an undone
+  «Eliminar» until a new stroke. One name: «Borrar» (title and button). `BrushSizePreview` (all brush tools: Borrar,
+  Pincel, Remodelar) shows the brush's real size mid-picture while its slider moves; Clonar's source cross follows the
+  finger. Undo / redo in `ToolHead` animate (`.pressed`) and `buzz()`.
+- **Borrar, his review (23 Dec, afternoon)**: «Lazo» = MagicTouch first (middle + 3×3 grid inside the loop, points
+  inside a kept object skipped; an answer kept when the object lies mostly inside the loop, clipped to it:
+  `lassoMasks`), colours only when the AI finds nothing, then the loop as drawn — before, colours went first and a loop
+  round a person took hair / eyes / lips. S22: whole girl, ready 0.86 s after release. Picking shows a ripple at the
+  finger while the AI looks (no full-screen loader unless the model downloads), then the pick appears bottom-up
+  (`.reveal` clip-path + `.sel-sweep` line, 0.5 s). Undo is off with nothing to undo; «Deshecho · 2 de 5» note
+  (`.step-note`). The Goma (rubs red away) only with something red. The full-size mask is NOT on screen (`maskRef`, a
+  plain canvas); `showRef` (≤ 2048 px) is what you see: brush / goma strokes go there live and onto the mask in one path
+  on release (`inkMask`, one undo patch); picks / undo redraw the copy with `show(box)`. He'll redo tool names / icons in another session.
+- **Known limits (23 Dec)**: a big hole (a person) on a 28 MP photo is filled at 512 px and enlarged ~13× → soft;
+  he asked for a generative «strong» erase (an eye / lips gone, skin in their place, up to ~30 s ok): candidates SD 1.5
+  inpainting on the phone (Local Dream / MNN, MediaPipe Image Generator; ~1.5 GB download on first use, never
+  automatic), not tried yet.
 - **Borrar objetos (beta)**: MI-GAN 512 Places2 (MIT, Picsart) converted to ONNX with the authors' own
   `create_onnx_pipeline.py`, run on the CPU by onnxruntime-web in `ai/inpaint.worker.ts`. The model ships with the app
   in `public/models/migan/` split in two parts (Cloudflare Pages takes files ≤ 25 MiB); the worker joins them. Only a
@@ -70,12 +94,35 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   the decorative `settings.frame` stays below it. Phone crop bar = ✕ · reset · ✓ + shape tiles with network glyphs; the
   size sits on the box (`SizeLabel`, tap to type it). Phone "Girar" = Voltear · Girar (baked) · Ángulo · Ampliar (base
   clip `transform.rotation` / `scale`, auto-zoomed so no corner shows); the separate Enderezar tool left the phone row.
-- **Loading, zoom and phone-minimal tools (0.1.11)**: every slow AI step shows `AiLoader` (a "magic" cover: morphing orb,
-  light sweep, sparkles, "Cargando… N %", never "descargando la IA"): Quitar fondo, Mejorar (phones: over the viewer via
-  `UpscaleCover`, not the background card — `job.quiet`), Borrar, Retrato. Quick "Mejorar" works on a ≤ 1600 px copy
+- **Two loaders only (his choice 23 Dec, `src/components/loaders/`, shared with video later)**: (1) **quick** =
+  `quickCover()` / `<QuickLoader>` (≤ ~3 s: opening a photo project «Preparando foto» via `prepOverlay`, Retrato /
+  Maquillaje opening, Remodelar, Quitar fondo's tap and «Aplicando…»): the editor blurred behind, getting sharp, a pill
+  with a ring (real % or a turning arc) and the step; only its ✕ and back work (✕ without `onClose` = `pressBack()`,
+  what the phone's back does). (2) **IA o largo** = `<WorkLoader>` (Quitar fondo, its inspector switch and Efectos IA
+  waiting for the person model, Mejorar's quick cover, Ampliar con IA, Integrar (now cancellable: `integrateLayer`
+  takes a signal), the faces model download, Guardar foto): the first 3 s it IS loader 1 (a job done sooner never shows
+  the dots), then a grid of dots breathing (CSS transform: the compositor's) that take the photo's colours as the work
+  advances (`photoDots.ts`: the thumbnail shrunk by `createImageBitmap`); the real step above, the real % below
+  (none without a real number), Cancelar always (default = back). With the dots (from the start, his choice 23 Dec;
+  no 8 s wait) Leo the dog runs under them (`leoGame.ts`, lazy; from Rafa Store's `leo.js`: SVG skeleton + IK +
+  springs, pixelated on 96 × 80 at 13 fps, the physics every frame is arithmetic only) and pixel obstacles (bone,
+  stone, cone) come from the right on Web Animations at 120 px/s (positions from the clock, no page reads); a tap =
+  jump (on the real clock too), a hit = stumble + count back to 0, best in `orion.leoBest`; its ✕ = pref `leoGame`
+  off (Configuración › Edición brings it back). Small rings (jobs pill, project saving, music…) and the in-panel `JobProgress` line stay. Since 23 Dec video uses them
+  too (his «en todos los sitios»): AI covers, desktop export, Auto-edición and the voice (`onCancel={null}` + «Seguir
+  editando»: they can't be stopped), «Preparando tus clips». `AiLoader` (orb), `BarLoader` and `loadingTips.ts` are gone;
+  the phone's export page (`PhoneExportScreen`) stays as it is.
+  Borrar (23 Dec, after merging `claude/foto-borrar-81edd2`): opening = loader 1, «Eliminar» = loader 2 with Cancelar
+  (the result is dropped: `dropped` ref), the AI's first download = loader 2, the save = loader 1; its lasso sets
+  `busy = "select"` but shows a loader only while the model downloads (`dl`); the first «Tocar objeto» tap none.
+  S22 (23 Dec, `window.__orionLoaderTest(ms)` = loader 2 alone, measured over adb): no task over 50 ms from either
+  loader or Leo; frames p50 12 ms (dots) / 17 ms (dots + Leo), p95 25–27 ms; an 8 ms-chunk page job got 65 / s without
+  a loader, 76 / s with the dots, 63 / s with Leo (Leo ≈ 7 ms of page time per drawing, 13 a second). With the obstacles
+  (23 Dec, auto-jumper): still no task over 50 ms; 83 / s without → 84 / s loader 1 → 75 / s dots + Leo + obstacles;
+  frames p95 12 → 20 ms. Hit box made forgiving (feet 84–108 px, 5 px of height to spare). Quick "Mejorar" works on a ≤ 1600 px copy
   (`QUICK_INPUT`) ×4. `ZoomStage` = two-finger pinch / ⌘+wheel zoom (+ a bottom bar `.zoom-btns`: − · % with presets · + | fit · `extra` buttons · full screen = the stage alone, photo centred on black, Esc exits; no native slider) for Remodelar, Retrato and Borrar (brushes keep
   their on-screen size, so zooming in = finer work); `onPinchStart` drops the dab the first finger began. Borrar is
-  like InShot: pick Básico (MI-GAN) / Avanzado (LaMa) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·
+  like InShot: pick Borrar (LaMa; «Básico» / MI-GAN removed 23 Dec, his choice) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·
   ✕ with tap-to-pick / «Lazo» (first what stands out from the colours ON the loop line — `contrastPick`, catches pen strokes / stickers; else MagicTouch at a few points inside it; else the loop itself) / brush / eraser; each «Eliminar» bakes into the working picture, ✓ saves. Projects: long press
   (or ⌘/Ctrl + click, or «Seleccionar» on computers) selects several to delete; deletes ask with Leo's own
   `askConfirm()` (ConfirmDialog), never `window.confirm` (Android showed its system box). The heart mask in `gl.ts` and

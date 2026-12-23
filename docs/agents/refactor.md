@@ -163,6 +163,14 @@ editor outside Claude had left uncommitted, so this pass starts from a clean tre
   tried on a phone.
 - Savings: `src/` +63 / −128 lines ignoring whitespace (9 files).
 
+### Loaders (23 Dec 2026, photo editor first)
+- **Two shared loaders in `src/components/loaders/`**, use these for any new wait: `quickCover()` / `<QuickLoader>`
+  (≤ ~3 s; replaces `lib/progressCover.ts`, which now only re-exports it) and `<WorkLoader>` (AI / long jobs: loader 1
+  for the first 3 s, then breathing photo-coloured dots, Cancelar, Leo's obstacle game under them). `lib/backButton.ts`
+  `pressBack()` = what the phone's back does (their ✕ / Cancelar default). Every blocking wait (photo and video) uses only these;
+  `AiLoader`, `BarLoader`, `loadingTips.ts` and the old bar's CSS were deleted (23 Dec). `onCancel={null}` = a job that
+  can't be stopped («Seguir editando» instead). Non-blocking: `JobProgress` (in-panel line) and small rings.
+
 ### Still pending
 - The viewer's two-finger pinch (`Preview.tsx` ~350) keeps its own listeners: its end only stops when fewer than two
   fingers are left. The phone timeline's touch clip drag and its pinch zoom (touchmove / touchend) stay as they are.

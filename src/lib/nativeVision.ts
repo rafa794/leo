@@ -199,15 +199,19 @@ export async function nativePhotoMasks(img: HTMLCanvasElement, kind: 'tap' | 'ma
   const what = `masks-${kind}`;
   if (!Native || localStorage.getItem('orion.nativeVision') === '0' || broken.has(what)) return null;
   try {
-    const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
-    const small = document.createElement('canvas');
-    small.width = Math.max(1, Math.round(img.width * k));
-    small.height = Math.max(1, Math.round(img.height * k));
-    const g = small.getContext('2d')!;
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(img, 0, 0, small.width, small.height);
+    let image = await prepared.get(img)?.catch(() => undefined);
+    if (!image) {
+      const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
+      const small = document.createElement('canvas');
+      small.width = Math.max(1, Math.round(img.width * k));
+      small.height = Math.max(1, Math.round(img.height * k));
+      const g = small.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, small.width, small.height);
+      image = jpeg(small);
+    }
     masksUsed = true;
-    const r = await withProgress(onProgress, () => Native!.photoMasks({ image: jpeg(small), url, kind, x, y, here }));
+    const r = await withProgress(onProgress, () => Native!.photoMasks({ image, url, kind, x, y, here }));
     if (!r.masks) return null; // (only getting ready, and the model isn't on the phone yet)
     if (!noted.has(kind)) noteEngine(`ai:${what}`, 'cpu', 'the model does not work on MediaPipe GPU (NativeVisionPlugin.photoMasks); once per tap / photo');
     noted.add(kind);
@@ -218,6 +222,41 @@ export async function nativePhotoMasks(img: HTMLCanvasElement, kind: 'tap' | 'ma
     return null;
   }
 }
+
+const prepared = new WeakMap<HTMLCanvasElement, Promise<string>>();
+/**
+ * A picture that won't change any more (Borrar's working picture) gets its small JPEG for the models made now, without
+ * blocking: on a 28 MP photo the scale-down + toDataURL inside a tap was a 0.4 s task (S22, 23 Dec).
+ */
+export function prepPhotoMasks(img: HTMLCanvasElement) {
+  if (!Native || prepared.has(img)) return;
+  const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  // scaled on the GPU into a small GPU canvas, only that one read (a CPU-side resize read all 28 MP back: 0.5 s); a
+  // moment later, so the GPU has finished what was just drawn (right after «Eliminar» the read waited 0.3 s for it)
+  prepared.set(
+    img,
+    new Promise<void>((ok) => setTimeout(ok, 700))
+      .then(() => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const g = c.getContext('2d')!;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, w, h);
+        return new Promise<Blob | null>((ok) => setTimeout(() => c.toBlob(ok, 'image/jpeg', 0.95), 300));
+      })
+      .then(async (blob) => {
+        if (!blob) throw new Error('jpeg');
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let s = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+      }),
+  );
+}
+
+
 
 /** Are photos looked at natively? (Android, and it hasn't failed) */
 export const nativePhotos = (kind: 'tap' | 'maps') => !!Native && localStorage.getItem('orion.nativeVision') !== '0' && !broken.has(`masks-${kind}`);
