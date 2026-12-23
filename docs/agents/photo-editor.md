@@ -33,7 +33,9 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   round a person took hair / eyes / lips. S22: whole girl, ready 0.86 s after release. Picking shows a ripple at the
   finger while the AI looks (no full-screen loader unless the model downloads), then the pick appears bottom-up
   (`.reveal` clip-path + `.sel-sweep` line, 0.5 s). Undo is off with nothing to undo; «Deshecho · 2 de 5» note
-  (`.step-note`). The Goma (rubs red away) only with something red. He'll redo tool names / icons in another session.
+  (`.step-note`). The Goma (rubs red away) only with something red. The full-size mask is NOT on screen (`maskRef`, a
+  plain canvas); `showRef` (≤ 2048 px) is what you see: brush / goma strokes go there live and onto the mask in one path
+  on release (`inkMask`, one undo patch); picks / undo redraw the copy with `show(box)`. He'll redo tool names / icons in another session.
 - **Known limits (23 Dec)**: a big hole (a person) on a 28 MP photo is filled at 512 px and enlarged ~13× → soft;
   he asked for a generative «strong» erase (an eye / lips gone, skin in their place, up to ~30 s ok): candidates SD 1.5
   inpainting on the phone (Local Dream / MNN, MediaPipe Image Generator; ~1.5 GB download on first use, never

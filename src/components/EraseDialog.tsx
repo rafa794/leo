@@ -86,6 +86,8 @@ const PICKS: Tile[] = [
   { id: "mosaic", label: "Mosaico", icon: <Grid3x3 size={26} />, data: { "data-erase-mode": "mosaic" } },
   { id: "blur", label: "Desenfoque", icon: <Droplets size={26} />, data: { "data-erase-mode": "blur" } },
 ];
+/** the mask's on-screen copy: at most this many px on its long side */
+const SHOW = 2048;
 const TOOLS: Tile<Tool>[] = [
   { id: "smart", label: "Tocar objeto", icon: <Wand2 size={26} />, title: "Toca un objeto y se elige solo" },
   { id: "lasso", label: "Lazo", icon: <LassoSelect size={26} />, title: "Lazo: rodea el objeto y la IA ajusta el borde" },
@@ -267,7 +269,11 @@ function EraseEditor({
   const workRef = useRef<HTMLCanvasElement | null>(null); // clone / mosaic / blur result so far
   const fxRef = useRef<HTMLCanvasElement | null>(null); // the whole picture pixelated / blurred (revealed by painting)
   const viewRef = useRef<HTMLCanvasElement>(null);
-  const maskRef = useRef<HTMLCanvasElement>(null); // red strokes, full size
+  // red strokes, full size — NOT on screen: a 28 MP canvas on screen is copied whole by Chromium whenever it is drawn on
+  // after being read (each undo tile), the brush fell to 9–20 drawings/s on the S22 (23 Dec). On screen: `showRef`, a
+  // ≤ 2048 px copy updated only where something changed (`show`).
+  const maskRef = useRef<HTMLCanvasElement | null>(null);
+  const showRef = useRef<HTMLCanvasElement>(null);
   // undo / redo keep only the touched box of each stroke, as a canvas (a GPU copy: no pixel read, no 112 MB per step)
   const history = useRef<Patch[][]>([]);
   const redoStack = useRef<Patch[][]>([]);
@@ -313,10 +319,14 @@ function EraseEditor({
         if (!alive) return;
         real.current = draft ? { w: width, h: height } : null;
         frameRef.current = c; // sourceFrame gives a fresh canvas: no copy (28 MP photos: each copy costs)
-        for (const el of [viewRef.current!, maskRef.current!]) {
+        const mk = (maskRef.current ??= document.createElement("canvas"));
+        for (const el of [viewRef.current!, mk]) {
           el.width = c.width;
           el.height = c.height;
         }
+        const sk = Math.min(1, SHOW / Math.max(c.width, c.height));
+        showRef.current!.width = Math.max(1, Math.round(c.width * sk));
+        showRef.current!.height = Math.max(1, Math.round(c.height * sk));
         if (handMode) workRef.current = copy(c); // erase mode never uses it (switching modes copies it)
         viewRef.current!.getContext("2d")!.drawImage(c, 0, 0);
         prepPhotoMasks(c); // (MagicTouch's small copy, made now: not inside the tap)
@@ -339,17 +349,28 @@ function EraseEditor({
   }, [ready, mode, amount, phase]);
 
   // brush sizes are on-screen sizes: zoomed in, they cover less of the picture
-  const scale = () => {
-    const el = maskRef.current!;
-    return el.width / el.getBoundingClientRect().width;
-  };
+  const scale = () => maskRef.current!.width / showRef.current!.getBoundingClientRect().width;
   const point = (e: React.PointerEvent) => {
-    const r = maskRef.current!.getBoundingClientRect();
+    const r = showRef.current!.getBoundingClientRect();
     const k = scale();
     return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
   };
   // a GPU canvas: strokes, undo patches and the loupe stay on the GPU (it is read only on «Eliminar»)
   const mctx = () => maskRef.current!.getContext("2d")!;
+  /** the on-screen copy of the mask, redrawn over a box (picture px) after the mask changed there */
+  const show = (x0: number, y0: number, x1: number, y1: number) => {
+    const m = maskRef.current!, v = showRef.current!;
+    const k = v.width / m.width;
+    const ax = Math.max(0, Math.floor(x0 - 2)), ay = Math.max(0, Math.floor(y0 - 2));
+    const bx = Math.min(m.width, Math.ceil(x1 + 2)), by = Math.min(m.height, Math.ceil(y1 + 2));
+    if (bx <= ax || by <= ay) return;
+    // whole destination pixels, the source box that covers them
+    const dx = Math.floor(ax * k), dy = Math.floor(ay * k), dw = Math.min(v.width, Math.ceil(bx * k)) - dx, dh = Math.min(v.height, Math.ceil(by * k)) - dy;
+    const g = v.getContext("2d")!;
+    g.clearRect(dx, dy, dw, dh);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(m, dx / k, dy / k, dw / k, dh / k, dx, dy, dw, dh);
+  };
   const vctx = () => viewRef.current!.getContext("2d")!;
   const showPicture = () =>
     vctx().drawImage(handMode ? workRef.current! : frameRef.current!, 0, 0);
@@ -360,6 +381,7 @@ function EraseEditor({
     strokesDone.current = [];
     strokesUndone.current = [];
     mctx().clearRect(0, 0, maskRef.current!.width, maskRef.current!.height);
+    showRef.current!.getContext("2d")!.clearRect(0, 0, showRef.current!.width, showRef.current!.height);
     setPainted(false);
   };
 
@@ -437,6 +459,7 @@ function EraseEditor({
       const now = { x: q.x, y: q.y, c: crop(L, q.x, q.y, q.c.width, q.c.height) };
       ctx.clearRect(q.x, q.y, q.c.width, q.c.height);
       ctx.drawImage(q.c, q.x, q.y);
+      if (!handMode) show(q.x, q.y, q.x + q.c.width, q.y + q.c.height);
       return now;
     });
   };
@@ -544,6 +567,7 @@ function EraseEditor({
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(bmp, crop.x, crop.y, crop.w, crop.h);
     bmp.close();
+    show(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
   };
   /** the AI's small mask of the whole picture, drawn enlarged (only its box is kept for undo) */
   const paintMask = ({ canvas, crop }: NonNullable<ReturnType<typeof maskPick>>) => {
@@ -552,6 +576,7 @@ function EraseEditor({
     const ctx = mctx();
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(canvas, 0, 0, el.width, el.height);
+    show(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
   };
   /**
    * «Lazo» picks whole objects: the AI (the same model as a tap) asked at points inside the loop — a point already
@@ -642,24 +667,45 @@ function EraseEditor({
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    show(x0, y0, x1, y1);
+  };
+  /**
+   * Brush / Goma: while the finger moves, the stroke is drawn only on the on-screen copy (≤ 2048 px); on release the
+   * whole stroke goes onto the full-size mask in one path, its box kept for undo as one patch. Drawing every segment
+   * on the 28 MP mask (and copying its undo tiles) kept the brush at 6–25 drawings/s on the S22 (23 Dec).
+   */
+  const live = useRef<{ pts: { x: number; y: number }[]; lw: number; rub: boolean } | null>(null);
+  const ink = (g: CanvasRenderingContext2D, pts: { x: number; y: number }[], lw: number, rub: boolean, f: number) => {
+    g.save();
+    g.globalCompositeOperation = rub ? "destination-out" : "source-over";
+    g.strokeStyle = "rgba(255, 40, 80, 1)";
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.lineWidth = lw * f;
+    g.beginPath();
+    g.moveTo(pts[0].x * f, pts[0].y * f);
+    if (pts.length === 1) g.lineTo((pts[0].x + 0.01) * f, pts[0].y * f);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x * f, pts[i].y * f);
+    g.stroke();
+    g.restore();
   };
   const stroke = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-    const ctx = mctx();
-    const lw = size * scale();
-    const r = lw / 2 + 1;
-    touch(Math.min(a.x, b.x) - r, Math.min(a.y, b.y) - r, Math.max(a.x, b.x) + r, Math.max(a.y, b.y) + r);
-    ctx.save();
-    ctx.globalCompositeOperation =
-      tool === "rub" ? "destination-out" : "source-over";
-    ctx.strokeStyle = "rgba(255, 40, 80, 1)";
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = lw;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x + 0.01, b.y);
-    ctx.stroke();
-    ctx.restore();
+    const v = showRef.current!;
+    const L = (live.current ??= { pts: [a], lw: size * scale(), rub: tool === "rub" });
+    if (b !== a) L.pts.push(b);
+    ink(v.getContext("2d")!, [a, b], L.lw, L.rub, v.width / maskRef.current!.width);
+  };
+  /** the stroke onto the full-size mask (release) */
+  const inkMask = () => {
+    const L = live.current;
+    live.current = null;
+    if (!L) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of L.pts) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y));
+    const r = L.lw / 2 + 2;
+    touchRect(x0 - r, y0 - r, x1 + r, y1 + r);
+    ink(mctx(), L.pts, L.lw, L.rub, 1);
+    show(x0 - r, y0 - r, x1 + r, y1 + r); // (the copy from the mask itself: the same edge as what will be erased)
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -697,12 +743,21 @@ function EraseEditor({
       return;
     }
     drag.current = null;
+    if (!handMode) inkMask();
     commit();
-    if (!handMode) setPainted(hasPaint());
+    if (!handMode) setPainted(tool === "rub" ? hasPaint() : true); // (a brush stroke painted for sure: no read)
   };
   // a second finger: it was a pinch, not a stroke
   const cancelStroke = () => {
     if (!drag.current) return;
+    const L = live.current;
+    live.current = null;
+    if (L && !handMode) {
+      // the stroke only ever reached the on-screen copy: put it back from the mask
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of L.pts) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y));
+      show(x0 - L.lw, y0 - L.lw, x1 + L.lw, y1 + L.lw);
+    }
     lassoPts.current = null;
     setAnts(null);
     drag.current = null;
@@ -711,11 +766,11 @@ function EraseEditor({
 
   /** Is anything painted? Read on a small copy (reading the full-size mask cost ~1 s on a phone for 28 MP). */
   const hasPaint = () => {
-    const el = maskRef.current!;
-    const k = Math.min(1, 256 / Math.max(el.width, el.height));
+    const el = showRef.current!; // (≤ 2048 px, and drawn into a GPU canvas: a CPU one read all of the source back)
+    const k = Math.min(1, 512 / Math.max(el.width, el.height)); // (≥ 512: small canvases are CPU ones)
     const w = Math.max(1, Math.round(el.width * k));
     const h = Math.max(1, Math.round(el.height * k));
-    const t = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true })!;
+    const t = new OffscreenCanvas(w, h).getContext("2d")!;
     t.drawImage(el, 0, 0, w, h);
     const d = t.getImageData(0, 0, w, h).data;
     for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
@@ -958,7 +1013,7 @@ function EraseEditor({
         >
           <canvas ref={viewRef} />
           <canvas
-            ref={maskRef}
+            ref={showRef}
             className={`erase-mask draw-ink ${swept ? "reveal" : ""}`}
             data-testid="erase-mask"
             data-loupe
