@@ -27,6 +27,8 @@ export interface Prefs {
   vibrate: boolean;
   /** the gift bows on tools other editors charge for */
   giftBows: boolean;
+  /** long waits (> ~8 s): Leo the dog runs at the bottom of the loader, tap to make him jump (its ✕ turns this off) */
+  leoGame: boolean;
   /** let the export use the graphics chip's video encoder (faster); off = software only */
   hwEncode: boolean;
   /** preview sharpness: high = one pixel per screen pixel; medium / low draw fewer pixels (smoother on modest phones) */
@@ -58,6 +60,7 @@ export const DEFAULT_PREFS: Prefs = {
   attachToMain: true,
   vibrate: true,
   giftBows: true,
+  leoGame: true,
   hwEncode: true,
   previewQuality: 'auto',
   theme: 'dark',

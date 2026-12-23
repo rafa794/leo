@@ -211,6 +211,9 @@ export default function SettingsDialog() {
             <Row label="Mostrar lazos de regalo" hint="Un lazo pequeño en las herramientas que en otros editores son de pago.">
               <Switch id="giftBows" on={p.giftBows} onChange={(v) => set({ giftBows: v })} />
             </Row>
+            <Row label="Leo en las esperas largas" hint="Si algo tarda más de unos segundos, Leo corre abajo y salta cuando lo tocas.">
+              <Switch id="leoGame" on={p.leoGame} onChange={(v) => set({ leoGame: v })} />
+            </Row>
             {(touch || isNative) && (
               <Row label="Vibrar al imantar" hint="Una vibración muy corta cuando algo se pega a la aguja.">
                 <Switch id="vibrate" on={p.vibrate} onChange={(v) => set({ vibrate: v })} />
