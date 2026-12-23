@@ -88,6 +88,7 @@ export async function draftPicture(o: { from?: string; shown: HTMLCanvasElement;
   for (const k of standIns.keys()) if (standIns.size > 3 && !jobs.has(k)) dropStandIn(k); // (undone ones nobody drew again)
   const bmp = await createImageBitmap(o.shown);
   standIns.set(id, bmp);
+  await new Promise((r) => setTimeout(r, 0)); // (the bitmap often comes back in the same task)
   // the thumbnail from the copy, in a task of its own: read from `shown` it waited for the GPU to finish drawing it, in the
   // closing tap's task (Quitar fondo: ~85 ms on a Galaxy S22)
   const th = newCanvas(Math.max(1, Math.round((o.width / o.height) * 120)), 120);
