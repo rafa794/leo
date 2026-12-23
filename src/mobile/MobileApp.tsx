@@ -617,7 +617,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const rowsH = `${mtH}px`;
 
   return (
-    <div className={`m-app ${full ? 'full' : ''} ${photo ? 'photo' : ''} ${compound ? 'compound' : ''}`} style={{ ['--mt-h' as string]: rowsH }}>
+    <div className={`m-app ${full ? 'full' : ''} ${photo ? 'photo' : ''} ${compound ? 'compound' : ''}`} style={{ ['--mt-h' as string]: rowsH, ...(photo && sheetH ? { ['--dock-live' as string]: `${Math.max(sheetLimits().min, Math.min(sheetLimits().max, sheetH))}px` } : null) }}>
       <header className="m-top">
         <button
           className="icon-btn"

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import { Brush as BrushIcon, Eraser, Eye, Trash2 } from 'lucide-react';
+import { Brush as BrushIcon, Circle, Contrast, Droplet, Droplets, Eraser, Eye, Flame, Moon, Palette, Snowflake, Sun, SunDim, SunMedium, Thermometer, Trash2 } from 'lucide-react';
+import { useCompact } from '../../store/layout';
+import { Tile, TileRow, ToolSlider } from '../../mobile/Tiles';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
 import { LOCAL_PRESETS, NO_LOCAL, applyLocal, type LocalAdjust } from '../../lib/localAdjust';
@@ -87,6 +89,59 @@ export function BrushPanel({ clip }: { clip: MediaClip }) {
       setBusy(false);
     }
   };
+  const compact = useCompact();
+  const [pick, setPick] = useState<string>('size');
+  if (compact) {
+    // phones (Rafa, 23 Dec 2026): Pintar | Borrar as tabs, the looks as tiles with icons, ONE slider for the picked
+    // setting (size, softness or one adjustment) — no loose pills, no long text
+    const ICON: Record<string, React.ReactNode> = { lighten: <SunMedium />, darken: <Moon />, pop: <Palette />, mute: <Droplet />, warm: <Flame />, cool: <Snowflake />, shadows: <SunDim /> };
+    const SETTINGS: [string, string, React.ReactNode, number, number][] = [
+      ['size', 'Tamaño', <Circle key="s" />, 1, 40],
+      ['hardness', 'Dureza', <Droplets key="h" />, 0, 100],
+      ['exposure', 'Exposición', <Sun key="e" />, -100, 100],
+      ['contrast', 'Contraste', <Contrast key="c" />, -100, 100],
+      ['saturation', 'Saturación', <Palette key="sa" />, -100, 100],
+      ['temp', 'Temperatura', <Thermometer key="t" />, -100, 100],
+      ['shadows', 'Sombras', <SunDim key="sh" />, -100, 100],
+    ];
+    const cur = SETTINGS.find(([k]) => k === pick) ?? SETTINGS[0];
+    const val = pick === 'size' ? st.size : pick === 'hardness' ? st.hardness : st.adj[pick as keyof LocalAdjust];
+    const setVal = (v: number) => (pick === 'size' ? useBrush.setState({ size: v }) : pick === 'hardness' ? useBrush.setState({ hardness: v }) : setAdj({ [pick]: v } as Partial<LocalAdjust>));
+    return (
+      <>
+      <div className="tool-body m-brush" data-testid="brush-panel">
+        <div className="m-brush-top">
+          <div className="m-seg">
+            <button className={!st.erase ? 'on' : ''} onClick={() => useBrush.setState({ erase: false })}>
+              <BrushIcon size={16} /> Pintar
+            </button>
+            <button className={st.erase ? 'on' : ''} onClick={() => useBrush.setState({ erase: true })}>
+              <Eraser size={16} /> Borrar
+            </button>
+          </div>
+          <button className={`icon-btn ${st.showMask ? 'active' : ''}`} title="Ver dónde has pintado" onClick={() => useBrush.setState({ showMask: !st.showMask })}>
+            <Eye size={20} />
+          </button>
+          <button className="icon-btn" title="Borrar todo lo pintado" disabled={!mask?.canUndo} onClick={clearMask}>
+            <Trash2 size={20} />
+          </button>
+        </div>
+        <ToolSlider label={cur[1]} value={val} min={cur[3]} max={cur[4]} snaps={pick === 'size' || pick === 'hardness' ? [] : undefined} onChange={setVal} />
+        <TileRow start>
+          {LOCAL_PRESETS.map((p) => (
+            <Tile key={p.id} icon={ICON[p.id]} label={p.label} on={st.preset === p.id} onClick={() => useBrush.setState({ adj: { ...NO_LOCAL, ...p.v }, preset: p.id })} />
+          ))}
+        </TileRow>
+        <TileRow start>
+          {SETTINGS.map(([k, label, icon]) => (
+            <Tile key={k} icon={icon} label={label} on={pick === k} onClick={() => setPick(k)} />
+          ))}
+        </TileRow>
+      </div>
+      <ToolFooter busy={busy} disabled={!mask?.canUndo} onApply={() => apply()} />
+      </>
+    );
+  }
   return (
     <>
       <div className="tool-body" data-testid="brush-panel">

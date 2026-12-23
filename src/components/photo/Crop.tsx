@@ -303,7 +303,7 @@ export function Slider({ label, value, min, max, step = 1, unit = '', decimals =
           {unit}
         </b>
       </div>
-      <Range min={min} max={max} step={step} value={value} onPointerDown={onStart} onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(reset ?? (min < 0 ? 0 : min))} />
+      <Range min={min} max={max} step={step} value={value} snaps={reset !== undefined && reset > min && reset < max ? [reset] : undefined} onPointerDown={onStart} onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(reset ?? (min < 0 ? 0 : min))} />
     </div>
   );
 }

@@ -377,7 +377,8 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 /* photo panel pulled up: it floats over the picture, and its normal room stays reserved so the picture keeps its size */
 .m-app.photo .m-sheet.dock.up { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }
 /* pulled up (Rafa 23 dic 2026, «like InShot»): the picture shrinks to a third of the screen, then the panel covers its lower edge */
-.m-app.photo:has(.m-sheet.dock.up) { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 0 max(0px, calc(67vh - 128px - env(safe-area-inset-top) - env(safe-area-inset-bottom))) calc(76px + env(safe-area-inset-bottom)); }
+/* the photo follows the panel WHILE it is dragged (it only moved on release: Rafa, 23 Dec 2026) */
+.m-app.photo:has(.m-sheet.dock.up) { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 0 max(0px, calc(var(--dock-live, 67vh) - 76px - env(safe-area-inset-bottom))) calc(76px + env(safe-area-inset-bottom)); }
 .m-photo-float { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: flex-end; pointer-events: none; z-index: 3; }
 .m-photo-float > * { pointer-events: auto; }
 .m-undo-pill { display: flex; gap: 2px; padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .45); backdrop-filter: blur(6px); }
@@ -639,3 +640,6 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-seg > button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .m-seg > button.active, .m-seg > button.on { background: var(--panel-3); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 .m-seg .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.m-brush-top { display: flex; align-items: center; gap: 6px; }
+.m-brush-top .m-seg { flex: 1; margin: 0; }
+.m-brush .m-tiles + .m-tiles { margin-top: 4px; }
