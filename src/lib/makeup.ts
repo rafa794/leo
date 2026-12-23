@@ -1079,11 +1079,20 @@ function pixelsLater(inp: Parameters<typeof makeupPixelsGL>[0]): boolean {
  * instead of waiting on the spot: the first pass of a photo held the page ~130 ms in one go (S22).
  */
 function* gpuPassSteps(inp: Parameters<typeof makeupPixelsGL>[0]): Generator<void, boolean> {
+  // run in one go (runSteps: a tap in Maquillaje, a save): a fence only changes between the browser's tasks, so asking
+  // again in the same task never ends (it froze Maquillaje on a look's tap, 23 Dec): the read that waits, as before
+  if (syncRuns > 0) return makeupPixelsGL(inp);
   yield* prepMakeupPass(inp);
   const job = makeupPixelsJob(inp);
   if (!job) return makeupPixelsGL(inp);
+  const t0 = performance.now();
   let got = job.take();
   while (got === null) {
+    // (never for ever: a runner that doesn't really pause, or a GPU that doesn't answer)
+    if (performance.now() - t0 > 300) {
+      job.drop();
+      return makeupPixelsGL(inp);
+    }
     yield;
     got = job.take();
   }
@@ -1115,11 +1124,18 @@ export function makeupFacePixels(img: Img, face: Face, p: MakeupParams, light?: 
 }
 /** Drives a step generator to its end in one go (the sync form of the `*Steps` passes). */
 export function runSteps<T>(g: Generator<void, T>): T {
-  for (;;) {
-    const n = g.next();
-    if (n.done) return n.value;
+  syncRuns++;
+  try {
+    for (;;) {
+      const n = g.next();
+      if (n.done) return n.value;
+    }
+  } finally {
+    syncRuns--;
   }
 }
+/** steps being run in one go (runSteps): a step can't wait for the GPU between pauses there (see gpuPassSteps) */
+let syncRuns = 0;
 /**
  * makeupFacePixels in steps: it yields between its maps and every few rows of the pixel loop, so a full-size save can
  * pause (one 4.8 s freeze on a Galaxy S22 with every product on, Dec 2026). Same pixels as the sync form.

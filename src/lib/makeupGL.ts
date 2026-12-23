@@ -293,7 +293,7 @@ function upFloat(g: G, unit: number, w: number, h: number, maps: (Float32Array |
 }
 
 /** A pass on its way: `take()` = its pixels (of `rect`), null while the GPU works, 'lost' if they won't come. */
-export interface MakeupJob { take(): { px: Uint8Array; rect: number[] } | null | 'lost' }
+export interface MakeupJob { take(): { px: Uint8Array; rect: number[] } | null | 'lost'; /** given up: its buffer and fence go */ drop(): void }
 /** The pass without waiting for it. null = not possible. */
 export function makeupPixelsJob(inp: MakeupGLInput): MakeupJob | null {
   if (!drawPass(inp) || !GS) return null;
@@ -319,6 +319,11 @@ export function makeupPixelsJob(inp: MakeupGLInput): MakeupJob | null {
       gl.deleteSync(sync);
       gl.deleteBuffer(buf);
       return { px, rect };
+    },
+    drop() {
+      if (gl.isContextLost()) return;
+      gl.deleteSync(sync);
+      gl.deleteBuffer(buf);
     },
   };
 }
