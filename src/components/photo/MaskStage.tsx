@@ -161,7 +161,9 @@ export default function MaskStage({
     setRing(mode !== 'paint' || (e.pointerType === 'touch' && !down) ? null : { x: e.clientX, y: e.clientY, d: 2 * radius() * scaleOnScreen() });
 
   const onDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || finger.current) return;
+    // only the first finger paints / picks: a second one is a pinch (ZoomStage), and a new first finger replaces a
+    // stroke the pinch left behind
+    if (e.button !== 0 || !e.isPrimary) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = toPic(e);
     finger.current = { last: p, id: e.pointerId };
