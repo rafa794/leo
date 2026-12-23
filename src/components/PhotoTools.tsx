@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import GiftBow from './GiftBow';
 import { Ban, SplitSquareHorizontal, Droplets, Eraser, Grid3x3, Hand, ImageUpscale, Paintbrush, Palette, ScanFace, Smile, Sparkles, Stamp, Wand2 } from 'lucide-react';
 import { useEditor } from '../store/editor';
@@ -132,7 +132,15 @@ export function EnhancePanel({ clip }: { clip: MediaClip }) {
     st.checkpoint();
     st.updateClip(clip.id, { mediaId: clip.orig, orig: undefined }, false);
   };
-  const hold = (on: boolean) => () => void import('../lib/photoEdit').then((m) => m.usePhotoUi.setState({ compare: on }));
+  // before / after divider: on by itself when a «Mejorar» ends (here or «Más calidad con IA»), off when the panel closes
+  const split = useSplit();
+  const setSplit = (v: number | null) => void import('../lib/photoEdit').then((m) => m.usePhotoUi.setState({ split: v }));
+  const busy = useRef(false);
+  useEffect(() => {
+    if (busy.current && !job && enhanced) setSplit(0.5);
+    busy.current = !!job;
+  });
+  useEffect(() => () => setSplit(null), []);
   return (
     <div className="enhance">
       <button className={`portrait-item ${!enhanced && !job ? 'active' : ''}`} onClick={original}>
@@ -144,12 +152,26 @@ export function EnhancePanel({ clip }: { clip: MediaClip }) {
         <ImageUpscale size={24} />
         <span>{job ? 'Cancelar' : 'Mejorar'}</span>
       </button>
-      <button className="portrait-item" disabled={!enhanced} onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerLeave={hold(false)} onContextMenu={(e) => e.preventDefault()}>
+      <button className={`portrait-item ${enhanced && split != null ? 'active' : ''}`} data-testid="enhance-compare" disabled={!enhanced} onClick={() => setSplit(split != null ? null : 0.5)}>
         <SplitSquareHorizontal size={24} />
         <span>Comparar</span>
       </button>
     </div>
   );
+}
+
+/** The divider's place (photoEdit is loaded late here: it stays out of this file's first load). */
+function useSplit() {
+  const [v, set] = useState<number | null>(null);
+  useEffect(() => {
+    let off = () => {};
+    void import('../lib/photoEdit').then((m) => {
+      set(m.usePhotoUi.getState().split);
+      off = m.usePhotoUi.subscribe((s) => set(s.split));
+    });
+    return () => off();
+  }, []);
+  return v;
 }
 
 /** The AI loading cover over the picture while a quick "Mejorar" runs (phones). */
