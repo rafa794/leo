@@ -68,6 +68,13 @@ the MP4 lands in DCIM/Leo on the phone, ask first), `--save file.json`, `--write
   `drawImage` of a big `<img>` decode / shrink it on the page; the first `readPixels` after a GPU pass waits for the GPU
   (wait on a `fenceSync` between pauses); one big `postMessage` of bytes (send in parts); `loseContext` of several
   contexts at once; the first use of a WebGL context compiles its shaders (~25–55 ms: give it a task of its own).
+- **More of them, closing Remodelar / Quitar fondo (23 Dec)**: any GL call that frees GPU memory (`texImage2D` to 1×1,
+  `loseContext`) right after a tool closes waits for the GPU still drawing the closing picture (~40 ms each): don't shrink
+  textures of a context you are about to lose, and lose contexts one per task. An awaited `createImageBitmap(canvas)` often
+  resolves **in the same task**: put a `setTimeout(0)` after it when the rest must be a task of its own. `stageMedia`
+  base64-encodes on the page: ≤ 256 KB a piece (512 KB ≈ 45 ms). Not part of a close but seen 8 s after one: Retrato's face
+  prefetch (`prefetchFaces`, web MediaPipe: native vision for photos is off on purpose) holds the page 0.3–0.6 s once
+  after 8 s without touching an edited photo (one wasm call, can't be split; pending).
 
 - **Leo closed when Retrato saved** («Cerrar (se guarda)») after ~15 tools in one session: probably memory piling
   up. Next run: in short parts with a Leo restart between them (`--only photo --skip retrato,makeup`, then
@@ -113,6 +120,7 @@ that no longer appears, «Selecciona un texto» → 30 s timeout and the rest «
 | Retrato | **open 10.5 s**; Automático 0.66 s; sliders (Suavizar, Ojeras, Cara, Ojos, Luz) **3–5 redraws/s, ~140 ms a frame**, 0.3–0.6 s after lift; close 6.8 s (block 627 ms) |
 | Retrato, 23 Dec (after) | open: face 13 ms (prefetched), first native frame ~0.6 s (no longer waits for the makeup look tiles); sliders all native: Suavizar 99, Cara 46, Luz 27 frames/s (`__orionNativeRetouch.drawn`), page draws 0; close 0.13–0.35 s, then 5–6 long tasks ≤ 541 ms (background save). The 22 Dec «3–5 redraws/s» counted page draws, not the native picture |
 | Retrato, 23 Dec (close + sliders) | sliders measured right (the native counter's **change** while the finger moves, `lfps.mjs`): Luz 55–57, Cara 40–56, Suavizar 56–58 frames/s = the rate `adb input swipe` sends (page = native); the GPU draws the whole chain at 120/s, the screen's ceiling (`gbench.mjs`). The «Luz 27» was `rp2.mjs` dividing the native counter **since opening** by the run's time. Close: dialog gone in 0.10–0.22 s, then 4 long tasks of 52–62 ms (before 6–9, up to 300–629 ms); save.bake 1.4 s + save.replace 1.2 s, all in the background |
+| Closes, 23 Dec (Remodelar / Pincel / Quitar fondo) | profile of each close (`cprof4.mjs` adapted: tool, one stroke / Recorte, close). Today before any change (Retrato's fixes already in): Remodelar 209 (full-size `warpGL` on the page) + 67 (`releaseWarpGL`) + 53 ms (`stageMedia`); Pincel none over 50; Quitar fondo 84 (thumbnail's `toDataURL` in the tap's task) + 64 ms (`stageMedia`). After: **no task over 50 ms in all three** (Remodelar saves natively, `composePhoto` with its field) |
 | Efectos IA, 23 Dec | first effect on a photo, Leo just started: 1.27 s (model load 0.57 + finding 0.49); panel open 4 s first: 0.97 s (model preloaded). Not the «10.1 s» above any more |
 | Maquillaje | open 8.7 s by this script (it waits for many tiles, run right after Retrato; the opening film: 5 tiles at 1.35 s); looks 12–21 ms; sliders show 0 redraws/s = drawn by the native picture, which the script can't see (not judged) |
 
