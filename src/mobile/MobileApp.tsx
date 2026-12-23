@@ -293,7 +293,10 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   };
 
   /* ---- tools ---- */
-  const media = sel && isMediaClip(sel) ? (sel as MediaClip) : undefined;
+  // the photo editor always has its photo: after an undo that dropped the selection (Ajustar → Auto → ↶ showed
+  // «Selecciona un clip»), tools keep working on the base photo (Rafa, 23 Dec 2026)
+  const baseNow = useEditor((s) => (photo ? baseClip(s.clips) : undefined));
+  const media = sel && isMediaClip(sel) ? (sel as MediaClip) : baseNow;
   // "Recortar" in the photo editor: the grid on the viewer + MobileCropBar instead of the bottom tools
   const cropping = usePhotoUi((s) => photo && s.tool === 'crop'); // «Perspectiva» has its own docked panel
   const comparing = usePhotoUi((s) => s.compare);
@@ -447,7 +450,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       }, { luts: BUILTIN_LUTS, groups: FILTER_GROUPS }),
     ];
   };
-  photoTools.unshift({ id: 'search', label: 'Buscar', icon: <Search size={22} />, run: () => setSheet({ kind: 'search', title: 'Buscar' }) });
+  // (no Buscar on phones: Rafa, 23 Dec 2026, «en el móvil no se usa»; computers keep their search)
   // copy / cut a clip, then paste it at the playhead (also from the general bar, after deselecting)
   const pasteTool: Tool = { id: 'paste', label: 'Pegar', icon: <ClipboardPaste size={22} />, run: () => useEditor.getState().paste() };
   if (canPaste) rootTools.unshift(pasteTool);
@@ -652,7 +655,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         {photo && !cropClip && (
           // photo editor: undo / redo, compare and full screen float on the picture (no controls row, no layers bar)
           <div className="m-photo-float">
-            <UndoPill onUndo={() => (toolSteps ? toolSteps.undo() : st.undo())} onRedo={() => (toolSteps ? toolSteps.redo() : st.redo())} back={pastN} fwd={futureN} canUndo={toolSteps ? toolSteps.can : canUndo} canRedo={toolSteps ? toolSteps.canRedo : canRedo} />
+            <UndoPill onUndo={() => (toolSteps?.can ? toolSteps.undo() : (toolSteps && setSheet(null), st.undo()))} onRedo={() => (toolSteps?.canRedo ? toolSteps.redo() : (toolSteps && setSheet(null), st.redo()))} back={pastN} fwd={futureN} canUndo={!!toolSteps?.can || canUndo} canRedo={!!toolSteps?.canRedo || canRedo} />
             <span className="spacer" />
             <div className="m-float-col">
               <button

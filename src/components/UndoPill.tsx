@@ -24,17 +24,22 @@ export function UndoPill({
   canRedo?: boolean;
   className?: string;
 }) {
-  const press = (f?: () => void) => () => {
+  // a short caramel flash of the arrow (~0.3 s), then back to normal: nothing stays marked as «last touched»
+  const press = (f?: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    const el = e.currentTarget;
+    el.classList.remove('hit');
+    void el.offsetWidth; // (restart on quick repeated taps)
+    el.classList.add('hit');
     buzz();
     f?.();
   };
   return (
     <div className={`undo-pill ${className}`} data-testid="undo-pill">
-      <button className="undo-pill-btn" title="Deshacer (⌘Z)" disabled={!canUndo} onClick={press(onUndo)}>
+      <button className="undo-pill-btn" title="Deshacer (⌘Z)" disabled={!canUndo} onClick={press(onUndo)} onAnimationEnd={(e) => e.currentTarget.classList.remove('hit')}>
         <Undo2 size={20} />
       </button>
       {onRedo && (
-        <button className="undo-pill-btn" title="Rehacer (⇧⌘Z)" disabled={!canRedo} onClick={press(onRedo)}>
+        <button className="undo-pill-btn" title="Rehacer (⇧⌘Z)" disabled={!canRedo} onClick={press(onRedo)} onAnimationEnd={(e) => e.currentTarget.classList.remove('hit')}>
           <Redo2 size={20} />
         </button>
       )}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, CheckCheck, ChevronRight, Coffee, Film, Globe, ImagePlus, LayoutGrid, Plus, Settings, Trash2, X } from 'lucide-react';
 import { askConfirm, useMultiSelect } from '../components/ConfirmDialog';
 import { openSettings } from '../components/SettingsDialog';
@@ -6,6 +6,7 @@ import { deleteProject, listProjects, onProjectChange, type ProjectSummary } fro
 import { openAbout } from '../components/AboutDialog';
 import { openLanguagePicker } from '../components/LanguagePicker';
 import { getLang } from '../i18n';
+import { buzz } from '../components/Preview';
 import ShortcutRow from '../components/ShortcutRow';
 import IosInstallHint from './IosInstallHint';
 import type { ShortcutId } from '../lib/homeShortcuts';
@@ -51,13 +52,26 @@ export default function MobileHome({
   // Rafa 23 dic 2026 (canvas «Leo · Propuesta de diseño móvil»): the home only offers Vídeo · Foto · Collage as rows;
   // the projects live inside each one (a grid with «Nuevo …» first). Nothing of that kind yet → straight to new, like InShot.
   const [inside, setInside] = useState<'video' | 'photo' | null>(null);
+  // pinch the grid like the phone's gallery: apart = bigger (fewer columns), together = smaller (Rafa, 23 Dec 2026)
+  const [cols, setCols] = useState(() => Math.min(5, Math.max(1, Number(localStorage.getItem('orion.homeCols')) || 2)));
+  useEffect(() => localStorage.setItem('orion.homeCols', String(cols)), [cols]);
+  const pinchFrom = useRef<number | null>(null);
+  const gap = (t: React.TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const pinch = {
+    onTouchStart: (e: React.TouchEvent) => void (e.touches.length === 2 && (pinchFrom.current = gap(e.touches))),
+    onTouchMove: (e: React.TouchEvent) => {
+      if (e.touches.length !== 2 || pinchFrom.current == null) return;
+      const k = gap(e.touches) / pinchFrom.current;
+      if (k > 1.35 || k < 0.74) {
+        setCols((c) => Math.min(5, Math.max(1, c + (k > 1 ? -1 : 1))));
+        pinchFrom.current = gap(e.touches); // one step per stretch, keep pinching for more
+        buzz();
+      }
+    },
+    onTouchEnd: () => void (pinchFrom.current = null),
+  };
   const videos = list?.filter((p) => !p.photo) ?? [];
   const photos = list?.filter((p) => p.photo) ?? [];
-  const thumbs = (l: ProjectSummary[]) => (
-    <span className="m-row-thumbs">
-      {l.slice(0, 3).map((p) => (p.cover ? <img key={p.id} src={p.cover} alt="" draggable={false} /> : <i key={p.id} />))}
-    </span>
-  );
   const count = (n: number) => (n === 1 ? '1 proyecto' : n ? `${n} proyectos` : 'Empieza uno');
   const top = (
     <header className="m-home-top">
@@ -99,7 +113,6 @@ export default function MobileHome({
               <b>Vídeo</b>
               <span className="hint">{count(videos.length)}</span>
             </span>
-            {thumbs(videos)}
             <ChevronRight size={20} className="m-row-go" />
           </button>
           <button className="m-new m-home-row photo" data-start="photo" onClick={() => (photos.length ? setInside('photo') : onNewPhoto())}>
@@ -110,7 +123,6 @@ export default function MobileHome({
               <b>Foto</b>
               <span className="hint">{count(photos.length)}</span>
             </span>
-            {thumbs(photos)}
             <ChevronRight size={20} className="m-row-go" />
           </button>
           <button className="m-new m-home-row" data-start="collage" onClick={onCollage}>
@@ -148,7 +160,7 @@ export default function MobileHome({
           </button>
         </div>
       )}
-      <div className={`m-pgrid ${ms.active ? 'selecting' : ''}`}>
+      <div className={`m-pgrid c${cols} ${ms.active ? 'selecting' : ''}`} style={{ '--cols': cols } as React.CSSProperties} {...pinch}>
         <button className="m-pnew" data-start={inside === 'photo' ? 'photo' : 'video'} onClick={inside === 'photo' ? onNewPhoto : onNew}>
           <Plus size={32} />
           <b>{inside === 'photo' ? 'Nueva foto' : 'Nuevo vídeo'}</b>

@@ -6,6 +6,19 @@ import { DEFAULT_CURVE, DEFAULT_LEVELS, applyLevels, curveFn } from '../../lib/t
 import { loadPicture, smallPicture } from '../../lib/photoEdit';
 import { Slider } from './Crop';
 import { newCanvas } from '../../lib/canvas';
+import { useCompact } from '../../store/layout';
+import { Tile, TileRow } from '../../mobile/Tiles';
+
+/** a preset's curve drawn small, as its tile's icon */
+function CurveGlyph({ p }: { p: number[] }) {
+  const f = curveFn(p);
+  const d = Array.from({ length: 17 }, (_, i) => `${i ? 'L' : 'M'}${2 + (i / 16) * 20} ${22 - f(i / 16) * 20}`).join(' ');
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path d={d} />
+    </svg>
+  );
+}
 
 /** Live clip value (re-renders on change). */
 const useClip = (id: string) => useEditor((s) => s.clips.find((c) => c.id === id) as MediaClip | undefined);
@@ -139,6 +152,7 @@ export function CurvesPanel({ clip: c0 }: { clip: MediaClip }) {
   const clip = useClip(c0.id) ?? c0;
   const hist = useHistogram(clip);
   const [ch, setCh] = useState<keyof Curves>('m');
+  const compact = useCompact();
   const st = useEditor.getState();
   const curves = clip.adjust.curves ?? {};
   const pts = curves[ch] ?? DEFAULT_CURVE;
@@ -194,7 +208,7 @@ export function CurvesPanel({ clip: c0 }: { clip: MediaClip }) {
   const color = CHANNELS.find(([id]) => id === ch)![2];
   return (
     <div className="tool-body" data-testid="curves-panel">
-      <div className="chips">
+      <div className={compact ? 'm-seg' : 'chips'}>
         {CHANNELS.map(([id, label, col]) => (
           <button key={id} className={`chip ${ch === id ? 'active' : ''}`} onClick={() => setCh(id)}>
             <i className="dot" style={{ background: col }} /> {label}
@@ -229,6 +243,15 @@ export function CurvesPanel({ clip: c0 }: { clip: MediaClip }) {
         ))}
       </svg>
       <p className="hint desk-only">Clic en la curva para añadir un punto, arrástralo; doble clic (o sácalo del recuadro) para quitarlo.</p>
+      {compact ? (
+        // phones: the presets as equal tiles with their curve drawn (the loose chips looked misaligned: Rafa, 23 Dec 2026)
+        <TileRow start>
+          {CURVE_PRESETS.map(([label, p]) => (
+            <Tile key={label} icon={<CurveGlyph p={p} />} label={label} onClick={() => setPts(p, true)} />
+          ))}
+          <Tile icon={<Undo2 />} label="Restablecer" onClick={() => st.updateClip(clip.id, { adjust: { ...clip.adjust, curves: undefined } })} />
+        </TileRow>
+      ) : (
       <div className="chips">
         {CURVE_PRESETS.map(([label, p]) => (
           <button key={label} className="chip" onClick={() => setPts(p, true)}>
@@ -236,7 +259,8 @@ export function CurvesPanel({ clip: c0 }: { clip: MediaClip }) {
           </button>
         ))}
       </div>
-      <div className="btn-row">
+      )}
+      <div className="btn-row desk-only">
         <span className="spacer" />
         <button className="btn small" onClick={() => st.updateClip(clip.id, { adjust: { ...clip.adjust, curves: undefined } })}>
           <Undo2 size={13} /> Restablecer todo

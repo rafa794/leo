@@ -39,15 +39,35 @@ type Pt = { x: number; y: number };
 /** Phones and narrow windows (the mobile editor). */
 const compactPreview = () => window.matchMedia?.('(max-width: 820px), (pointer: coarse)').matches ?? false;
 
-/** A tiny vibration when something snaps into place (phones; ignored elsewhere). */
-export const buzz = () => {
+/** A tiny vibration when something snaps into place or a button is touched (phones; ignored elsewhere). */
+let lastBuzz = 0;
+export const buzz = (ms = 8) => {
   if (!prefs().vibrate) return;
+  const now = performance.now();
+  if (now - lastBuzz < 60) return; // a tap that also snaps / undoes: one buzz, not two
+  lastBuzz = now;
   try {
-    navigator.vibrate?.(8);
+    navigator.vibrate?.(ms);
   } catch {
     /* not available */
   }
 };
+
+/**
+ * Every button touched on a phone gives a tiny tick when «Vibrar» is on (Rafa, 23 Dec 2026: «vibración en los
+ * toques, en todos lados»). Disabled buttons stay silent.
+ */
+export function installTapBuzz() {
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType !== 'touch') return;
+      const b = (e.target as Element | null)?.closest?.('button, [role="button"], [role="tab"], label.switch, .m-tile, .m-tool, a');
+      if (b && !(b as HTMLButtonElement).disabled && b.getAttribute('aria-disabled') !== 'true') buzz(6);
+    },
+    { capture: true, passive: true },
+  );
+}
 
 /** Corner positions of a (possibly rotated) box. */
 function corners(h: HitBox): Pt[] {

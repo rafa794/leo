@@ -222,7 +222,7 @@ export async function saveNow(auto = false): Promise<void> {
       media,
       zoom: s.zoom,
       time: s.compoundStack.length ? s.compoundStack[0].time : s.time,
-      cover: s.settings.coverImage ?? firstVisual?.thumbnails[Math.floor(firstVisual.thumbnails.length / 3)] ?? prev?.cover,
+      cover: s.settings.coverImage ?? (firstVisual ? await bigCover(firstVisual) : undefined) ?? firstVisual?.thumbnails[Math.floor(firstVisual.thumbnails.length / 3)] ?? prev?.cover,
       extra: { ...(prev?.extra ?? {}), ...collectExtra() },
     };
     await idbPut('projects', doc);
@@ -310,6 +310,38 @@ export async function patchProjectSettings(id: string, patch: Partial<ProjectDoc
 }
 
 /** The full-size «Portada» picture of a video project (kept next to its files). */
+/**
+ * The project grid's cover (home → Fotos / Vídeos): a 640 px picture of the photo, made once per file. The filmstrip
+ * thumbnails (120–150 px tall) looked blurry in a grid cell (Rafa, 23 Dec 2026). Videos keep a filmstrip frame.
+ */
+const covers = new Map<string, Promise<string | undefined>>();
+function bigCover(m: MediaItem): Promise<string | undefined> {
+  if (m.kind !== 'image' || !m.file?.size) return Promise.resolve(undefined);
+  const key = `${m.id}:${m.file.size}`;
+  let p = covers.get(key);
+  if (!p) {
+    p = (async () => {
+      try {
+        const k = Math.min(1, 640 / Math.max(m.width || 640, m.height || 640));
+        const w = Math.max(1, Math.round((m.width || 640) * k)), h = Math.max(1, Math.round((m.height || 640) * k));
+        const probe = await createImageBitmap(m.file, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }); // decoded small, off the page
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d')!;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(probe, 0, 0, w, h);
+        probe.close();
+        return c.toDataURL('image/webp', 0.86);
+      } catch {
+        return undefined;
+      }
+    })();
+    covers.set(key, p);
+  }
+  return p;
+}
+
 export const saveCoverBlob = (projectId: string, blob: Blob) => idbPut('blobs', blob, `${projectId}:cover`);
 export const loadCoverBlob = (projectId: string) => idbGet<Blob>('blobs', `${projectId}:cover`);
 

@@ -2324,3 +2324,6 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .undo-pill-btn:disabled { color: var(--muted); opacity: .4; cursor: default; }
 .undo-pill-btn:not(:disabled):active { transform: scale(.82); }
 .undo-pill-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--hi); }
+.undo-pill-btn:focus:not(:focus-visible), .undo-pill-btn:hover { background: transparent; }
+.undo-pill-btn.hit svg { animation: undo-hit .32s ease-out; }
+@keyframes undo-hit { 0% { color: var(--accent); filter: drop-shadow(0 0 6px var(--accent)); transform: scale(.8); } 100% { color: inherit; filter: none; transform: none; } }

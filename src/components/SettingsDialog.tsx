@@ -267,7 +267,7 @@ export default function SettingsDialog() {
               <Switch id="leoGame" on={p.leoGame} onChange={(v) => set({ leoGame: v })} />
             </Row>
             {(touch || isNative) && (
-              <Row label="Vibrar al imantar" hint="Una vibración muy corta cuando algo se pega a la aguja.">
+              <Row label="Vibrar" hint="Una vibración muy corta al tocar un botón y cuando algo se pega (a la aguja o al valor normal de una barra).">
                 <Switch id="vibrate" on={p.vibrate} onChange={(v) => set({ vibrate: v })} />
               </Row>
             )}

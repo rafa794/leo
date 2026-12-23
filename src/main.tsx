@@ -41,6 +41,7 @@ document.documentElement.dataset.version = import.meta.env.VITE_APP_VERSION ?? '
 void globalThis.caches?.delete('orion-models-v1').catch(() => {});
 applyAppFont();
 playLeoIntro();
+void import("./components/Preview").then((m) => m.installTapBuzz()); // tiny tick on every button touched (Vibrar)
 createRoot(document.getElementById('root')!).render(
   <>
     <App />

@@ -1,4 +1,5 @@
 import WorkLoader from './loaders/WorkLoader';
+import { prefs } from '../store/prefs';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DesignEditor from './DesignEditor';
 import AvatarPanel from './AvatarPanel';
@@ -13,7 +14,7 @@ import {
   ChevronLeft, ChevronRight, Diamond, Download, Combine, FolderInput, Waves, Snowflake, Rewind, FlipHorizontal2, FlipVertical2, Pipette, RotateCcw, RotateCw, Undo2, Ungroup, Upload,
   Crop,
   CloudDownload, Ban, Contrast,
-  Thermometer, Palette, Droplet, Droplets, Aperture, Sun, Gem, CloudFog, SunMedium, Moon, CircleDot, Disc, Blend, Focus, Crosshair, Grip, Rainbow,
+  Thermometer, Palette, Droplet, Droplets, Aperture, Sun, Gem, CloudFog, SunMedium, Moon, CircleDot, Disc, Blend, Focus, Crosshair, Grip, Rainbow, Wand2, Zap, SunDim,
 } from 'lucide-react';
 import { openPhotoTool } from '../lib/photoEdit';
 import { useCompact } from '../store/layout';
@@ -128,7 +129,7 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
   const stuck = useRef<number | null>(null);
   const dragging = useRef(false); // only a drag sticks: arrow keys must be able to step off 0
   const magnet = (x: number) => {
-    if (!dragging.current) return fromSlider(x);
+    if (!dragging.current || !prefs().magnet) return fromSlider(x);
     const span = toSlider(hi) - toSlider(lo);
     const near = snaps.find((p) => p >= lo && p <= hi && Math.abs(toSlider(p) - x) < span * 0.02);
     if (near === undefined) {
@@ -147,6 +148,7 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
       </div>
       <div className="prop-body hrow">
         <Range
+          snaps={[]}
           tone={path === 'adjust.temp' ? 'temp' : path === 'adjust.tint' ? 'tint' : path === 'adjust.saturation' ? 'saturation' : undefined} min={toSlider(lo)}
           max={toSlider(hi)}
           step={log ? 0.001 : (step ?? 1)}
@@ -1290,6 +1292,17 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
   const compact = useCompact();
   const [pick, setPick] = useState<string>('quick');
+  // each quick look its own icon (they all had ✨: Rafa, 23 Dec 2026)
+  const QUICK_ICONS: Record<string, ReactNode> = { auto: <Wand2 />, enhance: <Sparkles />, color: <Palette />, dehaze: <CloudFog />, flash: <Zap />, hdr: <SunDim /> };
+  const quickTiles = (
+    <TileRow start>
+      {QUICK_ADJUSTS.map((q) => (
+        <span key={q.id} data-quick={q.id}>
+          <Tile icon={QUICK_ICONS[q.id]} label={q.label} on={lastQuick === q.id} onClick={() => quick(q.id)} />
+        </span>
+      ))}
+    </TileRow>
+  );
   const quickRow = (
     <div className="quick-adjust" data-testid="quick-adjust">
       {QUICK_ADJUSTS.map((q) => (
@@ -1319,10 +1332,10 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
     return (
       <div className="m-adjust">
         <div className="m-adjust-top">
-          {pick === 'quick' ? quickRow : pick === 'hsl' ? hslBody : adj && <Prop key={adj[0]} clip={clip} path={`adjust.${adj[0]}`} label={adj[1]} min={adj[2]} max={adj[3]} />}
+          {pick === 'quick' ? quickTiles : pick === 'hsl' ? hslBody : adj && <Prop key={adj[0]} clip={clip} path={`adjust.${adj[0]}`} label={adj[1]} min={adj[2]} max={adj[3]} />}
         </div>
         <TileRow start>
-          <Tile icon={<Sparkles />} label="Auto" on={pick === 'quick'} onClick={() => setPick('quick')} />
+          <Tile icon={<Wand2 />} label="Retoques" on={pick === 'quick'} onClick={() => setPick('quick')} />
           {ADJ.map(([k, label]) => (
             <span key={k} className={`m-tile-wrap ${changed(k) ? 'changed' : ''}`}>
               <Tile icon={ADJ_ICONS[k]} label={label} on={pick === k} onClick={() => setPick(k)} />

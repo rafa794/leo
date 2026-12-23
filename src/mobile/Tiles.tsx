@@ -33,6 +33,7 @@ export function ToolSlider({
   onChange,
   reset,
   disabled,
+  snaps,
 }: {
   label: string;
   value: number;
@@ -46,7 +47,10 @@ export function ToolSlider({
   /** value a double tap goes back to (default: 0 for − / + sliders, else min) */
   reset?: number;
   disabled?: boolean;
+  /** values the drag sticks to with «Imán» on (default: the reset value when it isn't an end) */
+  snaps?: number[];
 }) {
+  const home = reset ?? (min < 0 ? 0 : min);
   return (
     <div className="m-tslider">
       <div className="m-tslider-h">
@@ -59,9 +63,10 @@ export function ToolSlider({
         step={step}
         value={value}
         disabled={disabled}
+        snaps={snaps ?? (home > min && home < max ? [home] : [])}
         onPointerDown={onStart}
         onChange={(e) => onChange(Number(e.currentTarget.value))}
-        onDoubleClick={() => onChange(reset ?? (min < 0 ? 0 : min))}
+        onDoubleClick={() => onChange(home)}
       />
     </div>
   );
