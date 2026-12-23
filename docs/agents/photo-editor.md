@@ -37,6 +37,17 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
     in `lib/leaveTool.ts`, or `useToolSteps(finish, steps, busy)` = that + `useBack` in one call; mode tools register `setModeFinish` through `ToolFooter`, and `closePhotoTool()` runs it).
     Inside a tool ↶ ↷ / ⌘Z ⇧⌘Z go step by step; in the project one ⌘Z undoes the whole tool (`replacePicture` = one
     step). Leaving with nothing changed just closes (no new picture). Retrato opens untouched (no automatic preset).
+  - **Viewer mask tools (23 Dec 2026)**: Pincel de ajustes and Cambiar color share `photo/MaskStage.tsx` (ZoomStage:
+    two fingers zoom, one paints / taps; `prepareBase` preview ≤ 1400 px; only the changed rectangle is redrawn;
+    `bakeWithMask` keeps the work on leaving) and `lib/paintMask.ts` (the mask canvas IS the pink tint on screen, so the
+    loupe sees it; every stroke / tap = a step storing only its rectangle, ↶ ↷ + back button via `useBack`). The brush
+    size ring = shared `BrushSizePreview` (same file as Borrar's branch). Capture the mask before any await when
+    baking: the phone sheet unmounts the panel while it is kept (old Pincel bug, e2e test re-enabled).
+  - **Cambiar color** (his choice, 23 Dec): tap = the connected area of that colour (`lib/recolor.ts`, YCbCr distance,
+    brightness half weight), «En toda la foto» = every such pixel; «Rango» redoes the last tap; Añadir / Quitar paint;
+    pick happens where the finger LIFTS (loupe while down). Natural recolour: hue rotated to the new one, colourfulness
+    scaled, brightness 60 % of the way, «Intensidad» blends. Old `adjust.replace` (shader, whole photo) still renders.
+  - Phone hides Tamaño and Niveles (his call, 23 Dec); computers keep them.
   - Remodelar (`LiquifyDialog` + `lib/liquify.ts`): push / twirl / pinch / bloat / restore on a displacement field.
   - Pincel (`DrawDialog`): pen / neon / marker / emoji pattern / text along the stroke / eraser → a transparent PNG the
     canvas' size added as its own layer. "Formas" = code-drawn shapes in the stickers panel (colour editable).
@@ -106,7 +117,7 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   (`replacePicture`), `clip.integrateFrom` = the picture before, so the sliders redo it from there. No faces → light
   and edges only (status says so). Phone: layer tool «Integrar» (docked panel); computer: rail «Fondo» → Integrar and the layer's menu. Computers also get «Lienzo» (mobile/CanvasPanel) and «Mejorar (rápido)» in the rail.
 - **Photo tools: same tools, same order on phones and computers.** Groups: Editar (Lienzo, Recortar, Girar y ampliar,
-  Enderezar y perspectiva, Cambiar tamaño) · Ajustar (Ajustes, Niveles, Curvas, Sustituir color, Pincel de ajustes,
+  Enderezar y perspectiva, Cambiar tamaño) · Ajustar (Ajustes, Niveles, Curvas, Cambiar color, Pincel de ajustes,
   Mejorar) · Filtros / Efectos / Efectos IA / Artístico / Texturas · Retoque (Retrato, Maquillaje, Remodelar) · Borrar
   (IA, Clonar, Mosaico, Desenfocar) · Recorte (Quitar fondo, Borrador, Integrar) · Marco (marcos, Máscara, Fondo del
   lienzo) · Texto, Stickers, Pincel, Añadir foto. Computers: `PhotoRail` groups; phones: the tool row with a thin line
