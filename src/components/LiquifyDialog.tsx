@@ -9,7 +9,6 @@ import type { MediaClip } from '../types';
 import { settled, shapeChanged } from '../lib/draftPicture';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
-import { releaseToolMemorySoon } from '../lib/toolMemory';
 import { Liquify, type LiquifyTool } from '../lib/liquify';
 import { useToolMemory } from '../lib/toolMemory';
 import { newCanvas } from '../lib/canvas';
@@ -169,12 +168,12 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       const c0 = clip, m0 = media;
       const make = async () => {
         // Android: the photo's own file is warped by native code (PhotoSave, the field Retrato's shape uses); the full-size
-        // warp on the page held it ~210 ms on a Galaxy S22 right after closing (its texture upload)
+        // warp on the page held it ~210 ms on a Galaxy S22 right after closing (its texture upload). The tool's GPU memory
+        // goes with the closed tool's usual release (~1.5 s later): released here it waited ~80 ms for the GPU
         if (nativePhotoSave() && m0.kind === 'image') {
           if (full) full.width = full.height = 0;
           try {
             const m = await settled(m0);
-            await releaseToolMemorySoon();
             await openPhoto(m.file);
             return await composePhoto(l.w, l.h, [], l, type === 'image/png');
           } catch (e) {
