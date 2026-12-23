@@ -13,9 +13,11 @@ import {
   ChevronLeft, ChevronRight, Diamond, Download, Combine, FolderInput, Waves, Snowflake, Rewind, FlipHorizontal2, FlipVertical2, Pipette, RotateCcw, RotateCw, Undo2, Ungroup, Upload,
   Crop,
   CloudDownload, Ban, Contrast,
+  Thermometer, Palette, Droplet, Droplets, Aperture, Sun, Gem, CloudFog, SunMedium, Moon, CircleDot, Disc, Blend, Focus, Crosshair, Grip, Rainbow,
 } from 'lucide-react';
 import { openPhotoTool } from '../lib/photoEdit';
 import { useCompact } from '../store/layout';
+import { Tile, TileRow } from '../mobile/Tiles';
 import { BeatsPanel, CameraFollowPanel, CurvePanel, SilencePanel, VoiceEnhancePanel, TranscriptPanel, VoicePanel } from './VideoTools';
 import { useEditor, MIN_CLIP, MAIN_TRACK, defaultAdjust } from '../store/editor';
 import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
@@ -1241,6 +1243,12 @@ const ADJ: [keyof MediaClip['adjust'], string, number, number][] = [
   ['grain', 'Grano', 0, 100],
   ['blur', 'Desenfoque', 0, 30],
 ];
+const ADJ_ICONS: Record<string, ReactNode> = {
+  temp: <Thermometer />, tint: <Palette />, saturation: <Droplet />, vibrance: <Droplets />, exposure: <Aperture />,
+  brightness: <Sun />, contrast: <Contrast />, clarity: <Gem />, dehaze: <CloudFog />, highlights: <SunMedium />,
+  shadows: <Moon />, whites: <CircleDot />, blacks: <Disc />, fade: <Blend />, vignette: <Focus />,
+  sharpen: <Crosshair />, grain: <Grip />, blur: <Waves />,
+};
 const HSL_COLORS: [string, string, string][] = [
   ['red', 'Rojos', '#e5484d'],
   ['orange', 'Naranjas', '#f76b15'],
@@ -1279,6 +1287,51 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
   };
   const hslBand = HSL_COLORS[band];
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
+  const compact = useCompact();
+  const [pick, setPick] = useState<string>('quick');
+  const quickRow = (
+    <div className="quick-adjust" data-testid="quick-adjust">
+      {QUICK_ADJUSTS.map((q) => (
+        <button key={q.id} className={`quick-adj ${lastQuick === q.id ? 'on' : ''}`} data-quick={q.id} title={q.hint} onClick={() => quick(q.id)}>
+          <Sparkles size={16} />
+          <span>{q.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const hslBody = (
+    <>
+      <div className="hsl-bands">
+        {HSL_COLORS.map(([id, name, col], i) => (
+          <button key={id} className={`hsl-dot ${i === band ? 'on' : ''}`} style={{ background: col }} title={name} data-band={id} onClick={() => setBand(i)} />
+        ))}
+      </div>
+      <Prop key={`${hslBand[0]}H`} clip={clip} path={`adjust.hsl.${hslBand[0]}H`} label="Tono" min={-100} max={100} />
+      <Prop key={`${hslBand[0]}S`} clip={clip} path={`adjust.hsl.${hslBand[0]}S`} label="Saturación" min={-100} max={100} />
+      <Prop key={`${hslBand[0]}L`} clip={clip} path={`adjust.hsl.${hslBand[0]}L`} label="Luminosidad" min={-100} max={100} />
+    </>
+  );
+  if (compact && photoMode) {
+    // phones: one tile per adjustment and ONE slider above for the picked one; «Auto» = the quick looks, «HSL» = per colour
+    const adj = ADJ.find(([k]) => k === pick);
+    const changed = (k: string) => !!(clip.adjust as unknown as Record<string, number | undefined>)[k];
+    return (
+      <div className="m-adjust">
+        <div className="m-adjust-top">
+          {pick === 'quick' ? quickRow : pick === 'hsl' ? hslBody : adj && <Prop key={adj[0]} clip={clip} path={`adjust.${adj[0]}`} label={adj[1]} min={adj[2]} max={adj[3]} />}
+        </div>
+        <TileRow start>
+          <Tile icon={<Sparkles />} label="Auto" on={pick === 'quick'} onClick={() => setPick('quick')} />
+          {ADJ.map(([k, label]) => (
+            <span key={k} className={`m-tile-wrap ${changed(k) ? 'changed' : ''}`}>
+              <Tile icon={ADJ_ICONS[k]} label={label} on={pick === k} onClick={() => setPick(k)} />
+            </span>
+          ))}
+          <Tile icon={<Rainbow />} label="HSL" on={pick === 'hsl'} onClick={() => setPick('hsl')} />
+        </TileRow>
+      </div>
+    );
+  }
   return (
     <>
       <div className="quick-adjust" data-testid="quick-adjust">

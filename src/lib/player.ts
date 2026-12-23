@@ -1000,7 +1000,7 @@ class PreviewEngine {
         ctx.save();
         ctx.translate(h.cx, h.cy);
         ctx.rotate((h.rotation * Math.PI) / 180);
-        ctx.strokeStyle = '#22d3ee';
+        ctx.strokeStyle = selColor();
         ctx.lineWidth = Math.max(1.5, hp / 5);
         ctx.strokeRect(-h.w / 2, -h.h / 2, h.w, h.h);
         ctx.fillStyle = '#ffffff';
@@ -1021,7 +1021,7 @@ class PreviewEngine {
           const a = (h.rotation * Math.PI) / 180;
           const e = { x: h.cx + (h.h / 2) * Math.sin(a), y: h.cy - (h.h / 2) * Math.cos(a) };
           ctx.lineWidth = Math.max(1.5, hp / 5);
-          ctx.strokeStyle = '#22d3ee';
+          ctx.strokeStyle = selColor();
           ctx.beginPath();
           ctx.moveTo(e.x, e.y);
           ctx.lineTo(q.x, q.y);
@@ -1043,6 +1043,9 @@ class PreviewEngine {
     ctx.restore(); // the visible-part clip
   };
 }
+
+/** The selection frame's colour: the theme's --hi (white on dark themes; Rafa 23 dic 2026: picked = white). */
+const selColor = () => getComputedStyle(document.documentElement).getPropertyValue('--hi').trim() || '#ffffff';
 
 export const player = new PreviewEngine();
 // measuring hook for scripts/preview-check.mjs: the drift (s) of each piece sounding right now (updated in the last

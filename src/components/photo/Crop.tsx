@@ -1,5 +1,5 @@
 import { screenOfUrl } from '../../lib/draftPicture';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { Check, FlipHorizontal2, FlipVertical2, Maximize2, Pencil, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import { useEditor, MAIN_TRACK } from '../../store/editor';
@@ -9,6 +9,8 @@ import { applyGeometry, closePhotoTool, cropStart, loadPicture } from '../../lib
 import Range from '../Range';
 import { useBack } from '../../lib/backButton';
 import { ToolFooter } from './PhotoRail';
+import { useCompact } from '../../store/layout';
+import { Tile, TileRow, ToolSlider } from '../../mobile/Tiles';
 
 /**
  * "Recortar" (photos): the whole picture on the viewer with a crop grid — drag a corner to resize diagonally, a side
@@ -226,11 +228,48 @@ export function MobileCropBar({ clip }: { clip: MediaClip }) {
 }
 
 /** "Enderezar y perspectiva": the same viewer (the box follows the biggest one that fits) with the sliders here. */
+const svg = (d: ReactNode) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {d}
+  </svg>
+);
+const PERSPECTIVE = [
+  { id: 'angle', label: 'Enderezar', icon: svg(<><path d="M3 16 21 8" /><path d="M3 12h3M10 12h4M18 12h3" /></>) },
+  { id: 'pv', label: 'Vertical', icon: svg(<path d="M7 4h10l3 16H4z" />) },
+  { id: 'ph', label: 'Horizontal', icon: svg(<path d="M4 7l16-3v16L4 17z" />) },
+] as const;
+
 export function StraightenPanel({ clip }: { clip: MediaClip }) {
   const st = useCrop();
   useCropFor(clip);
   const { busy, apply } = useApply(clip);
   const g = st.geo;
+  const compact = useCompact();
+  const [pick, setPick] = useState<'angle' | 'pv' | 'ph'>('angle');
+  if (compact)
+    // phones (Rafa 23 dic 2026): three tiles and ONE slider for the picked one, like «Girar»
+    return (
+      <div data-testid="straighten-panel">
+        {pick === 'angle' ? (
+          <ToolSlider label="Enderezar" value={g.angle} shown={`${g.angle.toFixed(1)}°`} min={-45} max={45} step={0.1} onChange={(v) => setGeo({ angle: v })} />
+        ) : (
+          <ToolSlider
+            label={pick === 'pv' ? 'Vertical' : 'Horizontal'}
+            value={(pick === 'pv' ? g.pv : g.ph) * 100}
+            min={-100}
+            max={100}
+            onChange={(v) => setGeo(pick === 'pv' ? { pv: v / 100 } : { ph: v / 100 }, true)}
+          />
+        )}
+        <TileRow>
+          {PERSPECTIVE.map((p) => (
+            <Tile key={p.id} icon={p.icon} label={p.label} on={pick === p.id} onClick={() => setPick(p.id)} />
+          ))}
+          <Tile icon={<RotateCcw />} label="Restablecer" disabled={!g.angle && !g.pv && !g.ph} onClick={() => setGeo({ angle: 0, pv: 0, ph: 0 })} />
+        </TileRow>
+        <ToolFooter busy={busy} onApply={() => (cropChanged() ? apply() : undefined)} />
+      </div>
+    );
   return (
     <>
       <div className="tool-body" data-testid="straighten-panel">

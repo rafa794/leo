@@ -95,9 +95,9 @@ test('search finds a tool', async () => {
   await closeSheet();
 });
 
-test('geometry: canvas, crop, rotate, straighten, resize', async () => {
+test('geometry: canvas, crop, rotate, straighten', async () => {
   await tap('canvas');
-  await changesAndUndoes(() => sheet().locator('.m-shape', { hasText: /^1:1$/ }).click());
+  await changesAndUndoes(() => sheet().locator('.m-tile', { hasText: /^1:1$/ }).click());
   await tap('crop');
   await expect(p.locator('.m-crop-bar')).toBeVisible();
   await changesAndUndoes(async () => {
@@ -108,8 +108,6 @@ test('geometry: canvas, crop, rotate, straighten, resize', async () => {
   await changesAndUndoes(() => sheet().locator('button', { hasText: /^Voltear$/ }).click());
   await tap('straighten');
   await changesAndUndoes(async () => (await setRange('.m-sheet input.range', 0.8), await closeSheet())); // saved when leaving the tool
-  await tap('resize');
-  await changesAndUndoes(() => sheet().locator('button.chip', { hasText: /^50 %$/ }).click());
 });
 
 test('colour: adjust, levels, curves, replace colour', async () => {

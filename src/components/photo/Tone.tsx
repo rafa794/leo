@@ -229,7 +229,7 @@ export function CurvesPanel({ clip: c0 }: { clip: MediaClip }) {
           <circle key={i} cx={x * S} cy={S - y * S} r={6} className="curve-pt" />
         ))}
       </svg>
-      <p className="hint">Clic en la curva para añadir un punto, arrástralo; doble clic (o sácalo del recuadro) para quitarlo.</p>
+      <p className="hint desk-only">Clic en la curva para añadir un punto, arrástralo; doble clic (o sácalo del recuadro) para quitarlo.</p>
       <div className="chips">
         {CURVE_PRESETS.map(([label, p]) => (
           <button key={label} className="chip" onClick={() => setPts(p, true)}>

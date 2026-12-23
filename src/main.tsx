@@ -1,3 +1,4 @@
+import '@fontsource-variable/manrope'; // the app's letter (Rafa, 23 dic 2026), bundled so it works offline
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import LanguagePicker from './components/LanguagePicker';

@@ -376,7 +376,8 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-app.photo .m-preview { position: relative; }
 /* photo panel pulled up: it floats over the picture, and its normal room stays reserved so the picture keeps its size */
 .m-app.photo .m-sheet.dock.up { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .45); }
-.m-app.photo:has(.m-sheet.dock.up) { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 0 calc(var(--sheet-h) - 76px - env(safe-area-inset-bottom)) calc(76px + env(safe-area-inset-bottom)); }
+/* pulled up (Rafa 23 dic 2026, «like InShot»): the picture shrinks to a third of the screen, then the panel covers its lower edge */
+.m-app.photo:has(.m-sheet.dock.up) { grid-template-rows: calc(52px + env(safe-area-inset-top)) minmax(0, 1fr) 0 max(0px, calc(67vh - 128px - env(safe-area-inset-top) - env(safe-area-inset-bottom))) calc(76px + env(safe-area-inset-bottom)); }
 .m-photo-float { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: flex-end; pointer-events: none; z-index: 3; }
 .m-photo-float > * { pointer-events: auto; }
 .m-undo-pill { display: flex; gap: 2px; padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .45); backdrop-filter: blur(6px); }
@@ -387,9 +388,20 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-float-btn.on { background: var(--accent); color: var(--on-accent); }
 .m-app.photo .m-tool { min-width: 66px; }
 .m-app.photo .m-tool span { color: var(--muted); }
-.m-rotate { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 16px 12px; }
-.m-rotate button { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 4px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; font-size: 11.5px; text-align: center; cursor: pointer; }
-.m-rotate button:active { color: var(--accent); }
+/* shared tool-panel pieces (mobile/Tiles.tsx, Rafa 23 dic 2026): one button (tile), one slider */
+.m-tiles { display: flex; justify-content: center; gap: 6px; padding: 8px 12px 14px; overflow-x: auto; }
+.m-tiles.start { justify-content: flex-start; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.m-tile { width: 70px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 0; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; }
+.m-tile .bx { width: 54px; height: 54px; border-radius: 17px; display: grid; place-items: center; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); color: color-mix(in srgb, var(--text) 85%, transparent); transition: box-shadow .12s, background .12s; }
+.m-tile .bx svg { width: 24px; height: 24px; }
+.m-tile > span:last-child { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.m-tile.on .bx { box-shadow: inset 0 0 0 2px var(--hi); background: var(--panel-3); color: var(--text); }
+.m-tile.on > span:last-child { color: var(--text); font-weight: 700; }
+.m-tile:disabled { opacity: .35; cursor: default; }
+.m-tslider { padding: 4px 20px 2px; }
+.m-tslider-h { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 500; color: var(--muted); }
+.m-tslider-h b { color: var(--text); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.m-app .range { height: 34px; } /* finger-sized */
 .m-canvas-bg { padding: 12px 4px 4px; display: grid; gap: 8px; }
 
 /* "Recortar" in the photo editor: the grid is on the viewer, this bar replaces the tools */
@@ -399,6 +411,10 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 /* photo editor: tool panels docked under the picture (it shrinks but stays visible), title in the middle + ✓ */
 .m-app .m-sheet.dock { position: static; grid-row: 4 / 6; height: var(--sheet-h); max-height: none; border-radius: 0; box-shadow: none; animation: none; border-top: 1px solid var(--border); }
 .m-sheet.dock .m-sheet-head { border-bottom: none; padding: 8px 6px 2px 50px; }
+/* photo panels (Rafa 23 dic 2026): as tall as their content, never more than --sheet-h (40 %); only a panel that
+   scrolls can be pulled up (to 70 %, `sheetLimits`) */
+.m-app.photo .m-sheet.dock:not(.up) { height: auto; max-height: var(--sheet-h); }
+.m-app.photo .m-sheet.dock .m-sheet-head b { font-size: 15px; font-weight: 700; }
 .m-sheet.dock .m-sheet-head b { flex: 1; text-align: center; }
 .m-sheet.dock .m-sheet-head .spacer { display: none; }
 .m-sheet.dock .m-sheet-head .icon-btn { color: var(--text); }
@@ -416,15 +432,11 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-sheet.dock[data-sheet=filters] .btn-row, .m-sheet.dock[data-sheet=effects] .btn-row { display: none; }
 
 /* Lienzo */
-.m-canvas { padding: 4px 4px 6px; display: flex; flex-direction: column; gap: 12px; }
-.m-canvas-row { display: flex; align-items: center; gap: 4px; }
-.m-canvas-row .range { flex: 1; margin: 0 8px; }
-.m-canvas-shapes { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
-.m-canvas-shapes::-webkit-scrollbar { display: none; }
-.m-shape { flex: none; display: flex; flex-direction: column; align-items: center; gap: 5px; border: none; background: none; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; padding: 0; }
-.m-shape-box { display: grid; place-items: center; border-radius: 7px; background: var(--panel-2); color: var(--text); border: 2px solid transparent; }
-.m-shape.active .m-shape-box { background: var(--text); color: var(--bg); }
-.m-shape.active { color: var(--text); }
+.m-canvas { padding: 2px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.m-canvas-row { display: flex; align-items: center; gap: 2px; padding: 0 8px; }
+.m-canvas-row .m-tslider { padding: 0 8px; }
+.m-ib { width: 44px; height: 44px; flex: none; }
+.m-ratio { display: block; border: 1.8px solid currentColor; border-radius: 3px; }
 .m-sheet.dock .ai-colors { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 0 8px; padding: 3px; }
 .m-sheet.dock .ai-colors::-webkit-scrollbar { display: none; }
 .m-sheet.dock .ai-color { flex: none; }
@@ -433,12 +445,6 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-crop-tiles::-webkit-scrollbar { display: none; }
 .m-crop-tiles button { flex: none; width: 64px; height: 64px; border-radius: 10px; border: none; background: var(--panel-2); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 12px; cursor: pointer; }
 .m-crop-tiles button.active { background: var(--text); color: var(--bg); font-weight: 600; }
-.m-rotate-wrap { display: flex; flex-direction: column; }
-.m-rotate-slider { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 40px 0; }
-.m-rotate-slider b { font-size: 17px; font-variant-numeric: tabular-nums; }
-.m-rotate-slider .range { width: 100%; }
-.m-rotate button { border: none; background: transparent; color: var(--muted); }
-.m-rotate button.active { color: var(--accent); }
 /* Máscara (phones): one row of shapes, then feather / invert */
 .m-mask { display: flex; flex-direction: column; gap: 10px; padding: 4px 4px 8px; }
 .m-mask-shapes { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: space-between; }
@@ -580,3 +586,21 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 
 /* phone: no explanations or copy-credits box under the sound libraries */
 .m-app .credits-box { display: none; }
+
+/* phones: no desktop wording in tool panels (Rafa 23 dic 2026) — «Se guarda al salir · ⌘Z…» is implied by ✓ */
+.m-app .m-sheet .tool-footer.saved-note { display: none; }
+/* Ajustar on phones: one slider for the picked tile; a caramel dot on tiles already changed */
+.m-adjust-top { min-height: 62px; padding: 2px 14px 0; }
+.m-adjust-top .quick-adjust { margin: 4px 0 0; }
+.m-tile-wrap { position: relative; flex: none; display: flex; }
+.m-tile-wrap.changed::after { content: ''; position: absolute; top: 6px; right: 14px; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+/* numbers are typed, not stepped: no desktop spinner arrows on phones */
+.m-app input[type=number]::-webkit-inner-spin-button, .m-app input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.m-app input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+.m-app .desk-only { display: none; }
+.m-adjust-top .quick-adjust { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.m-adjust-top .quick-adj { flex: none; width: auto; min-height: 44px; padding: 0 14px; flex-direction: row; gap: 6px; border-radius: 14px; white-space: nowrap; }
+/* phones: a slider's number is plain text you can tap to type — no box, no stepper arrows (Rafa 23 dic 2026) */
+.m-app .num-step { display: none; }
+.m-app .num { background: none; border: none; width: 52px; padding: 0; height: 32px; }
+.m-app .num input { font-size: 15px; font-weight: 700; color: var(--text); }

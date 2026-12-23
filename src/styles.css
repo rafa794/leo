@@ -2,33 +2,33 @@
   --sheet-h: 40vh; /* phones: the one height of every tool panel (bottom sheet) a feature opens — Rafa, 9 dic 2026 */
   /* behind text previews (tiles of effects, templates, animations…): like the video they'll sit on, in every theme */
   --text-stage: color-mix(in srgb, var(--accent) 14%, #1e1e24); /* dark themes: their panel, a hint of their colour */
-  --bg: #0e0e10;
-  --panel: #18181b;
-  --panel-2: #202024;
-  --panel-3: #2a2a2f;
-  --border: #2c2c31;
-  --text: #ececef;
-  --muted: #8d8d96;
-  --accent: #22d3ee;
-  --accent-2: #0ea5c4;
+  --bg: #0c0c0d; /* «Leo» (Rafa, 23 dic 2026): warm graphite + Leo's caramel; picked = a white ring */
+  --panel: #161617;
+  --panel-2: #1f1f21;
+  --panel-3: #29292c;
+  --border: #2c2c30;
+  --text: #f3f1ec;
+  --muted: #b9b3a8; /* lighter than before: he found the old grey labels too dim */
+  --accent: #e0a15e;
+  --accent-2: #c9844a;
   --danger: #f43f5e;
   --video: #2b6f8a;
   --audio: #2f7a4d;
   --text-clip: #7a4bb8;
   --caption: #b8873a;
   /* themes (lib/themes.ts) set all of these */
-  --on-accent: #001318; /* text on accent-coloured buttons */
-  --accent-hover: #5ee6f7;
-  --grad-2: #a855f7; /* second colour of the accent gradients (progress bars, logo, badges) */
+  --on-accent: #1a1008; /* text on accent-coloured buttons */
+  --accent-hover: #f0bd85;
+  --grad-2: #f0bd85; /* second colour of the accent gradients (progress bars, logo, badges) */
   --hi: #ffffff; /* playhead, selection frame, grips: the most visible mark on the background */
   --hi-contrast: #000000; /* what's drawn on top of --hi */
   --key: #fde047; /* keyframes */
-  --line: #1e1e22;
-  --line-2: #3a3a40;
-  --scroll: #3a3a41;
-  --menu: #232328;
-  --menu-border: #34343b;
-  --range-track: #34343b;
+  --line: #1d1d1f;
+  --line-2: #3a3936;
+  --scroll: #3a3936;
+  --menu: #1f1f21;
+  --menu-border: #34332f;
+  --range-track: #3a3936;
   --pattern: none; /* a background pattern (Flores) */
   color-scheme: dark;
 }
@@ -44,7 +44,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--bg) var(--pattern);
   color: var(--text);
-  font: 13px/1.4 Inter, system-ui, -apple-system, sans-serif;
+  font: 13px/1.4 'Manrope Variable', Inter, system-ui, -apple-system, sans-serif; /* Manrope: Rafa, 23 dic 2026 */
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -189,7 +189,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   -webkit-appearance: none; appearance: none; background: transparent; height: 18px; margin: 0; cursor: pointer; outline: none;
 }
 .range::-webkit-slider-runnable-track {
-  height: 4px; border-radius: 999px;
+  height: 3px; border-radius: 999px;
   background: linear-gradient(to right, var(--track) var(--a), var(--fill) var(--a), var(--fill) var(--b), var(--track) var(--b));
 }
 .range.bipolar::-webkit-slider-runnable-track {
@@ -201,15 +201,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .range.tone-tint::-webkit-slider-runnable-track { background: linear-gradient(to right, #22c55e, #9ca3af 50%, #d946ef); }
 .range.tone-saturation::-webkit-slider-runnable-track { background: linear-gradient(to right, #8b8b93, #ef4444 40%, #eab308 60%, #22c55e 80%, #3b82f6); }
 .range::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
-  background: #f4f4f5; border: none; box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.5); transition: transform .1s, box-shadow .1s;
+  -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -7.5px; border-radius: 50%;
+  background: #f3f1ec; border: none; box-shadow: inset 0 0 0 4px #f3f1ec, inset 0 0 0 6px var(--fill), 0 1px 5px rgba(0,0,0,.55); transition: transform .1s, box-shadow .1s;
 }
-.range:hover::-webkit-slider-thumb { transform: scale(1.12); }
-.range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent), 0 1px 3px rgba(0,0,0,.5); }
+.range:hover::-webkit-slider-thumb { transform: scale(1.1); }
+.range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { transform: scale(1.15); box-shadow: inset 0 0 0 4px #f3f1ec, inset 0 0 0 6px var(--fill), 0 0 0 6px color-mix(in srgb, var(--fill) 22%, transparent), 0 1px 5px rgba(0,0,0,.55); }
 .range:disabled { opacity: .45; cursor: default; }
-.range::-moz-range-track { height: 4px; border-radius: 999px; background: var(--track); }
-.range::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--fill); }
-.range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #f4f4f5; border: none; }
+.range::-moz-range-track { height: 3px; border-radius: 999px; background: var(--track); }
+.range::-moz-range-progress { height: 3px; border-radius: 999px; background: var(--fill); }
+.range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #f3f1ec; border: none; box-shadow: inset 0 0 0 4px #f3f1ec, inset 0 0 0 6px var(--fill); }
 
 /* selects: our own arrow instead of the system one */
 select.input {

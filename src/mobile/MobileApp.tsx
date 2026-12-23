@@ -1,5 +1,6 @@
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
+import { Tile, TileRow, ToolSlider } from './Tiles';
 import { ExportChip, ExportSettings, startPhoneExport } from './MobileExport';
 import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import GiftBow from '../components/GiftBow';
@@ -133,7 +134,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   }
   // two sizes (Rafa 16 dic 2026): normal (--sheet-h) and pulled up over the preview, leaving a quarter of the screen
   // for it; the preview is covered, never shrunk. Dragging far below the normal size closes the panel.
-  const sheetLimits = (_docked?: boolean) => ({ min: 140, max: Math.round(window.innerHeight * 0.75) });
+  const sheetLimits = (_docked?: boolean) => ({ min: 140, max: Math.round(window.innerHeight * (photo ? 0.7 : 0.75)) });
   const startSheetResize = (e: React.PointerEvent, _docked: boolean) => {
     const el = sheetEl.current;
     if (!el) return;
@@ -141,9 +142,12 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     const y0 = e.clientY;
     const h0 = el.getBoundingClientRect().height;
     const normal = Math.round(window.innerHeight * 0.4);
+    // photo panels that fit (one row of buttons…) don't grow: the grip only closes them (Rafa 23 dic 2026)
+    const body = el.querySelector<HTMLElement>('.m-sheet-body');
+    const fits = photo && !!body && body.scrollHeight <= body.clientHeight + 2 && !sheetH;
     const { min, max } = sheetLimits();
     const clamp = (v: number) => Math.max(min, Math.min(max, v));
-    const move = (ev: PointerEvent) => setSheetH(clamp(h0 + (y0 - ev.clientY)));
+    const move = (ev: PointerEvent) => setSheetH(clamp(fits ? Math.min(h0, h0 + (y0 - ev.clientY)) : h0 + (y0 - ev.clientY)));
     const up = (ev: PointerEvent) => {
       const raw = h0 + (y0 - ev.clientY);
       if (raw < Math.min(normal, h0) - 80) {
@@ -151,7 +155,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         setSheet(null);
         return;
       }
-      const pulledUp = h0 < max - 40 ? raw > h0 + 40 : raw > h0 - 40;
+      const pulledUp = !fits && (h0 < max - 40 ? raw > h0 + 40 : raw > h0 - 40);
       setSheetH(pulledUp ? max : null);
     };
     followPointer(move, up, { cancel: true });
@@ -374,8 +378,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'canvas', label: 'Lienzo', icon: <Layout size={22} />, run: () => setSheet({ kind: 'canvas', title: 'Lienzo' }) },
     { id: 'crop', label: 'Recortar', icon: <Crop size={22} />, run: onBaseRun((id) => (useEditor.getState().select([id]), openPhotoTool('crop'))) },
     { id: 'rotate', label: 'Girar', icon: <RotateCw size={22} />, run: () => setSheet({ kind: 'rotate', title: 'Girar' }) },
-    { id: 'straighten', label: 'Perspectiva', icon: <Ruler size={22} />, run: ptool('straighten', 'Enderezar y perspectiva') },
-    { id: 'resize', label: 'Tamaño', icon: <Scaling size={22} />, run: ptool('resize', 'Cambiar tamaño') },
+    { id: 'straighten', label: 'Perspectiva', icon: <Ruler size={22} />, run: ptool('straighten', 'Perspectiva') },
     { id: 'adjust', label: 'Ajustar', icon: <SlidersHorizontal size={22} />, run: onBase('adjust', 'Ajustar'), sep: true },
     { id: 'levels', label: 'Niveles', icon: <BarChart3 size={22} />, run: ptool('levels', 'Niveles') },
     { id: 'curves', label: 'Curvas', icon: <Spline size={22} />, run: ptool('curves', 'Curvas') },
@@ -859,44 +862,29 @@ export function RotateTools() {
     if (!base) return;
     useEditor.getState().updateClip(base.id, { transform: { ...base.transform, rotation: angle, scale: (1 + (z / 100) * 2) * cover(angle, settings.width, settings.height) } }, false);
   };
-  const value = mode === 'angle' ? Math.round(rot) : zoom;
   return (
-    <div className="m-rotate-wrap">
-      <div className="m-rotate-slider" hidden={!mode}>
-        <b translate="no">{value}</b>
-        <Range
+    <div>
+      {mode && (
+        <ToolSlider
+          label={mode === 'angle' ? 'Ángulo' : 'Ampliar'}
+          value={mode === 'angle' ? Math.round(rot) : zoom}
+          shown={mode === 'angle' ? `${Math.round(rot)}°` : `${zoom} %`}
           min={mode === 'angle' ? -45 : 0}
           max={mode === 'angle' ? 45 : 100}
-          value={value}
-          onPointerDown={() => useEditor.getState().checkpoint()}
-          onChange={(e) => {
-            let v = Number(e.target.value);
-            if (mode === 'angle') {
-              if (Math.abs(v) <= 1) v = 0; // sticks to straight
-              set(v, zoom);
-            } else set(rot, v);
+          onStart={() => useEditor.getState().checkpoint()}
+          onChange={(v) => {
+            if (mode === 'angle') set(Math.abs(v) <= 1 ? 0 : v, zoom); // sticks to straight
+            else set(rot, v);
           }}
         />
-      </div>
-      <div className="m-rotate">
-        <button onClick={run((id) => flipPhoto(id, 'x'))}>
-          {/* this lucide glyph shows the left / right mirror */}
-          <FlipVertical2 size={24} />
-          <span>Voltear</span>
-        </button>
-        <button onClick={run((id) => turnPhoto(id, -1))}>
-          <RotateCcw size={24} />
-          <span>Girar</span>
-        </button>
-        <button className={mode === 'angle' ? 'active' : ''} onClick={() => setMode(mode === 'angle' ? null : 'angle')}>
-          <TriangleRight size={24} />
-          <span>Ángulo</span>
-        </button>
-        <button className={mode === 'zoom' ? 'active' : ''} onClick={() => setMode(mode === 'zoom' ? null : 'zoom')}>
-          <MoveDiagonal size={24} />
-          <span>Ampliar</span>
-        </button>
-      </div>
+      )}
+      <TileRow>
+        {/* this lucide glyph shows the left / right mirror */}
+        <Tile icon={<FlipVertical2 />} label="Voltear" onClick={run((id) => flipPhoto(id, 'x'))} />
+        <Tile icon={<RotateCcw />} label="90°" onClick={run((id) => turnPhoto(id, -1))} />
+        <Tile icon={<TriangleRight />} label="Ángulo" on={mode === 'angle'} onClick={() => setMode(mode === 'angle' ? null : 'angle')} />
+        <Tile icon={<MoveDiagonal />} label="Ampliar" on={mode === 'zoom'} onClick={() => setMode(mode === 'zoom' ? null : 'zoom')} />
+      </TileRow>
     </div>
   );
 }
