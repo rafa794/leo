@@ -187,7 +187,7 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   photo tool = add it to BOTH lists (and its search words in `lib/toolSearch.ts` WORDS, translated in en/fr/pt.json). The slow AI upscaler is on phones too, folded under «Mejorar» («Más calidad con IA (lento)»).
 - **⌘Z / Ctrl+Z inside a tool (computers)** = that tool's last step, **⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y** = redo (`useBack(fn, { can, run, canRedo, redo })` in `lib/backButton.ts`; every tool also shows ↶ ↷ buttons):
   never closes the tool and never undoes the project behind it. A full-screen tool's head is `ToolHead`
-  (`components/ToolHead.tsx`: ✕ · ↶ · ↷ · title · its own buttons), its tile rows `ToolTiles`, press-to-compare
+  (`components/ToolHead.tsx`: ✕ · undo pill · title · its own buttons), its tile rows `ToolTiles`, press-to-compare
   `HoldCompare`; dialogs use `components/Modal.tsx`. Borrador on computers has «Mover» (drag = move,
   wheel = size, ⇧ + wheel = turn). The photo sidebar's layer panel has Borrador / Quitar fondo / Integrar buttons.
   Text layers in the photo sidebar sit inside `.panel-body` (scroll + margins). Every brush tool (Quitar fondo / Borrador,
@@ -231,3 +231,16 @@ untouched full-size photo drawn on top (only the new borders are AI). Base photo
 on the same spot of the photo (like `applyGeometry`). Background job with cancel (`syncTasks('expand')`). The panel says
 it works best with simple backgrounds — LaMa continues textures, it doesn't invent objects. Unit test:
 `tests/unit/aiExpand.test.ts`.
+
+## Undo / redo: one control (23 Dec 2026)
+
+- **`UndoPill`** (`components/UndoPill.tsx`, CSS `.undo-pill*` in styles.css) is the only undo / redo control of the
+  photo editor: main view (project `past` / `future`), Lienzo (same project history), every `ToolHead` tool (Borrar,
+  Quitar fondo, Retrato, Dibujar, Remodelar) and Maquillar a mano. Round buttons inside the oval (the old square
+  `.icon-btn` hover stuck out of the pill on phones), a 0.82 squeeze on press, `buzz()`. Each arrow is enabled only while
+  there is a step that way, dark grey otherwise; **no number badges** (tried, he rejected them 23 Dec).
+- **`Steps<T>`** (`lib/steps.ts`) is the shared undo / redo stack for tools (push / undo / redo / drop / limit).
+  Remodelar uses it; the other tools still keep their own refs (same behaviour) and can move to it one by one.
+- **Pending (his choice, 23 Dec): in the project, undo stroke by stroke instead of one step per tool.** Not built:
+  tools only make a full picture when closed, so each stroke would need its own rendered picture in the project
+  history (memory on phones) or the tool's diffs replayed. Needs its own session.

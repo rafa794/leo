@@ -1115,7 +1115,7 @@ function EraseEditor({
 
       {phase === "pick" ? (
         <div className="doodle-panel">
-          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Borrar">
+          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} onRedo={redo} canRedo={!busy && redoStack.current.length > 0} back={history.current.length} fwd={redoStack.current.length} title="Eliminar">
             <span className="icon-btn-space" />
           </ToolHead>
           <ToolTiles className="erase-picks" tiles={PICKS} onPick={(id) => (id === "high" ? open("erase", id) : open(id as EraseMode))} />
@@ -1123,7 +1123,7 @@ function EraseEditor({
         </div>
       ) : (
         <div className="doodle-panel">
-          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)}>
+          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)} back={history.current.length} fwd={redoStack.current.length}>
             {handMode ? (
               <span className="spacer" />
             ) : (
