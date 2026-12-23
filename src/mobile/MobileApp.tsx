@@ -1,3 +1,4 @@
+import { buzz } from '../components/Preview';
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
 import { Tile, TileRow, ToolSlider } from './Tiles';
@@ -730,7 +731,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
               <ChevronLeft size={24} />
             </button>
             {clipTools.map((t) => (
-              <button key={t.id} className="m-tool" data-tool={t.id} disabled={t.disabled} onClick={t.run}>
+              <button key={t.id} className="m-tool" data-tool={t.id} disabled={t.disabled} onClick={() => (buzz(6), t.run())}>
                 {t.icon}
                 <span>{t.label}</span>
                 <GiftBow id={t.id} />
@@ -739,7 +740,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           </>
         ) : (
           (photo ? photoTools : rootTools).map((t) => (
-            <button key={t.id} className={`m-tool ${t.sep ? 'sep' : ''}`} data-tool={t.id} onClick={t.run}>
+            <button key={t.id} className={`m-tool ${t.sep ? 'sep' : ''}`} data-tool={t.id} onClick={() => (buzz(6), t.run())}>
               {t.icon}
               <span>{t.label}</span>
               <GiftBow id={t.id} />

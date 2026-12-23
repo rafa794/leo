@@ -1,3 +1,4 @@
+import { buzz } from '../components/Preview';
 import type { ReactNode } from 'react';
 import Range from '../components/Range';
 
@@ -11,7 +12,7 @@ import Range from '../components/Range';
  */
 export function Tile({ icon, label, on, disabled, onClick, title }: { icon: ReactNode; label: string; on?: boolean; disabled?: boolean; onClick?: () => void; title?: string }) {
   return (
-    <button type="button" className={`m-tile ${on ? 'on' : ''}`} disabled={disabled} onClick={onClick} title={title} aria-pressed={on}>
+    <button type="button" className={`m-tile ${on ? 'on' : ''}`} disabled={disabled} onClick={() => (buzz(6), onClick?.())} title={title} aria-pressed={on}>
       <span className="bx">{icon}</span>
       <span>{label}</span>
     </button>

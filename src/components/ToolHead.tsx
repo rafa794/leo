@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, type Ref } from 'react';
 import { Eye, X } from 'lucide-react';
 import { UndoPill } from './UndoPill';
 import { useEditor } from '../store/editor';
+import { buzz } from './Preview';
 
 /**
  * The head of a full-screen photo tool (Borrar, Quitar fondo, Retrato, Dibujar, Licuar): ✕ (closes and keeps the
@@ -51,7 +52,7 @@ export function ToolHead({
   return (
     <div className="tool-bar" ref={ref}>
       {onClose && (
-        <button className="icon-btn" title="Cerrar (se guarda)" data-testid={closeId} onClick={onClose} disabled={closeDisabled}>
+        <button className="icon-btn" title="Cerrar (se guarda)" data-testid={closeId} onClick={() => (buzz(6), onClose())} disabled={closeDisabled}>
           <X size={22} />
         </button>
       )}
@@ -114,7 +115,7 @@ export function ToolTiles<K extends string>({
             title={t.title ?? t.label}
             {...(attr ? { [attr]: t.id } : null)}
             {...t.data}
-            onClick={() => onPick(t.id)}
+            onClick={() => (buzz(6), onPick(t.id))}
           >
             {t.icon}
             <span>{t.label}</span>

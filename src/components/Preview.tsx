@@ -53,28 +53,6 @@ export const buzz = (ms = 8) => {
   }
 };
 
-/**
- * Every button touched on a phone gives a tiny tick when «Vibrar» is on (Rafa, 23 Dec 2026: «vibración en los
- * toques, en todos lados»). Disabled buttons stay silent.
- */
-export function installTapBuzz() {
-  // only a real tap ON a button (click), never a touch that scrolls, paints or drags (Rafa, 23 Dec 2026)
-  let touch = false, moved = false, x0 = 0, y0 = 0;
-  document.addEventListener('pointerdown', (e) => void ((touch = e.pointerType === 'touch'), (moved = false), (x0 = e.clientX), (y0 = e.clientY)), { capture: true, passive: true });
-  // a finger that slid (scrolling the tool row…) is no tap, even if the page still sends a click
-  document.addEventListener('pointermove', (e) => void (touch && Math.hypot(e.clientX - x0, e.clientY - y0) > 8 && (moved = true)), { capture: true, passive: true });
-  document.addEventListener('scroll', () => void (moved = true), { capture: true, passive: true });
-  document.addEventListener(
-    'click',
-    (e) => {
-      if (!touch || moved) return;
-      const b = (e.target as Element | null)?.closest?.('button, [role="button"], [role="tab"]');
-      if (b && !(b as HTMLButtonElement).disabled && b.getAttribute('aria-disabled') !== 'true') buzz(6);
-    },
-    { capture: true },
-  );
-}
-
 /** Corner positions of a (possibly rotated) box. */
 function corners(h: HitBox): Pt[] {
   const a = (h.rotation * Math.PI) / 180;
