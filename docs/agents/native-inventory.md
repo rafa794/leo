@@ -16,8 +16,10 @@ or the web face detector hangs forever and Retrato does nothing.
 **Cierres de foto (23 Dec)**: closing Remodelar, Pincel and Quitar fondo leaves no main-thread task over 50 ms (S22;
 were 421 / 326 / 570 ms on 22 Dec). Remodelar's full-size file is warped natively (`openPhoto` + `composePhoto(W, H, [],
 field)`, web warp as fallback); the closed tool's GPU contexts are lost one per task without shrinking first; the new
-picture's thumbnail is its own task; `stageMedia` in 256 KB pieces. Left (not a close): Retrato's face prefetch blocks
-0.3–0.6 s once, 8 s after an edit with no touch (web MediaPipe). Not tried by hand. The test project «Proyecto 22 dic
+picture's thumbnail is its own task; `stageMedia` in 256 KB pieces. Retrato's face prefetch (8 s after an edit with no
+touch) found the face with the web MediaPipe cold (0.3–0.6 s block): now natively from the file (`detectFacesOffPage`),
+tiles / makeup warm-up sliced: ≤ 76 ms but the lashes' blur read (135–150 ms, once a photo). Left: the prefetch of the
+photo a project opens with (130–340 ms tasks). Not tried by hand. The test project «Proyecto 22 dic
 23:15» keeps the test edits of earlier builds (reinstalling clears the undo history).
 
 A session can expire at any moment; the next one (Claude, Copilot, Codex) must be able to go on from here alone.
