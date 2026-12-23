@@ -1515,7 +1515,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   );
   return (
     <Modal onClose={onClose} canClose={!busy} className={`erase-modal retouch-modal portrait ${compact ? 'portrait-float' : ''}`} testId="retouch" style={compact ? ({ '--dock': `${insets.bottom}px` } as CSSProperties) : undefined}>
-      <ToolHead ref={headRef} onClose={() => void finish()} closeId="retouch-close" closeDisabled={busy} onUndo={undoStep} canUndo={hist.current.length > 0} onRedo={redoStep} canRedo={future.current.length > 0} title="Retrato">
+      <ToolHead ref={headRef} onClose={() => void finish()} closeId="retouch-close" closeDisabled={busy} onUndo={undoStep} canUndo={hist.current.length > 0} onRedo={redoStep} canRedo={future.current.length > 0} back={hist.current.length} fwd={future.current.length} title="Retrato">
         <HoldCompare on={compare} set={setCompare} />
       </ToolHead>
       <div className="portrait-stage" onPointerDown={() => more && setMore(false)}>

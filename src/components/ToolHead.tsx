@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, type Ref } from 'react';
-import { Eye, Redo2, Undo2, X } from 'lucide-react';
+import { Eye, X } from 'lucide-react';
+import { UndoPill } from './UndoPill';
 
 /**
  * The head of a full-screen photo tool (Borrar, Quitar fondo, Retrato, Dibujar, Licuar): ✕ (closes and keeps the
@@ -15,6 +16,8 @@ export function ToolHead({
   canUndo,
   onRedo,
   canRedo,
+  back,
+  fwd,
   title,
   children,
 }: {
@@ -26,6 +29,9 @@ export function ToolHead({
   canUndo: boolean;
   onRedo?: () => void;
   canRedo?: boolean;
+  /** steps back / forward for the pill's badges (default: 1 / 0 from canUndo / canRedo is not shown) */
+  back?: number;
+  fwd?: number;
   title?: ReactNode;
   children?: ReactNode;
 }) {
@@ -36,14 +42,7 @@ export function ToolHead({
           <X size={22} />
         </button>
       )}
-      <button className="icon-btn" title="Deshacer (⌘Z)" onClick={onUndo} disabled={!canUndo}>
-        <Undo2 size={20} />
-      </button>
-      {onRedo && (
-        <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={onRedo} disabled={!canRedo}>
-          <Redo2 size={20} />
-        </button>
-      )}
+      <UndoPill onUndo={onUndo} onRedo={onRedo} back={back ?? 0} fwd={fwd ?? 0} canUndo={canUndo} canRedo={!!canRedo} />
       {title ? <b className="tool-bar-title">{title}</b> : <span className="spacer" />}
       {children}
     </div>

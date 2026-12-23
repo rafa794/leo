@@ -49,6 +49,7 @@ import { frameToPhoto, newPhotoProject, usePhotoMode } from '../lib/photoMode';
 import { SHORTCUTS, runShortcut, shortcutWantsPhotos, type ShortcutId } from '../lib/homeShortcuts';
 import { baseClip, closePhotoTool, flipPhoto, openPhotoTool, turnPhoto, usePhotoUi, type PhotoTool } from '../lib/photoEdit';
 import { PhotoToolBody } from '../components/photo/PhotoRail';
+import { UndoPill } from '../components/UndoPill';
 import ToolSearch from '../components/ToolSearch';
 import DesignEditor from '../components/DesignEditor';
 import AvatarPanel, { avatarDone } from '../components/AvatarPanel';
@@ -166,7 +167,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const st = useEditor.getState();
   const sel = useEditor((s) => (s.selectedIds.length === 1 ? s.clips.find((c) => c.id === s.selectedIds[0]) : undefined));
   const playing = useEditor((s) => s.playing);
-  const canUndo = useEditor((s) => s.past.length > 0);
+  const pastN = useEditor((s) => s.past.length);
+  const canUndo = pastN > 0;
   // the phone's back button = undo (like ↶); nothing left to undo → close the open panel, then the start screen
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
@@ -196,7 +198,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       return true;
     });
   }, [home]);
-  const canRedo = useEditor((s) => s.future.length > 0);
+  const futureN = useEditor((s) => s.future.length);
+  const canRedo = futureN > 0;
   const canPaste = useEditor((s) => (s.clipboardKind === 'clips' ? s.clipboard.length > 0 : s.mediaClipboard.length > 0));
   const settings = useEditor((s) => s.settings);
   const hasAudio = useEditor((s) => (sel && isMediaClip(sel) ? clipHasAudio(sel, s.media) : false));
@@ -646,14 +649,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         {photo && !cropClip && (
           // photo editor: undo / redo, compare and full screen float on the picture (no controls row, no layers bar)
           <div className="m-photo-float">
-            <div className="m-undo-pill">
-              <button className="icon-btn" title="Deshacer" disabled={!canUndo} onClick={() => st.undo()}>
-                <Undo2 size={20} />
-              </button>
-              <button className="icon-btn" title="Rehacer" disabled={!canRedo} onClick={() => st.redo()}>
-                <Redo2 size={20} />
-              </button>
-            </div>
+            <UndoPill onUndo={() => st.undo()} onRedo={() => st.redo()} back={pastN} fwd={futureN} />
             <span className="spacer" />
             <div className="m-float-col">
               <button

@@ -707,7 +707,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
   };
   return (
     <Modal onClose={onClose} canClose={!busy} className="erase-modal portrait cutout" testId="cutout">
-      <ToolHead onClose={() => void finish()} closeId="cutout-apply" closeDisabled={busy || !!job} onUndo={undoStroke} canUndo={canUndo} onRedo={redoStroke} canRedo={redoStrokes.current.length > 0} title={eraserOnly ? 'Borrador' : 'Quitar fondo'}>
+      <ToolHead onClose={() => void finish()} closeId="cutout-apply" closeDisabled={busy || !!job} onUndo={undoStroke} canUndo={canUndo} onRedo={redoStroke} canRedo={redoStrokes.current.length > 0} back={strokes.current.length} fwd={redoStrokes.current.length} title={eraserOnly ? 'Borrador' : 'Quitar fondo'}>
         <HoldCompare on={compare} set={setCompare} />
       </ToolHead>
       <div

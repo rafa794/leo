@@ -1,3 +1,4 @@
+import { Steps } from '../lib/steps';
 import { useEffect, useRef, useState } from 'react';
 import { useToolSteps } from '../lib/leaveTool';
 import { Hand, Minimize2, Maximize2, RotateCcw, RotateCw, Eraser } from 'lucide-react';
@@ -54,8 +55,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   const smallRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<HTMLCanvasElement>(null);
   const liq = useRef<Liquify | null>(null);
-  const undoStack = useRef<ReturnType<Liquify['snapshot']>[]>([]);
-  const redoStack = useRef<ReturnType<Liquify['snapshot']>[]>([]);
+  const steps = useRef(new Steps<ReturnType<Liquify['snapshot']>>(20)).current;
   const finger = useRef<{ x: number; y: number; px: number; py: number; down: boolean }>({ x: 0, y: 0, px: 0, py: 0, down: false });
   const raf = useRef(0);
   const zoom = useRef(1); // zoomed in, the brush gets smaller on the picture (same size on screen): fine work on a nose
@@ -115,9 +115,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   const down = (e: React.PointerEvent) => {
     if (!ready || busy) return;
     (e.target as Element).setPointerCapture(e.pointerId);
-    undoStack.current.push(liq.current!.snapshot());
-    if (undoStack.current.length > 20) undoStack.current.shift();
-    redoStack.current = [];
+    steps.push(liq.current!.snapshot());
     const p = toImage(e);
     finger.current = { x: p.x, y: p.y, px: p.x, py: p.y, down: true };
     setChanged(true);
@@ -140,18 +138,14 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
     cancelAnimationFrame(raf.current);
   };
   const undo = () => {
-    const s = undoStack.current.pop();
-    if (s) {
-      redoStack.current.push(liq.current!.snapshot());
-      liq.current!.restore(s);
-    }
-    setChanged(undoStack.current.length > 0);
+    const s = steps.undo(liq.current!.snapshot());
+    if (s) liq.current!.restore(s);
+    setChanged(steps.back > 0);
     draw();
   };
   const redo = () => {
-    const s = redoStack.current.pop();
+    const s = steps.redo(liq.current!.snapshot());
     if (!s) return;
-    undoStack.current.push(liq.current!.snapshot());
     liq.current!.restore(s);
     setChanged(true);
     draw();
@@ -176,9 +170,9 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
   // the phone's back button: the last dab, then out
   const finish = () => (busy ? undefined : changed ? apply() : onClose());
   useToolSteps(() => void finish(), {
-    can: () => undoStack.current.length > 0,
+    can: () => steps.back > 0,
     run: () => undo(),
-    canRedo: () => redoStack.current.length > 0,
+    canRedo: () => steps.fwd > 0,
     redo: () => redo(),
   });
   // a second finger landed: that touch was a pinch, not a dab
@@ -186,9 +180,9 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
     if (!finger.current.down) return;
     finger.current.down = false;
     cancelAnimationFrame(raf.current);
-    const s = undoStack.current.pop();
+    const s = steps.drop();
     if (s) liq.current!.restore(s);
-    setChanged(undoStack.current.length > 0);
+    setChanged(steps.back > 0);
     draw();
   };
 
@@ -218,7 +212,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       </ZoomStage>
       {ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
       <div className="doodle-panel">
-        <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={redoStack.current.length > 0}>
+        <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={steps.fwd > 0} back={steps.back} fwd={steps.fwd}>
           <HoldCompare on={compare} set={setCompare} />
         </ToolHead>
         <div className="doodle-sliders">

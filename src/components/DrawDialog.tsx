@@ -525,7 +525,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="doodle-panel">
-        <ToolHead onClose={() => void finish()} closeId="draw-apply" closeDisabled={busy} onUndo={undo} canUndo={strokes.length > 0} onRedo={redoOne} canRedo={redo.length > 0}>
+        <ToolHead onClose={() => void finish()} closeId="draw-apply" closeDisabled={busy} onUndo={undo} canUndo={strokes.length > 0} onRedo={redoOne} canRedo={redo.length > 0} back={strokes.length} fwd={redo.length}>
           <button className="icon-btn" title="Borrar todo lo dibujado" onClick={clear} disabled={!drawn}>
             <RotateCcw size={20} />
           </button>
