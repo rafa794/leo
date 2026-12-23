@@ -1602,9 +1602,12 @@ function releaseColourGL() {
 onToolRelease(() => {
   forgetMakeupMemos();
   // the GPU contexts themselves (their drawing buffers live in the app's GPU memory, which Android killed first)
+  // one context per task: losing two at once while the GPU still draws the closing picture held the page ~80 ms (S22)
   dropRetouchGL();
-  dropMakeupGL();
-  dropWarpGL();
+  setTimeout(() => {
+    dropMakeupGL();
+    setTimeout(dropWarpGL, 0);
+  }, 0);
 });
 
 function dropRetouchGL() {
