@@ -2261,7 +2261,7 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 /* past ~8 s: the dots dim and Leo runs (lazy leoGame.ts); a tap anywhere makes him jump */
 .wk-loader.game .wk-grid { opacity: 0.3; }
 .wk-game { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; animation: ai-step-in 0.4s ease both; }
-.wk-leo { position: relative; width: 192px; height: 160px; margin-top: -60px; overflow: visible; }
+.wk-leo { position: relative; width: 192px; height: 160px; margin-top: -8px; overflow: visible; }
 .wk-ground { position: absolute; left: 6px; right: 6px; top: 100px; height: 2px; overflow: hidden; opacity: 0.5; }
 .wk-ground i { position: absolute; inset: 0 -22px 0 0; background: repeating-linear-gradient(90deg, var(--muted) 0 10px, transparent 10px 22px); animation: wk-ground 0.5s linear infinite; }
 @keyframes wk-ground { to { transform: translateX(-22px); } }

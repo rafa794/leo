@@ -252,7 +252,7 @@ export function createLeoGame(host: HTMLElement) {
 
   // ---------- the jump (the store's «salta», straight up) ----------
   let salto = 0; // seconds into the jump; < 0 = crouching first
-  const JUMP = 0.6, HIGH = 46; // s, css px
+  const JUMP = 0.6, HIGH = 36; // s, css px
   const jump = () => {
     if (aire || gone) return;
     aire = true;
