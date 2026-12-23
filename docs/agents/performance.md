@@ -82,7 +82,10 @@ the MP4 lands in DCIM/Leo on the phone, ask first), `--save file.json`, `--write
   taken after a fence (`gpuPassSteps`), the lash layers drawn ahead a few hairs a step on a software canvas
   (`warmLashesSteps`: the cost was drawing every hair when the layer was first read, not its 0.4 px blur). S22, project
   opened + Remodelar closed + 20 s still: worst task 91 ms (was 336), the rest 52–65 ms: single mask blurs
-  (`blurRaster` on the CPU, 22–49 ms) and the GC. Trap: a 2D canvas runs its drawing when first read, so the cost of
+  (`blurRaster` on the CPU, 22–49 ms) and the GC. Then the masks' blurs in steps too (`blurRasterSteps`, a step every
+  96 rows / columns, lips / lip liner masks included): **one task of 50–53 ms in the whole run**, CPU or GPU blur.
+  Trap: the S22 had `orion.gpuBlur = '0'` left in Leo's storage by an old comparison, so every mask blur ran on the
+  CPU there (cleared 23 Dec): check `localStorage` for `orion.*` switches before trusting a phone's profile. Trap: a 2D canvas runs its drawing when first read, so the cost of
   hundreds of strokes shows up in `getImageData`; force pieces with a 1-pixel read between batches.
 
 - **Leo closed when Retrato saved** («Cerrar (se guarda)») after ~15 tools in one session: probably memory piling
