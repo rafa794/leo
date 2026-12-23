@@ -67,11 +67,46 @@ export async function lassoPick(pic: HTMLCanvasElement, L: { x: number; y: numbe
   return { pick: out ? { bmp: out, crop } : null, crop };
 }
 
-/** The AI's masks (whole picture, small) kept inside the last loop; null = no better than the loop itself. */
-export async function lassoAi(masks: ByteMask[], crop: Crop, pic: { width: number; height: number }): Promise<Pick | null> {
-  const out = await ask({ kind: 'combine', masks, crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h, W: pic.width, H: pic.height } }, []);
-  return out ? { bmp: out, crop } : null;
+/**
+ * «Lazo» with the AI (the same model as a tap): the loop drawn at the masks' own size; each answer is kept when the
+ * object lies mostly inside the loop (a tap on the background gives the background: it spills far outside), and what
+ * is kept is clipped to the loop. Returns the union as a small mask of the whole picture, or null.
+ */
+export function lassoMasks(L: { x: number; y: number }[], masks: ByteMask[], pic: { width: number; height: number }): ByteMask | null {
+  if (!masks.length) return null;
+  const { w, h } = masks[0];
+  const kx = w / pic.width, ky = h / pic.height;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of L) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y));
+  // a small GPU canvas (≥ 64 k px is accelerated anyway at 512 px), read once
+  const g = new OffscreenCanvas(w, h).getContext('2d')!;
+  g.beginPath();
+  L.forEach((q, i) => (i ? g.lineTo(q.x * kx, q.y * ky) : g.moveTo(q.x * kx, q.y * ky)));
+  g.closePath();
+  g.fillStyle = g.strokeStyle = '#fff';
+  g.lineWidth = Math.max(2, 0.06 * Math.max(x1 - x0, y1 - y0) * kx); // the loop a little wider (edges, hair)
+  g.fill();
+  g.stroke();
+  const a = g.getImageData(0, 0, w, h).data;
+  const loop = new Uint8Array(w * h);
+  let area = 0;
+  for (let i = 0; i < loop.length; i++) if (a[i * 4 + 3] > 127) (loop[i] = 1, area++);
+  const out = new Uint8Array(w * h);
+  let n = 0;
+  for (const m of masks) {
+    if (m.w !== w || m.h !== h) continue;
+    let inn = 0, all = 0;
+    for (let i = 0; i < m.data.length; i++) if (m.data[i] > 127) (all++, loop[i] && inn++);
+    if (!all || !(inn / all >= 0.5 || (inn >= area * 0.25 && all <= w * h * 0.5))) continue;
+    for (let i = 0; i < m.data.length; i++) if (loop[i] && m.data[i] > out[i]) out[i] = m.data[i];
+    n += inn;
+  }
+  return n >= area * 0.03 ? { data: out, w, h } : null;
 }
+
+/** Is the point (picture px) inside the mask? */
+export const inMask = (m: ByteMask, pic: { width: number; height: number }, x: number, y: number) =>
+  m.data[Math.min(m.h - 1, Math.floor((y / pic.height) * m.h)) * m.w + Math.min(m.w - 1, Math.floor((x / pic.width) * m.w))] > 127;
 
 /** A small mask of the whole picture (0…255) as a red picture to draw enlarged; null when it holds practically nothing. */
 export function maskPick(m: ByteMask, pic: { width: number; height: number }): { canvas: HTMLCanvasElement; crop: Crop } | null {

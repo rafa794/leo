@@ -8,11 +8,7 @@ import { lassoColours, tapRegion } from '../lib/lassoPick';
 
 type Msg =
   | { id: number; kind: 'tap'; bmp: ImageBitmap; tx: number; ty: number; maxArea: number; r: number; growBy: number }
-  | { id: number; kind: 'lasso'; bmp: ImageBitmap; pts: number[]; lineWidth: number; growBy: number }
-  | { id: number; kind: 'combine'; masks: { data: Uint8Array; w: number; h: number }[]; crop: { x: number; y: number; w: number; h: number; W: number; H: number } };
-
-/** the last loop (its pixels), for 'combine' */
-let last: { loop: Uint8Array; w: number; h: number; area: number } | null = null;
+  | { id: number; kind: 'lasso'; bmp: ImageBitmap; pts: number[]; lineWidth: number; growBy: number };
 
 function pixels(bmp: ImageBitmap) {
   const c = new OffscreenCanvas(bmp.width, bmp.height);
@@ -62,9 +58,7 @@ self.onmessage = (e: MessageEvent<Msg>) => {
       g.stroke(path);
       const a = g.getImageData(0, 0, w, h).data;
       const loop = new Uint8Array(w * h);
-      let area = 0;
-      for (let i = 0; i < loop.length; i++) if (a[i * 4 + 3]) (loop[i] = 1, area++);
-      last = { loop, w, h, area };
+      for (let i = 0; i < loop.length; i++) if (a[i * 4 + 3]) loop[i] = 1;
       // the surroundings: colours ON the loop line (at most ~64 different ones: the map is pixels × colours)
       const ring: number[][] = [];
       const seen = new Set<number>();
@@ -80,24 +74,6 @@ self.onmessage = (e: MessageEvent<Msg>) => {
       const m = lassoColours(px, w, h, loop, ring, q.growBy);
       return reply(q.id, m ? red(m, w, h) : null);
     }
-    // the AI's masks (whole picture, small) inside the last loop; null when that is no better than the loop itself
-    const L = last;
-    if (!L) return reply(q.id, null);
-    const { crop } = q;
-    const pick = new Uint8Array(L.w * L.h);
-    let n = 0;
-    for (const mk of q.masks)
-      for (let y = 0; y < L.h; y++) {
-        const my = Math.min(mk.h - 1, Math.floor(((crop.y + ((y + 0.5) * crop.h) / L.h) / crop.H) * mk.h)) * mk.w;
-        for (let x = 0; x < L.w; x++) {
-          const i = y * L.w + x;
-          if (pick[i] || !L.loop[i]) continue;
-          const mx = Math.min(mk.w - 1, Math.floor(((crop.x + ((x + 0.5) * crop.w) / L.w) / crop.W) * mk.w));
-          if (mk.data[my + mx] > 127) (pick[i] = 1, n++);
-        }
-      }
-    if (n < L.area * 0.08 || n > L.area * 0.92) return reply(q.id, null);
-    return reply(q.id, red(pick, L.w, L.h));
   } catch (err) {
     (self as unknown as DedicatedWorkerGlobalScope).postMessage({ id: q.id, error: String(err) });
   }

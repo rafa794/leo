@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLeaveTool } from '../lib/leaveTool';
-import { lassoAi, lassoPick, maskPick, tapPick, type Pick } from '../lib/eraseSelect';
-import { prepPhotoMasks } from '../lib/nativeVision';
+import { inMask, lassoMasks, lassoPick, maskPick, tapPick, type Crop, type Pick } from '../lib/eraseSelect';
+import { prepPhotoMasks, type ByteMask } from '../lib/nativeVision';
 import { useBack } from '../lib/backButton';
 import { Brush, Droplets, Grid3x3, Sparkles, Stamp, Wand2, X, Eraser, LassoSelect } from "lucide-react";
 import { ToolHead, ToolTiles, type Tile } from "./ToolHead";
@@ -426,6 +426,7 @@ function EraseEditor({
     history.current.push([...p.values()]);
     if (history.current.length > 20) history.current.shift();
     if (handMode) strokesDone.current.push({ amount, segs: segs.current });
+    setRedoTick((t) => t + 1); // (undo / redo buttons follow the lists)
     return true;
   };
   /** swaps a step's tiles with what the layer holds there now; returns the step for the other list */
@@ -476,11 +477,13 @@ function EraseEditor({
             paintPick(region);
             commit();
             setPainted(true);
+            sweep(region.crop);
             setTapHint(true);
             return;
           }
         }
         setTapHint(false);
+        setTapAt(p);
         setBusy("select");
         const { selectMaskAt, loadMagicTouch } = await import("../ai/magicTouch");
         await loadMagicTouch((q) => setDl(q < 1 ? q : null));
@@ -490,11 +493,13 @@ function EraseEditor({
         paintMask(sel);
         commit();
         setPainted(true);
+        sweep(sel.crop);
       } catch (err) {
         pending.current = null;
         setError(err instanceof Error ? err.message : "No se pudo seleccionar");
       } finally {
         selecting.current = false;
+        setTapAt(null);
         setBusy(null);
         setDl(null);
       }
@@ -511,6 +516,23 @@ function EraseEditor({
   const lassoPts = useRef<{ x: number; y: number }[] | null>(null);
   const lastTap = useRef<{ x: number; y: number } | null>(null);
   const selecting = useRef(false); // a tap / loop is being looked at (the next one waits)
+  // while the AI looks (~0.3 s): a ripple where the finger was; then what was picked shows with a sweep from the bottom
+  const [tapAt, setTapAt] = useState<{ x: number; y: number } | null>(null);
+  const [swept, setSwept] = useState<{ x0: number; y0: number; x1: number; y1: number; k: number } | null>(null);
+  const sweepTimer = useRef(0);
+  const sweep = (c: Crop) => {
+    clearTimeout(sweepTimer.current);
+    const el = maskRef.current!;
+    setSwept({ x0: (c.x / el.width) * 100, y0: (c.y / el.height) * 100, x1: ((c.x + c.w) / el.width) * 100, y1: ((c.y + c.h) / el.height) * 100, k: Date.now() });
+    sweepTimer.current = window.setTimeout(() => setSwept(null), 560);
+  };
+  // the steps' toast («Deshecho · 2 de 5»)
+  // the Goma only rubs red away: with nothing red, back to the brush
+  useEffect(() => {
+    if (!painted && tool === "rub") setTool("brush");
+  }, [painted, tool]);
+  const [stepNote, setStepNote] = useState<{ t: string; k: number } | null>(null);
+  const noteTimer = useRef(0);
   // the loop being drawn (and, closed, while the AI looks inside it): mask pixels, start point, px per screen px
   const [ants, setAnts] = useState<{ pts: string; start: { x: number; y: number }; closed: boolean; k: number } | null>(null);
   const antsRaf = useRef(0);
@@ -532,10 +554,10 @@ function EraseEditor({
     ctx.drawImage(canvas, 0, 0, el.width, el.height);
   };
   /**
-   * «Lazo» snaps to the object: first what stands out from the colours ON the loop line (a pen stroke, a sticker, a
-   * person against a plain background), worked out off the page on a small copy of the loop's box (lib/eraseSelect);
-   * if nothing does, MagicTouch at a few points inside the loop, kept inside it; if the AI finds nothing sensible
-   * either, the whole loop, as drawn.
+   * «Lazo» picks whole objects: the AI (the same model as a tap) asked at points inside the loop — a point already
+   * inside a kept object is skipped — each answer kept when the object lies mostly inside the loop, clipped to it.
+   * If the AI finds nothing there, what stands out from the colours on the loop line (a pen stroke, a sticker; worked
+   * out off the page on a small copy, lib/eraseSelect); if not even that, the whole loop, as drawn.
    */
   const snapLasso = async (L: { x: number; y: number }[], snap?: HTMLCanvasElement) => {
     const fillLoop = () => drawLassoPoints(L, snap, true);
@@ -544,37 +566,38 @@ function EraseEditor({
     setBusy('select');
     setError(null);
     try {
-      const { pick, crop } = await lassoPick(pic, L);
-      let got = pick;
-      if (!got) {
-        // nothing stands out (or almost everything does): ask the AI for the object under the loop
-        const { selectMaskAt, loadMagicTouch } = await import('../ai/magicTouch');
-        await loadMagicTouch((q) => setDl(q < 1 ? q : null));
-        setDl(null);
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cx = 0, cy = 0;
-        for (const q of L) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y), cx += q.x / L.length, cy += q.y / L.length);
-        const path = new Path2D();
-        L.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
-        path.closePath();
-        const g = mctx();
-        const probe = [
-          { x: cx, y: cy },
-          { x: (cx + x0) / 2, y: cy },
-          { x: (cx + x1) / 2, y: cy },
-          { x: cx, y: (cy + y0) / 2 },
-          { x: cx, y: (cy + y1) / 2 },
-        ].filter((q) => g.isPointInPath(path, q.x, q.y));
-        const masks = [];
-        for (const q of probe) {
-          const m = await selectMaskAt(pic, q.x, q.y).catch(() => null);
-          if (m) masks.push(m);
-        }
-        got = await lassoAi(masks, crop, pic);
+      const { selectMaskAt, loadMagicTouch } = await import('../ai/magicTouch');
+      await loadMagicTouch((q) => setDl(q < 1 ? q : null));
+      setDl(null);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cx = 0, cy = 0;
+      for (const q of L) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y), cx += q.x / L.length, cy += q.y / L.length);
+      const path = new Path2D();
+      L.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
+      path.closePath();
+      const g = mctx();
+      // the middle first, then a 3 × 3 grid over the loop's box (only points inside the loop)
+      const probe = [{ x: cx, y: cy }];
+      for (const fy of [0.25, 0.5, 0.75]) for (const fx of [0.25, 0.5, 0.75]) probe.push({ x: x0 + (x1 - x0) * fx, y: y0 + (y1 - y0) * fy });
+      const masks: ByteMask[] = [];
+      for (const q of probe) {
+        if (!g.isPointInPath(path, q.x, q.y) || masks.some((m) => inMask(m, pic, q.x, q.y))) continue;
+        const m = await selectMaskAt(pic, q.x, q.y).catch(() => null);
+        if (m && lassoMasks(L, [m], pic)) masks.push(m); // (an answer spilling out of the loop doesn't block other points)
       }
-      if (got) {
-        paintPick(got);
+      const ai = lassoMasks(L, masks, pic);
+      const sel = ai && maskPick(ai, pic);
+      if (sel) {
+        paintMask(sel);
         setPainted(true);
-      } else fillLoop();
+        sweep(sel.crop);
+      } else {
+        const { pick } = await lassoPick(pic, L);
+        if (pick) {
+          paintPick(pick);
+          setPainted(true);
+          sweep(pick.crop);
+        } else fillLoop();
+      }
     } catch {
       fillLoop();
     } finally {
@@ -713,7 +736,23 @@ function EraseEditor({
     return any ? m : null;
   };
 
+  /** steps done / all of them (strokes and selections since the last «Borrar», plus every «Borrar») */
+  const steps = () => {
+    const done = history.current.length + (handMode ? 0 : pictures.current.length);
+    return [done, done + redoStack.current.length + (handMode ? 0 : undonePics.current.length)];
+  };
+  const note = (what: string) => {
+    const [d, all] = steps();
+    clearTimeout(noteTimer.current);
+    setStepNote({ t: `${what} · ${d} de ${all}`, k: Date.now() });
+    noteTimer.current = window.setTimeout(() => setStepNote(null), 1200);
+    setRedoTick((t) => t + 1);
+  };
   const undo = () => {
+    undoStep();
+    note("Deshecho");
+  };
+  const undoStep = () => {
     const prev = history.current.pop();
     if (prev) {
       redoStack.current.push(swap(prev));
@@ -738,6 +777,10 @@ function EraseEditor({
     }
   };
   const redo = () => {
+    redoStep();
+    note("Rehecho");
+  };
+  const redoStep = () => {
     const next = redoStack.current.pop();
     if (!next) {
       // an «Eliminar» that was undone comes back (only before any new stroke: a stroke starts a new branch)
@@ -906,6 +949,7 @@ function EraseEditor({
           <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: size, height: size }} />
         )}
         {phase === 'work' && <BrushSizePreview d={size} />}
+        {stepNote && <div key={stepNote.k} className="step-note">{stepNote.t}</div>}
         <ZoomStage
           w={dims.w}
           h={dims.h}
@@ -915,7 +959,7 @@ function EraseEditor({
           <canvas ref={viewRef} />
           <canvas
             ref={maskRef}
-            className="erase-mask draw-ink"
+            className={`erase-mask draw-ink ${swept ? "reveal" : ""}`}
             data-testid="erase-mask"
             data-loupe
             onPointerDown={(e) => void down(e)}
@@ -925,8 +969,13 @@ function EraseEditor({
             style={{
               cursor: tool === "smart" && !handMode ? "pointer" : (tool === "lasso" && !handMode) || (mode === "clone" && !cloneFrom) ? "crosshair" : "none",
               opacity: phase === "work" ? 0.55 : 0,
+              ...(swept ? { ["--y0" as string]: `${swept.y0}%`, ["--y1" as string]: `${swept.y1}%` } : null),
             }}
           />
+          {tapAt && <span className="tap-ripple" style={{ left: `${(tapAt.x / dims.w) * 100}%`, top: `${(tapAt.y / dims.h) * 100}%` }} />}
+          {swept && (
+            <span key={swept.k} className="sel-sweep" style={{ left: `${swept.x0}%`, top: `${swept.y0}%`, width: `${swept.x1 - swept.x0}%`, height: `${swept.y1 - swept.y0}%` }} />
+          )}
           {ants && (
             // «Lazo» like desktop editors: marching ants (white + dark dashes) around a soft tint, a dot where it began
             <svg className={`lasso-ants ${ants.closed ? 'closed' : ''}`} viewBox={`0 0 ${dims.w} ${dims.h}`} preserveAspectRatio="none" aria-hidden>
@@ -950,7 +999,7 @@ function EraseEditor({
             <div className="erase-loading">Cargando imagen…</div>
           )}
         </ZoomStage>
-        {(busy === "erase" || busy === "select" || busy === "save") && (
+        {(busy === "erase" || busy === "save" || (busy === "select" && dl !== null)) && (
           <AiLoader context="photo" key={busy} progress={dl ?? undefined} />
         )}
       </div>
@@ -965,7 +1014,7 @@ function EraseEditor({
         </div>
       ) : (
         <div className="doodle-panel">
-          <ToolHead onUndo={undo} canUndo={!busy && !job} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)}>
+          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)}>
             {handMode ? (
               <span className="spacer" />
             ) : (
@@ -1022,7 +1071,7 @@ function EraseEditor({
           </div>
           {hint && <p className="erase-hint">{hint}</p>}
           {!handMode && (
-            <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={setTool} attr="data-erase" />
+            <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={(t) => (t !== "rub" || painted) && setTool(t)} attr="data-erase" />
           )}
           {mode === "clone" && cloneFrom && (
             <button
