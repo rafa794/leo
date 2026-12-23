@@ -77,9 +77,13 @@ the MP4 lands in DCIM/Leo on the phone, ask first), `--save file.json`, `--write
   cold first run (one wasm call, can't be split). Fixed 23 Dec: the prefetch finds faces natively from the file
   (`detectFacesOffPage`, JPEG made in the bitmap worker; Retrato opened by hand stays web, faster when someone waits),
   its look tiles and makeup warm-up go in 12 ms pieces, the masks one product at a time (all at once: one ~250 ms step).
-  After an edit the prefetch's tasks are now ≤ 76 ms but one: the lashes' `filter: blur` read back (`lashLog`,
-  makeup.ts) 135–150 ms once per photo (a GPU canvas didn't help). The prefetch of the photo the project opens with
-  still has 1–2 tasks of 130–340 ms (look tile / makeup GL set-up); pending.
+  Then (23 Dec, later) the makeup steps themselves: `buildFaceSteps` (a step between products' masks; all at once
+  ~320 ms), the GPU pass's float maps interleaved ahead with no GL call in between (`prepMakeupPass`) and its pixels
+  taken after a fence (`gpuPassSteps`), the lash layers drawn ahead a few hairs a step on a software canvas
+  (`warmLashesSteps`: the cost was drawing every hair when the layer was first read, not its 0.4 px blur). S22, project
+  opened + Remodelar closed + 20 s still: worst task 91 ms (was 336), the rest 52–65 ms: single mask blurs
+  (`blurRaster` on the CPU, 22–49 ms) and the GC. Trap: a 2D canvas runs its drawing when first read, so the cost of
+  hundreds of strokes shows up in `getImageData`; force pieces with a 1-pixel read between batches.
 
 - **Leo closed when Retrato saved** («Cerrar (se guarda)») after ~15 tools in one session: probably memory piling
   up. Next run: in short parts with a Leo restart between them (`--only photo --skip retrato,makeup`, then

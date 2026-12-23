@@ -18,8 +18,9 @@ were 421 / 326 / 570 ms on 22 Dec). Remodelar's full-size file is warped nativel
 field)`, web warp as fallback); the closed tool's GPU contexts are lost one per task without shrinking first; the new
 picture's thumbnail is its own task; `stageMedia` in 256 KB pieces. Retrato's face prefetch (8 s after an edit with no
 touch) found the face with the web MediaPipe cold (0.3–0.6 s block): now natively from the file (`detectFacesOffPage`),
-tiles / makeup warm-up sliced: ≤ 76 ms but the lashes' blur read (135–150 ms, once a photo). Left: the prefetch of the
-photo a project opens with (130–340 ms tasks). Not tried by hand. The test project «Proyecto 22 dic
+tiles / makeup warm-up sliced, and the makeup steps finer (masks one product a step, GPU pass behind a fence, lash
+layers drawn a few hairs a step): after an edit ≤ 62 ms, opening a project ≤ 91 ms (was 336). Left: single mask blurs on
+the CPU (22–49 ms). `tests/unit/perf.test.ts` failed since 21 Dec (its fake ImageData): fixed, 8/8. Not tried by hand. The test project «Proyecto 22 dic
 23:15» keeps the test edits of earlier builds (reinstalling clears the undo history).
 
 A session can expire at any moment; the next one (Claude, Copilot, Codex) must be able to go on from here alone.
