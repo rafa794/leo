@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { ArrowRight, Brush as BrushIcon, Eraser, Globe, Pipette, RotateCcw, SlidersHorizontal, Target, Undo2 } from 'lucide-react';
 import { useCompact } from '../../store/layout';
+import CustomColours from '../ColourPicker';
 import { Tile, TileRow, ToolSlider } from '../../mobile/Tiles';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
@@ -177,9 +178,8 @@ export function RecolorPanel({ clip }: { clip: MediaClip }) {
               {TARGETS.map((c) => (
                 <button key={c} className={`m-rc-c ${st.to === c ? 'on' : ''}`} style={{ background: c }} title={c} onClick={() => useRecolor.setState({ to: c, mode: 'tap' })} />
               ))}
-              <label className={`m-rc-c any ${st.to && !TARGETS.includes(st.to) ? 'on' : ''}`} title="Cualquier color">
-                <input type="color" value={st.to ?? '#ff8fb1'} onChange={(e) => useRecolor.setState({ to: e.target.value, mode: 'tap' })} />
-              </label>
+              {/* Leo's own picker (spectrum + the colours picked before), not Android's grey dialog (Rafa, 23 Dec 2026) */}
+              <CustomColours store="recolor" current={st.to ?? undefined} cls="m-rc-c" swatch={(c) => <span className="m-rc-fill" style={{ background: c }} />} onPick={(c) => useRecolor.setState({ to: c, mode: 'tap' })} />
             </div>
           </div>
           {zone && (

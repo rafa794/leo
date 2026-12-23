@@ -45,6 +45,11 @@ body {
   background: var(--bg) var(--pattern);
   color: var(--text);
   font: 13px/1.4 var(--app-font, 'Manrope Variable'), Inter, system-ui, -apple-system, sans-serif; /* Manrope by default, lib/appFont.ts */
+  font-weight: var(--app-weight, 400);
+  letter-spacing: var(--app-spacing, 0);
+  /* «Tamaño» of the letter scales the whole interface (Configuración › Letra) */
+  zoom: var(--app-zoom, 1);
+  height: calc(100% / var(--app-zoom, 1));
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -2327,3 +2332,53 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .undo-pill-btn:focus:not(:focus-visible), .undo-pill-btn:hover { background: transparent; }
 .undo-pill-btn.hit svg { animation: undo-hit .32s ease-out; }
 @keyframes undo-hit { 0% { color: var(--accent); filter: drop-shadow(0 0 6px var(--accent)); transform: scale(.8); } 100% { color: inherit; filter: none; transform: none; } }
+
+/* Configuración › Letra: every font as a card in its own face, then size / weight / spacing */
+.font-pick { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.font-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.font-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 8px; border: 0; border-radius: 14px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); color: var(--text); cursor: pointer; }
+.font-card b { font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: 0; }
+.font-card span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.font-card.active { box-shadow: inset 0 0 0 2px var(--hi); background: var(--panel-3); }
+.font-card.active span { color: var(--text); }
+
+/* Tema on phones: a row that opens the carousel of the photo editor in each theme */
+.theme-open { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 16px; background: var(--panel-2); color: var(--text); font: inherit; }
+.theme-open .theme-swatch { width: 44px; height: 32px; }
+.theme-open b { flex: 1; text-align: left; font-size: 15px; }
+.theme-car { position: fixed; inset: 0; z-index: 3000; background: #070708; display: flex; flex-direction: column; color: #f3f1ec; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); animation: set-fade .2s ease-out; }
+.theme-car-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.theme-car-top b { font-size: 17px; }
+.theme-car-top .icon-btn { color: #f3f1ec; }
+.theme-car-strip { flex: 1; min-height: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.theme-car-strip::-webkit-scrollbar { display: none; }
+.theme-car-slide { flex: 0 0 100%; scroll-snap-align: center; display: grid; place-items: center; padding: 8px 0; }
+.theme-mock { position: relative; height: 100%; max-height: 560px; aspect-ratio: 9 / 18.5; border-radius: 30px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 0 0 6px #1e1e20, 0 24px 60px rgba(0, 0, 0, .6); color: var(--text); }
+.tm-bar { display: flex; align-items: center; padding: 14px 14px 8px; }
+.tm-bar i { display: block; height: 14px; border-radius: 7px; }
+.tm-back { width: 14px; background: var(--muted); opacity: .7; }
+.tm-export { width: 62px; height: 22px !important; border-radius: 11px !important; background: var(--accent); }
+.tm-photo { flex: 1; margin: 8px 0; background-size: cover; background-position: center; }
+.tm-undo { display: flex; gap: 12px; align-self: flex-start; margin: 0 0 8px 12px; padding: 7px 12px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); }
+.tm-undo i { width: 12px; height: 8px; border-radius: 4px; background: var(--text); opacity: .8; }
+.tm-sheet { background: var(--panel); border-radius: 18px 18px 0 0; padding: 8px 14px 12px; }
+.tm-grip { width: 30px; height: 4px; border-radius: 2px; background: var(--line-2, var(--border)); margin: 0 auto 8px; }
+.tm-title { font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 10px; }
+.tm-slider span { font-size: 11px; color: var(--muted); }
+.tm-slider div { position: relative; height: 3px; margin: 10px 0 14px; border-radius: 2px; background: var(--line, var(--border)); }
+.tm-slider em { position: absolute; left: 50%; width: 22%; height: 3px; background: var(--accent); }
+.tm-slider b { position: absolute; left: 72%; top: -6px; width: 15px; height: 15px; margin-left: -7px; border-radius: 50%; background: var(--text); box-shadow: inset 0 0 0 3px var(--accent); }
+.tm-tiles { display: flex; justify-content: space-between; }
+.tm-tiles span { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.tm-tiles i { width: 40px; height: 40px; border-radius: 13px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
+.tm-tiles .on i { box-shadow: inset 0 0 0 2px var(--hi); background: var(--panel-3); }
+.tm-tiles small { width: 30px; height: 5px; border-radius: 3px; background: var(--muted); opacity: .6; }
+.tm-tools { display: flex; justify-content: space-around; padding: 10px 8px 16px; background: var(--bg); border-top: 1px solid var(--border); }
+.tm-tools i { width: 22px; height: 22px; border-radius: 7px; background: var(--muted); opacity: .55; }
+.theme-car-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 20px 18px; }
+.theme-car-dots { display: flex; gap: 6px; margin-bottom: 6px; }
+.theme-car-dots i { width: 6px; height: 6px; border-radius: 3px; background: #4a4a4e; transition: width .2s, background .2s; }
+.theme-car-dots i.on { width: 18px; background: #f3f1ec; }
+.theme-car-name { font-size: 22px; letter-spacing: -.3px; }
+.theme-car-foot .hint { color: #b9b3a8; }
+.theme-car-use { margin-top: 8px; width: 100%; max-width: 320px; justify-content: center; }

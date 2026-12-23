@@ -679,3 +679,6 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
   .doodle-sliders { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 16px; }
   .doodle-sliders.single { padding: 0 16px; }
 }
+.m-rc-c .m-rc-fill { position: absolute; inset: 0; border-radius: 50%; }
+.m-rc-c.active { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--hi); }
+.m-rc-pal .cp-plus { width: 36px; height: 36px; }
