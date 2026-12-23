@@ -1557,6 +1557,17 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 
 /* «Lazo»: marching ants over a soft tint (like desktop editors), constant width at any zoom */
 .lasso-ants { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+/* «Lazo» on release (his request 23 Dec, like Samsung's eraser): the loop shrinks onto the object's edge (an SVG
+   <animate> of its points, 0.42 s), then a red burst and a white ring grow inside that edge only, and the red mask fades
+   in as they end; the overlay fades away at ~0.9 s. Transform / opacity only. */
+.lasso-snap { animation: lasso-snap-out 0.25s ease 0.85s forwards; }
+@keyframes lasso-snap-out { to { opacity: 0; } }
+.lasso-snap .lasso-burst { transform-box: fill-box; transform-origin: center; animation: lasso-burst 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) 0.32s both; }
+@keyframes lasso-burst { from { transform: scale(0.05); opacity: 0; } 30% { opacity: 1; } to { transform: scale(1); opacity: 0; } }
+.lasso-snap .lasso-wave { fill: none; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: lasso-wave 0.6s ease-out 0.32s both; }
+@keyframes lasso-wave { from { transform: scale(0.1); opacity: 0.95; } to { transform: scale(1.15); opacity: 0; } }
+.erase-mask.lasso-hold { animation: lasso-hold 0.8s ease both; }
+@keyframes lasso-hold { 0%, 55% { opacity: 0; } }
 .lasso-ants .lasso-fill { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: none; }
 .lasso-ants .lasso-base { fill: none; stroke: #fff; stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px rgba(0,0,0,.45)); }
 .lasso-ants .lasso-dash { fill: none; stroke: #111; stroke-width: 2.5px; stroke-dasharray: 7 7; stroke-linejoin: round; vector-effect: non-scaling-stroke; animation: lasso-march .6s linear infinite; }

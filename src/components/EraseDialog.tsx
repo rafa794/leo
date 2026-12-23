@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLeaveTool } from '../lib/leaveTool';
+import { lassoSnap, type LassoSnap } from '../lib/lassoSnap';
 import { inMask, lassoMasks, lassoPick, maskPick, tapPick, type Crop, type Pick } from '../lib/eraseSelect';
 import { prepPhotoMasks, type ByteMask } from '../lib/nativeVision';
 import { useBack } from '../lib/backButton';
@@ -546,6 +547,15 @@ function EraseEditor({
   const [tapAt, setTapAt] = useState<{ x: number; y: number } | null>(null);
   const [swept, setSwept] = useState<{ x0: number; y0: number; x1: number; y1: number; k: number } | null>(null);
   const sweepTimer = useRef(0);
+  // «Lazo» (his request 23 Dec, like Samsung's eraser): the hand-drawn loop shrinks onto the object's edge, then a red
+  // burst grows inside that edge only, and the red mask shows as it ends (lib/lassoSnap.ts; CSS .lasso-snap)
+  const [snapFx, setSnapFx] = useState<(LassoSnap & { k: number }) | null>(null);
+  const snapTimer = useRef(0);
+  const snapTo = (s: LassoSnap) => {
+    clearTimeout(snapTimer.current);
+    setSnapFx({ ...s, k: Date.now() });
+    snapTimer.current = window.setTimeout(() => setSnapFx(null), 1100);
+  };
   const sweep = (c: Crop) => {
     clearTimeout(sweepTimer.current);
     const el = maskRef.current!;
@@ -615,15 +625,21 @@ function EraseEditor({
       const ai = lassoMasks(L, masks, pic);
       const sel = ai && maskPick(ai, pic);
       if (sel) {
+        const k = sel.canvas.width / pic.width, c = sel.crop;
+        const snapped = lassoSnap(L, sel.canvas, { x: c.x * k, y: c.y * k, w: c.w * k, h: c.h * k }, c);
         paintMask(sel);
         setPainted(true);
-        sweep(sel.crop);
+        if (snapped) snapTo(snapped);
+        else sweep(sel.crop);
       } else {
         const { pick } = await lassoPick(pic, L);
         if (pick) {
-          paintPick(pick);
+          const snapped = lassoSnap(L, pick.bmp, { x: 0, y: 0, w: pick.bmp.width, h: pick.bmp.height }, pick.crop);
+          const crop = pick.crop;
+          paintPick(pick); // (closes the bitmap: the edge is read before)
           setPainted(true);
-          sweep(pick.crop);
+          if (snapped) snapTo(snapped);
+          else sweep(crop);
         } else fillLoop();
       }
     } catch {
@@ -1019,7 +1035,7 @@ function EraseEditor({
           <canvas ref={viewRef} />
           <canvas
             ref={showRef}
-            className={`erase-mask draw-ink ${swept ? "reveal" : ""}`}
+            className={`erase-mask draw-ink ${swept ? "reveal" : ""} ${snapFx ? "lasso-hold" : ""}`}
             data-testid="erase-mask"
             data-loupe
             onPointerDown={(e) => void down(e)}
@@ -1036,7 +1052,30 @@ function EraseEditor({
           {swept && (
             <span key={swept.k} className="sel-sweep" style={{ left: `${swept.x0}%`, top: `${swept.y0}%`, width: `${swept.x1 - swept.x0}%`, height: `${swept.y1 - swept.y0}%` }} />
           )}
-          {ants && (
+          {snapFx && (
+            <svg key={snapFx.k} className="lasso-ants lasso-snap" viewBox={`0 0 ${dims.w} ${dims.h}`} preserveAspectRatio="none" aria-hidden>
+              <defs>
+                <clipPath id={`lsn${snapFx.k}`}>
+                  <polygon points={snapFx.to} />
+                </clipPath>
+                <radialGradient id={`lsg${snapFx.k}`}>
+                  <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
+                  <stop offset="0.45" stopColor="#ff2850" stopOpacity="0.8" />
+                  <stop offset="1" stopColor="#ff2850" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <g clipPath={`url(#lsn${snapFx.k})`}>
+                <circle cx={snapFx.cx} cy={snapFx.cy} r={snapFx.r * 1.2} fill={`url(#lsg${snapFx.k})`} className="lasso-burst" />
+                <circle cx={snapFx.cx} cy={snapFx.cy} r={snapFx.r} className="lasso-wave" />
+              </g>
+              {(["lasso-base", "lasso-dash"] as const).map((cl) => (
+                <polygon key={cl} points={snapFx.to} className={cl}>
+                  <animate attributeName="points" values={`${snapFx.from};${snapFx.to}`} keyTimes="0;1" dur="0.42s" calcMode="spline" keySplines="0.3 0.7 0.3 1" fill="freeze" />
+                </polygon>
+              ))}
+            </svg>
+          )}
+          {ants && !snapFx && (
             // «Lazo» like desktop editors: marching ants (white + dark dashes) around a soft tint, a dot where it began
             <svg className={`lasso-ants ${ants.closed ? 'closed' : ''}`} viewBox={`0 0 ${dims.w} ${dims.h}`} preserveAspectRatio="none" aria-hidden>
               <polygon points={ants.pts} className="lasso-fill" />
