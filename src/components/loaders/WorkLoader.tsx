@@ -167,3 +167,22 @@ function Dots({ progress, label, onCancel, onHide, note, src, game }: { progress
     document.body,
   );
 }
+
+// For phone measurements over adb (like the other `__orion*` hooks): loader 2 for `ms` with a steady real %, so its
+// own cost (dots, Leo) can be measured with nothing else running. Never called by the app.
+(window as unknown as { __orionLoaderTest?: (ms?: number) => Promise<void> }).__orionLoaderTest = async (ms = 16000) => {
+  const [{ createRoot }, { createElement }] = await Promise.all([import('react-dom/client'), import('react')]);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const t0 = performance.now();
+  await new Promise<void>((done) => {
+    const id = window.setInterval(() => {
+      const p = (performance.now() - t0) / ms;
+      if (p >= 1) return void (clearInterval(id), done());
+      root.render(createElement(WorkLoader, { label: 'Prueba del cargador…', progress: p, onCancel: () => (clearInterval(id), done()) }));
+    }, 200);
+  });
+  root.unmount();
+  host.remove();
+};

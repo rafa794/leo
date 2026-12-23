@@ -70,9 +70,20 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   the decorative `settings.frame` stays below it. Phone crop bar = ✕ · reset · ✓ + shape tiles with network glyphs; the
   size sits on the box (`SizeLabel`, tap to type it). Phone "Girar" = Voltear · Girar (baked) · Ángulo · Ampliar (base
   clip `transform.rotation` / `scale`, auto-zoomed so no corner shows); the separate Enderezar tool left the phone row.
-- **Loading, zoom and phone-minimal tools (0.1.11)**: every slow AI step shows `AiLoader` (a "magic" cover: morphing orb,
-  light sweep, sparkles, "Cargando… N %", never "descargando la IA"): Quitar fondo, Mejorar (phones: over the viewer via
-  `UpscaleCover`, not the background card — `job.quiet`), Borrar, Retrato. Quick "Mejorar" works on a ≤ 1600 px copy
+- **Two loaders only (his choice 23 Dec, `src/components/loaders/`, shared with video later)**: (1) **quick** =
+  `quickCover()` / `<QuickLoader>` (≤ ~3 s: opening a photo project «Preparando foto» via `prepOverlay`, Retrato /
+  Maquillaje opening, Remodelar, Quitar fondo's tap and «Aplicando…»): the editor blurred behind, getting sharp, a pill
+  with a ring (real % or a turning arc) and the step; only its ✕ and back work (✕ without `onClose` = `pressBack()`,
+  what the phone's back does). (2) **IA o largo** = `<WorkLoader>` (Quitar fondo, its inspector switch and Efectos IA
+  waiting for the person model, Mejorar's quick cover, Ampliar con IA, Integrar (now cancellable: `integrateLayer`
+  takes a signal), the faces model download, Guardar foto): the first 3 s it IS loader 1 (a job done sooner never shows
+  the dots), then a grid of dots breathing (CSS transform: the compositor's) that take the photo's colours as the work
+  advances (`photoDots.ts`: the thumbnail shrunk by `createImageBitmap`); the real step above, the real % below
+  (none without a real number), Cancelar always (default = back). Past 8 s the dots dim and Leo the dog runs
+  (`leoGame.ts`, lazy; from Rafa Store's `leo.js`: SVG skeleton + IK + springs, pixelated on 96 × 80 at 13 fps, the
+  physics every frame is arithmetic only); a tap = jump, its ✕ = pref `leoGame` off (Configuración › Edición brings it
+  back). Small rings (jobs pill, project saving, music…) stay. Video still uses `AiLoader` (orb) until its own pass.
+  Borrar (`EraseDialog`) still shows `AiLoader`: pending (another session was in it). Quick "Mejorar" works on a ≤ 1600 px copy
   (`QUICK_INPUT`) ×4. `ZoomStage` = two-finger pinch / ⌘+wheel zoom (+ a bottom bar `.zoom-btns`: − · % with presets · + | fit · `extra` buttons · full screen = the stage alone, photo centred on black, Esc exits; no native slider) for Remodelar, Retrato and Borrar (brushes keep
   their on-screen size, so zooming in = finer work); `onPinchStart` drops the dab the first finger began. Borrar is
   like InShot: pick Básico (MI-GAN) / Avanzado (LaMa) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·
