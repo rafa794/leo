@@ -360,7 +360,7 @@ export default function SettingsDialog() {
             <Row label="Acelerar la exportación por hardware" hint="Usa el codificador de vídeo del equipo: mucho más rápido. Desactívalo solo si una exportación sale con fallos.">
               <Switch id="hwEncode" on={p.hwEncode} onChange={(v) => set({ hwEncode: v })} />
             </Row>
-            {isNative && <SlowPathList />}
+            {/* «Lo que fue por el camino lento» (SlowPathList): a developer list, off the screen (Rafa, 23 Dec 2026); the notes stay in lib/engineLog.ts */}
           </>
         )}
 
