@@ -62,8 +62,35 @@ const FACES_HERE = 'orion.nativeFacesHere';
 export const nativeFacesHere = () => usable('faces') && localStorage.getItem(FACES_HERE) === '1';
 export async function nativeFaceLandmarks(img: Pic, modelUrl: string, onProgress?: Progress): Promise<Landmark[][] | null> {
   if (!usable('faces')) return null;
+  return facesNative(jpeg(img), modelUrl, onProgress);
+}
+
+/**
+ * The faces of a photo FILE for work nobody waits for (Retrato's prefetch), on by default: the JPEG is made in a worker and
+ * MediaPipe runs natively, nothing on the page's main thread. The web detector's cold first run there held the page
+ * 0.3–0.6 s once, 8 s after an edit (Galaxy S22, 23 Dec); native is slower (133–151 ms vs 63–68 warm) but off the page.
+ * Null = not here (desktop / web, `orion.nativeVision = '0'`, a failure).
+ */
+export async function nativeFaceLandmarksOf(file: Blob, modelUrl: string): Promise<Landmark[][] | null> {
+  if (!Native || localStorage.getItem('orion.nativeVision') === '0' || broken.has('faces')) return null;
+  const { jpegOffPage } = await import('./bitmapOff');
+  const jpg = await jpegOffPage(file, 2048);
+  if (!jpg) return null;
+  const b64 = await new Promise<string | null>((ok) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const u = String(r.result);
+      ok(u.slice(u.indexOf(',') + 1));
+    };
+    r.onerror = () => ok(null);
+    r.readAsDataURL(jpg);
+  });
+  return b64 ? facesNative(b64, modelUrl) : null;
+}
+
+async function facesNative(image: string, modelUrl: string, onProgress?: Progress): Promise<Landmark[][] | null> {
   try {
-    const r = await withProgress(onProgress, () => Native!.faceLandmarks({ image: jpeg(img), url: modelUrl }));
+    const r = await withProgress(onProgress, () => Native!.faceLandmarks({ image, url: modelUrl }));
     localStorage.setItem(FACES_HERE, '1');
     if (!r.gpu) noteEngine('ai:face-landmarker', 'cpu', 'MediaPipe GPU delegate unavailable on this phone');
     return r.faces.map((f) => {

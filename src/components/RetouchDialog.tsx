@@ -38,7 +38,7 @@ import { useCompact } from '../store/layout';
 import { ChevronLeft } from 'lucide-react';
 import type { MediaClip } from '../types';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, detectFacesOffPage, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { warmGpuBlur } from '../lib/gpuBlur';
@@ -150,7 +150,10 @@ export async function prefetchFaces(clipId: string) {
     const known = sameLayout(media.id).map((id) => storedFaces(id)).find((f) => f?.length);
     if (known) return { full, faces: known.map((f) => scaleFace(f, full.width, full.height)) };
     await whenQuiet();
-    return { full, faces: await detectFaces(full) };
+    // Android: found natively from the file, off the page (the web detector's cold first run held it 0.3–0.6 s, S22)
+    const file = (await settled(media)).file;
+    const off = file.size ? await detectFacesOffPage(file, full.width, full.height).catch(() => null) : null;
+    return { full, faces: off ?? (await detectFaces(full)) };
   });
   facePrefetch.set(k, job);
   job.then(

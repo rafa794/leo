@@ -214,6 +214,17 @@ export async function detectFaces(img: Img, onProgress?: Progress): Promise<Face
   return faces.sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h);
 }
 
+/**
+ * The faces of a w × h photo from its file, off the page (MediaPipe native on Android, `nativeFaceLandmarksOf`): for work
+ * nobody waits for. Null = not here, or none found (the caller runs `detectFaces`, which also tries tiles).
+ */
+export async function detectFacesOffPage(file: Blob, w: number, h: number): Promise<Face[] | null> {
+  const { nativeFaceLandmarksOf } = await import('./nativeVision');
+  const lms = await nativeFaceLandmarksOf(file, FACE_MODEL_URL);
+  const faces = lms?.filter((l) => l.length >= 468).map((l) => faceFromNormalized(l, w, h));
+  return faces?.length ? faces.sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h) : null;
+}
+
 // ───────────────────────────── parameters ─────────────────────────────
 
 export interface RetouchParams extends MakeupParams {
