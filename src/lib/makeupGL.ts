@@ -248,15 +248,44 @@ export function releaseMakeupGL() {
 
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
+function interleave(w: number, h: number, maps: (Float32Array | null)[], comps: 2 | 4) {
+  const n = w * h, a = new Float32Array(n * comps);
+  maps.forEach((m, c) => {
+    if (m) for (let i = 0; i < n; i++) a[i * comps + c] = m[i];
+  });
+  return a;
+}
+/** interleaved maps made ahead, in steps (`prepMakeupPass`) */
+let prepped: { key: unknown[]; a: Float32Array }[] = [];
+/** the maps each float texture of a pass is made from (units 1–4) */
+const passMaps = (inp: MakeupGLInput): [number, (Float32Array | null)[], 2 | 4][] => [
+  [1, [inp.lr, inp.lg, inp.lb, inp.skinMap], 4],
+  [2, inp.g.slice(0, 4), 4],
+  [3, inp.g.slice(4, 8), 4],
+  [4, [inp.minL || inp.lash ? inp.g[8] : null, inp.minL], 2],
+];
+/**
+ * A pass's float maps interleaved ahead, one texture per step, with no GL call (so another pass may run in between):
+ * the first makeup pass of a photo spent ~40 ms of one task on it (S22).
+ */
+export function* prepMakeupPass(inp: MakeupGLInput): Generator<void, void> {
+  for (const [unit, maps, comps] of passMaps(inp)) {
+    const key = [inp.mw, inp.mh, ...maps];
+    if ((GS && same(GS.keys[unit], key)) || prepped.some((p) => same(p.key, key))) continue;
+    prepped.push({ key, a: interleave(inp.mw, inp.mh, maps, comps) });
+    if (prepped.length > 8) prepped.shift();
+    yield;
+  }
+}
+
 /** Interleaves up to 4 float maps (missing = 0) into one RGBA32F texture, only when one of them changed. */
 function upFloat(g: G, unit: number, w: number, h: number, maps: (Float32Array | null)[], comps: 2 | 4) {
   const key = [w, h, ...maps];
   if (same(g.keys[unit], key)) return;
   const { gl } = g;
-  const n = w * h, a = new Float32Array(n * comps);
-  maps.forEach((m, c) => {
-    if (m) for (let i = 0; i < n; i++) a[i * comps + c] = m[i];
-  });
+  const hit = prepped.find((p) => same(p.key, key));
+  if (hit) prepped = prepped.filter((p) => p !== hit);
+  const a = hit?.a ?? interleave(w, h, maps, comps);
   gl.activeTexture(gl.TEXTURE0 + unit);
   gl.bindTexture(gl.TEXTURE_2D, g.tex[unit]);
   gl.texImage2D(gl.TEXTURE_2D, 0, comps === 4 ? gl.RGBA32F : gl.RG32F, w, h, 0, comps === 4 ? gl.RGBA : gl.RG, gl.FLOAT, a);
@@ -322,10 +351,7 @@ function drawPass(inp: MakeupGLInput): boolean {
   gl.bindTexture(gl.TEXTURE_2D, g.tex[0]);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d);
   const { mk, mw, mh, lash } = inp;
-  upFloat(g, 1, mw, mh, [inp.lr, inp.lg, inp.lb, inp.skinMap], 4);
-  upFloat(g, 2, mw, mh, inp.g.slice(0, 4), 4);
-  upFloat(g, 3, mw, mh, inp.g.slice(4, 8), 4);
-  upFloat(g, 4, mw, mh, [inp.minL || lash ? inp.g[8] : null, inp.minL], 2);
+  for (const [unit, maps, comps] of passMaps(inp)) upFloat(g, unit, mw, mh, maps, comps);
   if (mk > 1) {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, g.tex[7]);

@@ -47,7 +47,7 @@ import {
   type Vec,
 } from './faceMesh';
 import { drawFaceArtSteps, quickArt, type SkinHint } from './faceArt';
-import { makeupGLReady, makeupPixelsGL, makeupPixelsJob, type MakeupJob } from './makeupGL';
+import { makeupGLReady, makeupPixelsGL, makeupPixelsJob, prepMakeupPass, type MakeupJob } from './makeupGL';
 import { newCanvas, knownPixels, pixelBoard, stillPixels } from './canvas';
 import { clamp01, smoothstep } from './util';
 
@@ -762,7 +762,7 @@ interface Img {
 }
 
 const maskMemo = new Map<string, Raster>();
-function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pixKey = 0): FaceMakeup {
+function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: number, pixKey = 0): Generator<void, FaceMakeup> {
   const fr = faceFrame(f);
   const fw = fr.w;
   const m = 0.3 * fw;
@@ -815,6 +815,7 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       return core;
     });
   }
+  yield; // (one mask at a time: every product's masks in one go held the page ~320 ms, S22)
   if (num(p.concealer) > 0) {
     out.under = memo('under', () => {
       const r = R();
@@ -824,6 +825,7 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       return r;
     });
   }
+  yield;
   if (num(p.contour) > 0) {
     out.contour = memo('contour', () => {
       const r = R();
@@ -852,6 +854,7 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       return r;
     });
   }
+  yield;
   if (num(p.highlight) > 0 || (num(p.shimmer) > 0 && !num(p.shadow))) {
     out.high = memo('high', () => {
       const r = R();
@@ -870,6 +873,7 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       return r;
     });
   }
+  yield;
   if (num(p.shadow) > 0 || num(p.shimmer) > 0) {
     const style = num(p.shadow) > 0 ? (p.shadowStyle ?? 'lid') : 'lid';
     out.shadow = memo(`shadow:${style}`, () => {
@@ -881,6 +885,7 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       return r;
     });
   }
+  yield;
   if (num(p.lips) > 0 || num(p.lipLiner) > 0) {
     const spread = Math.max(-1, Math.min(1, Number(p.lipSpread) || 0));
     // found by colour: cached per picture (pixKey) too
@@ -889,11 +894,13 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       lipsMask(f, r, fw, img, spread);
       return r;
     });
+    yield;
     if (num(p.lipLiner) > 0) {
       const st = p.lipLinerStyle ?? 'defined', wd = num(p.lipLinerWidth ?? 0.5);
       out.lipLine = memo(`lipline:${st}:${wd}:${spread}`, () => lipLinerMask(f, R(), fw, st, wd, spread));
     }
   }
+  yield;
   if (num(p.lashes) > 0) {
     const lower = p.lashStyle === 'doll' || p.lashStyle === 'lower' || p.lashStyle === 'false';
     out.lashBand = memo(`lash:${lower}`, () => {
@@ -906,6 +913,7 @@ function buildFace(f: Face, p: MakeupParams, img: Img, W: number, H: number, pix
       return r;
     });
   }
+  yield;
   if (num(p.lenses) > 0 && f.points.length >= 478 * 2) out.lens = memo('lens', () => {
     const r = R();
     for (const [c0, ring, eye] of [[468, [469, 470, 471, 472], RIGHT_EYE], [473, [474, 475, 476, 477], LEFT_EYE]] as const) {
@@ -1058,6 +1066,24 @@ function pixelsLater(inp: Parameters<typeof makeupPixelsGL>[0]): boolean {
   for (let y = y0; y < y1; y++) inp.d.set(L.done.subarray((y - y0) * rw * 4, (y - y0 + 1) * rw * 4), (y * inp.w + x0) * 4);
   return true;
 }
+/**
+ * makeupPixelsGL in steps: the maps interleaved ahead, then the pass, and its pixels taken once the GPU is done (a fence)
+ * instead of waiting on the spot: the first pass of a photo held the page ~130 ms in one go (S22).
+ */
+function* gpuPassSteps(inp: Parameters<typeof makeupPixelsGL>[0]): Generator<void, boolean> {
+  yield* prepMakeupPass(inp);
+  const job = makeupPixelsJob(inp);
+  if (!job) return makeupPixelsGL(inp);
+  let got = job.take();
+  while (got === null) {
+    yield;
+    got = job.take();
+  }
+  if (got === 'lost') return makeupPixelsGL(inp);
+  const [x0, y0, x1, y1] = got.rect, rw = x1 - x0;
+  for (let j = 0; j < y1 - y0; j++) inp.d.set(got.px.subarray(j * rw * 4, (j + 1) * rw * 4), ((y0 + j) * inp.w + x0) * 4);
+  return true;
+}
 /** Colour products on one face, in place on `img` (RGBA of the face's box). Pure: unit-tested. */
 type PixelMemo = { lr?: Float32Array; lg?: Float32Array; lb?: Float32Array; skinMean?: number[]; light?: [number, number, number]; skinMap?: Float32Array; minL?: Float32Array };
 const pixelMemo = new Map<string, PixelMemo>();
@@ -1094,7 +1120,7 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   const s0 = ref && ref.length === img.d.length ? ref : img.d;
   let fp = 0;
   for (let i = 0; i < s0.length; i += 4 * 61) fp = (Math.imul(fp, 31) + s0[i] * 7 + s0[i + 1] * 3 + s0[i + 2]) | 0;
-  const fm = buildFace(face, p, { ...img, d: s0 }, img.x + img.w, img.y + img.h, fp);
+  const fm = yield* buildFaceSteps(face, p, { ...img, d: s0 }, img.x + img.w, img.y + img.h, fp);
   yield;
   const { w, h, d } = img;
   const fw = fm.fr.w;
@@ -1303,12 +1329,14 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
       skinL, finish: (p.lipFinish === 'matte' ? 1 : p.lipFinish === 'gloss' ? 2 : 0) as 0 | 1 | 2, cell, hash,
       col: { F, skinMean, ctR: ctRatio, HL, L, SH: darkSh, LP, LL, LN, LA, SM },
     };
-  const onGPU =
-    !makeupDebug.forceCPU &&
-    (rx1 - rx0) * (ry1 - ry0) > 40_000 &&
-    (mk > 1 || w * h <= 4_000_000) &&
+  const gpuOk = !makeupDebug.forceCPU && (rx1 - rx0) * (ry1 - ry0) > 40_000 && (mk > 1 || w * h <= 4_000_000);
+  let onGPU = false;
+  if (gpuOk) {
     // native picture (nativeRetouch.ts): only the pass's inputs are wanted, native draws it
-    (collectPass ? (collectPass(inp), true) : (quick ? pixelsLater : makeupPixelsGL)(inp));
+    if (collectPass) (collectPass(inp), (onGPU = true));
+    else if (quick) onGPU = pixelsLater(inp);
+    else onGPU = yield* gpuPassSteps(inp);
+  }
   // (the GPU went away in between: again with a value per pixel, for the loop)
   if (!onGPU && mk > 1) return yield* makeupFacePixelsSteps(img, face, p, light, ref, true);
   if (!onGPU)
@@ -1438,17 +1466,12 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
     // Every hair is multiplied onto a small WHITE layer round the eye, and that layer is multiplied onto the photo
     // once, with one blur: the same maths as multiplying each hair onto the photo (white × hair = hair), but one
     // blurred draw instead of hundreds — per-stroke filters cost seconds per frame on phones.
-    const pts = [...g.up, ...g.lo];
-    const pad = g.ew * 0.9;
-    const x0 = Math.floor(Math.min(...pts.map((q) => q.x)) - pad), y0 = Math.floor(Math.min(...pts.map((q) => q.y)) - pad);
-    const x1 = Math.ceil(Math.max(...pts.map((q) => q.x)) + pad), y1 = Math.ceil(Math.max(...pts.map((q) => q.y)) + pad);
-    const lw = Math.max(1, x1 - x0), lh = Math.max(1, y1 - y0), blurPx = Math.max(0.35, g.ew * 0.004);
-    const colour = css(lit(p.lashColor, MAKEUP_DEFAULTS.lashColor));
+    const { x0, y0, lw, lh, blurPx, colour, key } = lashSpec(g, p, L);
     const hairs = (layer: HTMLCanvasElement, s: number) => drawLashHairs(layer, g, p, x0, y0, colour, s);
     // the blurred layer at full strength is made once; any strength is its power (faint hairs over each other multiply: their
     // logarithms add up), so no blur filter runs per frame (~7 ms on a phone). Every frame, the exact one and the save too:
     // what a moving slider shows (natively as well) is then the very picture that is kept (his wish, 21 Dec 2026)
-    const quick = quickLashes(`${x0},${y0},${lw},${lh},${colour},${p.lashStyle},${g.ew}`, lw, lh, lashes, blurPx, (c) => hairs(c, 1));
+    const quick = quickLashes(key, lw, lh, lashes, blurPx, (c) => hairs(c, 1));
     let layer = quick;
     if (!layer) hairs((layer = newCanvas(lw, lh)), lashes);
     // a box known to be opaque that holds the layer (where it is inside the canvas): nothing to keep
@@ -1492,7 +1515,38 @@ export function drawEyeVectors(ctx: Ctx, g: EyeGeo, p: MakeupParams, L: [number,
 // ───────────────────────────── «Dibujar delineado»: the user's own strokes ─────────────────────────────
 
 /** The lash hairs at strength `s` multiplied onto a white layer whose corner is (x0, y0) of the picture. */
+/** The lash layer of an eye: where it lies, its blur, colour and cache key (drawEyeVectors, warmLashesSteps). */
+function lashSpec(g: EyeGeo, p: MakeupParams, L: [number, number, number]) {
+  const pts = [...g.up, ...g.lo];
+  const pad = g.ew * 0.9;
+  const x0 = Math.floor(Math.min(...pts.map((q) => q.x)) - pad), y0 = Math.floor(Math.min(...pts.map((q) => q.y)) - pad);
+  const x1 = Math.ceil(Math.max(...pts.map((q) => q.x)) + pad), y1 = Math.ceil(Math.max(...pts.map((q) => q.y)) + pad);
+  const lw = Math.max(1, x1 - x0), lh = Math.max(1, y1 - y0), blurPx = Math.max(0.35, g.ew * 0.004);
+  const colour = css(rgbOf(p.lashColor, MAKEUP_DEFAULTS.lashColor).map((v, c) => clamp01(v * L[c])));
+  return { x0, y0, lw, lh, blurPx, colour, key: `${x0},${y0},${lw},${lh},${colour},${p.lashStyle},${g.ew}` };
+}
+/**
+ * The lash layers of a face's two eyes made ahead, a few hairs per step (each batch drawn for real by a 1-pixel read of
+ * a software canvas): all the hairs were drawn at once when the layer was first read, ~135–150 ms on a Galaxy S22.
+ */
+function* warmLashesSteps(f: Face, fr: ReturnType<typeof faceFrame>, p: MakeupParams, L: [number, number, number]): Generator<void, void> {
+  if (!(num(p.lashes) > 0)) return;
+  for (const side of ['right', 'left'] as const) {
+    const g = eyeGeo(f, side, fr), sp = lashSpec(g, p, L);
+    if (lashLogs.has(sp.key)) continue;
+    const raw = newCanvas(sp.lw, sp.lh);
+    raw.getContext('2d', { willReadFrequently: true });
+    yield* drawLashHairsSteps(raw, g, p, sp.x0, sp.y0, sp.colour, 1, true);
+    keepLashLog(sp.key, lashLogFrom(raw, sp.lw, sp.lh, sp.blurPx));
+    yield;
+  }
+}
 function drawLashHairs(layer: HTMLCanvasElement, g: EyeGeo, p: MakeupParams, x0: number, y0: number, colour: string, s = 1) {
+  const it = drawLashHairsSteps(layer, g, p, x0, y0, colour, s, false);
+  while (!it.next().done);
+}
+/** `flush`: a step every few hairs, each batch drawn for real (a 1-pixel read) before it */
+function* drawLashHairsSteps(layer: HTMLCanvasElement, g: EyeGeo, p: MakeupParams, x0: number, y0: number, colour: string, s: number, flush: boolean): Generator<void, void> {
   const ctx = layer.getContext('2d')!;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, layer.width, layer.height);
@@ -1504,7 +1558,12 @@ function drawLashHairs(layer: HTMLCanvasElement, g: EyeGeo, p: MakeupParams, x0:
   // (mascara on the real lashes does most of that look)
   ctx.globalCompositeOperation = 'multiply';
   const base = (p.lashStyle ?? 'natural') === 'natural' ? 0.6 : 0.88;
+  let n = 0;
   for (const l of lashCurves(p.lashStyle ?? 'natural')) {
+    if (flush && ++n % 16 === 0) {
+      ctx.getImageData(0, 0, 1, 1);
+      yield;
+    }
     const [a, c, t] = l.p.map(([u, y]) => eyePoint(g, u, y));
     // tapered: three segments of the curve, thinner towards the tip
     const at = (k: number) => ({
@@ -1550,18 +1609,24 @@ function lashLog(key: string, w: number, h: number, blurPx: number, draw: (c: HT
   if (!lg) {
     const raw = newCanvas(w, h);
     draw(raw);
-    const bl = newCanvas(w, h), b = bl.getContext('2d', { willReadFrequently: true })!;
-    b.fillStyle = '#fff';
-    b.fillRect(0, 0, w, h);
-    b.filter = `blur(${blurPx}px)`;
-    b.drawImage(raw, 0, 0);
-    const d = b.getImageData(0, 0, w, h).data;
-    lg = new Float32Array(w * h * 3);
-    for (let i = 0, n = w * h; i < n; i++) for (let c = 0; c < 3; c++) lg[i * 3 + c] = Math.log(Math.max(1, d[i * 4 + c]) / 255);
-    if (lashLogs.size > 3) lashLogs.clear(), lashOut.clear();
-    lashLogs.set(key, lg);
+    keepLashLog(key, (lg = lashLogFrom(raw, w, h, blurPx)));
   }
   return lg;
+}
+function lashLogFrom(raw: HTMLCanvasElement, w: number, h: number, blurPx: number): Float32Array {
+  const bl = newCanvas(w, h), b = bl.getContext('2d', { willReadFrequently: true })!;
+  b.fillStyle = '#fff';
+  b.fillRect(0, 0, w, h);
+  b.filter = `blur(${blurPx}px)`;
+  b.drawImage(raw, 0, 0);
+  const d = b.getImageData(0, 0, w, h).data;
+  const lg = new Float32Array(w * h * 3);
+  for (let i = 0, n = w * h; i < n; i++) for (let c = 0; c < 3; c++) lg[i * 3 + c] = Math.log(Math.max(1, d[i * 4 + c]) / 255);
+  return lg;
+}
+function keepLashLog(key: string, lg: Float32Array) {
+  if (lashLogs.size > 3) lashLogs.clear(), lashOut.clear();
+  lashLogs.set(key, lg);
 }
 
 /** One eye layer of a slider frame for the native picture (step 2c): liner coverage (one shape per channel) or lash logs. */
@@ -2137,6 +2202,7 @@ export function* applyMakeupSteps(canvas: HTMLCanvasElement, facesIn: readonly F
     }
     // the face's region is opaque (a photo, not a cut-out): the lashes needn't read the canvas back to keep its transparency
     const opaque: [number, number, number, number] | undefined = opaqueIn(id.data, w, 0, 0, w, h) ? [x, y, x + w, y + h] : undefined;
+    yield* warmLashesSteps(f, fr, p, light);
     for (const side of ['right', 'left'] as const) drawEyeVectors(ctx, eyeGeo(f, side, fr), p, light, opaque);
     // «Dibujar labios» products: the liner engine on the mouth
     const lipNew = lipArtOn(p) ? p.lipArtStrokes!.filter(isLipArt) : [];
