@@ -175,10 +175,16 @@ export async function prefetchFaces(clipId: string) {
         // caches are keyed by region + face + pixels, so the dialog's first frames find them ready
         const half = newCanvas(Math.round(small.width / 2), Math.round(small.height / 2));
         half.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, half.width, half.height);
-        // (in ≤ 12 ms pieces: in one go the second held the page ~620 ms, S22)
-        await renderRetouchAsync(() => true, half, oneFace(faces[0]), WARM_ALL);
-        await whenQuiet();
-        await renderRetouchAsync(() => true, small, oneFace(faces[0]), WARM_ALL);
+        // (in ≤ 12 ms pieces, and one product at a time first: every mask of every product is made in one piece, which
+        // held the page ~250 ms; masks are kept by name, so the last pass with all of them finds them made. S22: was ~620 ms)
+        for (const c of [half, small]) {
+          for (const key of Object.keys(WARM_ALL) as (keyof RetouchParams)[]) {
+            await whenQuiet();
+            await renderRetouchAsync(() => true, c, oneFace(faces[0]), { [key]: WARM_ALL[key] });
+          }
+          await whenQuiet();
+          await renderRetouchAsync(() => true, c, oneFace(faces[0]), WARM_ALL);
+        }
       });
     },
     () => facePrefetch.delete(k),
