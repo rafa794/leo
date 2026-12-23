@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLeaveTool } from '../lib/leaveTool';
-import { contrastMap, isCoherent, regionPick, thresholdPick } from '../lib/lassoPick';
+import { lassoAi, lassoPick, maskPick, tapPick, type Pick } from '../lib/eraseSelect';
+import { prepPhotoMasks } from '../lib/nativeVision';
 import { useBack } from '../lib/backButton';
 import { Brush, Droplets, Grid3x3, Sparkles, Stamp, Wand2, X, Eraser, LassoSelect } from "lucide-react";
 import { ToolHead, ToolTiles, type Tile } from "./ToolHead";
@@ -309,6 +310,7 @@ function EraseEditor({
         }
         if (handMode) workRef.current = copy(c); // erase mode never uses it (switching modes copies it)
         viewRef.current!.getContext("2d")!.drawImage(c, 0, 0);
+        prepPhotoMasks(c); // (MagicTouch's small copy, made now: not inside the tap)
         setDims({ w: c.width, h: c.height });
         setReady(true);
       })
@@ -397,6 +399,15 @@ function EraseEditor({
         p.set(k, { x, y, c: crop(L, x, y, Math.min(TILE, L.width - x), Math.min(TILE, L.height - y)) });
       }
   };
+  /** a selection is about to land on this box: kept as ONE patch (a whole person = ~100 tiles, ~12 ms each on an S22) */
+  const touchRect = (x0: number, y0: number, x1: number, y1: number) => {
+    const p = pending.current;
+    if (!p) return;
+    const L = layer();
+    const x = Math.max(0, Math.floor(x0) - 2), y = Math.max(0, Math.floor(y0) - 2);
+    const w = Math.min(L.width, Math.ceil(x1) + 2) - x, h = Math.min(L.height, Math.ceil(y1) + 2) - y;
+    if (w > 0 && h > 0) p.set(-1 - p.size, { x, y, c: crop(L, x, y, w, h) });
+  };
   /** the stroke ends: its tiles, as they were before, go to the undo list (false when nothing was touched) */
   const commit = () => {
     const p = pending.current;
@@ -442,35 +453,38 @@ function EraseEditor({
     if (tool === "smart") {
       // first tap: the small thing right under the finger (a pen stroke, a sticker, a spot), found by its colour;
       // the same spot again: the whole object / person (MagicTouch)
+      if (selecting.current) return;
+      selecting.current = true;
       const last = lastTap.current;
       const again = !!last && Math.hypot(last.x - p.x, last.y - p.y) < 0.03 * Math.max(dims.w, dims.h);
       lastTap.current = again ? null : p;
-      if (!again) {
-        const el = maskRef.current!;
-        const region = regionAt(frameRef.current!, el.width, el.height, p.x, p.y);
-        if (region) {
-          paintSel(region);
-          commit();
-          setPainted(true);
-          setTapHint(true);
-          return;
-        }
-      }
-      setTapHint(false);
-      setBusy("select");
       setError(null);
       try {
-        const { selectAt, loadMagicTouch } = await import("../ai/magicTouch");
+        if (!again) {
+          const region = await tapPick(frameRef.current!, p.x, p.y).catch(() => null);
+          if (region) {
+            paintPick(region);
+            commit();
+            setPainted(true);
+            setTapHint(true);
+            return;
+          }
+        }
+        setTapHint(false);
+        setBusy("select");
+        const { selectMaskAt, loadMagicTouch } = await import("../ai/magicTouch");
         await loadMagicTouch((q) => setDl(q < 1 ? q : null));
         setDl(null);
-        const sel = await selectAt(frameRef.current!, p.x, p.y);
-        paintSel(sel);
+        const sel = maskPick(await selectMaskAt(frameRef.current!, p.x, p.y), frameRef.current!);
+        if (!sel) throw new Error("No se encontró nada ahí. Toca en el centro del objeto.");
+        paintMask(sel);
         commit();
         setPainted(true);
       } catch (err) {
         pending.current = null;
         setError(err instanceof Error ? err.message : "No se pudo seleccionar");
       } finally {
+        selecting.current = false;
         setBusy(null);
         setDl(null);
       }
@@ -486,214 +500,80 @@ function EraseEditor({
   };
   const lassoPts = useRef<{ x: number; y: number }[] | null>(null);
   const lastTap = useRef<{ x: number; y: number } | null>(null);
+  const selecting = useRef(false); // a tap / loop is being looked at (the next one waits)
   // the loop being drawn (and, closed, while the AI looks inside it): mask pixels, start point, px per screen px
   const [ants, setAnts] = useState<{ pts: string; start: { x: number; y: number }; closed: boolean; k: number } | null>(null);
   const antsRaf = useRef(0);
   const [tapHint, setTapHint] = useState(false);
-  /** marks a selection (1 = picked, one byte per mask pixel) in red on the mask: only its box is built and drawn over
-   *  (the mask itself is never read back) */
-  const paintSel = (sel: ArrayLike<number>) => {
+  /** a pick (a small red picture from the worker) drawn enlarged over its part of the mask: GPU work, no pixel loop */
+  const paintPick = ({ bmp, crop }: Pick) => {
+    touchRect(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
+    const ctx = mctx();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(bmp, crop.x, crop.y, crop.w, crop.h);
+    bmp.close();
+  };
+  /** the AI's small mask of the whole picture, drawn enlarged (only its box is kept for undo) */
+  const paintMask = ({ canvas, crop }: NonNullable<ReturnType<typeof maskPick>>) => {
     const el = maskRef.current!;
-    const W = el.width;
-    let x0 = W, y0 = el.height, x1 = -1, y1 = -1;
-    for (let i = 0; i < sel.length; i++)
-      if (sel[i]) {
-        const x = i % W, y = (i - x) / W;
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        y1 = y;
-      }
-    if (x1 < 0) return;
-    const w = x1 - x0 + 1, h = y1 - y0 + 1;
-    const img = new ImageData(w, h);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++)
-        if (sel[(y + y0) * W + x + x0]) {
-          const j = (y * w + x) * 4;
-          img.data[j] = 255;
-          img.data[j + 1] = 40;
-          img.data[j + 2] = 80;
-          img.data[j + 3] = 255;
-        }
-    const t = document.createElement("canvas");
-    t.width = w;
-    t.height = h;
-    t.getContext("2d")!.putImageData(img, 0, 0);
-    touch(x0, y0, x1 + 1, y1 + 1);
-    mctx().drawImage(t, x0, y0);
+    touchRect(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
+    const ctx = mctx();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(canvas, 0, 0, el.width, el.height);
   };
   /**
-   * The small thing under a tap: a flood fill from the tapped colour (and, if that runs away, from a few points around
-   * it), kept only when it is a closed, small area — a stroke, a sticker, a spot — never half the picture.
-   */
-  function regionAt(pic: HTMLCanvasElement, W: number, H: number, tx: number, ty: number): Uint8Array | null {
-    const px = pic.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data;
-    const R = Math.round(0.18 * Math.max(W, H));
-    const wx0 = Math.max(0, Math.round(tx) - R), wy0 = Math.max(0, Math.round(ty) - R);
-    const wx1 = Math.min(W - 1, Math.round(tx) + R), wy1 = Math.min(H - 1, Math.round(ty) + R);
-    const maxArea = 0.03 * W * H;
-    const fill = (sx: number, sy: number): Uint8Array | null => {
-      const s0 = (sy * W + sx) * 4;
-      const sr = px[s0], sg = px[s0 + 1], sb = px[s0 + 2];
-      const T = 22 * 22 * 9; // tight: a pen stroke stops where the colour changes, even against darker lashes or hair
-      const out = new Uint8Array(W * H);
-      const stack = [sy * W + sx];
-      out[sy * W + sx] = 1;
-      let area = 0;
-      while (stack.length) {
-        const i = stack.pop()!;
-        area++;
-        if (area > maxArea) return null;
-        const x = i % W, y = (i - x) / W;
-        if (x <= wx0 || y <= wy0 || x >= wx1 || y >= wy1) return null; // reached the window's edge: not a small thing
-        for (const n of [i - 1, i + 1, i - W, i + W]) {
-          if (out[n]) continue;
-          const j = n * 4, dr = px[j] - sr, dg = px[j + 1] - sg, db = px[j + 2] - sb;
-          if (2 * dr * dr + 4 * dg * dg + 3 * db * db < T) {
-            out[n] = 1;
-            stack.push(n);
-          }
-        }
-      }
-      return area >= 6 ? out : null;
-    };
-    const r = Math.max(3, Math.round(0.008 * Math.max(W, H)));
-    const seeds: [number, number][] = [[Math.round(tx), Math.round(ty)]];
-    for (let k = 0; k < 8; k++) seeds.push([Math.round(tx + Math.cos((k * Math.PI) / 4) * r), Math.round(ty + Math.sin((k * Math.PI) / 4) * r)]);
-    let best: Uint8Array | null = null, bestArea = Infinity;
-    for (const [x, y] of seeds) {
-      if (x <= wx0 || y <= wy0 || x >= wx1 || y >= wy1) continue;
-      const m = fill(x, y);
-      if (!m) continue;
-      let a = 0;
-      for (let i = 0; i < m.length; i++) a += m[i];
-      if (a < bestArea) (best = m, bestArea = a);
-      if (x === Math.round(tx) && y === Math.round(ty)) break; // what's right under the finger wins
-    }
-    if (!best) return null;
-    // grow 2 px: the stroke's soft, anti-aliased edge
-    const grown = new Uint8Array(best);
-    for (let y = 2; y < H - 2; y++)
-      for (let x = 2; x < W - 2; x++) {
-        if (!best[y * W + x]) continue;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) grown[(y + dy) * W + x + dx] = 1;
-      }
-    return grown;
-  }
-  /**
-   * «Lazo» snaps to the object: MagicTouch is asked at a few points inside the loop (its middle and halfway to its
-   * ends), the answers are joined and kept inside the loop (a little wider, so edges / shadows stay in). If the AI
-   * finds nothing sensible, the whole loop is used, as drawn.
+   * «Lazo» snaps to the object: first what stands out from the colours ON the loop line (a pen stroke, a sticker, a
+   * person against a plain background), worked out off the page on a small copy of the loop's box (lib/eraseSelect);
+   * if nothing does, MagicTouch at a few points inside the loop, kept inside it; if the AI finds nothing sensible
+   * either, the whole loop, as drawn.
    */
   const snapLasso = async (L: { x: number; y: number }[], snap?: HTMLCanvasElement) => {
-    const el = maskRef.current!;
-    const W = el.width;
-    const H = el.height;
-    const poly = new OffscreenCanvas(W, H);
-    const pg = poly.getContext('2d')!;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cx = 0, cy = 0;
-    for (const q of L) {
-      x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y);
-      cx += q.x / L.length; cy += q.y / L.length;
-    }
-    const path = new Path2D();
-    L.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
-    path.closePath();
-    pg.fillStyle = '#fff';
-    pg.strokeStyle = '#fff';
-    pg.lineWidth = Math.max(4, 0.06 * Math.max(x1 - x0, y1 - y0)); // the loop a little wider
-    pg.fill(path);
-    pg.stroke(path);
-    const loop = pg.getImageData(0, 0, W, H).data;
-    let loopArea = 0;
-    for (let i = 3; i < loop.length; i += 4) if (loop[i]) loopArea++;
     const fillLoop = () => drawLassoPoints(L, snap, true);
+    const pic = frameRef.current!;
+    selecting.current = true;
     setBusy('select');
     setError(null);
     try {
-      // 1) what doesn't belong: pixels inside the loop whose colour is far from every colour ON the loop (the
-      //    surroundings) — a pen stroke on a wall, a sticker, a person against a plain background. Precise and instant.
-      const count = (m: Uint8Array) => {
-        let c = 0;
-        for (let i = 0; i < m.length; i++) c += m[i];
-        return c;
-      };
-      const px = frameRef.current!.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data;
-      const bg: number[][] = [];
-      const step = Math.max(1, Math.floor(L.length / 96));
-      for (let i = 0; i < L.length; i += step) {
-        const j = (Math.round(Math.min(H - 1, Math.max(0, L[i].y))) * W + Math.round(Math.min(W - 1, Math.max(0, L[i].x)))) * 4;
-        bg.push([px[j], px[j + 1], px[j + 2]]);
-      }
-      const box = { x0: Math.max(0, Math.floor(x0)), y0: Math.max(0, Math.floor(y0)), x1: Math.min(W, Math.ceil(x1) + 1), y1: Math.min(H, Math.ceil(y1) + 1) };
-      const inside = (i: number) => loop[i * 4 + 3] > 0;
-      const map = contrastMap(px, W, H, inside, bg, box);
-      // a) strict: what clearly isn't the surroundings, if it is one clean shape (a pen stroke, a sticker); busy
-      //    surroundings (hair) raise the distance step by step, a pale stroke on a pale wall lowers it
-      let pick: Uint8Array = new Uint8Array(0);
-      let n = 0;
-      for (const t of [48, 60, 75, 95, 36, 28]) {
-        const m = thresholdPick(map, t);
-        const c = count(m);
-        if (c >= loopArea * 0.003 && c <= loopArea * 0.6 && isCoherent(m, W, box)) {
-          pick = grow2(m, W, H);
-          n = count(pick);
-          break;
-        }
-      }
-      // b) scattered (an eye: white, iris, lashes): the whole region that differs from the surroundings, holes filled
-      if (!n) {
-        const m = regionPick(map, W, box, inside);
-        const c = count(m);
-        if (c >= loopArea * 0.02 && c <= loopArea * 0.92) {
-          pick = m;
-          n = c;
-        }
-      }
-      if (!n) pick = new Uint8Array(W * H);
-      // 2) nothing stands out (or almost everything does): ask the AI for the object under the loop
-      if (!n) {
-        const { selectAt, loadMagicTouch } = await import('../ai/magicTouch');
+      const { pick, crop } = await lassoPick(pic, L);
+      let got = pick;
+      if (!got) {
+        // nothing stands out (or almost everything does): ask the AI for the object under the loop
+        const { selectMaskAt, loadMagicTouch } = await import('../ai/magicTouch');
         await loadMagicTouch((q) => setDl(q < 1 ? q : null));
         setDl(null);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cx = 0, cy = 0;
+        for (const q of L) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y), cx += q.x / L.length, cy += q.y / L.length);
+        const path = new Path2D();
+        L.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
+        path.closePath();
+        const g = mctx();
         const probe = [
           { x: cx, y: cy },
           { x: (cx + x0) / 2, y: cy },
           { x: (cx + x1) / 2, y: cy },
           { x: cx, y: (cy + y0) / 2 },
           { x: cx, y: (cy + y1) / 2 },
-        ].filter((q) => pg.isPointInPath(path, q.x, q.y));
-        pick = new Uint8Array(W * H);
+        ].filter((q) => g.isPointInPath(path, q.x, q.y));
+        const masks = [];
         for (const q of probe) {
-          const sel = await selectAt(frameRef.current!, q.x, q.y);
-          for (let i = 0; i < sel.length; i++) if (sel[i] && loop[i * 4 + 3]) pick[i] = 1;
+          const m = await selectMaskAt(pic, q.x, q.y).catch(() => null);
+          if (m) masks.push(m);
         }
-        n = 0;
-        for (let i = 0; i < pick.length; i++) n += pick[i];
-        // the AI's answer is the loop itself (a person all around it): no better than the loop
-        if (n < loopArea * 0.08 || n > loopArea * 0.92) return fillLoop();
+        got = await lassoAi(masks, crop, pic);
       }
-      paintSel(pick);
-      setPainted(true);
+      if (got) {
+        paintPick(got);
+        setPainted(true);
+      } else fillLoop();
     } catch {
       fillLoop();
     } finally {
       commit();
+      selecting.current = false;
       setBusy(null);
       setDl(null);
     }
   };
-  /** a pick grown 2 px: the soft, anti-aliased edge of a stroke goes too */
-  function grow2(m: Uint8Array, W: number, H: number) {
-    const out = new Uint8Array(m);
-    for (let y = 2; y < H - 2; y++)
-      for (let x = 2; x < W - 2; x++) {
-        if (!m[y * W + x]) continue;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) out[(y + dy) * W + x + dx] = 1;
-      }
-    return out;
-  }
   const drawLassoPoints = (L: { x: number; y: number }[], snap: HTMLCanvasElement | undefined, fill: boolean) => {
     lassoPts.current = L;
     drag.current = { ...L[0], snap } as typeof drag.current;
@@ -882,6 +762,7 @@ function EraseEditor({
       pictures.current.push(frameRef.current);
       if (real.current) done.current.push({ mask: copy(maskRef.current!), quality });
       frameRef.current = c;
+      prepPhotoMasks(c);
       vctx().drawImage(c, 0, 0);
       clearMask();
       setEdited(true);
@@ -908,6 +789,7 @@ function EraseEditor({
       pictures.current.push(frameRef.current!);
       if (real.current) done.current.push({ mode: mode as "clone", strokes: strokesDone.current });
       frameRef.current = copy(workRef.current!);
+      prepPhotoMasks(frameRef.current);
       setEdited(true);
     }
     clearMask();

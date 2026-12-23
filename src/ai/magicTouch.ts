@@ -63,14 +63,20 @@ export function fullMask(m: ByteMask, W: number, H: number): Uint8Array | null {
  * The model works on a copy at most 1024 px wide (fast), the mask is scaled back.
  */
 export async function selectAt(picture: HTMLCanvasElement, x: number, y: number): Promise<Uint8Array> {
+  const m = fullMask(await selectMaskAt(picture, x, y), picture.width, picture.height);
+  if (m) return m;
+  throw new Error(NOTHING);
+}
+
+/**
+ * The same as a small mask of the whole picture (0…255, the model's own size): enlarging it to 28 MP in a loop cost
+ * the page ~0.6 s per tap (S22) — Borrar draws it enlarged on the GPU instead.
+ */
+export async function selectMaskAt(picture: HTMLCanvasElement, x: number, y: number): Promise<ByteMask> {
   // Android: the model run natively (lib/nativeVision.ts)
   const n = await nativePhotoMasks(picture, 'tap', MAGIC_TOUCH_URL, x / picture.width, y / picture.height);
-  if (n) {
-    const m = fullMask(n[0], picture.width, picture.height);
-    if (m) return m;
-    throw new Error(NOTHING);
-  }
-  let out: Uint8Array | null = null;
+  if (n) return n[0];
+  let out: ByteMask | null = null;
   let failed = false;
   try {
     out = await selectOnce(picture, x, y);
@@ -103,9 +109,9 @@ export async function loadMagicTouch(progress?: (p: number) => void): Promise<vo
   ready = true;
 }
 /** While a tool with «Tocar» opens (Android, model already downloaded): the first tap doesn't wait. */
-export const warmMagicTouch = () => void warmPhotoMasks('tap', MAGIC_TOUCH_URL);
+export const warmMagicTouch = () => void warmPhotoMasks('tap', MAGIC_TOUCH_URL)?.then((r) => r && (ready = true));
 
-async function selectOnce(picture: HTMLCanvasElement, x: number, y: number): Promise<Uint8Array | null> {
+async function selectOnce(picture: HTMLCanvasElement, x: number, y: number): Promise<ByteMask | null> {
   const s = await loadWeb();
   const W = picture.width;
   const H = picture.height;
@@ -121,16 +127,13 @@ async function selectOnce(picture: HTMLCanvasElement, x: number, y: number): Pro
   const mw = conf.width;
   const mh = conf.height;
   const f = conf.getAsFloat32Array();
-  const out = new Uint8Array(W * H);
+  const data = new Uint8Array(mw * mh);
   let any = 0;
-  for (let py = 0; py < H; py++) {
-    const sy = Math.min(mh - 1, Math.floor((py * mh) / H)) * mw;
-    for (let px = 0; px < W; px++)
-      if (f[sy + Math.min(mw - 1, Math.floor((px * mw) / W))] > 0.5) {
-        out[py * W + px] = 255;
-        any++;
-      }
+  for (let i = 0; i < data.length; i++) {
+    const v = f[i];
+    data[i] = v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
+    if (v > 0.5) any++;
   }
   res.close();
-  return any > (W * H) / 5000 ? out : null;
+  return any > (mw * mh) / 5000 ? { data, w: mw, h: mh } : null;
 }

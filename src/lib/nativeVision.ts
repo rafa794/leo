@@ -199,15 +199,19 @@ export async function nativePhotoMasks(img: HTMLCanvasElement, kind: 'tap' | 'ma
   const what = `masks-${kind}`;
   if (!Native || localStorage.getItem('orion.nativeVision') === '0' || broken.has(what)) return null;
   try {
-    const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
-    const small = document.createElement('canvas');
-    small.width = Math.max(1, Math.round(img.width * k));
-    small.height = Math.max(1, Math.round(img.height * k));
-    const g = small.getContext('2d')!;
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(img, 0, 0, small.width, small.height);
+    let image = await prepared.get(img)?.catch(() => undefined);
+    if (!image) {
+      const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
+      const small = document.createElement('canvas');
+      small.width = Math.max(1, Math.round(img.width * k));
+      small.height = Math.max(1, Math.round(img.height * k));
+      const g = small.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, small.width, small.height);
+      image = jpeg(small);
+    }
     masksUsed = true;
-    const r = await withProgress(onProgress, () => Native!.photoMasks({ image: jpeg(small), url, kind, x, y, here }));
+    const r = await withProgress(onProgress, () => Native!.photoMasks({ image, url, kind, x, y, here }));
     if (!r.masks) return null; // (only getting ready, and the model isn't on the phone yet)
     if (!noted.has(kind)) noteEngine(`ai:${what}`, 'cpu', 'the model does not work on MediaPipe GPU (NativeVisionPlugin.photoMasks); once per tap / photo');
     noted.add(kind);
@@ -217,6 +221,29 @@ export async function nativePhotoMasks(img: HTMLCanvasElement, kind: 'tap' | 'ma
     noteEngine(`ai:${what}`, 'web', `native MediaPipe failed: ${String(e)}`);
     return null;
   }
+}
+
+const prepared = new WeakMap<HTMLCanvasElement, Promise<string>>();
+/**
+ * A picture that won't change any more (Borrar's working picture) gets its small JPEG for the models made now, without
+ * blocking: on a 28 MP photo the scale-down + toDataURL inside a tap was a 0.4 s task (S22, 23 Dec).
+ */
+export function prepPhotoMasks(img: HTMLCanvasElement) {
+  if (!Native || prepared.has(img)) return;
+  const k = Math.min(1, MASK_SIDE / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  prepared.set(
+    img,
+    createImageBitmap(img, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }).then(async (b) => {
+      const c = new OffscreenCanvas(w, h);
+      c.getContext('2d')!.drawImage(b, 0, 0);
+      b.close();
+      const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.95 })).arrayBuffer());
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(s);
+    }),
+  );
 }
 
 /** Are photos looked at natively? (Android, and it hasn't failed) */
