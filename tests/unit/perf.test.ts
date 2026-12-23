@@ -77,7 +77,14 @@ function time(f: () => void, runs = 5) {
 
 // ---- a minimal in-memory 2D canvas (Node has none): real pixels for the pixel calls, no-ops for vector drawing
 class FakeImageData {
-  constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+  // (data, w, h) or, like the real one, (w, h)
+  constructor(a: Uint8ClampedArray | number, b: number, c?: number) {
+    if (typeof a === 'number') [this.data, this.width, this.height] = [new Uint8ClampedArray(a * b * 4), a, b];
+    else [this.data, this.width, this.height] = [a, b, c!];
+  }
 }
 class FakeCanvas {
   private w = 300;
