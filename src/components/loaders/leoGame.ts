@@ -59,7 +59,8 @@ const ik = (ax: number, ay: number, bx: number, by: number, l1: number, l2: numb
 };
 
 /** Puts Leo, running, in `host`; `jump()` on a tap; `destroy()` takes everything away. */
-export function createLeoGame(host: HTMLElement) {
+/** `obstacles: false` = only Leo running (the welcome cards, the opening): no obstacles, no count. */
+export function createLeoGame(host: HTMLElement, { obstacles: withObstacles = true }: { obstacles?: boolean } = {}) {
   const box = document.createElement('div');
   // the skeleton: laid out (getCTM needs it) but never seen, and kept out of the page's layout
   box.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;contain:strict';
@@ -349,7 +350,7 @@ export function createLeoGame(host: HTMLElement) {
     const real = Math.min(0.1, (now - last) / 1000) || 0.016, dt = Math.min(0.04, real);
     last = now;
     air(real); // (the jump on the clock, like the obstacles, so a busy page can't make him miss)
-    obstacles(now);
+    if (withObstacles) obstacles(now);
     if (tropiezo > 0 && (tropiezo -= real) <= 0) mira.ty = 0.1;
     step(dt);
     const y = Math.round(alto);

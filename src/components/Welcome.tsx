@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import GiftBow from './GiftBow';
 
 const SEEN = 'orion.welcomed';
@@ -43,6 +43,29 @@ const ArtLocal = () => (
   </svg>
 );
 
+/**
+ * Leo (the loader's pixel-art dog) running on the floor under the cards, small and quiet: a present, a phone, a ball
+ * next to him by card (Rafa, 23 Dec 2026). One Leo for all three cards, so he keeps running between them.
+ */
+function WelcomeLeo({ prop }: { prop: 'gift' | 'phone' | 'ball' }) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let game: { destroy: () => void } | null = null, off = false;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    void import('./loaders/leoGame').then(({ createLeoGame }) => {
+      if (!off && host.current) game = createLeoGame(host.current, { obstacles: false });
+    });
+    return () => ((off = true), game?.destroy());
+  }, []);
+  return (
+    <div className="wl-stage" aria-hidden>
+      <i className="wl-floor" />
+      <span className={`wl-prop ${prop}`} key={prop} />
+      <div className="wk-leo wl-leo" ref={host} />
+    </div>
+  );
+}
+
 export default function Welcome({ onDone }: { onDone: () => void }) {
   const [i, setI] = useState(0);
   const x0 = useRef<number | null>(null);
@@ -57,13 +80,15 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const slides = [
     {
       art: <ArtFree />,
-      title: 'Leo es gratis. De verdad.',
-      text: 'Sin anuncios, sin cuenta, sin marca de agua y sin versión «Pro». Quiero que todas las herramientas lleguen a todo el mundo, gratis y de forma segura.',
+      title: 'Leo es gratis.',
+      hi: 'De verdad.',
+      text: 'Sin anuncios, sin cuenta, sin marca de agua y sin versión «Pro».',
     },
     {
       art: <ArtLocal />,
-      title: 'Todo pasa en tu móvil',
-      text: 'Tus fotos y vídeos no se suben a ningún sitio. La IA funciona con la potencia de tu dispositivo, sin depender de grandes plataformas, y está optimizada para ir bien en móviles normales.',
+      title: 'Todo pasa',
+      hi: 'en tu móvil.',
+      text: 'Tus fotos y vídeos no se suben a ningún sitio. La IA funciona en tu dispositivo.',
     },
     {
       art: (
@@ -94,8 +119,9 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
           </div>
         </div>
       ),
-      title: 'Cada lazo, un regalo',
-      text: 'En otros editores estas herramientas son de pago. Aquí llevan un lazo, y su color cuenta cuánto trabajo hay detrás de cada una.',
+      title: 'Cada lazo,',
+      hi: 'un regalo.',
+      text: 'En otros editores estas herramientas son de pago. Aquí llevan un lazo.',
     },
   ];
   const s = slides[i];
@@ -116,10 +142,15 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
         Saltar
       </button>
       <div className="wl-slide" key={i}>
-        <div className="wl-art-wrap">{s.art}</div>
-        <h1>{s.title}</h1>
+        <h1>
+          {s.title}
+          <br />
+          <em>{s.hi}</em>
+        </h1>
         <p>{s.text}</p>
+        <div className="wl-art-wrap">{s.art}</div>
       </div>
+      <WelcomeLeo prop={(['gift', 'phone', 'ball'] as const)[i]} />
       <div className="wl-foot">
         <div className="wl-dots">
           {slides.map((_, k) => (

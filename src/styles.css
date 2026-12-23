@@ -2382,3 +2382,41 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .theme-car-name { font-size: 22px; letter-spacing: -.3px; }
 .theme-car-foot .hint { color: #b9b3a8; }
 .theme-car-use { margin-top: 8px; width: 100%; max-width: 320px; justify-content: center; }
+
+/* Welcome cards (Rafa, 23 Dec 2026): the title on top (its 2nd half golden), the card's drawing in the middle, Leo
+   running small on the floor at the bottom with a present / a phone / a ball */
+.wl-screen { justify-content: flex-start; align-items: stretch; }
+.wl-slide { width: 100%; max-width: 440px; margin: 0 auto; align-items: stretch; justify-content: flex-start; text-align: left; gap: 0; padding-top: 48px; }
+.wl-slide h1 { margin: 0; font: 700 30px/1.12 'Bricolage Grotesque Variable', var(--app-font, sans-serif); letter-spacing: -.02em; color: var(--text); }
+.wl-slide h1 em { font-style: normal; color: var(--accent); }
+.wl-slide p { margin: 14px 0 0; font-size: 16px; line-height: 1.55; color: color-mix(in srgb, var(--text) 82%, transparent); }
+.wl-slide .wl-art-wrap { flex: 1; width: 100%; min-height: 0; margin: 10px auto 0; }
+.wl-slide .wl-art { width: min(220px, 58vw); }
+.wl-slide .wl-bows { width: 100%; }
+.wl-stage { position: relative; width: 100%; max-width: 440px; height: 92px; margin: 0 auto 16px; flex: none; }
+.wl-floor { position: absolute; left: -24px; right: -24px; bottom: 6px; height: 1px; background: var(--border); }
+.wl-leo { position: absolute; left: 6%; bottom: -1px; width: 192px; height: 112px; transform: scale(.62); transform-origin: bottom left; }
+.wl-leo .wk-score, .wl-leo .wk-ground, .wl-leo .wk-ob { display: none; }
+.wl-leo .wk-leo-pix { top: auto; bottom: -48px; }
+.wl-prop { position: absolute; bottom: 7px; animation: wl-prop-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes wl-prop-in { from { opacity: 0; transform: translateY(8px); } }
+.wl-prop.gift { right: 22%; width: 30px; height: 24px; border-radius: 3px; background: var(--accent); }
+.wl-prop.gift::after { content: ''; position: absolute; left: 12px; top: -6px; width: 6px; height: 30px; background: #ff8fc4; border-radius: 2px; }
+.wl-prop.phone { right: 20%; width: 24px; height: 42px; border-radius: 6px; background: var(--panel-2); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 30%, transparent); }
+.wl-prop.ball { right: 16%; width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffe08a, var(--accent) 60%, #a8672c); animation: wl-prop-in .5s both, wl-roll 2.4s ease-in-out infinite; }
+@keyframes wl-roll { 0%, 100% { transform: translateX(0) rotate(0); } 50% { transform: translateX(-46px) rotate(-280deg); } }
+
+/* Opening v2 (lib/leoIntro.ts): line → Leo runs in → «Leo» rises with a glow */
+.leo-intro.v2 { display: grid; place-items: center; }
+.leo-intro-glow { position: absolute; left: 50%; top: 44%; width: 300px; height: 300px; margin: -150px; border-radius: 50%; background: radial-gradient(circle, rgba(224, 161, 94, .22), transparent 64%); opacity: 0; animation: leo-glow 1.2s .55s ease-out forwards; }
+@keyframes leo-glow { to { opacity: 1; } }
+.leo-intro-col { position: relative; display: flex; flex-direction: column; align-items: center; margin-bottom: 40px; }
+.leo-intro-dog { width: 192px; height: 112px; animation: leo-run-in .85s cubic-bezier(.15, .7, .2, 1) both; }
+.leo-intro-dog .wk-leo { width: 192px; }
+.leo-intro-dog .wk-score, .leo-intro-dog .wk-ground, .leo-intro-dog .wk-ob { display: none; }
+@keyframes leo-run-in { 0% { transform: translateX(-70vw); } 82% { transform: translateX(8px); } 100% { transform: none; } }
+.leo-intro-line { display: block; width: 210px; height: 2px; margin-top: -10px; background: linear-gradient(90deg, transparent, #e0a15e 30%, #e0a15e 70%, transparent); transform-origin: left; animation: leo-line .6s cubic-bezier(.4, 0, .2, 1) both; }
+@keyframes leo-line { from { transform: scaleX(0); } }
+.leo-intro.v2 b { margin-top: 16px; font: 600 54px 'Bricolage Grotesque Variable', 'Manrope Variable', sans-serif; letter-spacing: -1.5px; color: #f3f1ec; animation: leo-rise .55s .6s cubic-bezier(.2, .8, .2, 1) both; }
+.leo-intro.v2 small { margin-top: 4px; font: 600 11px 'Manrope Variable', sans-serif; letter-spacing: .32em; text-transform: uppercase; color: #8d877d; animation: leo-rise .55s .78s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes leo-rise { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } }
