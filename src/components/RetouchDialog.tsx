@@ -476,6 +476,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const items = sec === 'face' ? FACE[part] : ITEMS[sec];
   const [pick, setPick] = useState<Record<string, Key>>({});
   const compact = useCompact();
+  // phones, opened from «Maquillaje»: only makeup (Rafa 23 dic 2026) — no Retoque IA / Rostro / Luz / Remodelar tabs
+  const onlyMakeup = compact && tab0 === 'makeup';
   // computers: the makeup products are a grid; one opens into its own page (slider, styles, colours)
   const [openItem, setOpenItem] = useState<Key | null>(null);
   const [brush, setBrush] = useState<MkBrush>({ color: '#c25563', size: 1, erase: false });
@@ -1529,7 +1531,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   );
   return (
     <Modal onClose={onClose} canClose={!busy} className={`erase-modal retouch-modal portrait ${compact ? 'portrait-float' : ''}`} testId="retouch" style={compact ? ({ '--dock': `${insets.bottom}px` } as CSSProperties) : undefined}>
-      <ToolHead ref={headRef} onClose={() => void finish()} closeId="retouch-close" closeDisabled={busy} onUndo={undoStep} canUndo={hist.current.length > 0} onRedo={redoStep} canRedo={future.current.length > 0} title="Retrato">
+      <ToolHead ref={headRef} onClose={() => void finish()} closeId="retouch-close" closeDisabled={busy} onUndo={undoStep} canUndo={hist.current.length > 0} onRedo={redoStep} canRedo={future.current.length > 0} title={onlyMakeup ? 'Maquillaje' : 'Retrato'}>
         <HoldCompare on={compare} set={setCompare} />
       </ToolHead>
       <div className="portrait-stage" onPointerDown={() => more && setMore(false)}>
@@ -1622,7 +1624,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       </div>
       {/* phones: everything below floats on the photo, in one compact dock */}
       <DockOrNot dock={compact} dockRef={dockRef} more={more}>
-      <div className="portrait-sections">
+      <div className="portrait-sections" hidden={onlyMakeup}>
         {SECTIONS.map(([id, label]) => (
           <button key={id} className={sec === id ? 'active' : ''} data-retouch-tab={id} onClick={() => (setSec(id), setOpenItem(null))}>
             {label}
@@ -1656,10 +1658,12 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       {compact ? (
         <>
           {/* phones: one slider for the picked item, the items in a row, its options under them */}
-          <label className="portrait-slider">
+          <label className="portrait-slider" hidden={sec === 'makeup' && val === 0 && ck !== 'look'}>
             <b className="num">{val}</b>
             {sliderOf(ck, bi)}
           </label>
+          {/* makeup: its options above the categories (the categories stay at the bottom, like the canvas) */}
+          {sec === 'makeup' && <div className="portrait-opts">{makeupOptions}</div>}
           <ToolTiles
             items
             tiles={items.map(([k, label, , Icon]) => ({ id: k, label, icon: <Icon size={24} />, on: valueOf(k) !== 0 }))}
@@ -1669,7 +1673,6 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
           />
           {sec === 'makeup' && (
             <>
-              <div className="portrait-opts">{makeupOptions}</div>
               <button className="portrait-more" onClick={() => setMore(!more)} title={more ? 'Menos opciones' : 'Más opciones: estilos, colores, textura…'}>
                 {more ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {more ? 'Menos' : 'Más'}
               </button>

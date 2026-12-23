@@ -639,7 +639,7 @@ export default function FaceStudio({
           <GraduationCap size={17} /> <span>Tutorial</span>
         </button>
         <button className="cta sm" onClick={onClose} title="Listo: se queda en la foto">
-          <Check size={17} /> Listo
+          <Check size={17} /> <span className="cta-word">Listo</span>
         </button>
       </header>
       <div className="mk-studio-stage">
