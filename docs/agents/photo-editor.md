@@ -165,8 +165,8 @@ it works best with simple backgrounds — LaMa continues textures, it doesn't in
 - **`UndoPill`** (`components/UndoPill.tsx`, CSS `.undo-pill*` in styles.css) is the only undo / redo control of the
   photo editor: main view (project `past` / `future`), Lienzo (same project history), every `ToolHead` tool (Borrar,
   Quitar fondo, Retrato, Dibujar, Remodelar) and Maquillar a mano. Round buttons inside the oval (the old square
-  `.icon-btn` hover stuck out of the pill on phones), a 0.82 squeeze on press, `buzz()`, and an accent badge on each
-  arrow with the steps back / forward (hidden at 0). Pass `back` / `fwd` counts to `ToolHead`.
+  `.icon-btn` hover stuck out of the pill on phones), a 0.82 squeeze on press, `buzz()`. Each arrow is enabled only while
+  there is a step that way, dark grey otherwise; **no number badges** (tried, he rejected them 23 Dec).
 - **`Steps<T>`** (`lib/steps.ts`) is the shared undo / redo stack for tools (push / undo / redo / drop / limit).
   Remodelar uses it; the other tools still keep their own refs (same behaviour) and can move to it one by one.
 - **Pending (his choice, 23 Dec): in the project, undo stroke by stroke instead of one step per tool.** Not built:
