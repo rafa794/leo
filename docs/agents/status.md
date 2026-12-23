@@ -13,11 +13,15 @@ State only, no history (that's `git log`). Update your area's line when you fini
 - **Texts**: «Crear con tu letra» ✕ / ✓ fixed on Mac; «Dibujar con el móvil» (QR) merged, NOT tried with a real phone. Its web version needs the `workers/hand-signal` worker deployed + the Pages binding `HAND_SIGNAL`.
 - **Import**: «Descargar desde URL» merged (computers and Android). Before Google Play: its rules usually forbid YouTube downloaders, ask him about leaving it out of that build.
 - **Web**: AI on the GPU and the iPhone «Añadir a pantalla de inicio» hint merged, not deployed.
-- **Photo editor / effects**: block 6 (photos) and the rest of the photo editor done 20 Dec, measured on the S22 (table: performance.md): closing a tool 8–17 s → ≤ 0.25 s with the result on screen (the full-size file 2–6 s later, `draftPicture.ts`), sliders at their limit, no freezes over ~0.2 s known but the first stroke by hand (0.4 s). Tools open on the screen copy right after another one and the full-size photos queue behind, pausing while touched (emulator; S22 pending). Pending: his try by hand (Borrar undo / redo, Lazo, tap to select); several faces, turned photos; other phones.
+- **Photo editor / effects**: block 6 (photos) and the rest of the photo editor done 20 Dec, measured on the S22 (table: performance.md): closing a tool 8–17 s → ≤ 0.25 s with the result on screen (the full-size file 2–6 s later, `draftPicture.ts`), sliders at their limit, no freezes over ~0.2 s known but the first stroke by hand (0.4 s). Tools open on the screen copy right after another one and the full-size photos queue behind, pausing while touched (`draftPicture.ts`, `hands.ts`; emulator only). That session (20 Dec) is closed; what it left untried is in the list below.
 - **Photo pass on the S22 (22 Dec, night)**: Pincel / Borrar / Ajustes / Filtros fluid; **Retrato is not** (open 10.5 s, sliders 3–5 redraws/s, close 6.8 s); Efectos IA first tile 10 s; tool closes 2.5–4 s with 0.3–0.6 s blocks. Table: performance.md.
 
 ## Done but NOT measured on the S22 (his list, add to it; remove an item once measured)
 
+- Photo tools in a chain (20 Dec): opening one right after closing another, sliders while a full-size photo is being written, exporting right
+  after closing. Scripts ready: `chain.mjs`, `pausa.mjs` (side-session-notes/fotos-fluidas, `SER=<adb serial>`); emulator: 0.02–0.35 s to open.
+- Photo tools by hand (20 Dec): Borrar undo / redo, Lazo, tap to select; quick makeup mixing brushes, Dedo and Quitar; a layer resized by its
+  corner; several faces, a turned photo. Still waiting for the full-size file: Pincel de ajustes, Mejorar, Ampliar IA, Integrar, Ajuste automático.
 - Block 5 (19 Dec): Traducir vídeo tapped from its real button, a real recording (the dub: he listened to it, sounds good, 20 Dec); Expandir with LaMa on the GPU.
 - Web exporter (12 Dec, «Exportar · móvil» session): audio mixed in parallel with the video and the event-driven
   decoder wait — kept, but their effect on export time was never measured on its own (only the whole export).
