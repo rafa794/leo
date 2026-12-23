@@ -12,6 +12,7 @@ import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../li
 import { Liquify, type LiquifyTool } from '../lib/liquify';
 import { useToolMemory } from '../lib/toolMemory';
 import { newCanvas } from '../lib/canvas';
+import QuickLoader from './loaders/QuickLoader';
 
 let openFn: ((clipId: string) => void) | null = null;
 /** "Remodelar" (liquify): push / twirl / shrink / enlarge parts of a photo with the finger. */
@@ -233,7 +234,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
           onPointerUp={up}
           onPointerCancel={up}
         />
-        {!ready && <div className="erase-loading">Cargando imagen…</div>}
+        {!ready && <QuickLoader label="Preparando foto" />}
       </ZoomStage>
       {ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
       <div className="doodle-panel">

@@ -8,7 +8,7 @@ import { openDraw } from './DrawDialog';
 import { openRetouch, type RetouchTab } from './RetouchLazy';
 import { openLiquify } from './LiquifyDialog';
 import { cancelUpscale, onUpscaleJobs, quickEnhanceClip, upscaleJob, upscalePhotoClip, upscaleSize } from '../lib/aiUpscale';
-import AiLoader from './AiLoader';
+import WorkLoader from './loaders/WorkLoader';
 import { MAIN_TRACK } from '../store/editor';
 
 /**
@@ -158,5 +158,5 @@ export function UpscaleCover({ clipId }: { clipId?: string }) {
   useEffect(() => onUpscaleJobs(() => force((n) => n + 1)), []);
   const job = clipId ? upscaleJob(clipId) : undefined;
   if (!job?.quiet) return null;
-  return <AiLoader context="photo" key={clipId} progress={job.progress} onCancel={() => cancelUpscale(job.clipId)} />;
+  return <WorkLoader key={clipId} label="Mejorando la calidad…" progress={job.progress} onCancel={() => cancelUpscale(job.clipId)} />;
 }

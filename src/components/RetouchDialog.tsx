@@ -29,7 +29,8 @@ function idleAfter(ms: number, fn: () => void): () => void {
 }
 import ZoomStage from './ZoomStage';
 import { openLiquify } from './LiquifyDialog';
-import AiLoader from './AiLoader';
+import WorkLoader from './loaders/WorkLoader';
+import QuickLoader from './loaders/QuickLoader';
 import Modal from './Modal';
 import { HoldCompare, ToolHead, ToolTiles } from './ToolHead';
 import { beginTask, endTask, updateTask } from '../lib/busy';
@@ -1617,7 +1618,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         {/* while applying, the editor-wide loader (busy task) is the only one */}
         {/* only while the face is being found (nothing works without it); the look tiles fill in by themselves after
             (waiting for 8 of them kept the cover up ~6 s when Maquillaje was opened right after the photo, 22 Dec) */}
-        {!busy && !faces && dl != null && <AiLoader context="face" key="faces" progress={dl ?? undefined} />}
+        {!busy && !faces && dl != null && <WorkLoader key="faces" label="Preparando la IA que encuentra la cara…" progress={dl ?? undefined} />}
         {faces && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
       </div>
       {/* phones: everything below floats on the photo, in one compact dock */}
@@ -1714,7 +1715,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         </div>
       )}
       </DockOrNot>
-    {studio && used?.[0] && !pad?.pic && <AiLoader context="face" key="studio" />}
+    {studio && used?.[0] && !pad?.pic && <QuickLoader key="studio" label="Preparando el maquillaje" solid />}
     {studio && pad && (
       <FaceStudio
         pad={pad}

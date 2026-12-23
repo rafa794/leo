@@ -10,6 +10,7 @@
  * 100 ms, never back, never 100 % before the end).
  */
 import { nativePreview } from './nativePreview';
+import { useEditor } from '../store/editor';
 
 const GIVE_UP = 6_500; // (+ well under 1 s for the picture to get sharp: ≤ 8 s in all)
 const QUIET = 400;
@@ -35,6 +36,8 @@ export function prepareOnOpen(projectId: string, hash: number) {
     all[projectId] = hash;
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-100))));
   };
+  // a photo project: loader 1 (components/loaders/quickCover.ts, his choice 23 Dec), «Preparando foto»
+  if (useEditor.getState().settings.mode === 'photo') return void preparePhoto(id, quiet, t0, mark);
   let target = 0.02;
   let shown = 0;
   let label = 'Preparando tus clips';
@@ -104,6 +107,37 @@ export function prepareOnOpen(projectId: string, hash: number) {
       cover.remove();
     }
   })();
+}
+
+/** The same wait for a photo project, shown by loader 1 (lazy: the video editor doesn't load it). */
+async function preparePhoto(id: number, quiet: boolean, t0: number, mark: () => void) {
+  const { quickCover } = await import('../components/loaders/quickCover');
+  if (id !== runId) return;
+  const qc = quickCover('Preparando foto', { quiet: quiet ? QUIET : 0 });
+  try {
+    await new Promise((r) => setTimeout(r, 0)); // (the project goes into the editor first)
+    const ok = await nativePreview.ensure();
+    if (id !== runId) return qc.cancel();
+    if (!ok) {
+      mark();
+      return void qc.done();
+    }
+    qc.set(0.1);
+    const nx = await import('./nativeExport');
+    for (;;) {
+      if (id !== runId) return qc.cancel();
+      if (performance.now() - t0 > GIVE_UP) break;
+      const c = await nx.nativePlugin!.copiesStatus().catch(() => ({ total: 0, done: 0, busy: false }));
+      const sound = nativePreview.soundStarted || nativePreview.soundDone;
+      if (!c.busy && sound) break;
+      qc.set(0.1 + 0.6 * (c.busy && c.total > 0 ? c.done / c.total : 1) + (sound ? 0.3 : 0));
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (nativePreview.soundStarted || nativePreview.soundDone) mark();
+    await qc.done();
+  } catch {
+    qc.cancel();
+  }
 }
 
 /** Another project / leaving the editor: sharp again at once. */

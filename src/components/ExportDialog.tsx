@@ -4,6 +4,7 @@ import { Download, Image as ImageIcon, Video } from 'lucide-react';
 import { isNative, saveFile } from '../lib/platform';
 import { blockingTasks, busyLabels, useBusy, whenIdle } from '../lib/busy';
 import { enqueueExport } from '../lib/exportQueue';
+import WorkLoader from './loaders/WorkLoader';
 import { EXPORT_FPS, nearestFps, sourceFps } from '../lib/fps';
 import { getRootTimeline, useEditor } from '../store/editor';
 import { exportDuration, exportImage, selectionJob, singleClipJob, type ExportOptions } from '../lib/exporter';
@@ -113,20 +114,31 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
   const pk = photoSize ? photoSize / shortSide : 1;
   const photoW = even(settings.width * pk);
   const photoH = even(settings.height * pk);
+  // the photo being made: loader 1, and loader 2 if it takes longer (his choice 23 Dec); Cancelar drops it. Not
+  // while the system's save sheet is open (the picture is made by then)
+  const [making, setMaking] = useState<string | null>(null);
+  const dropped = useRef(false);
   const savePhoto = async () => {
     setSaving(true);
+    dropped.current = false;
     const st = useEditor.getState();
     try {
+      setMaking(waitNote ? 'Esperando a que termine…' : 'Guardando la foto…');
       await whenIdle();
+      if (dropped.current) return;
+      setMaking('Guardando la foto…');
       const job = buildJob();
       const t = Math.min(st.time, Math.max(0, exportDuration(job.clips, job.tracks) - 0.001));
       const blob = await exportImage(job, { width: photoW, height: photoH, time: t, format: photoFormat });
+      setMaking(null);
+      if (dropped.current) return;
       const saved = await saveFile(blob, `${name || 'foto'}.${photoFormat === 'png' ? 'png' : 'jpg'}`);
       st.setStatus(`Foto guardada en ${saved.where}`);
       onClose();
     } catch (e) {
-      st.setStatus(e instanceof Error ? e.message : 'No se pudo guardar la foto');
+      if (!dropped.current) st.setStatus(e instanceof Error ? e.message : 'No se pudo guardar la foto');
     } finally {
+      setMaking(null);
       setSaving(false);
     }
   };
@@ -188,6 +200,16 @@ export default function ExportDialog({ onClose, clipId, clipIds }: { onClose: ()
             </p>
           )}
           <div className="row mt10">
+            {making && (
+              <WorkLoader
+                label={making}
+                onCancel={() => {
+                  dropped.current = true;
+                  setMaking(null);
+                  setSaving(false);
+                }}
+              />
+            )}
             <button className="btn primary block" data-testid="save-photo" disabled={saving} onClick={() => void savePhoto()}>
               <Download size={16} /> {saving ? (waitNote ? 'Esperando a que termine…' : 'Guardando…') : waitNote ? 'Guardar foto cuando termine' : 'Guardar foto'}
             </button>

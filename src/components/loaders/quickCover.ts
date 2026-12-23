@@ -2,7 +2,8 @@
  * Loader 1, «rápido» (his choice 23 Dec): waits up to ~3 s (opening a project or a tool, preparing the photo). The
  * whole editor shows blurred and darker behind it, getting sharper as the work advances (the look of «Preparando tus
  * clips» he liked), with a pill in the middle: a progress ring (the real % when there is one, a turning arc when not)
- * and what is being done. No long bar. Only the ✕ (`onClose`) and Android's back stay active: taps wait.
+ * and what is being done. No long bar. Only the ✕ (`onClose`, default: what back does) and Android's back stay
+ * active: taps wait.
  *
  * `quickCover(label, opts)` → `set(p, label?)` (0…1, never goes back), `done()` (up to 100 %, fades out) and
  * `cancel()` (gone at once). `quiet` ms: only shows if not done by then. `solid`: opaque, nothing behind it shows
@@ -10,6 +11,7 @@
  * the editor stays blurred (the first seconds of a long job, WorkLoader). Shared by photo and, later, video.
  */
 import { cancelPrepare } from '../../lib/prepOverlay';
+import { pressBack } from '../../lib/backButton';
 
 export type QuickCover = { set: (p: number, label?: string) => void; done: () => Promise<void>; cancel: () => void };
 
@@ -33,7 +35,7 @@ export function quickCover(firstLabel: string, { quiet = 0, solid = false, onClo
   cover.className = solid ? 'prep-cover qk-cover solid' : 'prep-cover qk-cover';
   cover.setAttribute('role', 'status');
   cover.innerHTML =
-    (onClose ? '<button class="qk-close" type="button" aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>' : '') +
+    ('<button class="qk-close" type="button" aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>') +
     `<div class="qk-pill"><svg class="qk-ring" viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9" class="tr"/><circle cx="12" cy="12" r="9" class="fg" stroke-dasharray="${RING.toFixed(2)}" stroke-dashoffset="${RING.toFixed(2)}"/></svg><span></span><b translate="no"></b></div>`;
   const txt = cover.querySelector('span')!, pct = cover.querySelector('b')!, fg = cover.querySelector<SVGCircleElement>('.fg')!;
   // the ✕ is the one thing a tap reaches; everything else on the cover swallows the taps
@@ -41,7 +43,9 @@ export function quickCover(firstLabel: string, { quiet = 0, solid = false, onClo
   cover.querySelector('.qk-close')?.addEventListener('click', (e) => {
     e.stopPropagation();
     end();
-    onClose?.();
+    // (no `onClose`: the ✕ does what the phone's back does, so there is always a way out)
+    if (onClose) onClose();
+    else pressBack();
   });
   let label = firstLabel, target = Math.max(0.02, from), shown = from, vis = from, raf = 0, on = false, over = false, real = false;
   let lastBlur = -1, lastText = '', lastPct = -1;
