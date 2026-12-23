@@ -27,9 +27,17 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   «Eliminar» until a new stroke. One name: «Borrar» (title and button). `BrushSizePreview` (all brush tools: Borrar,
   Pincel, Remodelar) shows the brush's real size mid-picture while its slider moves; Clonar's source cross follows the
   finger. Undo / redo in `ToolHead` animate (`.pressed`) and `buzz()`.
+- **Borrar, his review (23 Dec, afternoon)**: «Lazo» = MagicTouch first (middle + 3×3 grid inside the loop, points
+  inside a kept object skipped; an answer kept when the object lies mostly inside the loop, clipped to it:
+  `lassoMasks`), colours only when the AI finds nothing, then the loop as drawn — before, colours went first and a loop
+  round a person took hair / eyes / lips. S22: whole girl, ready 0.86 s after release. Picking shows a ripple at the
+  finger while the AI looks (no full-screen loader unless the model downloads), then the pick appears bottom-up
+  (`.reveal` clip-path + `.sel-sweep` line, 0.5 s). Undo is off with nothing to undo; «Deshecho · 2 de 5» note
+  (`.step-note`). The Goma (rubs red away) only with something red. He'll redo tool names / icons in another session.
 - **Known limits (23 Dec)**: a big hole (a person) on a 28 MP photo is filled at 512 px and enlarged ~13× → soft;
-  options in status / the session report (2nd pass at higher res, RETHINED-style HR refinement). The loop's colour pick
-  takes «what differs from the ring»: a loop crossing skin at the picture's edge picks hair / shadows, not the face.
+  he asked for a generative «strong» erase (an eye / lips gone, skin in their place, up to ~30 s ok): candidates SD 1.5
+  inpainting on the phone (Local Dream / MNN, MediaPipe Image Generator; ~1.5 GB download on first use, never
+  automatic), not tried yet.
 - **Borrar objetos (beta)**: MI-GAN 512 Places2 (MIT, Picsart) converted to ONNX with the authors' own
   `create_onnx_pipeline.py`, run on the CPU by onnxruntime-web in `ai/inpaint.worker.ts`. The model ships with the app
   in `public/models/migan/` split in two parts (Cloudflare Pages takes files ≤ 25 MiB); the worker joins them. Only a
