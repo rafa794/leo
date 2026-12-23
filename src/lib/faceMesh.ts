@@ -239,6 +239,11 @@ export function drawCapsule(r: Raster, a: Vec, b: Vec, radius: number, value = 2
 
 /** Box blur, 3 passes (≈ Gaussian with σ ≈ radius), in place. Radius in mask pixels. */
 export function blurRaster(r: Raster, radius: number) {
+  const it = blurRasterSteps(r, radius);
+  while (!it.next().done);
+}
+/** blurRaster with a step every 96 rows / columns on the CPU (a face mask: 20–50 ms in one go on a Galaxy S22). */
+export function* blurRasterSteps(r: Raster, radius: number): Generator<void, void> {
   const rad = Math.round(radius);
   if (rad < 1) return;
   const { w, h, data } = r;
@@ -261,10 +266,14 @@ export function blurRaster(r: Raster, radius: number) {
     for (let k = 0; k < len; k++) set(k, line[k]);
   };
   for (let j = 0; j < h; j++) {
+    if (j && j % 96 === 0) yield;
     const row = j * w;
     pass(w, (k) => data[row + k], (k, v) => (data[row + k] = Math.round(v)));
   }
-  for (let i = 0; i < w; i++) pass(h, (k) => data[k * w + i], (k, v) => (data[k * w + i] = Math.round(v)));
+  for (let i = 0; i < w; i++) {
+    if (i % 96 === 0) yield;
+    pass(h, (k) => data[k * w + i], (k, v) => (data[k * w + i] = Math.round(v)));
+  }
 }
 
 /** Bilinear read of a raster at picture coordinates, 0…1 (0 outside). */

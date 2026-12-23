@@ -27,7 +27,7 @@ import {
   NOSE_BASE,
   RIGHT_BROW,
   RIGHT_EYE,
-  blurRaster,
+  blurRasterSteps,
   centroid,
   drawBlob,
   drawCapsule,
@@ -650,7 +650,7 @@ function scaleAxes(xy: number[], ax: Vec, k1: number, k2: number): number[] {
   return out;
 }
 
-function lipsMask(f: Face, r: Raster, fw: number, img: Img, spread = 0) {
+function* lipsMaskSteps(f: Face, r: Raster, fw: number, img: Img, spread = 0): Generator<void, void> {
   // along the mouth (corner to corner) and across it
   const c0 = pt(f, LM.mouthRight), c1 = pt(f, LM.mouthLeft);
   const cl = Math.max(1e-3, Math.hypot(c1.x - c0.x, c1.y - c0.y));
@@ -694,11 +694,12 @@ function lipsMask(f: Face, r: Raster, fw: number, img: Img, spread = 0) {
     }
   }
   fillPolygon(r, scalePoly(inner, 1.04), 0, 'min');
-  blurRaster(r, Math.max(1, 0.004 * fw * r.s));
+  yield;
+  yield* blurRasterSteps(r, Math.max(1, 0.004 * fw * r.s));
   // the soft edge falls inwards: anything past the outline fades out fast
   const lim = newRaster(r.w, r.h, r.x0, r.y0, r.s);
   fillPolygon(lim, scaleAxes(outer, ax, 1.04, 1.03), 255);
-  blurRaster(lim, Math.max(1, 0.003 * fw * r.s));
+  yield* blurRasterSteps(lim, Math.max(1, 0.003 * fw * r.s));
   for (let i = 0; i < r.data.length; i++) r.data[i] = Math.round((r.data[i] * lim.data[i]) / 255);
 }
 
@@ -707,7 +708,7 @@ function lipsMask(f: Face, r: Raster, fw: number, img: Img, spread = 0) {
  * little over the natural edge (fuller lips), «Degradado» (ombré) = dark at the edge fading towards the middle,
  * «Coreano» = the colour in the middle fading out towards the edge, «Difuminado» = a soft, smudged outline.
  */
-function lipLinerMask(f: Face, r: Raster, fw: number, style: LipLinerStyle, width: number, spread: number) {
+function* lipLinerMaskSteps(f: Face, r: Raster, fw: number, style: LipLinerStyle, width: number, spread: number): Generator<void, Raster> {
   const c0 = pt(f, LM.mouthRight), c1 = pt(f, LM.mouthLeft);
   const cl = Math.max(1e-3, Math.hypot(c1.x - c0.x, c1.y - c0.y));
   const ax = { x: (c1.x - c0.x) / cl, y: (c1.y - c0.y) / cl };
@@ -749,7 +750,7 @@ function lipLinerMask(f: Face, r: Raster, fw: number, style: LipLinerStyle, widt
     }
   }
   fillPolygon(r, hole, 0, 'min');
-  blurRaster(r, Math.max(1, blur * fw * r.s));
+  yield* blurRasterSteps(r, Math.max(1, blur * fw * r.s));
   return r;
 }
 
@@ -790,6 +791,13 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
     }
     return r;
   };
+  // memo with a mask made in steps (its blur: 20–50 ms in one go, S22)
+  const memoS = function* (name: string, make: () => Generator<void, Raster>): Generator<void, Raster> {
+    const hit = maskMemo.get(`${fkey}|${name}`);
+    if (hit) return memo(name, () => hit);
+    const r = yield* make();
+    return memo(name, () => r);
+  };
   const up = (k: number) => ({ x: -fr.down.x * k * fr.h, y: -fr.down.y * k * fr.h });
   const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y });
   const out: FaceMakeup = { rect, fr, eyes, skin: null, core: null, under: null, contour: null, high: null, shadow: null, lips: null, lipLine: null, lens: null, lashBand: null };
@@ -797,7 +805,7 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
     for (const e of [RIGHT_EYE, LEFT_EYE]) fillPolygon(r, scalePoly(polyOf(f, e), 1.08), 0, 'min');
   };
   if (num(p.foundation) > 0) {
-    out.skin = memo('skin', () => {
+    out.skin = yield* memoS('skin', function* () {
       const r = R();
       // a generous outline (the whole forehead up to ~hairline, a bit past the jaw): the skin's COLOUR decides the real
       // edge in the pixel pass, so it stops at the hair and the background instead of at a drawn line
@@ -806,7 +814,7 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
       for (const e of [RIGHT_EYE, LEFT_EYE]) fillPolygon(r, scalePoly(polyOf(f, e), 1.06), 0, 'min');
       fillPolygon(r, scalePoly(polyOf(f, LIPS_OUTER), 1.08), 0, 'min');
       fillPolygon(r, scalePoly(polyOf(f, NOSE_BASE), 1.05), 120, 'mul');
-      blurRaster(r, 0.035 * fw * r.s); // soft at the jaw (the neck is skin too); hairline / ears come from the colour
+      yield* blurRasterSteps(r, 0.035 * fw * r.s); // soft at the jaw (the neck is skin too); hairline / ears come from the colour
       return r;
     });
     out.core = memo('core', () => {
@@ -817,17 +825,17 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
   }
   yield; // (one mask at a time: every product's masks in one go held the page ~320 ms, S22)
   if (num(p.concealer) > 0) {
-    out.under = memo('under', () => {
+    out.under = yield* memoS('under', function* () {
       const r = R();
       for (const g of eyes) fillPolygon(r, toXY(g, band(-0.02, 1.02, (u) => tLo(u) - 0.035, (u) => tLo(u) - 0.42 * Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u * 0.9 + 0.05))), 0.7) - 0.04)), 255);
       holes(r);
-      blurRaster(r, 0.03 * fw * r.s);
+      yield* blurRasterSteps(r, 0.03 * fw * r.s);
       return r;
     });
   }
   yield;
   if (num(p.contour) > 0) {
-    out.contour = memo('contour', () => {
+    out.contour = yield* memoS('contour', function* () {
       const r = R();
       for (const side of [-1, 1] as const) {
         const cheek = pt(f, side < 0 ? LM.rightCheekSide : LM.leftCheekSide);
@@ -850,13 +858,13 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
       fillPolygon(oval, scalePoly(polyOf(f, FACE_OVAL), 1.04), 255);
       for (let i = 0; i < r.data.length; i++) r.data[i] = Math.min(r.data[i], oval.data[i]);
       holes(r);
-      blurRaster(r, 0.032 * fw * r.s);
+      yield* blurRasterSteps(r, 0.032 * fw * r.s);
       return r;
     });
   }
   yield;
   if (num(p.highlight) > 0 || (num(p.shimmer) > 0 && !num(p.shadow))) {
-    out.high = memo('high', () => {
+    out.high = yield* memoS('high', function* () {
       const r = R();
       for (const side of [-1, 1] as const) {
         const eb = pt(f, side < 0 ? LM.rightEyeBottom : LM.leftEyeBottom), cs = pt(f, side < 0 ? LM.rightCheekSide : LM.leftCheekSide);
@@ -869,19 +877,19 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
       drawBlob(r, add(pt(f, 0), up(0.018)), fr.right, 0.035 * fw, 0.012 * fw, 190); // cupid's bow
       drawBlob(r, add(pt(f, LM.chin), up(0.05)), fr.right, 0.05 * fw, 0.03 * fw, 150);
       holes(r);
-      blurRaster(r, 0.02 * fw * r.s);
+      yield* blurRasterSteps(r, 0.02 * fw * r.s);
       return r;
     });
   }
   yield;
   if (num(p.shadow) > 0 || num(p.shimmer) > 0) {
     const style = num(p.shadow) > 0 ? (p.shadowStyle ?? 'lid') : 'lid';
-    out.shadow = memo(`shadow:${style}`, () => {
+    out.shadow = yield* memoS(`shadow:${style}`, function* () {
       const r = R();
       for (const g of eyes) for (const b of shadowBands(style, g)) fillPolygon(r, toXY(g, b.pts), Math.round(255 * b.v));
       for (const e of [RIGHT_EYE, LEFT_EYE]) fillPolygon(r, scalePoly(polyOf(f, e), 1.02), 0, 'min');
       for (const b of [RIGHT_BROW, LEFT_BROW]) fillPolygon(r, scalePoly(polyOf(f, b), 1.1), 0, 'min');
-      blurRaster(r, 0.014 * fw * r.s);
+      yield* blurRasterSteps(r, 0.014 * fw * r.s);
       return r;
     });
   }
@@ -889,32 +897,32 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
   if (num(p.lips) > 0 || num(p.lipLiner) > 0) {
     const spread = Math.max(-1, Math.min(1, Number(p.lipSpread) || 0));
     // found by colour: cached per picture (pixKey) too
-    out.lips = memo(`lips:${spread}:${pixKey}`, () => {
+    out.lips = yield* memoS(`lips:${spread}:${pixKey}`, function* () {
       const r = R();
-      lipsMask(f, r, fw, img, spread);
+      yield* lipsMaskSteps(f, r, fw, img, spread);
       return r;
     });
     yield;
     if (num(p.lipLiner) > 0) {
       const st = p.lipLinerStyle ?? 'defined', wd = num(p.lipLinerWidth ?? 0.5);
-      out.lipLine = memo(`lipline:${st}:${wd}:${spread}`, () => lipLinerMask(f, R(), fw, st, wd, spread));
+      out.lipLine = yield* memoS(`lipline:${st}:${wd}:${spread}`, () => lipLinerMaskSteps(f, R(), fw, st, wd, spread));
     }
   }
   yield;
   if (num(p.lashes) > 0) {
     const lower = p.lashStyle === 'doll' || p.lashStyle === 'lower' || p.lashStyle === 'false';
-    out.lashBand = memo(`lash:${lower}`, () => {
+    out.lashBand = yield* memoS(`lash:${lower}`, function* () {
       const r = R();
       for (const g of eyes) {
         fillPolygon(r, toXY(g, band(0.02, 1.05, (u) => tUp(u) + 0.03 + 0.12 * Math.sin(Math.PI * Math.min(1, u * 0.85 + 0.1)), (u) => tUp(u) - 0.018)), 255);
         if (lower) fillPolygon(r, toXY(g, band(0.2, 1.02, (u) => tLo(u) + 0.012, (u) => tLo(u) - 0.05)), 180);
       }
-      blurRaster(r, Math.max(1, 0.004 * fw * r.s));
+      yield* blurRasterSteps(r, Math.max(1, 0.004 * fw * r.s));
       return r;
     });
   }
   yield;
-  if (num(p.lenses) > 0 && f.points.length >= 478 * 2) out.lens = memo('lens', () => {
+  if (num(p.lenses) > 0 && f.points.length >= 478 * 2) out.lens = yield* memoS('lens', function* () {
     const r = R();
     for (const [c0, ring, eye] of [[468, [469, 470, 471, 472], RIGHT_EYE], [473, [474, 475, 476, 477], LEFT_EYE]] as const) {
       const c = pt(f, c0);
@@ -932,7 +940,7 @@ function* buildFaceSteps(f: Face, p: MakeupParams, img: Img, W: number, H: numbe
           r.data[o] = Math.max(r.data[o], Math.round(v * e.data[o]));
         }
     }
-    blurRaster(r, Math.max(1, 0.002 * fw * r.s));
+    yield* blurRasterSteps(r, Math.max(1, 0.002 * fw * r.s));
     return r;
   });
   return out;
