@@ -1,5 +1,14 @@
 import { Fragment, type ReactNode, type Ref } from 'react';
 import { Eye, Redo2, Undo2, X } from 'lucide-react';
+import { buzz } from './Preview';
+
+/** Undo / redo were pressed without any sign (the picture can change little): a quick press animation + a tiny buzz. */
+function pressed(el: HTMLElement) {
+  el.classList.remove('pressed');
+  void el.offsetWidth; // (restart the animation on quick repeated taps)
+  el.classList.add('pressed');
+  buzz();
+}
 
 /**
  * The head of a full-screen photo tool (Borrar, Quitar fondo, Retrato, Dibujar, Licuar): ✕ (closes and keeps the
@@ -36,11 +45,11 @@ export function ToolHead({
           <X size={22} />
         </button>
       )}
-      <button className="icon-btn" title="Deshacer (⌘Z)" onClick={onUndo} disabled={!canUndo}>
+      <button className="icon-btn" title="Deshacer (⌘Z)" onClick={(e) => (pressed(e.currentTarget), onUndo())} onAnimationEnd={(e) => e.currentTarget.classList.remove('pressed')} disabled={!canUndo}>
         <Undo2 size={20} />
       </button>
       {onRedo && (
-        <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={onRedo} disabled={!canRedo}>
+        <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={(e) => (pressed(e.currentTarget), onRedo())} onAnimationEnd={(e) => e.currentTarget.classList.remove('pressed')} disabled={!canRedo}>
           <Redo2 size={20} />
         </button>
       )}

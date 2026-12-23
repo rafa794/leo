@@ -3,6 +3,7 @@ import { useToolSteps } from '../lib/leaveTool';
 import { Hand, Minimize2, Maximize2, RotateCcw, RotateCw, Eraser } from 'lucide-react';
 import { HoldCompare, ToolHead, ToolTiles, type Tile } from './ToolHead';
 import ZoomStage from './ZoomStage';
+import BrushSizePreview from './BrushSizePreview';
 import Range from './Range';
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
@@ -236,6 +237,11 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
         />
         {!ready && <QuickLoader label="Preparando foto" />}
       </ZoomStage>
+      {(() => {
+        // the brush's size while the slider moves, in the middle of the photo
+        const r = viewRef.current?.getBoundingClientRect();
+        return r && pic ? <BrushSizePreview d={2 * radius() * (r.width / pic.w)} at={{ x: r.left + r.width / 2, y: r.top + r.height / 2 }} /> : null;
+      })()}
       {ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
       <div className="doodle-panel">
         <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={redoStack.current.length > 0}>

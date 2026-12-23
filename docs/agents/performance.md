@@ -61,6 +61,13 @@ the MP4 lands in DCIM/Leo on the phone, ask first), `--save file.json`, `--write
 
 ## Known problems found (fix or work around)
 
+- **Never read a big canvas, even a small piece of it (23 Dec, Borrar)**: drawing a 28 MP GPU canvas into a small
+  `willReadFrequently` (CPU) canvas, or `createImageBitmap(canvas, {resize})` then reading it, reads ALL 28 MP back
+  (0.4–0.5 s); `getImageData` of 96 px patches straight off the 28 MP canvas cost 0.66 s. Draw into a small **GPU**
+  canvas (no `willReadFrequently`, ≥ 512 px) and read only that one. The first read right after heavy GPU drawing
+  waits for the GPU (MagicTouch's JPEG is made 0.7 s after the picture changes). Pixel loops over the photo's size
+  (selection, dilation, blending) belong on a ≤ 640 px crop in a worker, or on the GPU as canvas compositing.
+
 - **Main-thread traps found closing Retrato (23 Dec)**, all measured on the S22 with a CPU profile split by the page's own
   long tasks (harness `cprof4.mjs`, counts the browser's «(program)» time too — leaving it out hid the biggest blocks):
   `createImageBitmap(blob, crop / resize)` on the page decodes in the background but **crops and shrinks on the main
@@ -330,6 +337,15 @@ after a forced GC. A 1 s sampler (`dumpsys meminfo` of both processes + MemAvail
   166 → 10 ms, 5 → 44 redraws/s, long tasks 1.6 s → 0, afterLift 181 → 0 ms. First tile measured 2.7 s (1.1 s block)
   in that run vs 0.8 s before: probably the segmenter loading cold after the restart — check next time.
 - Not checked: edge quality of the person by eye; videos with Efectos IA (same code path, only the smaller input).
+
+### Borrar: loop, tap, «Eliminar» (23 Dec 2026, S22, 28 MP photo, `lz.mjs` / `el.mjs` in the session scratchpad)
+| Step | Before | After |
+|---|---|---|
+| «Lazo» round a person, release → ready | one 12.6 s task (contrastMap at 28 MP; ~1 min when regionPick dilated at full size) | 0.1–0.4 s, no task > 50 ms (MagicTouch fallback, 5 points: ~3.5 s, page free) |
+| «Tocar objeto» on a person | ~2.3 s per tap: 0.8 s getImageData + 0.4 s JPEG in the tap + 0.45 s repeated warm call + 0.6–0.7 s mask enlarged to 28 MP; model itself 235–270 ms | ready ~0.3 s after the tap (model + bridge), no task > 50 ms |
+| «Eliminar» (Avanzado, a person) | 7.8 s, tasks of 6.1 s + 1.1 s (loader jumping) | 1.5 s, tasks ≤ 96 ms; one 0.39 s gap without frames at the start (GPU busy: the 28 MP copy, not the page) |
+| Clonar stroke | — | 59 drawn/s, no long task (first stroke: one 0.33 s gap) |
+| Borrar › Pincel stroke | 6–25 drawn/s, 0.6–0.8 s holes, 0.25–0.46 s task on release (`hasPaint` read the 28 MP mask) | 110–116 drawn/s (120 Hz), no long task; the 28 MP mask is off screen, the stroke drawn live only on a ≤ 2048 px copy and onto the mask in one path on release |
 
 ### Borrar: open and result (8 Dec 2026)
 - Open: the photo is decoded with `createImageBitmap` (off the main thread) in `sourceFrame` (`objectRemoval.ts`),

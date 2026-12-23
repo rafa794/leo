@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useLeaveTool } from '../lib/leaveTool';
-import { contrastMap, isCoherent, regionPick, thresholdPick } from '../lib/lassoPick';
+import { inMask, lassoMasks, lassoPick, maskPick, tapPick, type Crop, type Pick } from '../lib/eraseSelect';
+import { prepPhotoMasks, type ByteMask } from '../lib/nativeVision';
 import { useBack } from '../lib/backButton';
 import { Brush, Droplets, Grid3x3, Sparkles, Stamp, Wand2, X, Eraser, LassoSelect } from "lucide-react";
 import { ToolHead, ToolTiles, type Tile } from "./ToolHead";
 import ZoomStage from "./ZoomStage";
+import BrushSizePreview from "./BrushSizePreview";
 import AiLoader, { JobProgress } from "./AiLoader";
 import Range from "./Range";
 import { useEditor } from "../store/editor";
@@ -84,6 +86,8 @@ const PICKS: Tile[] = [
   { id: "mosaic", label: "Mosaico", icon: <Grid3x3 size={26} />, data: { "data-erase-mode": "mosaic" } },
   { id: "blur", label: "Desenfoque", icon: <Droplets size={26} />, data: { "data-erase-mode": "blur" } },
 ];
+/** the mask's on-screen copy: at most this many px on its long side */
+const SHOW = 2048;
 const TOOLS: Tile<Tool>[] = [
   { id: "smart", label: "Tocar objeto", icon: <Wand2 size={26} />, title: "Toca un objeto y se elige solo" },
   { id: "lasso", label: "Lazo", icon: <LassoSelect size={26} />, title: "Lazo: rodea el objeto y la IA ajusta el borde" },
@@ -172,9 +176,14 @@ async function redoOn(pic: HTMLCanvasElement, steps: Done[], width: number): Pro
       const m = document.createElement("canvas");
       m.width = pic.width;
       m.height = pic.height;
-      const g = m.getContext("2d", { willReadFrequently: true })!;
+      const g = m.getContext("2d", { willReadFrequently: d.quality !== "high" })!;
       g.imageSmoothingQuality = "high";
       g.drawImage(d.mask, 0, 0, m.width, m.height);
+      if (d.quality === "high") {
+        await eraseOnCanvas(pic, m, d.quality); // (LaMa: the mask canvas as it is, GPU work)
+        m.width = m.height = 0;
+        continue;
+      }
       const px = g.getImageData(0, 0, m.width, m.height).data, bytes = new Uint8Array(m.width * m.height);
       m.width = m.height = 0;
       for (let i = 0; i < bytes.length; i++) if (px[i * 4 + 3] > 20) bytes[i] = 255;
@@ -246,6 +255,8 @@ function EraseEditor({
   const [error, setError] = useState<string | null>(null);
   const [painted, setPainted] = useState(false);
   const [edited, setEdited] = useState(false); // something baked into the working picture
+  const [, setRedoTick] = useState(0); // (redo's button follows refs: a render when they change)
+  const [cloneAt, setCloneAt] = useState<{ x: number; y: number } | null>(null); // the copy's source, while painting
   const [cloneFrom, setCloneFrom] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -258,7 +269,11 @@ function EraseEditor({
   const workRef = useRef<HTMLCanvasElement | null>(null); // clone / mosaic / blur result so far
   const fxRef = useRef<HTMLCanvasElement | null>(null); // the whole picture pixelated / blurred (revealed by painting)
   const viewRef = useRef<HTMLCanvasElement>(null);
-  const maskRef = useRef<HTMLCanvasElement>(null); // red strokes, full size
+  // red strokes, full size — NOT on screen: a 28 MP canvas on screen is copied whole by Chromium whenever it is drawn on
+  // after being read (each undo tile), the brush fell to 9–20 drawings/s on the S22 (23 Dec). On screen: `showRef`, a
+  // ≤ 2048 px copy updated only where something changed (`show`).
+  const maskRef = useRef<HTMLCanvasElement | null>(null);
+  const showRef = useRef<HTMLCanvasElement>(null);
   // undo / redo keep only the touched box of each stroke, as a canvas (a GPU copy: no pixel read, no 112 MB per step)
   const history = useRef<Patch[][]>([]);
   const redoStack = useRef<Patch[][]>([]);
@@ -277,6 +292,7 @@ function EraseEditor({
   /** opened on what is on screen of a photo the tool before is still writing: its real size (null: the real pixels are here) */
   const real = useRef<{ w: number; h: number } | null>(null);
   const done = useRef<Done[]>([]); // one per entry of `pictures`
+  const undonePics = useRef<{ pic: HTMLCanvasElement; done?: Done }[]>([]); // «Eliminar»s undone (redo brings them back)
   const segs = useRef<Seg[]>([]); // the hand stroke in progress
   const strokesDone = useRef<HandStroke[]>([]), strokesUndone = useRef<HandStroke[]>([]);
 
@@ -303,12 +319,17 @@ function EraseEditor({
         if (!alive) return;
         real.current = draft ? { w: width, h: height } : null;
         frameRef.current = c; // sourceFrame gives a fresh canvas: no copy (28 MP photos: each copy costs)
-        for (const el of [viewRef.current!, maskRef.current!]) {
+        const mk = (maskRef.current ??= document.createElement("canvas"));
+        for (const el of [viewRef.current!, mk]) {
           el.width = c.width;
           el.height = c.height;
         }
+        const sk = Math.min(1, SHOW / Math.max(c.width, c.height));
+        showRef.current!.width = Math.max(1, Math.round(c.width * sk));
+        showRef.current!.height = Math.max(1, Math.round(c.height * sk));
         if (handMode) workRef.current = copy(c); // erase mode never uses it (switching modes copies it)
         viewRef.current!.getContext("2d")!.drawImage(c, 0, 0);
+        prepPhotoMasks(c); // (MagicTouch's small copy, made now: not inside the tap)
         setDims({ w: c.width, h: c.height });
         setReady(true);
       })
@@ -328,17 +349,28 @@ function EraseEditor({
   }, [ready, mode, amount, phase]);
 
   // brush sizes are on-screen sizes: zoomed in, they cover less of the picture
-  const scale = () => {
-    const el = maskRef.current!;
-    return el.width / el.getBoundingClientRect().width;
-  };
+  const scale = () => maskRef.current!.width / showRef.current!.getBoundingClientRect().width;
   const point = (e: React.PointerEvent) => {
-    const r = maskRef.current!.getBoundingClientRect();
+    const r = showRef.current!.getBoundingClientRect();
     const k = scale();
     return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
   };
   // a GPU canvas: strokes, undo patches and the loupe stay on the GPU (it is read only on «Eliminar»)
   const mctx = () => maskRef.current!.getContext("2d")!;
+  /** the on-screen copy of the mask, redrawn over a box (picture px) after the mask changed there */
+  const show = (x0: number, y0: number, x1: number, y1: number) => {
+    const m = maskRef.current!, v = showRef.current!;
+    const k = v.width / m.width;
+    const ax = Math.max(0, Math.floor(x0 - 2)), ay = Math.max(0, Math.floor(y0 - 2));
+    const bx = Math.min(m.width, Math.ceil(x1 + 2)), by = Math.min(m.height, Math.ceil(y1 + 2));
+    if (bx <= ax || by <= ay) return;
+    // whole destination pixels, the source box that covers them
+    const dx = Math.floor(ax * k), dy = Math.floor(ay * k), dw = Math.min(v.width, Math.ceil(bx * k)) - dx, dh = Math.min(v.height, Math.ceil(by * k)) - dy;
+    const g = v.getContext("2d")!;
+    g.clearRect(dx, dy, dw, dh);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(m, dx / k, dy / k, dw / k, dh / k, dx, dy, dw, dh);
+  };
   const vctx = () => viewRef.current!.getContext("2d")!;
   const showPicture = () =>
     vctx().drawImage(handMode ? workRef.current! : frameRef.current!, 0, 0);
@@ -349,6 +381,7 @@ function EraseEditor({
     strokesDone.current = [];
     strokesUndone.current = [];
     mctx().clearRect(0, 0, maskRef.current!.width, maskRef.current!.height);
+    showRef.current!.getContext("2d")!.clearRect(0, 0, showRef.current!.width, showRef.current!.height);
     setPainted(false);
   };
 
@@ -377,6 +410,7 @@ function EraseEditor({
   const begin = (): HTMLCanvasElement | undefined => {
     pending.current = new Map();
     redoStack.current = [];
+    undonePics.current = [];
     segs.current = [];
     strokesUndone.current = [];
     return undefined;
@@ -397,6 +431,15 @@ function EraseEditor({
         p.set(k, { x, y, c: crop(L, x, y, Math.min(TILE, L.width - x), Math.min(TILE, L.height - y)) });
       }
   };
+  /** a selection is about to land on this box: kept as ONE patch (a whole person = ~100 tiles, ~12 ms each on an S22) */
+  const touchRect = (x0: number, y0: number, x1: number, y1: number) => {
+    const p = pending.current;
+    if (!p) return;
+    const L = layer();
+    const x = Math.max(0, Math.floor(x0) - 2), y = Math.max(0, Math.floor(y0) - 2);
+    const w = Math.min(L.width, Math.ceil(x1) + 2) - x, h = Math.min(L.height, Math.ceil(y1) + 2) - y;
+    if (w > 0 && h > 0) p.set(-1 - p.size, { x, y, c: crop(L, x, y, w, h) });
+  };
   /** the stroke ends: its tiles, as they were before, go to the undo list (false when nothing was touched) */
   const commit = () => {
     const p = pending.current;
@@ -405,6 +448,7 @@ function EraseEditor({
     history.current.push([...p.values()]);
     if (history.current.length > 20) history.current.shift();
     if (handMode) strokesDone.current.push({ amount, segs: segs.current });
+    setRedoTick((t) => t + 1); // (undo / redo buttons follow the lists)
     return true;
   };
   /** swaps a step's tiles with what the layer holds there now; returns the step for the other list */
@@ -415,6 +459,7 @@ function EraseEditor({
       const now = { x: q.x, y: q.y, c: crop(L, q.x, q.y, q.c.width, q.c.height) };
       ctx.clearRect(q.x, q.y, q.c.width, q.c.height);
       ctx.drawImage(q.c, q.x, q.y);
+      if (!handMode) show(q.x, q.y, q.x + q.c.width, q.y + q.c.height);
       return now;
     });
   };
@@ -442,35 +487,42 @@ function EraseEditor({
     if (tool === "smart") {
       // first tap: the small thing right under the finger (a pen stroke, a sticker, a spot), found by its colour;
       // the same spot again: the whole object / person (MagicTouch)
+      if (selecting.current) return;
+      selecting.current = true;
       const last = lastTap.current;
       const again = !!last && Math.hypot(last.x - p.x, last.y - p.y) < 0.03 * Math.max(dims.w, dims.h);
       lastTap.current = again ? null : p;
-      if (!again) {
-        const el = maskRef.current!;
-        const region = regionAt(frameRef.current!, el.width, el.height, p.x, p.y);
-        if (region) {
-          paintSel(region);
-          commit();
-          setPainted(true);
-          setTapHint(true);
-          return;
-        }
-      }
-      setTapHint(false);
-      setBusy("select");
       setError(null);
       try {
-        const { selectAt, loadMagicTouch } = await import("../ai/magicTouch");
+        if (!again) {
+          const region = await tapPick(frameRef.current!, p.x, p.y).catch(() => null);
+          if (region) {
+            paintPick(region);
+            commit();
+            setPainted(true);
+            sweep(region.crop);
+            setTapHint(true);
+            return;
+          }
+        }
+        setTapHint(false);
+        setTapAt(p);
+        setBusy("select");
+        const { selectMaskAt, loadMagicTouch } = await import("../ai/magicTouch");
         await loadMagicTouch((q) => setDl(q < 1 ? q : null));
         setDl(null);
-        const sel = await selectAt(frameRef.current!, p.x, p.y);
-        paintSel(sel);
+        const sel = maskPick(await selectMaskAt(frameRef.current!, p.x, p.y), frameRef.current!);
+        if (!sel) throw new Error("No se encontró nada ahí. Toca en el centro del objeto.");
+        paintMask(sel);
         commit();
         setPainted(true);
+        sweep(sel.crop);
       } catch (err) {
         pending.current = null;
         setError(err instanceof Error ? err.message : "No se pudo seleccionar");
       } finally {
+        selecting.current = false;
+        setTapAt(null);
         setBusy(null);
         setDl(null);
       }
@@ -486,214 +538,100 @@ function EraseEditor({
   };
   const lassoPts = useRef<{ x: number; y: number }[] | null>(null);
   const lastTap = useRef<{ x: number; y: number } | null>(null);
+  const selecting = useRef(false); // a tap / loop is being looked at (the next one waits)
+  // while the AI looks (~0.3 s): a ripple where the finger was; then what was picked shows with a sweep from the bottom
+  const [tapAt, setTapAt] = useState<{ x: number; y: number } | null>(null);
+  const [swept, setSwept] = useState<{ x0: number; y0: number; x1: number; y1: number; k: number } | null>(null);
+  const sweepTimer = useRef(0);
+  const sweep = (c: Crop) => {
+    clearTimeout(sweepTimer.current);
+    const el = maskRef.current!;
+    setSwept({ x0: (c.x / el.width) * 100, y0: (c.y / el.height) * 100, x1: ((c.x + c.w) / el.width) * 100, y1: ((c.y + c.h) / el.height) * 100, k: Date.now() });
+    sweepTimer.current = window.setTimeout(() => setSwept(null), 560);
+  };
+  // the steps' toast («Deshecho · 2 de 5»)
+  // the Goma only rubs red away: with nothing red, back to the brush
+  useEffect(() => {
+    if (!painted && tool === "rub") setTool("brush");
+  }, [painted, tool]);
+  const [stepNote, setStepNote] = useState<{ t: string; k: number } | null>(null);
+  const noteTimer = useRef(0);
   // the loop being drawn (and, closed, while the AI looks inside it): mask pixels, start point, px per screen px
   const [ants, setAnts] = useState<{ pts: string; start: { x: number; y: number }; closed: boolean; k: number } | null>(null);
   const antsRaf = useRef(0);
   const [tapHint, setTapHint] = useState(false);
-  /** marks a selection (1 = picked, one byte per mask pixel) in red on the mask: only its box is built and drawn over
-   *  (the mask itself is never read back) */
-  const paintSel = (sel: ArrayLike<number>) => {
+  /** a pick (a small red picture from the worker) drawn enlarged over its part of the mask: GPU work, no pixel loop */
+  const paintPick = ({ bmp, crop }: Pick) => {
+    touchRect(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
+    const ctx = mctx();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(bmp, crop.x, crop.y, crop.w, crop.h);
+    bmp.close();
+    show(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
+  };
+  /** the AI's small mask of the whole picture, drawn enlarged (only its box is kept for undo) */
+  const paintMask = ({ canvas, crop }: NonNullable<ReturnType<typeof maskPick>>) => {
     const el = maskRef.current!;
-    const W = el.width;
-    let x0 = W, y0 = el.height, x1 = -1, y1 = -1;
-    for (let i = 0; i < sel.length; i++)
-      if (sel[i]) {
-        const x = i % W, y = (i - x) / W;
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        y1 = y;
-      }
-    if (x1 < 0) return;
-    const w = x1 - x0 + 1, h = y1 - y0 + 1;
-    const img = new ImageData(w, h);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++)
-        if (sel[(y + y0) * W + x + x0]) {
-          const j = (y * w + x) * 4;
-          img.data[j] = 255;
-          img.data[j + 1] = 40;
-          img.data[j + 2] = 80;
-          img.data[j + 3] = 255;
-        }
-    const t = document.createElement("canvas");
-    t.width = w;
-    t.height = h;
-    t.getContext("2d")!.putImageData(img, 0, 0);
-    touch(x0, y0, x1 + 1, y1 + 1);
-    mctx().drawImage(t, x0, y0);
+    touchRect(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
+    const ctx = mctx();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(canvas, 0, 0, el.width, el.height);
+    show(crop.x, crop.y, crop.x + crop.w, crop.y + crop.h);
   };
   /**
-   * The small thing under a tap: a flood fill from the tapped colour (and, if that runs away, from a few points around
-   * it), kept only when it is a closed, small area — a stroke, a sticker, a spot — never half the picture.
-   */
-  function regionAt(pic: HTMLCanvasElement, W: number, H: number, tx: number, ty: number): Uint8Array | null {
-    const px = pic.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data;
-    const R = Math.round(0.18 * Math.max(W, H));
-    const wx0 = Math.max(0, Math.round(tx) - R), wy0 = Math.max(0, Math.round(ty) - R);
-    const wx1 = Math.min(W - 1, Math.round(tx) + R), wy1 = Math.min(H - 1, Math.round(ty) + R);
-    const maxArea = 0.03 * W * H;
-    const fill = (sx: number, sy: number): Uint8Array | null => {
-      const s0 = (sy * W + sx) * 4;
-      const sr = px[s0], sg = px[s0 + 1], sb = px[s0 + 2];
-      const T = 22 * 22 * 9; // tight: a pen stroke stops where the colour changes, even against darker lashes or hair
-      const out = new Uint8Array(W * H);
-      const stack = [sy * W + sx];
-      out[sy * W + sx] = 1;
-      let area = 0;
-      while (stack.length) {
-        const i = stack.pop()!;
-        area++;
-        if (area > maxArea) return null;
-        const x = i % W, y = (i - x) / W;
-        if (x <= wx0 || y <= wy0 || x >= wx1 || y >= wy1) return null; // reached the window's edge: not a small thing
-        for (const n of [i - 1, i + 1, i - W, i + W]) {
-          if (out[n]) continue;
-          const j = n * 4, dr = px[j] - sr, dg = px[j + 1] - sg, db = px[j + 2] - sb;
-          if (2 * dr * dr + 4 * dg * dg + 3 * db * db < T) {
-            out[n] = 1;
-            stack.push(n);
-          }
-        }
-      }
-      return area >= 6 ? out : null;
-    };
-    const r = Math.max(3, Math.round(0.008 * Math.max(W, H)));
-    const seeds: [number, number][] = [[Math.round(tx), Math.round(ty)]];
-    for (let k = 0; k < 8; k++) seeds.push([Math.round(tx + Math.cos((k * Math.PI) / 4) * r), Math.round(ty + Math.sin((k * Math.PI) / 4) * r)]);
-    let best: Uint8Array | null = null, bestArea = Infinity;
-    for (const [x, y] of seeds) {
-      if (x <= wx0 || y <= wy0 || x >= wx1 || y >= wy1) continue;
-      const m = fill(x, y);
-      if (!m) continue;
-      let a = 0;
-      for (let i = 0; i < m.length; i++) a += m[i];
-      if (a < bestArea) (best = m, bestArea = a);
-      if (x === Math.round(tx) && y === Math.round(ty)) break; // what's right under the finger wins
-    }
-    if (!best) return null;
-    // grow 2 px: the stroke's soft, anti-aliased edge
-    const grown = new Uint8Array(best);
-    for (let y = 2; y < H - 2; y++)
-      for (let x = 2; x < W - 2; x++) {
-        if (!best[y * W + x]) continue;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) grown[(y + dy) * W + x + dx] = 1;
-      }
-    return grown;
-  }
-  /**
-   * «Lazo» snaps to the object: MagicTouch is asked at a few points inside the loop (its middle and halfway to its
-   * ends), the answers are joined and kept inside the loop (a little wider, so edges / shadows stay in). If the AI
-   * finds nothing sensible, the whole loop is used, as drawn.
+   * «Lazo» picks whole objects: the AI (the same model as a tap) asked at points inside the loop — a point already
+   * inside a kept object is skipped — each answer kept when the object lies mostly inside the loop, clipped to it.
+   * If the AI finds nothing there, what stands out from the colours on the loop line (a pen stroke, a sticker; worked
+   * out off the page on a small copy, lib/eraseSelect); if not even that, the whole loop, as drawn.
    */
   const snapLasso = async (L: { x: number; y: number }[], snap?: HTMLCanvasElement) => {
-    const el = maskRef.current!;
-    const W = el.width;
-    const H = el.height;
-    const poly = new OffscreenCanvas(W, H);
-    const pg = poly.getContext('2d')!;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cx = 0, cy = 0;
-    for (const q of L) {
-      x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y);
-      cx += q.x / L.length; cy += q.y / L.length;
-    }
-    const path = new Path2D();
-    L.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
-    path.closePath();
-    pg.fillStyle = '#fff';
-    pg.strokeStyle = '#fff';
-    pg.lineWidth = Math.max(4, 0.06 * Math.max(x1 - x0, y1 - y0)); // the loop a little wider
-    pg.fill(path);
-    pg.stroke(path);
-    const loop = pg.getImageData(0, 0, W, H).data;
-    let loopArea = 0;
-    for (let i = 3; i < loop.length; i += 4) if (loop[i]) loopArea++;
     const fillLoop = () => drawLassoPoints(L, snap, true);
+    const pic = frameRef.current!;
+    selecting.current = true;
     setBusy('select');
     setError(null);
     try {
-      // 1) what doesn't belong: pixels inside the loop whose colour is far from every colour ON the loop (the
-      //    surroundings) — a pen stroke on a wall, a sticker, a person against a plain background. Precise and instant.
-      const count = (m: Uint8Array) => {
-        let c = 0;
-        for (let i = 0; i < m.length; i++) c += m[i];
-        return c;
-      };
-      const px = frameRef.current!.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data;
-      const bg: number[][] = [];
-      const step = Math.max(1, Math.floor(L.length / 96));
-      for (let i = 0; i < L.length; i += step) {
-        const j = (Math.round(Math.min(H - 1, Math.max(0, L[i].y))) * W + Math.round(Math.min(W - 1, Math.max(0, L[i].x)))) * 4;
-        bg.push([px[j], px[j + 1], px[j + 2]]);
+      const { selectMaskAt, loadMagicTouch } = await import('../ai/magicTouch');
+      await loadMagicTouch((q) => setDl(q < 1 ? q : null));
+      setDl(null);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, cx = 0, cy = 0;
+      for (const q of L) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y), cx += q.x / L.length, cy += q.y / L.length);
+      const path = new Path2D();
+      L.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
+      path.closePath();
+      const g = mctx();
+      // the middle first, then a 3 × 3 grid over the loop's box (only points inside the loop)
+      const probe = [{ x: cx, y: cy }];
+      for (const fy of [0.25, 0.5, 0.75]) for (const fx of [0.25, 0.5, 0.75]) probe.push({ x: x0 + (x1 - x0) * fx, y: y0 + (y1 - y0) * fy });
+      const masks: ByteMask[] = [];
+      for (const q of probe) {
+        if (!g.isPointInPath(path, q.x, q.y) || masks.some((m) => inMask(m, pic, q.x, q.y))) continue;
+        const m = await selectMaskAt(pic, q.x, q.y).catch(() => null);
+        if (m && lassoMasks(L, [m], pic)) masks.push(m); // (an answer spilling out of the loop doesn't block other points)
       }
-      const box = { x0: Math.max(0, Math.floor(x0)), y0: Math.max(0, Math.floor(y0)), x1: Math.min(W, Math.ceil(x1) + 1), y1: Math.min(H, Math.ceil(y1) + 1) };
-      const inside = (i: number) => loop[i * 4 + 3] > 0;
-      const map = contrastMap(px, W, H, inside, bg, box);
-      // a) strict: what clearly isn't the surroundings, if it is one clean shape (a pen stroke, a sticker); busy
-      //    surroundings (hair) raise the distance step by step, a pale stroke on a pale wall lowers it
-      let pick: Uint8Array = new Uint8Array(0);
-      let n = 0;
-      for (const t of [48, 60, 75, 95, 36, 28]) {
-        const m = thresholdPick(map, t);
-        const c = count(m);
-        if (c >= loopArea * 0.003 && c <= loopArea * 0.6 && isCoherent(m, W, box)) {
-          pick = grow2(m, W, H);
-          n = count(pick);
-          break;
-        }
+      const ai = lassoMasks(L, masks, pic);
+      const sel = ai && maskPick(ai, pic);
+      if (sel) {
+        paintMask(sel);
+        setPainted(true);
+        sweep(sel.crop);
+      } else {
+        const { pick } = await lassoPick(pic, L);
+        if (pick) {
+          paintPick(pick);
+          setPainted(true);
+          sweep(pick.crop);
+        } else fillLoop();
       }
-      // b) scattered (an eye: white, iris, lashes): the whole region that differs from the surroundings, holes filled
-      if (!n) {
-        const m = regionPick(map, W, box, inside);
-        const c = count(m);
-        if (c >= loopArea * 0.02 && c <= loopArea * 0.92) {
-          pick = m;
-          n = c;
-        }
-      }
-      if (!n) pick = new Uint8Array(W * H);
-      // 2) nothing stands out (or almost everything does): ask the AI for the object under the loop
-      if (!n) {
-        const { selectAt, loadMagicTouch } = await import('../ai/magicTouch');
-        await loadMagicTouch((q) => setDl(q < 1 ? q : null));
-        setDl(null);
-        const probe = [
-          { x: cx, y: cy },
-          { x: (cx + x0) / 2, y: cy },
-          { x: (cx + x1) / 2, y: cy },
-          { x: cx, y: (cy + y0) / 2 },
-          { x: cx, y: (cy + y1) / 2 },
-        ].filter((q) => pg.isPointInPath(path, q.x, q.y));
-        pick = new Uint8Array(W * H);
-        for (const q of probe) {
-          const sel = await selectAt(frameRef.current!, q.x, q.y);
-          for (let i = 0; i < sel.length; i++) if (sel[i] && loop[i * 4 + 3]) pick[i] = 1;
-        }
-        n = 0;
-        for (let i = 0; i < pick.length; i++) n += pick[i];
-        // the AI's answer is the loop itself (a person all around it): no better than the loop
-        if (n < loopArea * 0.08 || n > loopArea * 0.92) return fillLoop();
-      }
-      paintSel(pick);
-      setPainted(true);
     } catch {
       fillLoop();
     } finally {
       commit();
+      selecting.current = false;
       setBusy(null);
       setDl(null);
     }
   };
-  /** a pick grown 2 px: the soft, anti-aliased edge of a stroke goes too */
-  function grow2(m: Uint8Array, W: number, H: number) {
-    const out = new Uint8Array(m);
-    for (let y = 2; y < H - 2; y++)
-      for (let x = 2; x < W - 2; x++) {
-        if (!m[y * W + x]) continue;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) out[(y + dy) * W + x + dx] = 1;
-      }
-    return out;
-  }
   const drawLassoPoints = (L: { x: number; y: number }[], snap: HTMLCanvasElement | undefined, fill: boolean) => {
     lassoPts.current = L;
     drag.current = { ...L[0], snap } as typeof drag.current;
@@ -729,24 +667,45 @@ function EraseEditor({
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    show(x0, y0, x1, y1);
+  };
+  /**
+   * Brush / Goma: while the finger moves, the stroke is drawn only on the on-screen copy (≤ 2048 px); on release the
+   * whole stroke goes onto the full-size mask in one path, its box kept for undo as one patch. Drawing every segment
+   * on the 28 MP mask (and copying its undo tiles) kept the brush at 6–25 drawings/s on the S22 (23 Dec).
+   */
+  const live = useRef<{ pts: { x: number; y: number }[]; lw: number; rub: boolean } | null>(null);
+  const ink = (g: CanvasRenderingContext2D, pts: { x: number; y: number }[], lw: number, rub: boolean, f: number) => {
+    g.save();
+    g.globalCompositeOperation = rub ? "destination-out" : "source-over";
+    g.strokeStyle = "rgba(255, 40, 80, 1)";
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.lineWidth = lw * f;
+    g.beginPath();
+    g.moveTo(pts[0].x * f, pts[0].y * f);
+    if (pts.length === 1) g.lineTo((pts[0].x + 0.01) * f, pts[0].y * f);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x * f, pts[i].y * f);
+    g.stroke();
+    g.restore();
   };
   const stroke = (a: { x: number; y: number }, b: { x: number; y: number }) => {
-    const ctx = mctx();
-    const lw = size * scale();
-    const r = lw / 2 + 1;
-    touch(Math.min(a.x, b.x) - r, Math.min(a.y, b.y) - r, Math.max(a.x, b.x) + r, Math.max(a.y, b.y) + r);
-    ctx.save();
-    ctx.globalCompositeOperation =
-      tool === "rub" ? "destination-out" : "source-over";
-    ctx.strokeStyle = "rgba(255, 40, 80, 1)";
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = lw;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x + 0.01, b.y);
-    ctx.stroke();
-    ctx.restore();
+    const v = showRef.current!;
+    const L = (live.current ??= { pts: [a], lw: size * scale(), rub: tool === "rub" });
+    if (b !== a) L.pts.push(b);
+    ink(v.getContext("2d")!, [a, b], L.lw, L.rub, v.width / maskRef.current!.width);
+  };
+  /** the stroke onto the full-size mask (release) */
+  const inkMask = () => {
+    const L = live.current;
+    live.current = null;
+    if (!L) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of L.pts) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y));
+    const r = L.lw / 2 + 2;
+    touchRect(x0 - r, y0 - r, x1 + r, y1 + r);
+    ink(mctx(), L.pts, L.lw, L.rub, 1);
+    show(x0 - r, y0 - r, x1 + r, y1 + r); // (the copy from the mask itself: the same edge as what will be erased)
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -757,6 +716,7 @@ function EraseEditor({
       drawLasso(false);
       return;
     }
+    if (handMode && d.offset) setCloneAt({ x: p.x - d.offset.x, y: p.y - d.offset.y });
     if (handMode) handStroke(d, p, d.offset);
     else stroke(d, p);
     d.x = p.x;
@@ -764,6 +724,7 @@ function EraseEditor({
   };
   const up = () => {
     if (!drag.current) return;
+    setCloneAt(null);
     if (lassoPts.current) {
       const L = lassoPts.current;
       const snap = drag.current.snap;
@@ -782,12 +743,21 @@ function EraseEditor({
       return;
     }
     drag.current = null;
+    if (!handMode) inkMask();
     commit();
-    if (!handMode) setPainted(hasPaint());
+    if (!handMode) setPainted(tool === "rub" ? hasPaint() : true); // (a brush stroke painted for sure: no read)
   };
   // a second finger: it was a pinch, not a stroke
   const cancelStroke = () => {
     if (!drag.current) return;
+    const L = live.current;
+    live.current = null;
+    if (L && !handMode) {
+      // the stroke only ever reached the on-screen copy: put it back from the mask
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of L.pts) (x0 = Math.min(x0, q.x), y0 = Math.min(y0, q.y), x1 = Math.max(x1, q.x), y1 = Math.max(y1, q.y));
+      show(x0 - L.lw, y0 - L.lw, x1 + L.lw, y1 + L.lw);
+    }
     lassoPts.current = null;
     setAnts(null);
     drag.current = null;
@@ -796,11 +766,11 @@ function EraseEditor({
 
   /** Is anything painted? Read on a small copy (reading the full-size mask cost ~1 s on a phone for 28 MP). */
   const hasPaint = () => {
-    const el = maskRef.current!;
-    const k = Math.min(1, 256 / Math.max(el.width, el.height));
+    const el = showRef.current!; // (≤ 2048 px, and drawn into a GPU canvas: a CPU one read all of the source back)
+    const k = Math.min(1, 512 / Math.max(el.width, el.height)); // (≥ 512: small canvases are CPU ones)
     const w = Math.max(1, Math.round(el.width * k));
     const h = Math.max(1, Math.round(el.height * k));
-    const t = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true })!;
+    const t = new OffscreenCanvas(w, h).getContext("2d")!;
     t.drawImage(el, 0, 0, w, h);
     const d = t.getImageData(0, 0, w, h).data;
     for (let i = 3; i < d.length; i += 4) if (d[i]) return true;
@@ -821,7 +791,23 @@ function EraseEditor({
     return any ? m : null;
   };
 
+  /** steps done / all of them (strokes and selections since the last «Borrar», plus every «Borrar») */
+  const steps = () => {
+    const done = history.current.length + (handMode ? 0 : pictures.current.length);
+    return [done, done + redoStack.current.length + (handMode ? 0 : undonePics.current.length)];
+  };
+  const note = (what: string) => {
+    const [d, all] = steps();
+    clearTimeout(noteTimer.current);
+    setStepNote({ t: `${what} · ${d} de ${all}`, k: Date.now() });
+    noteTimer.current = window.setTimeout(() => setStepNote(null), 1200);
+    setRedoTick((t) => t + 1);
+  };
   const undo = () => {
+    undoStep();
+    note("Deshecho");
+  };
+  const undoStep = () => {
     const prev = history.current.pop();
     if (prev) {
       redoStack.current.push(swap(prev));
@@ -838,6 +824,7 @@ function EraseEditor({
     // no strokes left: step back over the last «Eliminar»
     const pic = !handMode && pictures.current.pop();
     if (pic) {
+      undonePics.current.push({ pic: frameRef.current!, done: real.current ? done.current[done.current.length - 1] : undefined });
       frameRef.current = pic;
       done.current.pop();
       showPicture();
@@ -845,8 +832,23 @@ function EraseEditor({
     }
   };
   const redo = () => {
+    redoStep();
+    note("Rehecho");
+  };
+  const redoStep = () => {
     const next = redoStack.current.pop();
-    if (!next) return;
+    if (!next) {
+      // an «Eliminar» that was undone comes back (only before any new stroke: a stroke starts a new branch)
+      const u = !handMode && undonePics.current.pop();
+      if (!u) return;
+      pictures.current.push(frameRef.current!);
+      if (u.done) done.current.push(u.done);
+      frameRef.current = u.pic;
+      showPicture();
+      setEdited(true);
+      setRedoTick((t) => t + 1);
+      return;
+    }
     history.current.push(swap(next));
     if (handMode) {
       const s = strokesUndone.current.pop();
@@ -862,9 +864,11 @@ function EraseEditor({
 
   /** «Eliminar»: the AI fills the painted part; the result becomes the working picture (keep erasing, or ✓). */
   const eliminate = async () => {
-    const m = maskBytes();
-    if (!m || !frameRef.current || !clip) return;
-    if (isVideo) {
+    if (!frameRef.current || !clip) return;
+    // photos with LaMa: the mask canvas itself (reading it as bytes was a 28 MP pass on the page)
+    const m = !isVideo && quality === "high" ? maskRef.current! : maskBytes();
+    if (!m) return;
+    if (isVideo && m instanceof Uint8Array) {
       // video: the same area on every frame, in the background (bottom-right card) so you can keep editing
       const el = maskRef.current!;
       void eraseInVideo(clip.id, m, el.width, el.height);
@@ -880,8 +884,10 @@ function EraseEditor({
       const c = copy(frameRef.current);
       await eraseOnCanvas(c, m, quality, progress);
       pictures.current.push(frameRef.current);
+      undonePics.current = [];
       if (real.current) done.current.push({ mask: copy(maskRef.current!), quality });
       frameRef.current = c;
+      prepPhotoMasks(c);
       vctx().drawImage(c, 0, 0);
       clearMask();
       setEdited(true);
@@ -908,6 +914,7 @@ function EraseEditor({
       pictures.current.push(frameRef.current!);
       if (real.current) done.current.push({ mode: mode as "clone", strokes: strokesDone.current });
       frameRef.current = copy(workRef.current!);
+      prepPhotoMasks(frameRef.current);
       setEdited(true);
     }
     clearMask();
@@ -996,6 +1003,8 @@ function EraseEditor({
         {ring && phase === 'work' && !((tool === 'smart' || tool === 'lasso') && !handMode) && !(mode === 'clone' && !cloneFrom) && (
           <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: size, height: size }} />
         )}
+        {phase === 'work' && <BrushSizePreview d={size} />}
+        {stepNote && <div key={stepNote.k} className="step-note">{stepNote.t}</div>}
         <ZoomStage
           w={dims.w}
           h={dims.h}
@@ -1004,8 +1013,8 @@ function EraseEditor({
         >
           <canvas ref={viewRef} />
           <canvas
-            ref={maskRef}
-            className="erase-mask draw-ink"
+            ref={showRef}
+            className={`erase-mask draw-ink ${swept ? "reveal" : ""}`}
             data-testid="erase-mask"
             data-loupe
             onPointerDown={(e) => void down(e)}
@@ -1015,8 +1024,13 @@ function EraseEditor({
             style={{
               cursor: tool === "smart" && !handMode ? "pointer" : (tool === "lasso" && !handMode) || (mode === "clone" && !cloneFrom) ? "crosshair" : "none",
               opacity: phase === "work" ? 0.55 : 0,
+              ...(swept ? { ["--y0" as string]: `${swept.y0}%`, ["--y1" as string]: `${swept.y1}%` } : null),
             }}
           />
+          {tapAt && <span className="tap-ripple" style={{ left: `${(tapAt.x / dims.w) * 100}%`, top: `${(tapAt.y / dims.h) * 100}%` }} />}
+          {swept && (
+            <span key={swept.k} className="sel-sweep" style={{ left: `${swept.x0}%`, top: `${swept.y0}%`, width: `${swept.x1 - swept.x0}%`, height: `${swept.y1 - swept.y0}%` }} />
+          )}
           {ants && (
             // «Lazo» like desktop editors: marching ants (white + dark dashes) around a soft tint, a dot where it began
             <svg className={`lasso-ants ${ants.closed ? 'closed' : ''}`} viewBox={`0 0 ${dims.w} ${dims.h}`} preserveAspectRatio="none" aria-hidden>
@@ -1027,11 +1041,12 @@ function EraseEditor({
             </svg>
           )}
           {mode === "clone" && phase === "work" && cloneFrom && (
+            // where it copies from: follows the finger while painting (like desktop editors), back to the start after
             <span
               className="clone-origin"
               style={{
-                left: `${(cloneFrom.x / dims.w) * 100}%`,
-                top: `${(cloneFrom.y / dims.h) * 100}%`,
+                left: `${((cloneAt ?? cloneFrom).x / dims.w) * 100}%`,
+                top: `${((cloneAt ?? cloneFrom).y / dims.h) * 100}%`,
               }}
             />
           )}
@@ -1039,14 +1054,14 @@ function EraseEditor({
             <div className="erase-loading">Cargando imagen…</div>
           )}
         </ZoomStage>
-        {(busy === "erase" || busy === "select" || busy === "save") && (
+        {(busy === "erase" || busy === "save" || (busy === "select" && dl !== null)) && (
           <AiLoader context="photo" key={busy} progress={dl ?? undefined} />
         )}
       </div>
 
       {phase === "pick" ? (
         <div className="doodle-panel">
-          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Eliminar">
+          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Borrar">
             <span className="icon-btn-space" />
           </ToolHead>
           <ToolTiles className="erase-picks" tiles={gpuModelMb("lama") ? [PICKS[1], PICKS[0], ...PICKS.slice(2)] : PICKS} onPick={(id) => (id === "fast" || id === "high" ? open("erase", id) : open(id as EraseMode))} />
@@ -1054,7 +1069,7 @@ function EraseEditor({
         </div>
       ) : (
         <div className="doodle-panel">
-          <ToolHead onUndo={undo} canUndo={!busy && !job} onRedo={redo} canRedo={!busy && !job && redoStack.current.length > 0}>
+          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)}>
             {handMode ? (
               <span className="spacer" />
             ) : (
@@ -1064,7 +1079,7 @@ function EraseEditor({
                 disabled={!ready || !painted || !!busy || !!job || !videoOk}
                 onClick={() => void eliminate()}
               >
-                Eliminar
+                Borrar
               </button>
             )}
             <span className="spacer" />
@@ -1111,7 +1126,7 @@ function EraseEditor({
           </div>
           {hint && <p className="erase-hint">{hint}</p>}
           {!handMode && (
-            <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={setTool} attr="data-erase" />
+            <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={(t) => (t !== "rub" || painted) && setTool(t)} attr="data-erase" />
           )}
           {mode === "clone" && cloneFrom && (
             <button

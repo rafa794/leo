@@ -1,3 +1,4 @@
+import BrushSizePreview from './BrushSizePreview';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useToolSteps } from '../lib/leaveTool';
 import { Eraser, RotateCcw, Type } from 'lucide-react';
@@ -516,6 +517,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
           }}
           onPointerLeave={() => setRing(null)}
         >
+          {brush !== 'text' && <BrushSizePreview d={Math.max(4, px() * (brush === 'eraser' ? 1.6 : 1) * (box.w / (W || 1)))} />}
           {ring && brush !== 'text' && (
             <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: Math.max(4, px() * (brush === 'eraser' ? 1.6 : 1) * (box.w / (W || 1))), height: Math.max(4, px() * (brush === 'eraser' ? 1.6 : 1) * (box.w / (W || 1))) }} />
           )}

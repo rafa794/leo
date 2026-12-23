@@ -2,8 +2,15 @@
 
 ## Hand-over — read this first (keep it current: update it after every step, not only at the end)
 
+<<<<<<< HEAD
 **Loaders (23 Dec)**: photo waits use the two shared loaders in `src/components/loaders/` (photo-editor.md «Two loaders
 only»); Android photo projects open with loader 1 «Preparando foto» through `prepOverlay.preparePhoto`; video untouched.
+=======
+**Borrar fluido (23 Dec, branch `claude/foto-borrar-81edd2`)**: the loop / tap selections and LaMa's blend no longer
+loop over the photo on the page: small crop in a worker + GPU compositing (photo-editor.md «Borrar, how it stays
+fluid»; numbers in performance.md). Native GPU was not needed: the work is tiny once it runs at the model's / a crop's
+size, and sending the photo over the bridge would cost more. MagicTouch stays native (235–270 ms on the S22).
+>>>>>>> claude/foto-borrar-81edd2
 
 **Retrato fluido (23 Dec)**: Retrato's sliders already ran on the native picture (RetouchView: skin, shape warp, Luz);
 opening waited for Maquillaje's look tiles made on the CPU — now Retrato ends its cover on the face alone and the tiles
