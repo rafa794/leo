@@ -100,7 +100,9 @@ export function createLeoGame(host: HTMLElement, { obstacles: withObstacles = tr
   let fase = 0, aire = false, alto = 0, aplasta = 0, vAplasta = 0, parpadeo = 2, tiempo = 0, tPix = 1, last = performance.now(), raf = 0, gone = false;
   const mira = { x: 0.75, y: 0.1, tx: 0.75, ty: 0.1 }, oreja = { i: 0, vi: 0, d: 0, vd: 0 }, ant = { x: 0, y: 0 };
   const P = { hx: 0, hy: 0, cx: 0, cy: 0, kx: 0, ky: 0 };
-  const corriendo = () => !aire;
+  // what he does when not jumping (the welcome cards move him around): run on the spot, stand, sniff the floor, sit
+  let modo: 'run' | 'stand' | 'sniff' | 'sit' = 'run';
+  const corriendo = () => !aire && modo === 'run';
 
   // ---------- every frame: arithmetic only ----------
   const step = (dt: number) => {
@@ -115,6 +117,10 @@ export function createLeoGame(host: HTMLElement, { obstacles: withObstacles = tr
         T[n] = [b + Math.cos(a) * 30, -Math.max(0, -Math.sin(a)) * 18];
       }
       T.kr = Math.sin(fase * 2) * 2;
+    } else if (!aire && modo === 'sniff') {
+      // nose on the floor, little sniffs
+      T.kr = 10 + Math.sin(tiempo * 14) * 3;
+      mira.ty = 0.7;
     }
     for (const n of LEGS) {
       const kk = corriendo() ? 1 - Math.exp(-40 * dt) : k;
@@ -363,8 +369,20 @@ export function createLeoGame(host: HTMLElement, { obstacles: withObstacles = tr
   };
   raf = requestAnimationFrame(loop);
 
+  const setMode = (m: typeof modo, look?: { x: number; y: number }) => {
+    modo = m;
+    suave = 10;
+    if (m === 'run') pon('pie', { amp: 20, vel: 12, boca: 0.6 });
+    else if (m === 'stand') pon('pie', { amp: 22, vel: 14, boca: 0.5 });
+    else if (m === 'sniff') pon('agacha', { amp: 26, vel: 16, boca: 0, hy: -48, ky: -86, kx: 70 });
+    else pon('agacha', { amp: 10, vel: 8, boca: 0.3, hy: -40, cy: -44 });
+    if (look) ((mira.tx = look.x), (mira.ty = look.y));
+    else if (m !== 'sniff') ((mira.tx = 0.75), (mira.ty = 0.1));
+  };
+
   return {
     jump,
+    setMode,
     destroy() {
       gone = true;
       cancelAnimationFrame(raf);

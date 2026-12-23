@@ -48,19 +48,102 @@ const ArtLocal = () => (
  * next to him by card (Rafa, 23 Dec 2026). One Leo for all three cards, so he keeps running between them.
  */
 function WelcomeLeo({ prop }: { prop: 'gift' | 'phone' | 'ball' }) {
+  const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  const thing = useRef<HTMLSpanElement>(null);
+  const game = useRef<{ jump: () => void; setMode: (m: 'run' | 'stand' | 'sniff' | 'sit', look?: { x: number; y: number }) => void; destroy: () => void } | null>(null);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    let game: { destroy: () => void } | null = null, off = false;
+    let off = false;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     void import('./loaders/leoGame').then(({ createLeoGame }) => {
-      if (!off && host.current) game = createLeoGame(host.current, { obstacles: false });
+      if (off || !host.current) return;
+      game.current = createLeoGame(host.current, { obstacles: false });
+      setReady(true);
     });
-    return () => ((off = true), game?.destroy());
+    return () => ((off = true), game.current?.destroy());
   }, []);
+  // each card: Leo runs to the thing and does something with it, over and over, quietly (Rafa, 23 Dec 2026)
+  useEffect(() => {
+    const g = game.current, st = stage.current, dog = host.current, it = thing.current;
+    if (!ready || !g || !st || !dog || !it) return;
+    let stop = false;
+    const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    const W = st.clientWidth, DOG = 119; // his drawn width (192 px × 0.62)
+    let x = -DOG;
+    // facing the way he goes (the drawing looks right; mirrored, shifted back by his width)
+    const at = (p: number, left: boolean) => (left ? `translateX(${p + DOG}px) scale(-.62, .62)` : `translateX(${p}px) scale(.62)`);
+    let left = false;
+    const move = async (to: number, ms: number) => {
+      const nl = to < x;
+      const a = dog.animate([{ transform: at(x, nl) }, { transform: at(to, nl) }], { duration: ms, easing: 'ease-in-out', fill: 'forwards' });
+      x = to;
+      left = nl;
+      await a.finished.catch(() => undefined);
+    };
+    const face = (l: boolean) => {
+      if (l === left) return;
+      left = l;
+      dog.animate([{ transform: at(x, l) }], { duration: 1, fill: 'forwards' });
+    };
+    const roll = (from: number, to: number, ms: number, turns: number) =>
+      it.animate([{ transform: `translateX(${from}px) rotate(0)` }, { transform: `translateX(${to}px) rotate(${turns * 360}deg)` }], { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).finished.catch(() => undefined);
+    const nose = () => it.offsetLeft - DOG * 0.82; // his nose at the thing
+    void (async () => {
+      dog.style.transform = at(x, false);
+      if (prop === 'gift') {
+        g.setMode('run');
+        await move(nose(), 1500);
+        while (!stop) {
+          g.setMode('sniff');
+          await wait(1700);
+          if (stop) break;
+          it.animate([{ transform: 'none' }, { transform: 'translateX(7px) rotate(6deg)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }); // a nudge with his nose
+          g.setMode('stand', { x: 0, y: 0.1 }); // looks at you, tail going
+          await wait(1800);
+        }
+      } else if (prop === 'phone') {
+        g.setMode('run');
+        await move(nose() - 14, 1500);
+        while (!stop) {
+          g.setMode('sit', { x: 1, y: 0.2 }); // keeps an eye on the phone
+          await wait(2600);
+          if (stop) break;
+          g.setMode('sit', { x: 0, y: 0 }); // and on you
+          await wait(1400);
+        }
+      } else {
+        const far = Math.max(30, W - it.offsetLeft - 24); // how far the ball can fly right
+        while (!stop) {
+          g.setMode('run');
+          face(false);
+          await move(nose(), 1400);
+          if (stop) break;
+          g.jump(); // a pounce: the ball shoots off to the right
+          await roll(0, far, 800, 3);
+          g.setMode('stand', { x: 1, y: 0.1 }); // watching it go
+          await wait(700);
+          if (stop) break;
+          g.setMode('run'); // trots back, the ball rolls home behind him
+          void roll(far, 0, 1500, -3);
+          await move(W * 0.08, 1500);
+          face(false);
+          g.setMode('stand', { x: 0.5, y: 0.1 });
+          await wait(900);
+        }
+      }
+    })();
+    return () => {
+      stop = true;
+      dog.getAnimations().forEach((a) => a.cancel());
+      it.getAnimations().forEach((a) => a.cancel());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, prop]);
   return (
-    <div className="wl-stage" aria-hidden>
+    <div className="wl-stage" ref={stage} aria-hidden onClick={() => game.current?.jump()}>
       <i className="wl-floor" />
-      <span className={`wl-prop ${prop}`} key={prop} />
+      <span className={`wl-prop ${prop}`} key={prop} ref={thing} />
       <div className="wk-leo wl-leo" ref={host} />
     </div>
   );

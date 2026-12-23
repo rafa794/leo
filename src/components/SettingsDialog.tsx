@@ -517,6 +517,18 @@ export default function SettingsDialog() {
             <Row label="Letra" hint="La letra de los menús y botones de Leo. No cambia los textos de tus vídeos ni fotos.">
               <FontPick />
             </Row>
+            <Row label="Bienvenida" hint="Vuelve a mostrar las tarjetas del principio (luego te pedirá el idioma otra vez).">
+              <button
+                className="btn"
+                onClick={() => {
+                  localStorage.removeItem('orion.welcomed');
+                  localStorage.removeItem('orion.lang');
+                  setTimeout(() => location.reload(), 300); // (the WebView writes localStorage a moment later)
+                }}
+              >
+                Ver la bienvenida otra vez
+              </button>
+            </Row>
             <Row label="Idioma">
               <button className="btn" onClick={() => openLanguagePicker()}>
                 <span translate="no">{LANGS.find((l) => l.id === lang)?.flag} {LANGS.find((l) => l.id === lang)?.name}</span>
