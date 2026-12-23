@@ -417,7 +417,7 @@ test('reload keeps an edited project, then export from the phone', async () => {
   const before = await clips();
   await reloadProject(p);
   // the phone opens on its project list: open the newest
-  if (await p.locator('.m-home').count()) await p.locator('.m-project').first().click();
+  if (await p.locator('.m-home').count()) (await p.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await p.locator('.m-pcell').first().click());
   await expect.poll(clips, { timeout: 30_000 }).toBe(before);
   await p.locator('.m-export').click();
   await expect(p.locator('.modal')).toContainText('Exportar');

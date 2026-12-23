@@ -92,7 +92,7 @@ export default function HomeScreen() {
       <div className="home-inner">
         <header className="home-top">
           <div className="lang-logo">
-            <div className="logo-dot">◆</div> Leo
+            <img className="logo-face" src="./leo-face.svg" alt="" draggable={false} /> Leo
           </div>
           <span className="spacer" />
           <button className="icon-btn" title="Configuración" onClick={() => openSettings()}>

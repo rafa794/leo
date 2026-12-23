@@ -45,14 +45,14 @@ export default function ShortcutsEditor() {
       <div className="set-row">
         <div className="set-label">Teclas de partida</div>
         <div className="set-ctl">
-          <div className="set-seg" data-pref="keymap">
+          <div className="set-seg set-seg-even" data-pref="keymap">
             {PRESETS.map(([id, label]) => (
               <button key={id} type="button" className={km.preset === id ? 'active' : ''} onClick={() => (setPreset(id), setNote(null))}>
                 {label}
               </button>
             ))}
           </div>
-          <div className="set-hint">Elige las de tu editor de siempre y cambia las que quieras: clic en + y pulsa la combinación. Esc cancela.</div>
+          <div className="set-hint">clic en + y pulsa la combinación. Esc cancela.</div>
         </div>
       </div>
       <input className="input keys-filter" placeholder="Buscar acción…" value={filter} onChange={(e) => setFilter(e.target.value)} />

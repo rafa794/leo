@@ -1,5 +1,7 @@
 import { AUTHOR } from '../config/author';
-import { useEffect, useState, type ReactNode } from 'react';
+import { isValidElement, useEffect, useState, type ReactNode } from 'react';
+import { useCompact } from '../store/layout';
+import { APP_FONTS, getAppFont, setAppFont } from '../lib/appFont';
 import { Trash2 } from 'lucide-react';
 import { DEFAULT_PREFS, resetPrefs, setPrefs, usePrefs, type Prefs } from '../store/prefs';
 import { EXPORT_FPS } from '../lib/fps';
@@ -61,6 +63,42 @@ async function modelsBytes() {
 }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const compact = useCompact();
+  const [explain, setExplain] = useState(false);
+  if (compact) {
+    // phones (Rafa 23 dic 2026): name on the left, the control on the right; the explanation is behind the name
+    const inline = isValidElement(children) && children.type === Switch;
+    return (
+      <div className={`set-row m ${inline ? 'inline' : ''}`}>
+        <button type="button" className="set-label" disabled={!hint} onClick={() => setExplain(true)}>
+          {label}
+        </button>
+        <div className="set-ctl">{children}</div>
+        {explain && hint && (
+          <div className="set-explain" onClick={() => setExplain(false)}>
+            <div className="set-explain-sheet" onClick={(e) => e.stopPropagation()}>
+              <i className="set-explain-grip" />
+              <div className="set-explain-head">
+                <b>{label}</b>
+                {inline && children}
+              </div>
+              {label === 'Imán' && (
+                <div className="set-explain-art" aria-hidden="true">
+                  <i className="track" />
+                  <i className="ghost" />
+                  <i className="clip" />
+                  <i className="head" />
+                  <i className="edge" />
+                  <i className="ring" />
+                </div>
+              )}
+              <p>{hint}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="set-row">
       <div className="set-label">{label}</div>
@@ -68,6 +106,19 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
         {children}
         {hint && <div className="set-hint">{hint}</div>}
       </div>
+    </div>
+  );
+}
+
+function FontPick() {
+  const [f, setF] = useState(getAppFont());
+  return (
+    <div className="set-seg">
+      {APP_FONTS.map((x) => (
+        <button key={x.id} className={f === x.id ? 'active' : ''} style={{ fontFamily: x.css }} onClick={() => (setAppFont(x.id), setF(x.id))}>
+          {x.name}
+        </button>
+      ))}
     </div>
   );
 }
@@ -192,11 +243,12 @@ export default function SettingsDialog() {
 
   const set = (patch: Partial<Prefs>) => setPrefs(patch);
   const touch = matchMedia('(pointer: coarse)').matches;
+  const compact = touch || matchMedia('(max-width: 820px)').matches;
 
   return (
     <Modal onClose={() => setOpen(false)} backClass="settings-back" className="settings" role="dialog" label="Configuración" title="Configuración">
       <div className="set-tabs">
-        {TABS.map((t) => (
+        {TABS.filter((t) => !(compact && t.id === 'keys')).map((t) => (
           <button key={t.id} className={tab === t.id ? 'active' : ''} data-tab={t.id} onClick={() => setTab(t.id)}>
             {t.label}
           </button>
@@ -373,6 +425,9 @@ export default function SettingsDialog() {
                   </div>
                 ))}
               </div>
+            </Row>
+            <Row label="Letra" hint="La letra de los menús y botones de Leo. No cambia los textos de tus vídeos ni fotos.">
+              <FontPick />
             </Row>
             <Row label="Idioma">
               <button className="btn" onClick={() => openLanguagePicker()}>

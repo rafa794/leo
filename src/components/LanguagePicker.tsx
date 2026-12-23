@@ -45,7 +45,7 @@ export default function LanguagePicker() {
           </button>
         )}
         <div className="lang-logo">
-          <div className="logo-dot">◆</div> Leo
+          <img className="logo-face" src="./leo-face.svg" alt="" draggable={false} /> Leo
         </div>
         <h1>{shown.hello}</h1>
         <p className="hint">{LANGS.filter((l) => l.id !== shown.id).map((l) => l.hello).join(' · ')}</p>

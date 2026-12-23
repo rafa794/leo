@@ -58,7 +58,7 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
   return (
     <header className="topbar" ref={head}>
       <div className="logo">
-        <div className="logo-dot">◆</div> Leo
+        <img className="logo-face" src="./leo-face.svg" alt="" draggable={false} /> Leo
       </div>
       <div className="row" style={{ flex: 'none', gap: 2, marginLeft: 12 }}>
         {!compact && (

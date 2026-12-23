@@ -795,7 +795,7 @@ test('phone: keyframes show on the clip; tap one = its curve menu, drag = move i
   await page.setViewportSize({ width: 412, height: 900 });
   // the phone editor starts at its home screen: open the project we were editing (the newest)
   await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
-  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  if (await page.locator('.m-home').isVisible()) (await page.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await page.locator('.m-pcell').first().click());
   // finished exports listed at the bottom would cover the timeline: clear them (their × buttons)
   const jobs = page.locator('.export-jobs .ej-row .icon-btn.sm');
   while (await jobs.count()) await jobs.last().click();
@@ -1043,7 +1043,7 @@ test('tracking: draw a box on the viewer, the text follows it (position keyframe
 test('phone: zooming the timeline keeps the moment under the fingers; the ◆ button shows + / −', async () => {
   await page.setViewportSize({ width: 412, height: 900 });
   await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
-  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  if (await page.locator('.m-home').isVisible()) (await page.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await page.locator('.m-pcell').first().click());
   const jobs = page.locator('.export-jobs .ej-row .icon-btn.sm');
   while (await jobs.count()) await jobs.last().click();
   const clip = page.locator('.mt-row.main .mt-clip').first();
@@ -1130,7 +1130,7 @@ test('voice-over: a voice from a text without any text on screen (Audio › Voz 
   // phones: its own tool in the bottom bar
   await page.setViewportSize({ width: 412, height: 900 });
   await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
-  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  if (await page.locator('.m-home').isVisible()) (await page.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await page.locator('.m-pcell').first().click());
   await expect(page.locator('.mt-playhead')).toBeVisible();
   if (await page.locator('.m-back').isVisible()) await page.locator('.m-back').click(); // the general tools
   await page.locator('.m-tool[data-tool="audio"]').click();

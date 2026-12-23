@@ -44,7 +44,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--bg) var(--pattern);
   color: var(--text);
-  font: 13px/1.4 'Manrope Variable', Inter, system-ui, -apple-system, sans-serif; /* Manrope: Rafa, 23 dic 2026 */
+  font: 13px/1.4 var(--app-font, 'Manrope Variable'), Inter, system-ui, -apple-system, sans-serif; /* Manrope by default, lib/appFont.ts */
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -701,8 +701,11 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .set-ctl select.input { min-width: 200px; max-width: 100%; }
 .set-switch { width: 42px; height: 24px; border-radius: 999px; border: none; background: var(--panel-3); position: relative; cursor: pointer; padding: 0; flex: none; margin-top: 3px; transition: background .15s; }
 .set-switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
-.set-switch.on { background: var(--accent); }
-.set-switch.on span { left: 21px; }
+/* Leo's own switch (Rafa 23 dic 2026): off = an outline with a small grey knob, on = caramel with a dark knob */
+.set-switch { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 30%, transparent); }
+.set-switch span { top: 6px; left: 6px; width: 12px; height: 12px; background: color-mix(in srgb, var(--text) 45%, transparent); transition: left .15s, width .15s, height .15s, top .15s; }
+.set-switch.on { background: var(--accent); box-shadow: none; }
+.set-switch.on span { top: 3px; left: 21px; width: 18px; height: 18px; background: var(--on-accent); }
 .set-num { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .set-num input { width: 72px; text-align: center; }
 .set-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--panel-2); border-radius: 8px; }
@@ -2240,3 +2243,43 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
   .mk-studio-top .cta.sm { padding: 0; width: 40px; height: 40px; justify-content: center; border-radius: 20px; }
   .mk-studio-top .cta.sm .cta-word, .mk-studio-top .fs-top-copy { display: none; }
 }
+.logo-face { width: 22px; height: 20px; image-rendering: pixelated; margin-right: 6px; vertical-align: -3px; } /* Leo, the dog (Rafa 23 dic 2026) */
+/* Opening (lib/leoIntro.ts) */
+.leo-intro { position: fixed; inset: 0; z-index: 2147483600; background: #0c0c0d; display: grid; place-items: center; transition: opacity .4s ease; pointer-events: none; }
+.leo-intro.out { opacity: 0; }
+.leo-intro-row { display: flex; align-items: center; gap: 14px; margin-bottom: 40px; }
+.leo-intro img { width: 68px; height: 61px; image-rendering: pixelated; animation: leo-in .75s cubic-bezier(.2,.9,.25,1) both; }
+.leo-intro b { font: 600 52px 'Bricolage Grotesque Variable', 'Manrope Variable', sans-serif; letter-spacing: -1.5px; color: #f3f1ec; animation: leo-name .6s .35s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes leo-in { 0% { transform: translateX(-60vw) rotate(-14deg); } 70% { transform: translateX(6px) rotate(3deg); } 100% { transform: none; } }
+@keyframes leo-name { 0% { opacity: 0; transform: translateX(-16px); clip-path: inset(0 100% 0 0); } 100% { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+
+/* «Teclas de partida»: three equal parts */
+.set-seg.set-seg-even { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+/* Configuración on phones: name left, control right; tapping the name explains it in a sheet */
+.set-row.m { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.set-row.m.inline { flex-direction: row; align-items: center; justify-content: space-between; min-height: 48px; }
+.set-row.m .set-label { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 15px; font-weight: 600; color: var(--text); }
+.set-row.m .set-ctl { display: flex; flex-wrap: wrap; gap: 8px; }
+.set-row.m.inline .set-ctl { flex: none; }
+.set-row.m .set-switch { margin-top: 0; }
+.set-explain { position: fixed; inset: 0; z-index: 2000; background: rgba(8, 8, 9, .6); display: flex; align-items: flex-end; animation: set-fade .18s ease-out; }
+.set-explain-sheet { width: 100%; background: var(--panel); border-radius: 26px 26px 0 0; padding: 8px 22px calc(28px + env(safe-area-inset-bottom)); box-shadow: 0 -20px 60px rgba(0,0,0,.45); animation: m-up .22s cubic-bezier(.2,.8,.2,1); }
+.set-explain-grip { display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--line-2); margin: 0 auto 14px; }
+.set-explain-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.set-explain-head b { font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.set-explain p { margin: 16px 0 0; font-size: 15px; line-height: 1.6; color: color-mix(in srgb, var(--text) 88%, transparent); }
+@keyframes set-fade { from { opacity: 0; } }
+/* «Imán»: one timeline, the clip glides in and sticks to the playhead with a caramel flash */
+.set-explain-art { position: relative; height: 150px; margin-top: 18px; border-radius: 20px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, #1b1a18, #0c0c0d); box-shadow: inset 0 0 0 1px var(--border); }
+.set-explain-art i { position: absolute; display: block; }
+.set-explain-art .track { left: 20px; right: 20px; top: 58px; height: 34px; border-radius: 9px; background: var(--panel-2); }
+.set-explain-art .clip, .set-explain-art .ghost { left: 42%; top: 58px; width: 34%; height: 34px; border-radius: 9px; background: linear-gradient(180deg, #ecb576, #d8944f); animation: set-glide 2.8s cubic-bezier(.22,.8,.2,1) infinite; }
+.set-explain-art .ghost { filter: blur(3px); opacity: 0; animation: set-glide 2.8s cubic-bezier(.22,.8,.2,1) -.08s infinite, set-ghost 2.8s linear infinite; }
+.set-explain-art .head { left: calc(42% - 1px); top: 22px; bottom: 22px; width: 2px; border-radius: 1px; background: #f3f1ec; }
+.set-explain-art .edge { left: calc(42% - 3px); top: 52px; width: 6px; height: 46px; border-radius: 3px; background: #ffd9a8; box-shadow: 0 0 14px var(--accent); opacity: 0; animation: set-edge 2.8s ease-out infinite; }
+.set-explain-art .ring { left: calc(42% - 16px); top: 59px; width: 32px; height: 32px; border-radius: 16px; box-shadow: 0 0 0 1.5px var(--accent); opacity: 0; animation: set-ring 2.8s ease-out infinite; }
+@keyframes set-glide { 0% { transform: translateX(-74px); } 46% { transform: translateX(-14px); } 58% { transform: translateX(2px); } 66%, 100% { transform: none; } }
+@keyframes set-edge { 0%, 54% { opacity: 0; transform: scaleY(.3); } 62% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes set-ring { 0%, 56% { opacity: 0; transform: scale(.4); } 64% { opacity: .9; } 100% { opacity: 0; transform: scale(2.4); } }
+@keyframes set-ghost { 0% { opacity: 0; } 20%, 46% { opacity: .35; } 60%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .set-explain-art i { animation: none !important; } .set-explain-art .ghost, .set-explain-art .edge, .set-explain-art .ring { opacity: 0; } }

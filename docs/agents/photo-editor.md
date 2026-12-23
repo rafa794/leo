@@ -110,10 +110,11 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   `Range` look (hairline rail, pearl knob). Phone panels use `mobile/Tiles.tsx` (rules in phone-and-donations.md);
   photo panels fit their content (max 40 %, scrolling ones pull up to 70 %). Girar (`RotateTools`), Perspectiva
   (`StraightenPanel` compact branch), Lienzo (`CanvasPanel`) and Ajustar (`AdjustTab` compact + photo branch: Auto ·
-  18 settings · HSL tiles, one `Prop`) follow it; «Tamaño» is computers-only. Still to do from the canvas: Maquillaje
-  (only makeup when opened from «Maquillaje»; «a mano» controls inside the dock; tutorial card in the dock), home
-  (Vídeo · Foto · Collage rows, projects inside each), opening animation (Leo's face slides in), icon A (pixel face,
-  caramel ring), Configuración rows (name left, Leo switch right, tap = explanation sheet) + «Letra» setting.
+  18 settings · HSL tiles, one `Prop`) follow it; «Tamaño» is computers-only. Also done: Maquillaje from its tool = only makeup (`onlyMakeup` in
+  RetouchDialog; options above the categories; studio sections inside the dock, coach at the bottom, no −/+ zoom on
+  phones); home = Vídeo · Foto · Collage rows, projects inside each (`MobileHome` `inside`); opening `lib/leoIntro.ts`;
+  icon = pixel face (public/leo-face.svg, all launcher PNGs); Configuración phone rows + explanation sheet
+  (`Row` compact), Leo switch, «Letra» (`lib/appFont.ts`, `--app-font`).
 - **Photo tools: same tools, same order on phones and computers.** Groups: Editar (Lienzo, Recortar, Girar y ampliar,
   Enderezar y perspectiva, Cambiar tamaño) · Ajustar (Ajustes, Niveles, Curvas, Sustituir color, Pincel de ajustes,
   Mejorar) · Filtros / Efectos / Efectos IA / Artístico / Texturas · Retoque (Retrato, Maquillaje, Remodelar) · Borrar

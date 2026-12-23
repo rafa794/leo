@@ -284,7 +284,7 @@ test('reload keeps the edit; «Guardar foto» saves a picture', async () => {
   await closeSheet();
   const before = await clips();
   await reloadProject(p);
-  if (await p.locator('.m-home').count()) await p.locator('.m-project').first().click();
+  if (await p.locator('.m-home').count()) (await p.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await p.locator('.m-pcell').first().click());
   await expect.poll(clips, { timeout: 30_000 }).toBe(before);
   await p.locator('.m-export').click();
   await p.getByTestId('save-photo').click();
