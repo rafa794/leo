@@ -2,6 +2,9 @@
 
 ## Hand-over — read this first (keep it current: update it after every step, not only at the end)
 
+**Loaders (23 Dec)**: photo waits use the two shared loaders in `src/components/loaders/` (photo-editor.md «Two loaders
+only»); Android photo projects open with loader 1 «Preparando foto» through `prepOverlay.preparePhoto`; video untouched.
+
 **Retrato fluido (23 Dec)**: Retrato's sliders already ran on the native picture (RetouchView: skin, shape warp, Luz);
 opening waited for Maquillaje's look tiles made on the CPU — now Retrato ends its cover on the face alone and the tiles
 start 3 s later (or when Maquillaje opens). Closing (23 Dec): the stand-in is the native frame (`RetouchView.snap`),
