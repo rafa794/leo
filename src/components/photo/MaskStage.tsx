@@ -87,6 +87,7 @@ export default function MaskStage({
   onTap,
   onStroke,
   testId,
+  children,
 }: {
   base: Base;
   mask: PaintMask;
@@ -106,6 +107,8 @@ export default function MaskStage({
   /** a step was made (stroke finished) */
   onStroke?: () => void;
   testId?: string;
+  /** drawn over the picture (e.g. a coach line) */
+  children?: React.ReactNode;
 }) {
   const bw = base.canvas.width, bh = base.canvas.height;
   const out = useRef<HTMLCanvasElement>(null);
@@ -227,6 +230,7 @@ export default function MaskStage({
       </ZoomStage>
       {ring && <span className="brush-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d, zIndex: 5 }} />}
       {mode === 'paint' && <BrushSizePreview d={2 * ((Math.min(bw, bh) * size) / 200) * scaleOnScreen()} />}
+      {children}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { Brush as BrushIcon, Eraser, Pipette, RotateCcw, Undo2 } from 'lucide-react';
+import { ArrowRight, Brush as BrushIcon, Eraser, Globe, Pipette, RotateCcw, SlidersHorizontal, Target, Undo2 } from 'lucide-react';
+import { useCompact } from '../../store/layout';
+import { Tile, TileRow, ToolSlider } from '../../mobile/Tiles';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
 import { closePhotoTool } from '../../lib/photoEdit';
@@ -151,6 +153,54 @@ export function RecolorPanel({ clip }: { clip: MediaClip }) {
   };
   const zone = !!mask?.canUndo && !!st.from;
   const setMode = (m: Mode) => useRecolor.setState({ mode: st.mode === m ? 'tap' : m });
+  const compact = useCompact();
+  const [pick, setPick] = useState<'range' | 'amount' | 'size'>('range');
+  if (compact) {
+    // phones (his choice of the proposal, 23 Dec 2026): «De» (what was tapped) → «A» (big colour circles, live on the
+    // photo), ONE slider, tiles for the rest; no «Tomar de la foto», no «Quitar» (↶ does it), no small print
+    const slider =
+      pick === 'amount'
+        ? <ToolSlider label="Intensidad" value={st.amount} min={0} max={100} snaps={[]} onChange={(v) => useRecolor.setState({ amount: v })} />
+        : pick === 'size'
+          ? <ToolSlider label="Tamaño del pincel" value={st.size} min={1} max={30} snaps={[]} onChange={(v) => useRecolor.setState({ size: v })} />
+          : <ToolSlider label="Alcance" value={st.range} min={0} max={100} snaps={[]} onChange={(v) => (useRecolor.setState({ range: v }), refill())} />;
+    return (
+      <>
+        <div className="tool-body m-recolor" data-testid="replace-panel">
+          <div className="m-rc-row">
+            <div className="m-rc-from">
+              <span className={`m-rc-sw ${st.from ? '' : 'empty'}`} style={st.from ? { background: toHex(st.from) } : undefined}>{st.from ? null : '?'}</span>
+              <small>De</small>
+            </div>
+            <ArrowRight className="m-rc-arrow" size={20} />
+            <div className={`m-rc-pal ${zone ? '' : 'off'}`}>
+              {TARGETS.map((c) => (
+                <button key={c} className={`m-rc-c ${st.to === c ? 'on' : ''}`} style={{ background: c }} title={c} onClick={() => useRecolor.setState({ to: c, mode: 'tap' })} />
+              ))}
+              <label className={`m-rc-c any ${st.to && !TARGETS.includes(st.to) ? 'on' : ''}`} title="Cualquier color">
+                <input type="color" value={st.to ?? '#ff8fb1'} onChange={(e) => useRecolor.setState({ to: e.target.value, mode: 'tap' })} />
+              </label>
+            </div>
+          </div>
+          {zone && (
+            <>
+              {slider}
+              <TileRow start>
+                <Tile icon={<Target />} label="Alcance" on={pick === 'range'} onClick={() => setPick('range')} />
+                <Tile icon={<SlidersHorizontal />} label="Intensidad" on={pick === 'amount'} disabled={!st.to} onClick={() => setPick('amount')} />
+                <Tile icon={<Globe />} label="Toda la foto" on={st.whole} onClick={() => (useRecolor.setState({ whole: !st.whole }), refill())} />
+                <Tile icon={<BrushIcon />} label="Añadir" on={st.mode === 'add'} onClick={() => (setMode('add'), setPick('size'))} />
+                <Tile icon={<Eraser />} label="Quitar zona" on={st.mode === 'erase'} onClick={() => (setMode('erase'), setPick('size'))} />
+                <Tile icon={<RotateCcw />} label="De nuevo" onClick={clearMask} />
+                {old && <Tile icon={<Undo2 />} label="Cambio antiguo" onClick={() => useEditor.getState().updateClip(clip.id, { adjust: { ...clip.adjust, replace: undefined } })} />}
+              </TileRow>
+            </>
+          )}
+        </div>
+        <ToolFooter busy={busy} disabled={!zone || !st.to} onApply={() => apply()} />
+      </>
+    );
+  }
   return (
     <>
       <div className="tool-body" data-testid="replace-panel">
@@ -226,6 +276,7 @@ export function RecolorPanel({ clip }: { clip: MediaClip }) {
 /** The photo, zoomable: tap the zone, touch it up, or take the new colour. */
 export function RecolorOverlay() {
   const st = useRecolor();
+  const compact = useCompact();
   if (!base || !mask) return <div className="photo-overlay" />;
   const from = st.from, to = st.to ? hexRgb(st.to) : null, amount = st.amount / 100;
   return (
@@ -247,6 +298,8 @@ export function RecolorOverlay() {
         fill(x, y, seed, false);
       }}
       onStroke={() => ((lastTap = null), bump())}
-    />
+    >
+      {compact && !st.from && <span className="m-rc-coach">Toca la camiseta, el cielo… · pellizca para acercar</span>}
+    </MaskStage>
   );
 }
