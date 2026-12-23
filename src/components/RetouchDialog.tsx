@@ -168,17 +168,17 @@ export async function prefetchFaces(clipId: string) {
       const sctx = small.getContext('2d', { willReadFrequently: true })!;
       sctx.imageSmoothingQuality = 'high';
       sctx.drawImage(full, 0, 0, small.width, small.height);
-      void renderTiles(lookJobs(small, faces[0], `look|${k}|0|${small.width}`).slice(0, 5), tileStore, () => true, quietUntil, () => {}).then(async () => {
+      void renderTiles(lookJobs(small, faces[0], `look|${k}|0|${small.width}`, true).slice(0, 5), tileStore, () => true, quietUntil, () => {}).then(async () => {
         await whenQuiet();
         while (dialogOpening) await sleep(150); // (the dialog's opening first: its 5 tiles)
         // and the makeup's photo-only data (masks, skin / lips / lash maps) at the dialog's two preview sizes: those
         // caches are keyed by region + face + pixels, so the dialog's first frames find them ready
         const half = newCanvas(Math.round(small.width / 2), Math.round(small.height / 2));
         half.getContext('2d', { willReadFrequently: true })!.drawImage(small, 0, 0, half.width, half.height);
-        renderRetouch(half, oneFace(faces[0]), WARM_ALL);
-        await tick();
+        // (in ≤ 12 ms pieces: in one go the second held the page ~620 ms, S22)
+        await renderRetouchAsync(() => true, half, oneFace(faces[0]), WARM_ALL);
         await whenQuiet();
-        renderRetouch(small, oneFace(faces[0]), WARM_ALL);
+        await renderRetouchAsync(() => true, small, oneFace(faces[0]), WARM_ALL);
       });
     },
     () => facePrefetch.delete(k),
@@ -209,7 +209,7 @@ const jpegUrl = (c: HTMLCanvasElement, q: number) =>
   new Promise<string>((res) => c.toBlob((b) => res(b ? URL.createObjectURL(b) : c.toDataURL('image/jpeg', q)), 'image/jpeg', q));
 
 /** The look tiles of one face: each look on a small crop of her own face (eyebrows to chin). */
-function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string) {
+function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string, sliced = false) {
   const f = scaleFace(f0, small.width, small.height);
   const b = f.box;
   // eyebrows to chin: where the makeup is (a whole head is too small to see it)
@@ -225,7 +225,12 @@ function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string) {
   const points = new Float32Array(f.points.length);
   for (let i = 0; i < points.length; i++) points[i] = (f.points[i] - (i % 2 ? y0 : x0)) * k;
   const face: Face = { points, width: T, height: T, box: { x: (b.x - x0) * k, y: (b.y - y0) * k, w: b.w * k, h: b.h * k } };
-  return MAKEUP_LOOKS.map((l) => ({ key: l.id, cache: `${sig}|${l.id}`, make: () => jpegUrl(renderRetouch(crop, oneFace(face), lookParams(l, 1), tileOut()), 0.85) }));
+  // sliced: in ≤ 12 ms pieces (the background prefetch: one tile in one go held the page 130–180 ms, S22)
+  const one = (l: (typeof MAKEUP_LOOKS)[number]) =>
+    sliced
+      ? renderRetouchAsync(() => true, crop, oneFace(face), lookParams(l, 1), tileOut()).then((c) => jpegUrl(c!, 0.85))
+      : jpegUrl(renderRetouch(crop, oneFace(face), lookParams(l, 1), tileOut()), 0.85);
+  return MAKEUP_LOOKS.map((l) => ({ key: l.id, cache: `${sig}|${l.id}`, make: () => one(l) }));
 }
 /** A tile's output canvas: a software one, so encoding it (toBlob) needs no read-back from the GPU. */
 const tileOut = () => {
