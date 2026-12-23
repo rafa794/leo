@@ -30,7 +30,8 @@ import TextPanel from '../TextPanel';
 import MediaPanel from '../MediaPanel';
 import { CropPanel, StraightenPanel } from './Crop';
 import { BrushPanel } from './Brush';
-import { CurvesPanel, LevelsPanel, ReplacePanel } from './Tone';
+import { CurvesPanel, LevelsPanel } from './Tone';
+import { RecolorPanel } from './Recolor';
 import { FramesPanel, ResizePanel, TexturesPanel } from './Looks';
 import { RotateTools } from '../../mobile/MobileApp';
 import ToolSearch from '../ToolSearch';
@@ -180,7 +181,7 @@ export default function PhotoRail() {
         { id: 'adjust', label: 'Ajustes y automático', icon: <SlidersHorizontal size={sz} />, run: tool('adjust'), hint: 'Exposición, contraste, color, HSL… y ajustes de un toque' },
         { id: 'levels', label: 'Niveles', icon: <BarChart3 size={sz} />, run: tool('levels'), hint: 'Punto negro, blanco y medios con histograma' },
         { id: 'curves', label: 'Curvas', icon: <Spline size={sz} />, run: tool('curves'), hint: 'Curva de tonos por canal' },
-        { id: 'replace', label: 'Sustituir color', icon: <PaintBucket size={sz} />, run: tool('replace'), hint: 'Cambia un color por otro' },
+        { id: 'replace', label: 'Cambiar color', icon: <PaintBucket size={sz} />, run: tool('replace'), hint: 'Toca un color de la foto y cámbialo por otro' },
         { id: 'brush', label: 'Pincel de ajustes', icon: <Brush size={sz} />, run: tool('brush'), hint: 'Aclara, oscurece o da color solo donde pintes' },
       ],
     ],
@@ -363,7 +364,7 @@ export function PhotoToolBody({ tool: t, clip }: { tool: NonNullable<PhotoTool>;
     : t === 'adjust' ? <div className="tool-body"><AdjustTab clip={clip} /></div>
     : t === 'levels' ? <LevelsPanel clip={clip} />
     : t === 'curves' ? <CurvesPanel clip={clip} />
-    : t === 'replace' ? <ReplacePanel clip={clip} />
+    : t === 'replace' ? <RecolorPanel key={clip.id} clip={clip} />
     : t === 'expand' ? <ExpandPanel key={clip.id} clip={clip} />
     : t === 'upscale' ? <div className="tool-body"><UpscaleBox clip={clip} /></div>
     : t === 'bg' ? <div className="tool-body"><VideoBackground clip={clip} /></div>

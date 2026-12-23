@@ -124,7 +124,7 @@ test.describe('Ajustar', () => {
   test('Cambiar color: pick a swatch and apply', () => (needsGl(),
     check(() => openTool('adjust', 'replace'), async () => {
       await page.locator('[data-testid=replace-panel] .te-swatch').first().click();
-      await page.locator('[data-testid=replace-panel] .btn.primary', { hasText: 'Aplicar' }).click();
+      await page.locator('[data-testid=recolor-overlay] canvas.draw-ink').click(); // tap a colour: its area turns pink
     })));
   test('Pincel de ajustes: paint brighter', () => check(() => openTool('adjust', 'brush'), () => paint(), { min: 0.2 }));
   test('Mejorar (rápido)', () => check(() => openTool('adjust'), () => page.locator('[data-tool-item=quick]').click()));

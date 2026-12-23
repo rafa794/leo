@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward, SplitSquareHorizontal, X } from 'lucide-react';
 import { CropOverlay } from './photo/Crop';
 import { BrushOverlay } from './photo/Brush';
+import { RecolorOverlay } from './photo/Recolor';
 import { photoMenu } from './photo/photoMenu';
 import { baseClip, fixedOnViewer, usePhotoUi } from '../lib/photoEdit';
 import ContextMenu, { type MenuState } from './ContextMenu';
@@ -170,7 +171,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const openMenu = (e: React.MouseEvent) => {
     if (touch) return;
     e.preventDefault();
-    if (photo && photoTool !== 'crop' && photoTool !== 'straighten' && photoTool !== 'brush') {
+    if (photo && photoTool !== 'crop' && photoTool !== 'straighten' && photoTool !== 'brush' && photoTool !== 'replace') {
       // photo editor: what's under the pointer gets picked, with every photo action in the menu
       const canvas = canvasRef.current!;
       const r = canvas.getBoundingClientRect();
@@ -689,6 +690,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         </div>
         {(photoTool === 'crop' || photoTool === 'straighten') && <CropOverlay />}
         {photoTool === 'brush' && <BrushOverlay />}
+        {photoTool === 'replace' && <RecolorOverlay />}
         {photo && !bare && <IntegrateCover />}
         {photo && !bare && <QuickCover />}
         {comparing && origUrl && <img className="compare-img" src={origUrl} alt="" draggable={false} style={{ inset: STAGE_PAD }} />}
