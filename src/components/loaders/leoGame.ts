@@ -289,7 +289,7 @@ export function createLeoGame(host: HTMLElement) {
   // Each one slides with a Web Animation (the compositor's: smooth even while the page works); where it is comes from
   // the clock, so the hit test needs no reading of the page. A hit: Leo stumbles and the count starts again.
   const SPEED = 120; // css px a second, the ground's too
-  const FEET = [80, 112]; // Leo's feet on the field (css px)
+  const FEET = [84, 108]; // Leo's feet on the field (css px), a little forgiving: it's a game to wait with
   type Ob = { el: HTMLElement; t0: number; w: number; h: number; from: number; done: boolean };
   const obs: Ob[] = [];
   let next = performance.now() + 900, count = 0, best = Number(localStorage.getItem('orion.leoBest')) || 0, tropiezo = 0;
@@ -323,7 +323,7 @@ export function createLeoGame(host: HTMLElement) {
         continue;
       }
       if (o.done) continue;
-      if (x < FEET[1] && x + o.w > FEET[0] && alto < o.h - 3) {
+      if (x < FEET[1] && x + o.w > FEET[0] && alto < o.h - 5) {
         // a hit: a stumble, the obstacle knocked away, the count back to 0
         o.done = true;
         o.el.classList.add('hit');
