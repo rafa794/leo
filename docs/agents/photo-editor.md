@@ -105,6 +105,15 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   feathered inwards; the edge difference filled inside by push-pull (cheap seamless clone). Bakes a PNG
   (`replacePicture`), `clip.integrateFrom` = the picture before, so the sliders redo it from there. No faces → light
   and edges only (status says so). Phone: layer tool «Integrar» (docked panel); computer: rail «Fondo» → Integrar and the layer's menu. Computers also get «Lienzo» (mobile/CanvasPanel) and «Mejorar (rápido)» in the rail.
+- **Phone layout pass (23 Dec 2026, his canvas «Leo · Propuesta de diseño móvil (foto)»)**: «Leo» theme = graphite +
+  caramel (`--accent #e0a15e`, picked = `--hi` ring), Manrope (`@fontsource-variable/manrope`, imported in main.tsx), one
+  `Range` look (hairline rail, pearl knob). Phone panels use `mobile/Tiles.tsx` (rules in phone-and-donations.md);
+  photo panels fit their content (max 40 %, scrolling ones pull up to 70 %). Girar (`RotateTools`), Perspectiva
+  (`StraightenPanel` compact branch), Lienzo (`CanvasPanel`) and Ajustar (`AdjustTab` compact + photo branch: Auto ·
+  18 settings · HSL tiles, one `Prop`) follow it; «Tamaño» is computers-only. Still to do from the canvas: Maquillaje
+  (only makeup when opened from «Maquillaje»; «a mano» controls inside the dock; tutorial card in the dock), home
+  (Vídeo · Foto · Collage rows, projects inside each), opening animation (Leo's face slides in), icon A (pixel face,
+  caramel ring), Configuración rows (name left, Leo switch right, tap = explanation sheet) + «Letra» setting.
 - **Photo tools: same tools, same order on phones and computers.** Groups: Editar (Lienzo, Recortar, Girar y ampliar,
   Enderezar y perspectiva, Cambiar tamaño) · Ajustar (Ajustes, Niveles, Curvas, Sustituir color, Pincel de ajustes,
   Mejorar) · Filtros / Efectos / Efectos IA / Artístico / Texturas · Retoque (Retrato, Maquillaje, Remodelar) · Borrar

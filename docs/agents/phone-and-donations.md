@@ -44,13 +44,18 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
 - **Confirm / cancel on phones (Rafa, Dec 2026)**: «Listo» / «Hecho» / «Crear» = a ✓ icon button, cancel = ✕. No big blue
   buttons with long labels, and as little text as possible on phone screens.
 
-- **Panel height (Rafa, 9 dic 2026)**: every tool panel a feature opens on the phone (`.m-sheet`, docked or floating, in
-  the video and photo editors, plus the transition picker `.tp`) opens at **one height, `--sheet-h` (40vh) in
-  `styles.css :root`**, so the video / photo stays visible the same way. Never give a sheet its own height; short panels
-  just leave space. The grip still resizes the open panel (`sheetH` in `MobileApp.tsx`, 140 px … 62 % docked / 90 %
-  floating; far down closes it); closing it resets, so the next panel opens at `--sheet-h` again (the old per-layout
-  memory `orion.mobileDockH2` / `orion.mobileSheetH` is no longer read). Full-screen tools (Retrato, Maquillaje, Borrar,
-  Quitar fondo, Pincel, Remodelar) keep their compact docks over the photo: they are screens, not sheets.
+- **Panel height (Rafa, 9 dic 2026; photo editor changed 23 dic 2026)**: video-editor panels (`.m-sheet`, plus the
+  transition picker `.tp`) open at **one height, `--sheet-h` (40vh) in `styles.css :root`**. **Photo-editor panels**
+  (`.m-app.photo .m-sheet.dock`) are **as tall as their content, never more than `--sheet-h`**; only a panel whose body
+  scrolls can be pulled up by its grip (to 70 %, `sheetLimits`); then the picture shrinks to a third of the screen and
+  the panel covers its lower edge («like InShot»). Closing resets. Full-screen tools (Retrato, Maquillaje, Borrar, Quitar
+  fondo, Pincel, Remodelar) keep their own docks: they are screens, not sheets.
+- **One button, one slider (Rafa, 23 dic 2026)**: phone tool panels use `mobile/Tiles.tsx`: `Tile` (54 px box, 24 px
+  icon, name under it; picked = a ring in `--hi`, never a colour wash), `TileRow` (centred, or `start` = slides sideways),
+  `ToolSlider` (name left, value right, the shared `Range`). Tools with many sliders show tiles + ONE slider for the
+  picked tile (Girar, Perspectiva, Ajustar). No small chips for tools, no stepper arrows or desktop wording («clic»,
+  «⌘Z», «ratón») on phones (`.desk-only`, `.m-app .num-step`). Design source: the canvas «Leo · Propuesta de diseño
+  móvil (foto)» (claude.ai artifact 1YputHRxqJsau8d61LWYCV).
 - **Section tabs (Rafa, 9 dic 2026; phones AND computers)**: every row that switches sections / categories inside a
   panel is plain words with the open one in the accent colour and an **accent underline — never a box or a pill**.
   One rule, "Section tabs" at the end of `styles.css`, covers `.main-tabs` (1st level, thin baseline) and the 2nd level
