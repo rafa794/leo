@@ -343,7 +343,7 @@ after a forced GC. A 1 s sampler (`dumpsys meminfo` of both processes + MemAvail
 |---|---|---|
 | «Lazo» round a person, release → ready | one 12.6 s task (contrastMap at 28 MP; ~1 min when regionPick dilated at full size) | 0.1–0.4 s, no task > 50 ms (MagicTouch fallback, 5 points: ~3.5 s, page free) |
 | «Tocar objeto» on a person | ~2.3 s per tap: 0.8 s getImageData + 0.4 s JPEG in the tap + 0.45 s repeated warm call + 0.6–0.7 s mask enlarged to 28 MP; model itself 235–270 ms | ready ~0.3 s after the tap (model + bridge), no task > 50 ms |
-| «Eliminar» (Avanzado, a person) | 7.8 s, tasks of 6.1 s + 1.1 s (loader jumping) | 1.7 s, tasks 0.1 + 0.47 s, then 0.1 s after the JPEG delay (not re-measured) |
+| «Eliminar» (Avanzado, a person) | 7.8 s, tasks of 6.1 s + 1.1 s (loader jumping) | 1.5 s, tasks ≤ 96 ms; one 0.39 s gap without frames at the start (GPU busy: the 28 MP copy, not the page) |
 | Clonar stroke | — | 59 drawn/s, no long task (first stroke: one 0.33 s gap) |
 
 ### Borrar: open and result (8 Dec 2026)
