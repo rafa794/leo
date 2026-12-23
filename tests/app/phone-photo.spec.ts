@@ -185,7 +185,7 @@ test('layers: text, stickers, draw, add photo', async () => {
 test('liquify (Remodelar)', async () => {
   await tap('liquify');
   await expect(p.getByTestId('liquify')).toBeVisible();
-  await expect(p.getByTestId('liquify').locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
+  await expect(p.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 20_000 });
   await changesAndUndoes(async () => {
     await paint('[data-testid="liquify"] canvas.draw-ink', 600, 450, 900, 600);
     await p.getByTestId('liquify-apply').click();
@@ -198,7 +198,7 @@ test('AI: erase the green square (Borrar)', async () => {
   await tap('erase');
   const dialog = p.getByTestId('erase-dialog');
   await expect(dialog).toBeVisible();
-  await expect(p.locator('.erase-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(p.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 30_000 });
   await changesAndUndoes(async () => {
     await dialog.locator('[data-quality="fast"]').click();
     await paint('[data-testid="erase-mask"]', 1100, 680, 1320, 950);

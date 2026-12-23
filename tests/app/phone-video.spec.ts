@@ -265,7 +265,7 @@ test('clip bar: Borrar objetos (erase the green square in the video)', async () 
   await tap('erase');
   const dialog = p.getByTestId('erase-dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.erase-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(p.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 30_000 });
   // videos open straight on the brush (no Básico / Avanzado)
   const b = (await p.getByTestId('erase-mask').boundingBox())!;
   const at = (x: number, y: number) => [b.x + (x * b.width) / 1280, b.y + (y * b.height) / 720] as const;

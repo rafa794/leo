@@ -290,7 +290,7 @@ test('Borrar objetos (IA tab, video): brushing the green square makes a «(sin o
   await pickClip();
   await openAi('Borrar objetos');
   await expect(page.getByTestId('erase-dialog')).toBeVisible();
-  await expect(page.locator('.erase-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 30_000 });
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   // square at x 900–1040, y 420–560 of 1280×720
   for (const y of [0.6, 0.66, 0.72, 0.77]) {

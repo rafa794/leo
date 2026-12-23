@@ -17,22 +17,23 @@ const COLS = 12;
  * obstacles come: a tap makes him jump (its ✕ turns it off for good, Configuración brings it back). The dots breathe with a CSS transform animation
  * (the compositor's, so it stays smooth while the job keeps the page busy).
  *
- * `progress` 0…1 from the job's real source; `label` what is being done now; `onCancel` stops the job (default: back); `onHide`
+ * `progress` 0…1 from the job's real source; `label` what is being done now; `onCancel` stops the job (default: back; `null`: it can't be
+ * stopped, then `onHide` is the way out); `onHide`
  * «Seguir editando» (the job goes on in the background); `note` a short line under the percentage; `src` the picture
  * whose colours the dots take (default: the photo being edited).
  */
-export default function WorkLoader({ progress, label = 'Trabajando…', onCancel: cancel, onHide, note, src }: { progress?: number; label?: string; onCancel?: () => void; onHide?: () => void; note?: string; src?: string }) {
+export default function WorkLoader({ progress, label = 'Trabajando…', onCancel: cancel, onHide, note, src }: { progress?: number; label?: string; onCancel?: (() => void) | null; onHide?: () => void; note?: string; src?: string }) {
   // always a way out: without its own Cancelar, it does what the phone's back does (closes the tool)
-  const onCancel = cancel ?? (() => void pressBack());
+  const onCancel = cancel === null ? undefined : (cancel ?? (() => void pressBack()));
   const [stage, setStage] = useState<'quick' | 'dots'>('quick');
   const leoOn = usePrefs((s) => s.leoGame);
   const quick = useRef<QuickCover | null>(null);
-  const live = useRef({ progress, label, onCancel });
-  live.current = { progress, label, onCancel };
+  const live = useRef({ progress, label, onCancel, onHide });
+  live.current = { progress, label, onCancel, onHide };
 
   // the first seconds: loader 1, the editor blurred behind (taken over before the first paint)
   useLayoutEffect(() => {
-    const q = quickCover(label, { sharpen: false, onClose: () => live.current.onCancel() });
+    const q = quickCover(label, { sharpen: false, onClose: () => (live.current.onCancel ?? live.current.onHide ?? (() => void pressBack()))() });
     quick.current = q;
     const a = window.setTimeout(() => {
       quick.current = null;

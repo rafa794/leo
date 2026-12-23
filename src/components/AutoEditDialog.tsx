@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { Music2, Pause, Play, Upload, VolumeX } from 'lucide-react';
-import AiLoader from './AiLoader';
+import WorkLoader from './loaders/WorkLoader';
 import { MONTAGE_FORMATS, MONTAGE_MOODS, MONTAGE_PACES, buildMontage, moodTracks, type MontageMusic } from '../lib/autoEdit';
 import { asResult, type Track } from '../lib/music';
 import { useEditor } from '../store/editor';
@@ -84,6 +84,7 @@ function AutoEdit({ files }: { files: File[] }) {
     input.click();
   };
 
+  const [hidden, setHidden] = useState(false); // «Seguir editando» on its loader: the montage goes on
   const create = async () => {
     audio.current?.pause();
     setPlaying(null);
@@ -187,7 +188,8 @@ function AutoEdit({ files }: { files: File[] }) {
       <button className="btn primary block" data-testid="autoedit-create" disabled={progress !== null} onClick={() => void create()}>
         Crear montaje
       </button>
-      {progress !== null && <AiLoader progress={progress} />}
+      {progress !== null && !hidden && <WorkLoader label="Creando el montaje…" progress={progress} onCancel={null} onHide={() => setHidden(true)} />}
+      {progress !== null && hidden && <p className="hint">Creando el montaje… {Math.round(progress * 100)} %</p>}
     </Modal>
   );
 }

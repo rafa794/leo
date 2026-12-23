@@ -5,30 +5,11 @@ import { shareFile } from '../lib/platform';
 import { openAbout } from './AboutDialog';
 import { NUDGE_AT, markDonated, useSupport } from '../lib/support';
 import { useBusy } from '../lib/busy';
-import AiLoader from './AiLoader';
+import WorkLoader from './loaders/WorkLoader';
 import { PhoneExportScreen } from '../mobile/MobileExport';
 
 const compact = () => typeof matchMedia === 'function' && matchMedia('(max-width: 820px), (pointer: coarse)').matches;
 
-/** Phones: a plain card with a progress bar (maintainer's rule, Dec 2026). The orb loader blurs the whole screen and
- * animates blend modes, heavy on a phone that is also encoding a video. */
-function BarLoader({ progress, label, note, onCancel }: { progress?: number; label?: string; note?: string; onCancel?: () => void }) {
-  const pct = progress === undefined || !Number.isFinite(progress) ? undefined : Math.round(Math.min(1, Math.max(0, progress)) * 100);
-  return (
-    <div className="bar-loader" data-testid="bar-loader">
-      <b>{label ?? 'Cargando…'}</b>
-      <div className={`progress ${pct === undefined ? 'indeterminate' : ''}`}>
-        <div style={pct === undefined ? undefined : { width: `${pct}%` }} />
-      </div>
-      <span className="hint">{pct === undefined ? note ?? '' : `${pct} %${note ? ` · ${note}` : ''}`}</span>
-      {onCancel && (
-        <button className="icon-btn" title="Cancelar" onClick={onCancel}>
-          <X size={16} />
-        </button>
-      )}
-    </div>
-  );
-}
 
 /** Background exports: a small card at the bottom right, so you can keep editing. */
 export default function ExportJobs() {
@@ -44,24 +25,12 @@ export default function ExportJobs() {
   // background and shows in the top bar's jobs pill (JobsPill)
   const cover = busy.find((b) => b.cover);
   const exp = tasks.find((t) => t.state === 'running' || t.state === 'saving' || t.state === 'queued');
+  // loader 2 everywhere (his choice 23 Dec: it replaced the orb and the phones' long bar; measured light on the S22)
   if (cover)
-    return (
-      <div className="busy-cover" role="status">
-        {compact() ? <BarLoader progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} /> : <AiLoader key={cover.id} progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} />}
-      </div>
-    );
+    return <WorkLoader key={cover.id} progress={cover.progress || undefined} label={cover.label} onCancel={cover.cancel} />;
   // phones: a full-screen page with the cover in a frame that fills up (also shows the result until closed)
   if (compact() && (exp || tasks.some((t) => t.state === 'done' || t.state === 'error'))) return <PhoneExportScreen />;
-  if (exp)
-    return (
-      <div className="busy-cover" role="status">
-        {compact() ? (
-          <BarLoader progress={exp.progress} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} note={exp.label} onCancel={() => cancelExport(exp.id)} />
-        ) : (
-          <AiLoader key={exp.id} progress={exp.progress} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} note={exp.label} onCancel={() => cancelExport(exp.id)} />
-        )}
-      </div>
-    );
+  if (exp) return <WorkLoader key={exp.id} progress={exp.progress} label={exp.state === 'queued' ? 'En cola…' : 'Exportando'} note={exp.label} onCancel={() => cancelExport(exp.id)} />;
   return (
     <div className="export-jobs">
       <div className="ej-head" onClick={() => setSmall(!small)}>

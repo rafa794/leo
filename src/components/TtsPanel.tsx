@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import AiLoader from './AiLoader';
+import WorkLoader from './loaders/WorkLoader';
 import { AudioLines, Download, Loader2, Play, Star } from "lucide-react";
 import {
   previewVoice,
@@ -225,6 +225,7 @@ export function Progress({
 }: {
   job: { stage: "download" | "speak"; p: number };
 }) {
+  const [hidden, setHidden] = useState(false); // «Seguir editando»: the voice goes on, this line shows it
   return (
     <div className="track-run">
       <div className="row" style={{ alignItems: "center", gap: 8 }}>
@@ -235,7 +236,14 @@ export function Progress({
             : "Creando la voz…"}
         </span>
       </div>
-      <AiLoader context="voice" progress={job.stage === "download" ? job.p : undefined} />
+      {!hidden && (
+        <WorkLoader
+          label={job.stage === "download" ? "Preparando la voz…" : "Creando la voz…"}
+          progress={job.stage === "download" ? job.p : undefined}
+          onCancel={null}
+          onHide={() => setHidden(true)}
+        />
+      )}
     </div>
   );
 }
