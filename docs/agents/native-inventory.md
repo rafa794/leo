@@ -20,7 +20,7 @@ picture's thumbnail is its own task; `stageMedia` in 256 KB pieces. Retrato's fa
 touch) found the face with the web MediaPipe cold (0.3–0.6 s block): now natively from the file (`detectFacesOffPage`),
 tiles / makeup warm-up sliced, and the makeup steps finer (masks one product a step, GPU pass behind a fence, lash
 layers drawn a few hairs a step, mask blurs every 96 rows): opening a project + Remodelar + 20 s still = one task of
-50–53 ms (was up to 336 + the 0.3–0.6 s face search). The S22 had a leftover `orion.gpuBlur = '0'` (cleared). `tests/unit/perf.test.ts` failed since 21 Dec (its fake ImageData): fixed, 8/8. Not tried by hand. The test project «Proyecto 22 dic
+50–53 ms (was up to 336 + the 0.3–0.6 s face search). The S22 had a leftover `orion.gpuBlur = '0'` (cleared). A look's tap in Maquillaje froze the page after these changes (fence wait under `runSteps`): fixed, checked on the S22 (looks apply, ✕ closes in 0.46 s); seen there: long tasks of 50–177 ms while a look applies and one of ~660 ms after closing Maquillaje (not looked into). `tests/unit/perf.test.ts` failed since 21 Dec (its fake ImageData): fixed, 8/8. Not tried by hand. The test project «Proyecto 22 dic
 23:15» keeps the test edits of earlier builds (reinstalling clears the undo history).
 
 A session can expire at any moment; the next one (Claude, Copilot, Codex) must be able to go on from here alone.
