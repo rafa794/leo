@@ -200,7 +200,7 @@ test('AI: erase the green square (Borrar)', async () => {
   await expect(dialog).toBeVisible();
   await expect(p.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 30_000 });
   await changesAndUndoes(async () => {
-    await dialog.locator('[data-quality="fast"]').click();
+    await dialog.locator('[data-quality="high"]').click();
     await paint('[data-testid="erase-mask"]', 1100, 680, 1320, 950);
     await p.getByTestId('erase-go').click();
     await expect(p.getByTestId('erase-hand-ok')).toBeEnabled({ timeout: 240_000 });

@@ -31,7 +31,7 @@ import {
 import { freeHands } from '../lib/hands';
 import { useToolMemory } from '../lib/toolMemory';
 import { isNative } from '../lib/platform';
-import { gpuModelMb, gpuModelReady, warmEraseNative } from '../lib/nativeAi';
+import { gpuModelReady, warmEraseNative } from '../lib/nativeAi';
 import { PHONE_GPU_MAX_SECONDS, PHONE_MAX_SECONDS, videoEraseAllowed } from '../lib/videoErase';
 
 /** What the dialog does: AI erase, or (photos) clone stamp / mosaic / blur painted by hand. */
@@ -71,12 +71,12 @@ export default function EraseDialog() {
   );
 }
 
-/** the first choice: Básico = quick AI, Avanzado = LaMa, then the modes without AI */
+/** the first choice: «Borrar» = LaMa (his choice 23 Dec: «Básico» removed — on the S22 LaMa on the GPU is faster and
+ * better, and the quick model's path froze the page on 28 MP photos), then the modes without AI */
 const PICKS: Tile[] = [
-  { id: "fast", label: "Básico", icon: <Eraser size={26} />, data: { "data-quality": "fast" } },
   {
     id: "high",
-    label: "Avanzado",
+    label: "Borrar",
     icon: (
       <span className="erase-adv">
         <Eraser size={26} />
@@ -314,9 +314,9 @@ function EraseEditor({
     let alive = true;
     if (isVideo && isNative) void warmEraseNative().then((ok) => alive && setGpu(ok));
     else
-      // phones with LaMa on the GPU: «Avanzado» is first and gets ready (once downloaded); else the quick one
-      void gpuModelReady("lama").then((here) => {
-        if (alive) void warmupEraser(here ? "high" : "fast").catch(() => {});
+      // LaMa gets ready (on the GPU when the phone has it and the model is downloaded)
+      void gpuModelReady("lama").then(() => {
+        if (alive) void warmupEraser("high").catch(() => {});
       });
     (isVideo ? sourceFrame(clip, media, useEditor.getState().time).then((frame) => ({ frame, width: 0, height: 0, draft: false })) : openFrame(clip, media, useEditor.getState().time))
       .then(({ frame: c, width, height, draft }) => {
@@ -1118,7 +1118,7 @@ function EraseEditor({
           <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Borrar">
             <span className="icon-btn-space" />
           </ToolHead>
-          <ToolTiles className="erase-picks" tiles={gpuModelMb("lama") ? [PICKS[1], PICKS[0], ...PICKS.slice(2)] : PICKS} onPick={(id) => (id === "fast" || id === "high" ? open("erase", id) : open(id as EraseMode))} />
+          <ToolTiles className="erase-picks" tiles={PICKS} onPick={(id) => (id === "high" ? open("erase", id) : open(id as EraseMode))} />
           {error && <p className="hint erase-error">{error}</p>}
         </div>
       ) : (

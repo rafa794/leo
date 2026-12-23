@@ -122,7 +122,7 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   frames p95 12 → 20 ms. Hit box made forgiving (feet 84–108 px, 5 px of height to spare). Quick "Mejorar" works on a ≤ 1600 px copy
   (`QUICK_INPUT`) ×4. `ZoomStage` = two-finger pinch / ⌘+wheel zoom (+ a bottom bar `.zoom-btns`: − · % with presets · + | fit · `extra` buttons · full screen = the stage alone, photo centred on black, Esc exits; no native slider) for Remodelar, Retrato and Borrar (brushes keep
   their on-screen size, so zooming in = finer work); `onPinchStart` drops the dab the first finger began. Borrar is
-  like InShot: pick Básico (MI-GAN) / Avanzado (LaMa) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·
+  like InShot: pick Borrar (LaMa; «Básico» / MI-GAN removed 23 Dec, his choice) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·
   ✕ with tap-to-pick / «Lazo» (first what stands out from the colours ON the loop line — `contrastPick`, catches pen strokes / stickers; else MagicTouch at a few points inside it; else the loop itself) / brush / eraser; each «Eliminar» bakes into the working picture, ✓ saves. Projects: long press
   (or ⌘/Ctrl + click, or «Seleccionar» on computers) selects several to delete; deletes ask with Leo's own
   `askConfirm()` (ConfirmDialog), never `window.confirm` (Android showed its system box). The heart mask in `gl.ts` and

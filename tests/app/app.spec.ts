@@ -536,8 +536,8 @@ test('photo: erase an object with AI (beta), then save the picture', async () =>
   const dialog = page.getByTestId('erase-dialog');
   await expect(dialog).toBeVisible();
   await expect(page.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 20_000 });
-  // photos open on «Básico / Avanzado»; «Básico» → the brush, paint over the red block (x 300–360, y 180–300 of the 640×400 photo)
-  await page.locator('.erase-picks [data-quality="fast"]').click();
+  // photos open on «Borrar» (LaMa) and the modes without AI; «Borrar» → the brush, paint over the red block (x 300–360, y 180–300 of the 640×400 photo)
+  await page.locator('.erase-picks [data-quality="high"]').click();
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   const at = (x: number, y: number) => [b.x + (x * b.width) / 640, b.y + (y * b.height) / 400] as const;
   for (let y = 172; y <= 308; y += 12) {
