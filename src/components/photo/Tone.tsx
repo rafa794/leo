@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pipette, Undo2 } from 'lucide-react';
+import { Undo2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
-import type { Curves, Levels, MediaClip, ReplaceColor } from '../../types';
+import type { Curves, Levels, MediaClip } from '../../types';
 import { DEFAULT_CURVE, DEFAULT_LEVELS, applyLevels, curveFn } from '../../lib/tone';
 import { loadPicture, smallPicture } from '../../lib/photoEdit';
-import { isPickingColor, onColorPickChange, startColorPick } from '../Preview';
 import { Slider } from './Crop';
 import { newCanvas } from '../../lib/canvas';
 
@@ -243,59 +242,6 @@ export function CurvesPanel({ clip: c0 }: { clip: MediaClip }) {
           <Undo2 size={13} /> Restablecer todo
         </button>
       </div>
-    </div>
-  );
-}
-
-/* ---------- Sustituir color ---------- */
-
-const TARGETS = ['#e5484d', '#f76b15', '#ffd60a', '#30a46c', '#12a594', '#0090ff', '#8e4ec6', '#d6409f', '#8b5a2b', '#ffffff'];
-
-export function ReplacePanel({ clip: c0 }: { clip: MediaClip }) {
-  const clip = useClip(c0.id) ?? c0;
-  const st = useEditor.getState();
-  const rp: ReplaceColor = clip.adjust.replace ?? { from: '#30a46c', to: '#0090ff', range: 35, soft: 40 };
-  const on = !!clip.adjust.replace;
-  const [picking, setPicking] = useState(isPickingColor());
-  useEffect(() => onColorPickChange(() => setPicking(isPickingColor())), []);
-  useEffect(() => () => startColorPick(null), []);
-  const set = (patch: Partial<ReplaceColor>, commit = true) => st.updateClip(clip.id, { adjust: { ...clip.adjust, replace: { ...rp, ...patch } } }, commit);
-  return (
-    <div className="tool-body" data-testid="replace-panel">
-      <div className="tool-label">Color que quieres cambiar</div>
-      <div className="btn-row">
-        <label className="te-swatch big" style={{ background: rp.from }} title="Elegir el color">
-          <input type="color" value={rp.from} onChange={(e) => set({ from: e.target.value })} />
-        </label>
-        <button className={`btn small ${picking ? 'primary' : ''}`} onClick={() => startColorPick(picking ? null : (hex) => set({ from: hex }))}>
-          <Pipette size={13} /> {picking ? 'Haz clic en la foto…' : 'Tomar de la foto'}
-        </button>
-      </div>
-      <div className="tool-label">Nuevo color</div>
-      <div className="canvas-bg-swatches">
-        {TARGETS.map((c) => (
-          <button key={c} className={`te-swatch ${rp.to === c ? 'active' : ''}`} style={{ background: c }} onClick={() => set({ to: c })} />
-        ))}
-        <label className="te-swatch canvas-bg-pick" title="Otro color">
-          <input type="color" value={rp.to} onChange={(e) => set({ to: e.target.value })} />
-        </label>
-      </div>
-      <Slider label="Rango" value={rp.range} min={0} max={100} onStart={st.checkpoint} onChange={(v) => set({ range: v }, false)} />
-      <Slider label="Suavidad" value={rp.soft} min={0} max={100} onStart={st.checkpoint} onChange={(v) => set({ soft: v }, false)} />
-      <div className="btn-row">
-        {!on && (
-          <button className="btn small primary" onClick={() => set({})}>
-            Aplicar
-          </button>
-        )}
-        <span className="spacer" />
-        {on && (
-          <button className="btn small" onClick={() => st.updateClip(clip.id, { adjust: { ...clip.adjust, replace: undefined } })}>
-            <Undo2 size={13} /> Quitar
-          </button>
-        )}
-      </div>
-      <p className="hint">Cambia un color de la foto por otro (por ejemplo, una camiseta o el cielo) sin tocar el resto.</p>
     </div>
   );
 }

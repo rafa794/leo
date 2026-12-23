@@ -1,3 +1,4 @@
+import { useOpenToolSteps } from '../lib/backButton';
 import JobsPill from './JobsPill';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ReframePanel } from './VideoTools';
@@ -30,6 +31,7 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
   const hasClips = useEditor((s) => s.clips.length > 0);
   const undo = useEditor((s) => s.undo);
   const redo = useEditor((s) => s.redo);
+  const toolSteps = useOpenToolSteps(); // a tool with steps is open: these are its ↶ ↷ (like ⌘Z)
   useEditor((s) => s.clips); // the original size depends on the first video
   const orig = originalSize();
   const isOrig = !!orig && orig.width === settings.width && orig.height === settings.height;
@@ -66,10 +68,10 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
             <House size={17} />
           </button>
         )}
-        <button className="icon-btn" title="Deshacer (⌘Z)" disabled={!canUndo} onClick={undo}>
+        <button className="icon-btn" title="Deshacer (⌘Z)" disabled={toolSteps ? !toolSteps.can : !canUndo} onClick={() => (toolSteps ? toolSteps.undo() : undo())}>
           <Undo2 size={17} />
         </button>
-        <button className="icon-btn" title="Rehacer (⇧⌘Z)" disabled={!canRedo} onClick={redo}>
+        <button className="icon-btn" title="Rehacer (⇧⌘Z)" disabled={toolSteps ? !toolSteps.canRedo : !canRedo} onClick={() => (toolSteps ? toolSteps.redo() : redo())}>
           <Redo2 size={17} />
         </button>
       </div>

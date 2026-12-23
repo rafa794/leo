@@ -11,7 +11,7 @@ import {
   Pause, Pencil, Play, Redo2, Rewind, Scissors, SlidersHorizontal, Snowflake, Sparkles, Sticker, Trash2, Type, Undo2, Volume2, X,
   CircleDashed, Mic, Minus, Plus, RectangleHorizontal, CaseSensitive, Palette, MessageCircle, Crosshair, Settings, Aperture, WandSparkles, ClipboardPaste, CopyPlus, ScissorsLineDashed,
   Brush, Check, ArrowLeft, Frame, FlipVertical2, Hand, ImagePlus, Paintbrush, RotateCcw, RotateCw, Smile, SplitSquareHorizontal, UserRound, ZoomIn, Scan, Star, Layout, PaintBucket, TriangleRight, MoveDiagonal, Combine, Proportions, Spline, AudioWaveform, FileText, Activity, ArrowLeftRight,
-  BarChart3, Pipette, PenLine, Ruler, Scaling, SunMedium, Search, ArrowLeftToLine, ArrowRightToLine, Unlink,
+  BarChart3, Pipette, PenLine, Ruler, SunMedium, Search, ArrowLeftToLine, ArrowRightToLine, Unlink,
   Link2,
   Focus,
   Expand,
@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { MAIN_TRACK, projectDuration, useEditor } from '../store/editor';
 import Range from '../components/Range';
-import { armBack } from '../lib/backButton';
+import { armBack, useOpenToolSteps } from '../lib/backButton';
 import { useLayout, type LeftTab } from '../store/layout';
 import { player } from '../lib/player';
 import { followPointer, tapTarget } from '../lib/pointer';
@@ -171,6 +171,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const sel = useEditor((s) => (s.selectedIds.length === 1 ? s.clips.find((c) => c.id === s.selectedIds[0]) : undefined));
   const playing = useEditor((s) => s.playing);
   const canUndo = useEditor((s) => s.past.length > 0);
+  const toolSteps = useOpenToolSteps(); // a tool with steps open (Cambiar color, Pincel de ajustes): the pill is its ↶ ↷
   // the phone's back button = undo (like ↶); nothing left to undo → close the open panel, then the start screen
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
@@ -380,9 +381,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     { id: 'rotate', label: 'Girar', icon: <RotateCw size={22} />, run: () => setSheet({ kind: 'rotate', title: 'Girar' }) },
     { id: 'straighten', label: 'Perspectiva', icon: <Ruler size={22} />, run: ptool('straighten', 'Perspectiva') },
     { id: 'adjust', label: 'Ajustar', icon: <SlidersHorizontal size={22} />, run: onBase('adjust', 'Ajustar'), sep: true },
-    { id: 'levels', label: 'Niveles', icon: <BarChart3 size={22} />, run: ptool('levels', 'Niveles') },
     { id: 'curves', label: 'Curvas', icon: <Spline size={22} />, run: ptool('curves', 'Curvas') },
-    { id: 'replace', label: 'Cambiar color', icon: <Pipette size={22} />, run: ptool('replace', 'Sustituir color') },
+    { id: 'replace', label: 'Cambiar color', icon: <Pipette size={22} />, run: ptool('replace', 'Cambiar color') },
     { id: 'brush', label: 'Pincel de ajustes', icon: <Brush size={22} />, run: ptool('brush', 'Pincel de ajustes') },
     { id: 'upscale', label: 'Mejorar', icon: <ZoomIn size={22} />, run: onBaseRun((id) => (useEditor.getState().select([id]), setSheet({ kind: 'upscale', title: 'Mejorar' }))) },
     { id: 'filters', label: 'Filtros', icon: <Aperture size={22} />, run: onBase('filters', 'Filtros'), sep: true },
@@ -650,10 +650,10 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           // photo editor: undo / redo, compare and full screen float on the picture (no controls row, no layers bar)
           <div className="m-photo-float">
             <div className="m-undo-pill">
-              <button className="icon-btn" title="Deshacer" disabled={!canUndo} onClick={() => st.undo()}>
+              <button className="icon-btn" title="Deshacer" disabled={toolSteps ? !toolSteps.can : !canUndo} onClick={() => (toolSteps ? toolSteps.undo() : st.undo())} data-testid="m-undo">
                 <Undo2 size={20} />
               </button>
-              <button className="icon-btn" title="Rehacer" disabled={!canRedo} onClick={() => st.redo()}>
+              <button className="icon-btn" title="Rehacer" disabled={toolSteps ? !toolSteps.canRedo : !canRedo} onClick={() => (toolSteps ? toolSteps.redo() : st.redo())} data-testid="m-redo">
                 <Redo2 size={20} />
               </button>
             </div>
