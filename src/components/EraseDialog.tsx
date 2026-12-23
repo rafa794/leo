@@ -6,6 +6,7 @@ import { useBack } from '../lib/backButton';
 import { Brush, Droplets, Grid3x3, Sparkles, Stamp, Wand2, X, Eraser, LassoSelect } from "lucide-react";
 import { ToolHead, ToolTiles, type Tile } from "./ToolHead";
 import ZoomStage from "./ZoomStage";
+import BrushSizePreview from "./BrushSizePreview";
 import AiLoader, { JobProgress } from "./AiLoader";
 import Range from "./Range";
 import { useEditor } from "../store/editor";
@@ -253,6 +254,7 @@ function EraseEditor({
   const [painted, setPainted] = useState(false);
   const [edited, setEdited] = useState(false); // something baked into the working picture
   const [, setRedoTick] = useState(0); // (redo's button follows refs: a render when they change)
+  const [cloneAt, setCloneAt] = useState<{ x: number; y: number } | null>(null); // the copy's source, while painting
   const [cloneFrom, setCloneFrom] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -645,6 +647,7 @@ function EraseEditor({
       drawLasso(false);
       return;
     }
+    if (handMode && d.offset) setCloneAt({ x: p.x - d.offset.x, y: p.y - d.offset.y });
     if (handMode) handStroke(d, p, d.offset);
     else stroke(d, p);
     d.x = p.x;
@@ -652,6 +655,7 @@ function EraseEditor({
   };
   const up = () => {
     if (!drag.current) return;
+    setCloneAt(null);
     if (lassoPts.current) {
       const L = lassoPts.current;
       const snap = drag.current.snap;
@@ -901,6 +905,7 @@ function EraseEditor({
         {ring && phase === 'work' && !((tool === 'smart' || tool === 'lasso') && !handMode) && !(mode === 'clone' && !cloneFrom) && (
           <span className="brush-ring cutout-ring" style={{ left: ring.x, top: ring.y, width: size, height: size }} />
         )}
+        {phase === 'work' && <BrushSizePreview d={size} />}
         <ZoomStage
           w={dims.w}
           h={dims.h}
@@ -932,11 +937,12 @@ function EraseEditor({
             </svg>
           )}
           {mode === "clone" && phase === "work" && cloneFrom && (
+            // where it copies from: follows the finger while painting (like desktop editors), back to the start after
             <span
               className="clone-origin"
               style={{
-                left: `${(cloneFrom.x / dims.w) * 100}%`,
-                top: `${(cloneFrom.y / dims.h) * 100}%`,
+                left: `${((cloneAt ?? cloneFrom).x / dims.w) * 100}%`,
+                top: `${((cloneAt ?? cloneFrom).y / dims.h) * 100}%`,
               }}
             />
           )}
@@ -951,7 +957,7 @@ function EraseEditor({
 
       {phase === "pick" ? (
         <div className="doodle-panel">
-          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Eliminar">
+          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} title="Borrar">
             <span className="icon-btn-space" />
           </ToolHead>
           <ToolTiles className="erase-picks" tiles={gpuModelMb("lama") ? [PICKS[1], PICKS[0], ...PICKS.slice(2)] : PICKS} onPick={(id) => (id === "fast" || id === "high" ? open("erase", id) : open(id as EraseMode))} />
@@ -969,7 +975,7 @@ function EraseEditor({
                 disabled={!ready || !painted || !!busy || !!job || !videoOk}
                 onClick={() => void eliminate()}
               >
-                Eliminar
+                Borrar
               </button>
             )}
             <span className="spacer" />
