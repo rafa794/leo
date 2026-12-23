@@ -906,7 +906,7 @@ function MoreQuality({ clip }: { clip: MediaClip }) {
   const [open, setOpen] = useState(false);
   return open ? (
     <div className="m-more-quality">
-      <p className="hint">Más calidad con IA: agranda la foto ×2 o ×4 recuperando detalle. En un móvil puede tardar varios minutos.</p>
+      <p className="hint">Más calidad con IA: recupera detalle con un modelo de IA. En el móvil la foto queda como máximo de 4096 px, para que el editor siga fluido.</p>
       <UpscaleBox clip={clip} />
     </div>
   ) : (

@@ -197,6 +197,22 @@ class UpscalePass {
   }
 
   /**
+   * Gives back the memory of a big one-off run (photo «Mejorar»): the picture, the middle texture and the canvas
+   * otherwise stay at the photo's size for good (~3 × 48 MB for 12 MP), which made the editor lag and run out of memory
+   * on a Galaxy S22. The next run sizes them again.
+   */
+  release() {
+    const gl = this.gl;
+    if (!gl || !this.canvas) return;
+    for (const t of [this.src, this.mid]) {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+    this.midSize = [1, 1];
+    this.canvas.width = this.canvas.height = 1;
+  }
+
+  /**
    * Enlarges the region (rx, ry, rw, rh) of `image` (in its own pixels) to ow × oh pixels.
    * Returns the canvas holding it, or null (no WebGL2, or too big): then the caller draws the plain picture.
    */

@@ -1,7 +1,7 @@
 import TimeReadout from './TimeReadout';
 import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward, SplitSquareHorizontal, X } from 'lucide-react';
+import { Camera, Expand, Maximize2, Minimize2, PanelLeft, PanelRight, Pause, Play, Scan, Shrink, SkipBack, StepBack, StepForward, SplitSquareHorizontal, X, ChevronsLeftRight } from 'lucide-react';
 import { CropOverlay } from './photo/Crop';
 import { BrushOverlay } from './photo/Brush';
 import { photoMenu } from './photo/photoMenu';
@@ -145,6 +145,24 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     const b = baseClip(s.clips);
     const m = b && (s.media.find((x) => x.id === b.orig) ?? s.media.find((x) => x.id === b.mediaId));
     return m?.url ?? '';
+  });
+  // before / after divider (Mejorar): only when the photo has an earlier picture to show
+  const split = usePhotoUi((s) => (photo ? s.split : null));
+  const hasBefore = useEditor((s) => {
+    const b = s.settings.mode === 'photo' ? baseClip(s.clips) : undefined;
+    return !!b?.orig && b.orig !== b.mediaId;
+  });
+  const splitOn = split != null && hasBefore && !comparing;
+  // the original is placed like the photo itself (position, size, turn, flip: render.ts drawMedia), so both sides match
+  const baseTr = useEditor((s) => (s.settings.mode === 'photo' ? baseClip(s.clips)?.transform : undefined));
+  const baseFlip = useEditor((s) => {
+    const b = s.settings.mode === 'photo' ? baseClip(s.clips) : undefined;
+    return `${b?.flipX ? -1 : 1} ${b?.flipY ? -1 : 1}`;
+  });
+  const origAspect = useEditor((s) => {
+    const b = s.settings.mode === 'photo' ? baseClip(s.clips) : undefined;
+    const m = b && (s.media.find((x) => x.id === b.orig) ?? s.media.find((x) => x.id === b.mediaId));
+    return m && m.width && m.height ? m.width / m.height : 0;
   });
   const cinema = layout.cinema && !bare;
   const time = useEditor((s) => s.time);
@@ -669,6 +687,29 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   }, []);
 
   const step = (d: number) => player.seek(useEditor.getState().time + d / settings.fps);
+  const beforeBox = (): React.CSSProperties | undefined => {
+    if (!baseTr || !origAspect) return undefined;
+    const fit = Math.min(cssW / origAspect, cssH) * baseTr.scale;
+    const bw = fit * origAspect;
+    const bh = fit;
+    return {
+      inset: 'auto', left: cssW / 2 + baseTr.x * cssW - bw / 2, top: cssH / 2 + baseTr.y * cssH - bh / 2, width: bw, height: bh, objectFit: 'fill',
+      transform: `rotate(${baseTr.rotation}deg) scale(${baseFlip})`,
+    };
+  };
+  // where the divider is: across the part of the (maybe zoomed) photo that is on screen, in stage pixels (sx) and in
+  // the unzoomed box's own pixels (lx, for the clip of the original)
+  const splitGeo = (() => {
+    const z = view.z > 1 ? view.z : 1;
+    const cx = stage.w / 2 + (view.z > 1 ? view.x : 0);
+    const cy = stage.h / 2 + (view.z > 1 ? view.y : 0);
+    const l = Math.max(0, cx - (cssW * z) / 2);
+    const r = Math.min(stage.w, cx + (cssW * z) / 2);
+    const t = Math.max(0, cy - (cssH * z) / 2);
+    const b = Math.min(stage.h, cy + (cssH * z) / 2);
+    const sx = l + (split ?? 0.5) * (r - l);
+    return { l, r, t, b, sx, lx: (sx - cx) / z + cssW / 2 };
+  })();
 
   return (
     <section className={`preview ${cinema && idle ? 'idle' : ''}`} onPointerMove={wake} onContextMenu={openMenu}>
@@ -683,6 +724,12 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
             onPointerLeave={() => setCursor('default')}
             style={{ width: cssW, height: cssH, cursor }}
           />
+          {/* the original inside the zoomed box: held «Comparar» and the divider show it with the same zoom and pan */}
+          {(comparing || splitOn) && origUrl && (
+            <div className="compare-box" style={splitOn ? { clipPath: `inset(0 ${Math.max(0, cssW - splitGeo.lx)}px 0 0)` } : undefined}>
+              <img className="compare-img" src={origUrl} alt="" draggable={false} decoding="async" style={beforeBox()} />
+            </div>
+          )}
           <MaskOverlay k={cw / cssW} />
           <TrackOverlay />
           {(photo || compactPreview()) && <DeleteHandle k={cssW / cw} />}
@@ -691,7 +738,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         {photoTool === 'brush' && <BrushOverlay />}
         {photo && !bare && <IntegrateCover />}
         {photo && !bare && <QuickCover />}
-        {comparing && origUrl && <img className="compare-img" src={origUrl} alt="" draggable={false} style={{ inset: STAGE_PAD }} />}
+        {splitOn && origUrl && <SplitHandle geo={splitGeo} />}
         {photo && !bare && !photoTool && !empty && (
           <button
             className={`compare-btn ${comparing ? 'on' : ''}`}
@@ -841,4 +888,37 @@ function DeleteHandle({ k }: { k: number }) {
 function QuickCover() {
   const id = useEditor((s) => s.selectedIds[0] ?? s.clips.find((c) => c.trackId === MAIN_TRACK)?.id);
   return <UpscaleCover clipId={id} />;
+}
+
+/** The before / after divider's handle (drag it across the photo); «Antes» on its left, «Después» on its right. */
+function SplitHandle({ geo }: { geo: { l: number; r: number; t: number; b: number; sx: number } }) {
+  const g = useRef(geo);
+  g.current = geo;
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.parentElement!.getBoundingClientRect();
+    const { l, r } = g.current;
+    usePhotoUi.setState({ split: clamp((e.clientX - box.left - l) / Math.max(1, r - l), 0, 1) });
+  };
+  return (
+    <div
+      className="compare-split"
+      data-testid="compare-split"
+      style={{ left: geo.sx, top: geo.t, height: Math.max(0, geo.b - geo.t) }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        move(e);
+      }}
+      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && move(e)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <span className="compare-split-line" />
+      <span className="compare-split-knob">
+        <ChevronsLeftRight size={16} />
+      </span>
+      {/* (a tag with no room beside the divider stays out instead of being cut by the photo's edge) */}
+      {geo.sx - geo.l > 76 && <span className="compare-split-tag before">Antes</span>}
+      {geo.r - geo.sx > 96 && <span className="compare-split-tag after">Después</span>}
+    </div>
+  );
 }

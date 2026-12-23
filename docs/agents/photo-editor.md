@@ -84,7 +84,24 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   redraw made dragging masks / layers stutter on phones); the blurred canvas background is blurred on a ⅛ copy and
   cached per picture; MaskOverlay coalesces moves into one store update per frame. Phones' «Mejorar» is NOT the AI model any more
   (`quickEnhanceClip`: FSR ×2 when small + clarity + levels, ~1 s): the AI upscaler costs ~2 TFLOP per megapixel
-  (7.5 s per 400 px tile on an M-series Mac, single thread), minutes on a phone. The AI stays on computers. Photo layers: a red ✕
+  (7.5 s per 400 px tile on an M-series Mac, single thread), minutes on a phone. The AI stays on computers.
+  **Mejorar memory (23 Dec, item 9 of `docs/feedback/2026-12-foto`)**: after Mejorar the editor lagged and Leo ran out of memory on
+  the S22. Causes: «Más calidad con IA» allowed 8192 px / 40 MP on an 8 GB phone (12 MP ×2 → ~7300×5480); the FSR pass
+  (`upscalePass`) and the clarity canvas stayed at the photo's size for good (~4 × 48 MB at 12 MP); a full-size CPU canvas
+  (`willReadFrequently`) and the JPEG encode on the page; and the player kept every tool's picture decoded. Now: on phones the
+  result is at most `EDIT_SIDE` 4096 px / `EDIT_PIXELS` 16 MP, quick and AI (`aiUpscale.ts`; the model still works ×4, so a
+  smaller result is its ×4 picture shrunk = more detail per pixel; the AI input is never bigger than that result); a photo
+  bigger than that is shrunk first and then FSR-sharpened 1:1 (FSR's own limit is 4096, so 28 MP photos used to get no
+  sharpening at all); `upscalePass.release()` / `clarityRelease()` after use; both paths save through `replacePicture` (stand-in
+  on screen, encode in a worker, canvas freed); `player.prunePictures` lets go of pictures no clip shows (photo mode, 2 s after
+  the change). S22, 12 MP: result on screen 0.6–1.4 s, dragging the photo 120 frames/s before and after, memory flat over 4
+  Mejorar in a row (see performance.md). Computers keep 8192 / 40 MP.
+  **Before / after divider**: `usePhotoUi.split` (0…1 across the visible photo, null = off). Phone «Mejorar» panel: on by itself
+  when a Mejorar ends, «Comparar» toggles it, off when the panel closes. The original is drawn INSIDE `.canvas-wrap`
+  (`.compare-box` clipped at the divider, the `<img>` placed with the clip's transform like `drawMedia`), so zoom and pan are
+  shared; the handle (`SplitHandle`) stays on screen at its size and only spans the visible photo. The hold-to-compare buttons
+  use the same box (they used to show an unzoomed original over a zoomed photo). Not done: framing the face when comparing (no
+  face box is cached for photos). Photo layers: a red ✕
   on the selected layer's corner (`DeleteHandle` in Preview, from `player.hits`) and «Eliminar» first in the phone bar;
   «Borrador» (`openCutout(id, 'eraser')`) rubs parts of a layer away with what is under it drawn behind (exportImage of
   the lower tracks + the layer's hit box), erased parts as a faint ghost. «Tocar» in Quitar fondo starts afresh; MagicTouch retries on the CPU (and stays there) when the GPU returns an empty mask OR fails inside MediaPipe — Android WebViews throw "segmented_masks.size() == …"; seen on the emulator. The phone back button needs MainActivity's OnBackPressedCallback (WebView goBack), Capacitor alone closes the app.

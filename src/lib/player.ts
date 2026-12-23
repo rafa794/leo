@@ -482,6 +482,20 @@ class PreviewEngine {
     return img;
   }
 
+  /**
+   * Photo editor: every tool's result is a new picture, and each one stayed decoded here (with its screen copy) for good:
+   * ~50 MB per 12 MP picture, so a few «Mejorar» / retouches in a row took Leo's memory from 0.65 to 1 GB on a Galaxy S22.
+   * Pictures no clip shows any more are let go (undo brings one back from its file, the picture before stays on screen).
+   */
+  prunePictures(inUse: Set<string>) {
+    for (const [id, im] of this.images) {
+      if (inUse.has(id)) continue;
+      this.images.delete(id);
+      this.copies.get(im)?.close();
+      this.copies.delete(im);
+    }
+  }
+
   private stopFxVoice(key: string) {
     const v = this.fxVoices.get(key);
     if (!v) return;
@@ -1091,6 +1105,17 @@ useEditor.subscribe((s, prev) => {
   ) {
     player.invalidate();
   }
+});
+
+// photo editor: pictures no clip shows are let go a moment after the change (not on every undo step of a quick run)
+let pruneSoon = 0;
+useEditor.subscribe((s, prev) => {
+  if (s.clips === prev.clips || s.settings.mode !== 'photo') return;
+  clearTimeout(pruneSoon);
+  pruneSoon = window.setTimeout(() => {
+    const st = useEditor.getState();
+    if (st.settings.mode === 'photo') player.prunePictures(new Set(st.clips.map((c) => (c as { mediaId?: string }).mediaId).filter((x): x is string => !!x)));
+  }, 2000);
 });
 
 // Redraw once AI models / processed audio are ready
