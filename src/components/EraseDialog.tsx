@@ -7,7 +7,9 @@ import { Brush, Droplets, Grid3x3, Sparkles, Stamp, Wand2, X, Eraser, LassoSelec
 import { ToolHead, ToolTiles, type Tile } from "./ToolHead";
 import ZoomStage from "./ZoomStage";
 import BrushSizePreview from "./BrushSizePreview";
-import AiLoader, { JobProgress } from "./AiLoader";
+import { JobProgress } from "./AiLoader";
+import WorkLoader from "./loaders/WorkLoader";
+import QuickLoader from "./loaders/QuickLoader";
 import Range from "./Range";
 import { useEditor } from "../store/editor";
 import type { MediaClip } from "../types";
@@ -252,6 +254,7 @@ function EraseEditor({
   const [dl, setDl] = useState<number | null>(null); // model download 0…1
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const dropped = useRef(false); // Cancelar on «Eliminar»'s loader
   const [error, setError] = useState<string | null>(null);
   const [painted, setPainted] = useState(false);
   const [edited, setEdited] = useState(false); // something baked into the working picture
@@ -880,9 +883,11 @@ function EraseEditor({
     }
     setBusy("erase");
     setError(null);
+    dropped.current = false;
     try {
       const c = copy(frameRef.current);
       await eraseOnCanvas(c, m, quality, progress);
+      if (dropped.current) return; // Cancelar on the loader: the picture stays as it was
       pictures.current.push(frameRef.current);
       undonePics.current = [];
       if (real.current) done.current.push({ mask: copy(maskRef.current!), quality });
@@ -1050,13 +1055,23 @@ function EraseEditor({
               }}
             />
           )}
-          {!ready && !error && (
-            <div className="erase-loading">Cargando imagen…</div>
-          )}
+          {!ready && !error && <QuickLoader label="Preparando foto" />}
         </ZoomStage>
-        {(busy === "erase" || busy === "save" || (busy === "select" && dl !== null)) && (
-          <AiLoader context="photo" key={busy} progress={dl ?? undefined} />
+        {/* the two shared loaders (his choice 23 Dec): «Eliminar» and the AI's first download = loader 2 with
+            Cancelar (the result is dropped); the save = loader 1 (≤ ~0.3 s since the draft picture) */}
+        {(busy === "erase" || (busy === "select" && dl !== null)) && (
+          <WorkLoader
+            key={busy}
+            label={busy === "erase" ? (dl !== null ? "Preparando la IA…" : "Borrando…") : "Preparando la IA que elige el objeto…"}
+            progress={dl ?? undefined}
+            onCancel={() => {
+              dropped.current = true;
+              setBusy(null);
+              setDl(null);
+            }}
+          />
         )}
+        {busy === "save" && <QuickLoader key="save" label="Guardando…" onClose={() => {}} />}
       </div>
 
       {phase === "pick" ? (
