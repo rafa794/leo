@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import { Brush as BrushIcon, Eraser, Eye, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Brush as BrushIcon, Eraser, Eye, Trash2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
 import { LOCAL_PRESETS, NO_LOCAL, applyLocal, type LocalAdjust } from '../../lib/localAdjust';
 import { closePhotoTool } from '../../lib/photoEdit';
 import { PaintMask } from '../../lib/paintMask';
-import { useBack } from '../../lib/backButton';
+import { toolStepsChanged, useBack } from '../../lib/backButton';
 import { Slider } from './Crop';
 import { ToolFooter } from './PhotoRail';
 import MaskStage, { bakeWithMask, prepareBase, type Base } from './MaskStage';
@@ -31,7 +31,7 @@ interface BrushState {
   v: number;
 }
 const useBrush = create<BrushState>(() => ({ clipId: null, adj: { ...NO_LOCAL, exposure: 45 }, preset: 'lighten', size: 8, hardness: 30, erase: false, showMask: false, v: 0 }));
-const bump = () => useBrush.setState((s) => ({ v: s.v + 1 }));
+const bump = () => (useBrush.setState((s) => ({ v: s.v + 1 })), toolStepsChanged());
 
 // the mask and the picture at preview size, shared by the panel and the viewer
 let mask: PaintMask | null = null;
@@ -106,12 +106,6 @@ export function BrushPanel({ clip }: { clip: MediaClip }) {
             <Eraser size={13} /> Borrar
           </button>
           <span className="spacer" />
-          <button className="icon-btn" title="Deshacer el último trazo" disabled={!mask?.canUndo} onClick={undoStep} data-testid="brush-undo">
-            <Undo2 size={16} />
-          </button>
-          <button className="icon-btn" title="Rehacer" disabled={!mask?.canRedo} onClick={redoStep} data-testid="brush-redo">
-            <Redo2 size={16} />
-          </button>
           <button className={`icon-btn ${st.showMask ? 'active' : ''}`} title="Ver siempre dónde has pintado" onClick={() => useBrush.setState({ showMask: !st.showMask })}>
             <Eye size={16} />
           </button>

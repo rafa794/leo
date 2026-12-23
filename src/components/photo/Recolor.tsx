@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { Brush as BrushIcon, Eraser, Eye, Pipette, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { Brush as BrushIcon, Eraser, Pipette, RotateCcw, Undo2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
 import { closePhotoTool } from '../../lib/photoEdit';
 import { PaintMask } from '../../lib/paintMask';
-import { useBack } from '../../lib/backButton';
+import { toolStepsChanged, useBack } from '../../lib/backButton';
 import { hexRgb, recolor, sampleColor, selectColor, type RGB } from '../../lib/recolor';
 import { newCanvas } from '../../lib/canvas';
 import { Slider } from './Crop';
@@ -13,20 +13,26 @@ import { ToolFooter } from './PhotoRail';
 import MaskStage, { bakeWithMask, prepareBase, type Base } from './MaskStage';
 
 /**
- * «Cambiar color» (maintainer's choice, 23 Dec 2026): tap the colour on the photo (pinch to zoom first; the loupe
- * shows the spot while the finger is down, the pick is where it lifts) → the area of that colour around the tap is
- * selected (or every pixel of it, «En toda la foto»), tinted while you work; «Añadir» / «Quitar» paint the selection's
- * edges by hand. It takes the new colour naturally (lib/recolor.ts). Every tap / stroke is a step (↶ ↷, back button);
- * leaving the tool keeps the work as a new picture. The old whole-photo shader replace (`adjust.replace`) still
- * renders on projects that have it.
+ * «Cambiar color» (maintainer's choice, 23 Dec 2026), two clear steps:
+ *  1. «¿Qué quieres cambiar?»: tap the photo (pinch to zoom first; the loupe shows the spot while the finger is down,
+ *     the pick is where it lifts) → the area of that colour is marked pink (or every pixel of it, «En toda la foto»);
+ *     nothing changes colour yet. «Retocar zona» opens Añadir / Quitar brushes for the edges.
+ *  2. «Nuevo color»: a swatch, any colour, or the eyedropper (next tap on the photo) → the zone takes it naturally
+ *     (lib/recolor.ts).
+ * Every tap / stroke is a step on the editor's main ↶ ↷ (no second undo in the panel) and the back button; leaving
+ * the tool keeps the work as a new picture. The old whole-photo shader replace (`adjust.replace`) still renders.
  */
 
 const TARGETS = ['#ff8fb1', '#d6409f', '#e5484d', '#f76b15', '#ffd60a', '#30a46c', '#12a594', '#0090ff', '#8e4ec6', '#8b5a2b', '#1c1c1c', '#ffffff'];
 
-type Mode = 'tap' | 'add' | 'erase';
+/** tap = choose the zone; pickTo = the next tap takes the new colour from the photo */
+type Mode = 'tap' | 'add' | 'erase' | 'pickTo';
 interface RecolorState {
   clipId: string | null;
-  to: string;
+  /** the new colour; null until chosen (step 2) */
+  to: string | null;
+  /** the Añadir / Quitar brushes are shown */
+  retouch: boolean;
   /** how different a colour may be and still be selected, 0…100 */
   range: number;
   /** 0…100 */
@@ -35,13 +41,12 @@ interface RecolorState {
   mode: Mode;
   /** brush diameter, % of the picture's short side */
   size: number;
-  showMask: boolean;
   /** the colour picked last (what turns into `to`) */
   from: RGB | null;
   v: number;
 }
-const useRecolor = create<RecolorState>(() => ({ clipId: null, to: '#ff8fb1', range: 35, amount: 100, whole: false, mode: 'tap', size: 6, showMask: false, from: null, v: 0 }));
-const bump = () => useRecolor.setState((s) => ({ v: s.v + 1 }));
+const useRecolor = create<RecolorState>(() => ({ clipId: null, to: null, retouch: false, range: 35, amount: 100, whole: false, mode: 'tap', size: 6, from: null, v: 0 }));
+const bump = () => (useRecolor.setState((s) => ({ v: s.v + 1 })), toolStepsChanged());
 
 let mask: PaintMask | null = null;
 let base: Base | null = null;
@@ -103,17 +108,19 @@ function clearMask() {
 
 async function applyRecolor(clipId: string) {
   const { from, to, amount } = useRecolor.getState();
-  if (!mask || !from || mask.empty()) return;
+  if (!mask || !from || !to || mask.empty()) return;
   const target = hexRgb(to);
   await bakeWithMask(clipId, mask.canvas, (src, m) => recolor(src, m, from, target, amount / 100, src), 'color', 'Color cambiado');
 }
+
+const toHex = (c: RGB) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 
 export function RecolorPanel({ clip }: { clip: MediaClip }) {
   const st = useRecolor();
   const [busy, setBusy] = useState(false);
   const old = !!useEditor((s) => (s.clips.find((c) => c.id === clip.id) as MediaClip | undefined)?.adjust?.replace);
   useEffect(() => {
-    useRecolor.setState({ clipId: clip.id, from: null, mode: 'tap' });
+    useRecolor.setState({ clipId: clip.id, from: null, to: null, mode: 'tap', retouch: false });
     void prepare(clip);
     return () => {
       useRecolor.setState({ clipId: null });
@@ -142,99 +149,100 @@ export function RecolorPanel({ clip }: { clip: MediaClip }) {
       setBusy(false);
     }
   };
-  const has = !!mask?.canUndo && !!st.from;
+  const zone = !!mask?.canUndo && !!st.from;
+  const setMode = (m: Mode) => useRecolor.setState({ mode: st.mode === m ? 'tap' : m });
   return (
     <>
       <div className="tool-body" data-testid="replace-panel">
-        <p className="hint" style={{ marginTop: 0 }}>
-          {st.mode !== 'tap'
-            ? st.mode === 'add'
-              ? 'Pinta con un dedo lo que también debe cambiar.'
-              : 'Pinta con un dedo lo que no debe cambiar.'
-            : st.from
-              ? 'Toca otra zona para añadirla, o retoca los bordes con «Añadir» / «Quitar».'
-              : 'Toca en la foto el color que quieres cambiar. Pellizca con dos dedos para acercar; con el dedo apoyado verás la lupa y se elige donde lo levantas.'}
-        </p>
-        <div className="tool-label">Nuevo color</div>
+        <div className="tool-label">1. ¿Qué quieres cambiar?</div>
+        <div className="btn-row">
+          {st.from && <span className="te-swatch" style={{ background: toHex(st.from) }} title="Color elegido" />}
+          <p className="hint" style={{ margin: 0, flex: 1 }}>
+            {st.mode === 'add'
+              ? 'Pinta lo que también debe cambiar.'
+              : st.mode === 'erase'
+                ? 'Pinta lo que no debe cambiar.'
+                : st.mode === 'pickTo'
+                  ? 'Toca en la foto el color nuevo.'
+                  : zone
+                    ? 'Marcado en rosa. Toca otra zona para añadirla.'
+                    : 'Toca en la foto lo que quieres cambiar. Pellizca con dos dedos para acercar.'}
+          </p>
+        </div>
+        {zone && (
+          <>
+            <div className="btn-row">
+              <button className={`chip ${st.whole ? 'active' : ''}`} title="Ese color en toda la foto, no solo en la zona tocada" onClick={() => (useRecolor.setState({ whole: !st.whole }), refill())}>
+                En toda la foto
+              </button>
+              <button className={`chip ${st.retouch ? 'active' : ''}`} onClick={() => useRecolor.setState({ retouch: !st.retouch, mode: 'tap' })}>
+                Retocar zona
+              </button>
+              <span className="spacer" />
+              <button className="icon-btn" title="Empezar de nuevo" onClick={clearMask}>
+                <RotateCcw size={16} />
+              </button>
+            </div>
+            <Slider label="Rango" value={st.range} min={0} max={100} onChange={(v) => (useRecolor.setState({ range: v }), refill())} />
+            {st.retouch && (
+              <>
+                <div className="btn-row">
+                  <button className={`btn small ${st.mode === 'add' ? 'primary' : ''}`} data-recolor-mode="add" onClick={() => setMode('add')}>
+                    <BrushIcon size={13} /> Añadir
+                  </button>
+                  <button className={`btn small ${st.mode === 'erase' ? 'primary' : ''}`} data-recolor-mode="erase" onClick={() => setMode('erase')}>
+                    <Eraser size={13} /> Quitar
+                  </button>
+                </div>
+                <Slider label="Tamaño" value={st.size} min={1} max={30} onChange={(v) => useRecolor.setState({ size: v })} />
+              </>
+            )}
+          </>
+        )}
+        <div className="tool-label">2. Nuevo color</div>
         <div className="canvas-bg-swatches">
+          <button className={`te-swatch canvas-bg-pick ${st.mode === 'pickTo' ? 'active' : ''}`} title="Tomar el color de la foto" data-recolor-mode="pickTo" onClick={() => setMode('pickTo')}>
+            <Pipette size={14} />
+          </button>
           {TARGETS.map((c) => (
-            <button key={c} className={`te-swatch ${st.to === c ? 'active' : ''}`} style={{ background: c }} onClick={() => useRecolor.setState({ to: c })} />
+            <button key={c} className={`te-swatch ${st.to === c ? 'active' : ''}`} style={{ background: c }} onClick={() => useRecolor.setState({ to: c, mode: st.mode === 'pickTo' ? 'tap' : st.mode })} />
           ))}
-          <label className="te-swatch canvas-bg-pick" title="Otro color">
-            <input type="color" value={st.to} onChange={(e) => useRecolor.setState({ to: e.target.value })} />
+          <label className="te-swatch canvas-bg-pick" title="Otro color" style={st.to && !TARGETS.includes(st.to) ? { background: st.to } : undefined}>
+            <input type="color" value={st.to ?? '#ff8fb1'} onChange={(e) => useRecolor.setState({ to: e.target.value })} />
           </label>
         </div>
-        <div className="btn-row">
-          {(
-            [
-              ['tap', 'Tocar color', <Pipette key="t" size={13} />],
-              ['add', 'Añadir', <BrushIcon key="a" size={13} />],
-              ['erase', 'Quitar', <Eraser key="e" size={13} />],
-            ] as [Mode, string, React.ReactNode][]
-          ).map(([m, label, icon]) => (
-            <button key={m} className={`btn small ${st.mode === m ? 'primary' : ''}`} data-recolor-mode={m} onClick={() => useRecolor.setState({ mode: m })}>
-              {icon} {label}
-            </button>
-          ))}
-        </div>
-        <div className="btn-row">
-          <button
-            className={`chip ${st.whole ? 'active' : ''}`}
-            title="Cambia ese color en toda la foto, no solo en la zona que tocas"
-            onClick={() => (useRecolor.setState({ whole: !st.whole }), refill())}
-          >
-            En toda la foto
-          </button>
-          <span className="spacer" />
-          <button className="icon-btn" title="Deshacer" disabled={!mask?.canUndo} onClick={undoStep} data-testid="recolor-undo">
-            <Undo2 size={16} />
-          </button>
-          <button className="icon-btn" title="Rehacer" disabled={!mask?.canRedo} onClick={redoStep}>
-            <Redo2 size={16} />
-          </button>
-          <button className={`icon-btn ${st.showMask ? 'active' : ''}`} title="Ver siempre la zona elegida" onClick={() => useRecolor.setState({ showMask: !st.showMask })}>
-            <Eye size={16} />
-          </button>
-          <button className="icon-btn" title="Empezar de nuevo" disabled={!mask?.canUndo} onClick={clearMask}>
-            <Trash2 size={16} />
-          </button>
-        </div>
-        {st.mode === 'tap' ? (
-          <Slider label="Rango" value={st.range} min={0} max={100} onChange={(v) => (useRecolor.setState({ range: v }), refill())} />
-        ) : (
-          <Slider label="Tamaño" value={st.size} min={1} max={30} onChange={(v) => useRecolor.setState({ size: v })} />
-        )}
-        <Slider label="Intensidad" value={st.amount} min={0} max={100} onChange={(v) => useRecolor.setState({ amount: v })} />
+        {st.to && <Slider label="Intensidad" value={st.amount} min={0} max={100} onChange={(v) => useRecolor.setState({ amount: v })} />}
         {old && (
           <button className="btn small" onClick={() => useEditor.getState().updateClip(clip.id, { adjust: { ...clip.adjust, replace: undefined } })}>
             <Undo2 size={13} /> Quitar el cambio de color anterior
           </button>
         )}
       </div>
-      <ToolFooter busy={busy} disabled={!has} onApply={() => apply()} />
+      <ToolFooter busy={busy} disabled={!zone || !st.to} onApply={() => apply()} />
     </>
   );
 }
 
-/** The photo, zoomable, where you tap the colour and touch up the selection. */
+/** The photo, zoomable: tap the zone, touch it up, or take the new colour. */
 export function RecolorOverlay() {
   const st = useRecolor();
   if (!base || !mask) return <div className="photo-overlay" />;
-  const from = st.from, to = hexRgb(st.to), amount = st.amount / 100;
+  const from = st.from, to = st.to ? hexRgb(st.to) : null, amount = st.amount / 100;
   return (
     <MaskStage
       testId="recolor-overlay"
       base={base}
       mask={mask}
-      paint={(src, m, out) => (from ? recolor(src, m, from, to, amount, out) : out.set(src))}
+      paint={(src, m, out) => (from && to ? recolor(src, m, from, to, amount, out) : out.set(src))}
       ver={`${st.to}|${st.amount}|${from?.join(',')}`}
-      mode={st.mode === 'tap' ? 'tap' : 'paint'}
+      mode={st.mode === 'add' || st.mode === 'erase' ? 'paint' : 'tap'}
       size={st.size}
       hard={0.5}
       erase={st.mode === 'erase'}
-      tint={st.showMask}
+      tint={!to}
       onTap={(x, y) => {
         const seed = sampleColor(base!.data, mask!.w, mask!.h, x, y);
+        if (useRecolor.getState().mode === 'pickTo') return useRecolor.setState({ to: toHex(seed), mode: 'tap' });
         useRecolor.setState({ from: seed });
         fill(x, y, seed, false);
       }}

@@ -119,8 +119,8 @@ test('colour: adjust, curves, replace colour', async () => {
   await changesAndUndoes(() => picture(() => sheet().locator('button.chip', { hasText: 'Contraste fuerte' }).click()));
   await tap('replace');
   await changesAndUndoes(async () => {
-    await sheet().locator('.te-swatch').first().click();
-    await p.locator('[data-testid="recolor-overlay"] canvas.draw-ink').click(); // tap a colour: its area turns pink
+    await p.locator('[data-testid="recolor-overlay"] canvas.draw-ink').click(); // 1. tap what to change: marked pink
+    await sheet().locator('.canvas-bg-swatches button.te-swatch').nth(1).click(); // 2. new colour
     await closeSheet(); // kept when leaving the tool
   });
 });

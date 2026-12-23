@@ -123,8 +123,8 @@ test.describe('Ajustar', () => {
   test('Curvas: strong contrast', () => (needsGl(), check(() => openTool('adjust', 'curves'), () => page.locator('.chip', { hasText: 'Contraste fuerte' }).click())));
   test('Cambiar color: pick a swatch and apply', () => (needsGl(),
     check(() => openTool('adjust', 'replace'), async () => {
-      await page.locator('[data-testid=replace-panel] .te-swatch').first().click();
-      await page.locator('[data-testid=recolor-overlay] canvas.draw-ink').click(); // tap a colour: its area turns pink
+      await page.locator('[data-testid=recolor-overlay] canvas.draw-ink').click(); // 1. tap what to change: marked pink
+      await page.locator('[data-testid=replace-panel] .canvas-bg-swatches button.te-swatch').nth(1).click(); // 2. new colour
     })));
   test('Pincel de ajustes: paint brighter', () => check(() => openTool('adjust', 'brush'), () => paint(), { min: 0.2 }));
   test('Mejorar (rápido)', () => check(() => openTool('adjust'), () => page.locator('[data-tool-item=quick]').click()));

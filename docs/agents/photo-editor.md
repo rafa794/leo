@@ -43,6 +43,10 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
     loupe sees it; every stroke / tap = a step storing only its rectangle, ↶ ↷ + back button via `useBack`). The brush
     size ring = shared `BrushSizePreview` (same file as Borrar's branch). Capture the mask before any await when
     baking: the phone sheet unmounts the panel while it is kept (old Pincel bug, e2e test re-enabled).
+  - **One ↶ ↷ (his rule, 23 Dec)**: no undo buttons inside a viewer tool; the editor's main ↶ ↷ (phone pill, desktop
+    top bar) use the open tool's steps (`useOpenToolSteps()` in `lib/backButton.ts`; tools call `toolStepsChanged()`).
+  - **Cambiar color in two steps** (his choice after trying it, 23 Dec): 1. «¿Qué quieres cambiar?» tap → zone marked
+    pink, nothing recoloured; «Retocar zona» = Añadir / Quitar. 2. «Nuevo color» swatch / any / eyedropper (next tap).
   - **Cambiar color** (his choice, 23 Dec): tap = the connected area of that colour (`lib/recolor.ts`, YCbCr distance,
     brightness half weight), «En toda la foto» = every such pixel; «Rango» redoes the last tap; Añadir / Quitar paint;
     pick happens where the finger LIFTS (loupe while down). Natural recolour: hue rotated to the new one, colourfulness
