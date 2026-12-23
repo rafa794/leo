@@ -16,6 +16,20 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   (`softMask`): strokes never cover an object's edge / shadow, and a hard seam looked like a smudge. "Selección
   inteligente" = tap an object (MediaPipe Interactive Segmenter "MagicTouch", legacy API). The same dialog
   (`EraseDialog`, modes) also does Clonar / Mosaico / Desenfoque by hand on photos (baked into a new picture).
+- **Borrar, how it stays fluid (23 Dec)**: «Tocar objeto» (1st tap: colour flood fill) and «Lazo» (colours on the loop
+  line, then MagicTouch at 5 points) work on a ≤ 1024 / 640 px copy of the tap window / loop box in
+  `ai/eraseSelect.worker.ts` (`lib/eraseSelect.ts`, pure parts in `lib/lassoPick.ts`: `tapRegion`, `lassoColours`);
+  the pick comes back as a small red ImageBitmap drawn enlarged on the mask, kept for undo as ONE patch (`touchRect`).
+  MagicTouch gives its small mask (`selectMaskAt`), drawn enlarged; its 512 px JPEG is made once per working picture
+  (`prepPhotoMasks`). «Eliminar» with LaMa takes the mask canvas (`eraseOnCanvas(canvas, maskCanvas, 'high')` →
+  `eraseLamaGpu`): only 512 px pictures are read, the fill goes back with its soft edge as alpha + the photo's grain as
+  an overlay pattern, in 1024 px tiles (MI-GAN / video / bytes keep the old path). Redo brings back an undone
+  «Eliminar» until a new stroke. One name: «Borrar» (title and button). `BrushSizePreview` (all brush tools: Borrar,
+  Pincel, Remodelar) shows the brush's real size mid-picture while its slider moves; Clonar's source cross follows the
+  finger. Undo / redo in `ToolHead` animate (`.pressed`) and `buzz()`.
+- **Known limits (23 Dec)**: a big hole (a person) on a 28 MP photo is filled at 512 px and enlarged ~13× → soft;
+  options in status / the session report (2nd pass at higher res, RETHINED-style HR refinement). The loop's colour pick
+  takes «what differs from the ring»: a loop crossing skin at the picture's edge picks hair / shadows, not the face.
 - **Borrar objetos (beta)**: MI-GAN 512 Places2 (MIT, Picsart) converted to ONNX with the authors' own
   `create_onnx_pipeline.py`, run on the CPU by onnxruntime-web in `ai/inpaint.worker.ts`. The model ships with the app
   in `public/models/migan/` split in two parts (Cloudflare Pages takes files ≤ 25 MiB); the worker joins them. Only a
