@@ -166,7 +166,7 @@ editor outside Claude had left uncommitted, so this pass starts from a clean tre
 ### Loaders (23 Dec 2026, photo editor first)
 - **Two shared loaders in `src/components/loaders/`**, use these for any new wait: `quickCover()` / `<QuickLoader>`
   (≤ ~3 s; replaces `lib/progressCover.ts`, which now only re-exports it) and `<WorkLoader>` (AI / long jobs: loader 1
-  for the first 3 s, then breathing photo-coloured dots, Cancelar, Leo's game past 8 s). `lib/backButton.ts`
+  for the first 3 s, then breathing photo-coloured dots, Cancelar, Leo's obstacle game under them). `lib/backButton.ts`
   `pressBack()` = what the phone's back does (their ✕ / Cancelar default). The photo editor uses only these (Borrar
   pending); video still on `AiLoader` / `prepOverlay`'s bar / `ExportJobs`' `BarLoader` until its pass.
 

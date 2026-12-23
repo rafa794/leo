@@ -5,8 +5,12 @@
  * is redrawn 13 times a second on a 96 × 80 grid with a fixed palette, a one-pixel outline and a hand-set face, shown
  * with `image-rendering: pixelated`.
  *
- * Fluidity (his rule): every frame only does arithmetic (the springs); the SVG and the pixels are touched 13 times a
- * second (a few ms each), and the jump moves the canvas with a CSS transform. Loaded only when the game shows.
+ * Obstacles (a bone, a stone, a cone) come from the right to be jumped; a hit = a stumble and the count back to 0
+ * (best kept in `orion.leoBest`).
+ *
+ * Fluidity (his rule): every frame only does arithmetic (the springs, where the obstacles are); the SVG and the pixels
+ * are touched 13 times a second (a few ms each), the jump moves the canvas with a CSS transform and the obstacles slide
+ * with Web Animations. Loaded only when the game shows.
  */
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -69,7 +73,9 @@ export function createLeoGame(host: HTMLElement) {
   const ground = document.createElement('div');
   ground.className = 'wk-ground';
   ground.innerHTML = '<i></i>';
-  host.append(box, ground, pix);
+  const score = document.createElement('div');
+  score.className = 'wk-score';
+  host.append(box, ground, pix, score);
   const q = <T extends Element = SVGGraphicsElement>(s: string, r: ParentNode = svg) => r.querySelector(s) as T;
   const qa = (s: string, r: ParentNode = svg) => [...r.querySelectorAll<SVGGraphicsElement>(s)];
   const E = (id: string) => q(`#lg-${id}`);
@@ -252,11 +258,11 @@ export function createLeoGame(host: HTMLElement) {
 
   // ---------- the jump (the store's «salta», straight up) ----------
   let salto = 0; // seconds into the jump; < 0 = crouching first
-  const JUMP = 0.6, HIGH = 36; // s, css px
+  const JUMP = 0.6, HIGH = 42; // s, css px
   const jump = () => {
     if (aire || gone) return;
     aire = true;
-    salto = -0.09;
+    salto = -0.06;
     suave = 16;
     pon('agacha');
     mira.ty = -0.3;
@@ -279,12 +285,72 @@ export function createLeoGame(host: HTMLElement) {
     }
   };
 
+  // ---------- obstacles coming from the right (his request 23 Dec): jump them ----------
+  // Each one slides with a Web Animation (the compositor's: smooth even while the page works); where it is comes from
+  // the clock, so the hit test needs no reading of the page. A hit: Leo stumbles and the count starts again.
+  const SPEED = 120; // css px a second, the ground's too
+  const FEET = [80, 112]; // Leo's feet on the field (css px)
+  type Ob = { el: HTMLElement; t0: number; w: number; h: number; from: number; done: boolean };
+  const obs: Ob[] = [];
+  let next = performance.now() + 900, count = 0, best = Number(localStorage.getItem('orion.leoBest')) || 0, tropiezo = 0;
+  const showScore = () => (score.textContent = best ? `${count} · récord ${best}` : String(count));
+  showScore();
+  const spawn = (now: number) => {
+    const s = SPRITES[Math.floor(Math.random() * SPRITES.length)];
+    const el = document.createElement('img');
+    el.className = 'wk-ob';
+    el.src = s.url;
+    el.alt = '';
+    el.style.width = `${s.w}px`;
+    el.style.top = `${100 - s.h}px`;
+    const from = host.clientWidth || 300;
+    host.append(el);
+    const ms = ((from + s.w) / SPEED) * 1000;
+    el.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${-s.w}px)` }], { duration: ms, easing: 'linear', fill: 'forwards' });
+    obs.push({ el, t0: now, w: s.w, h: s.h, from, done: false });
+  };
+  const obstacles = (now: number) => {
+    if (now >= next) {
+      spawn(now);
+      next = now + 1300 + Math.random() * 1300;
+    }
+    for (let i = obs.length - 1; i >= 0; i--) {
+      const o = obs[i];
+      const x = o.from - ((now - o.t0) / 1000) * SPEED;
+      if (x < -o.w) {
+        o.el.remove();
+        obs.splice(i, 1);
+        continue;
+      }
+      if (o.done) continue;
+      if (x < FEET[1] && x + o.w > FEET[0] && alto < o.h - 3) {
+        // a hit: a stumble, the obstacle knocked away, the count back to 0
+        o.done = true;
+        o.el.classList.add('hit');
+        vAplasta = -7;
+        tropiezo = 0.35;
+        count = 0;
+        showScore();
+      } else if (x + o.w < FEET[0]) {
+        o.done = true;
+        count++;
+        if (count > best) {
+          best = count;
+          localStorage.setItem('orion.leoBest', String(best));
+        }
+        showScore();
+      }
+    }
+  };
+
   let lastY = -1;
   const loop = (now: number) => {
     if (gone) return;
-    const dt = Math.min(0.04, (now - last) / 1000) || 0.016;
+    const real = Math.min(0.1, (now - last) / 1000) || 0.016, dt = Math.min(0.04, real);
     last = now;
-    air(dt);
+    air(real); // (the jump on the clock, like the obstacles, so a busy page can't make him miss)
+    obstacles(now);
+    if (tropiezo > 0 && (tropiezo -= real) <= 0) mira.ty = 0.1;
     step(dt);
     const y = Math.round(alto);
     if (y !== lastY) pix.style.transform = `translateY(${-(lastY = y)}px)`;
@@ -304,6 +370,27 @@ export function createLeoGame(host: HTMLElement) {
       box.remove();
       ground.remove();
       pix.remove();
+      score.remove();
+      for (const o of obs) o.el.remove();
     },
   };
 }
+
+// ---------- obstacle sprites: pixel art like Leo, 2 css px a pixel ----------
+const OB_PAL: Record<string, string> = { K: '#2b1710', W: '#f6ecd6', G: '#8a8f98', g: '#c3c8cf', O: '#f07a2b', w: '#ffffff' };
+const OB_ART = [
+  // a bone
+  ['.KK....KK.', 'KWWKKKKWWK', 'KWWWWWWWWK', 'KWWKKKKWWK', '.KK....KK.'],
+  // a stone
+  ['..KKKK..', '.KggGGK.', 'KgGGGGGK', 'KGGGGGGK', 'KGGGGGGK', 'KKKKKKKK'],
+  // a cone
+  ['...K...', '..KOK..', '..KOK..', '.KwwwK.', '.KOOOK.', 'KwwwwwK', 'KOOOOOK', 'KKKKKKK'],
+];
+const SPRITES = OB_ART.map((rows) => {
+  const c = document.createElement('canvas');
+  c.width = rows[0].length;
+  c.height = rows.length;
+  const g = c.getContext('2d')!;
+  rows.forEach((r, y) => [...r].forEach((ch, x) => ch !== '.' && ((g.fillStyle = OB_PAL[ch]), g.fillRect(x, y, 1, 1))));
+  return { url: c.toDataURL(), w: c.width * 2, h: c.height * 2 };
+});

@@ -79,15 +79,18 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   takes a signal), the faces model download, Guardar foto): the first 3 s it IS loader 1 (a job done sooner never shows
   the dots), then a grid of dots breathing (CSS transform: the compositor's) that take the photo's colours as the work
   advances (`photoDots.ts`: the thumbnail shrunk by `createImageBitmap`); the real step above, the real % below
-  (none without a real number), Cancelar always (default = back). Past 8 s the dots dim and Leo the dog runs
-  (`leoGame.ts`, lazy; from Rafa Store's `leo.js`: SVG skeleton + IK + springs, pixelated on 96 × 80 at 13 fps, the
-  physics every frame is arithmetic only); a tap = jump, its ✕ = pref `leoGame` off (Configuración › Edición brings it
-  back). Small rings (jobs pill, project saving, music…) stay. Video still uses `AiLoader` (orb) until its own pass.
+  (none without a real number), Cancelar always (default = back). With the dots (from the start, his choice 23 Dec;
+  no 8 s wait) Leo the dog runs under them (`leoGame.ts`, lazy; from Rafa Store's `leo.js`: SVG skeleton + IK +
+  springs, pixelated on 96 × 80 at 13 fps, the physics every frame is arithmetic only) and pixel obstacles (bone,
+  stone, cone) come from the right on Web Animations at 120 px/s (positions from the clock, no page reads); a tap =
+  jump (on the real clock too), a hit = stumble + count back to 0, best in `orion.leoBest`; its ✕ = pref `leoGame`
+  off (Configuración › Edición brings it back). Small rings (jobs pill, project saving, music…) stay. Video still uses `AiLoader` (orb) until its own pass.
   Borrar (`EraseDialog`) still shows `AiLoader`: pending (another session was in it; its lasso sets `busy = "select"`
   0.1–3.5 s → WorkLoader is right there; the first «Tocar objeto» tap uses the `selecting` ref, < 0.1 s, no loader).
   S22 (23 Dec, `window.__orionLoaderTest(ms)` = loader 2 alone, measured over adb): no task over 50 ms from either
   loader or Leo; frames p50 12 ms (dots) / 17 ms (dots + Leo), p95 25–27 ms; an 8 ms-chunk page job got 65 / s without
-  a loader, 76 / s with the dots, 63 / s with Leo (Leo ≈ 7 ms of page time per drawing, 13 a second). Quick "Mejorar" works on a ≤ 1600 px copy
+  a loader, 76 / s with the dots, 63 / s with Leo (Leo ≈ 7 ms of page time per drawing, 13 a second). Measured before
+  the obstacles (they add 1–3 Web Animations + a little arithmetic a frame; not re-measured on the S22 yet). Quick "Mejorar" works on a ≤ 1600 px copy
   (`QUICK_INPUT`) ×4. `ZoomStage` = two-finger pinch / ⌘+wheel zoom (+ a bottom bar `.zoom-btns`: − · % with presets · + | fit · `extra` buttons · full screen = the stage alone, photo centred on black, Esc exits; no native slider) for Remodelar, Retrato and Borrar (brushes keep
   their on-screen size, so zooming in = finer work); `onPinchStart` drops the dab the first finger began. Borrar is
   like InShot: pick Básico (MI-GAN) / Avanzado (LaMa) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·

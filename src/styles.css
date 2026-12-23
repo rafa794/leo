@@ -2258,14 +2258,16 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .wk-note { margin: 0; max-width: min(320px, 82%); text-align: center; font-size: 13px; color: var(--muted); }
 .wk-buttons { display: flex; gap: 8px; }
 .wk-btn { border: 1px solid var(--menu-border); background: color-mix(in srgb, var(--menu) 85%, transparent); color: var(--text); border-radius: 99px; padding: 7px 18px; font: inherit; font-size: 13px; cursor: pointer; }
-/* past ~8 s: the dots dim and Leo runs (lazy leoGame.ts); a tap anywhere makes him jump */
-.wk-loader.game .wk-grid { opacity: 0.3; }
+/* with the dots, Leo runs at once (lazy leoGame.ts) and obstacles come; a tap anywhere makes him jump */
 .wk-game { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; animation: ai-step-in 0.4s ease both; }
-.wk-leo { position: relative; width: 192px; height: 160px; margin-top: -8px; overflow: visible; }
-.wk-ground { position: absolute; left: 6px; right: 6px; top: 100px; height: 2px; overflow: hidden; opacity: 0.5; }
-.wk-ground i { position: absolute; inset: 0 -22px 0 0; background: repeating-linear-gradient(90deg, var(--muted) 0 10px, transparent 10px 22px); animation: wk-ground 0.5s linear infinite; }
+.wk-leo { position: relative; width: min(320px, 88vw); height: 112px; clip-path: inset(-80px 0 0 0); }
+.wk-ground { position: absolute; left: 0; right: 0; top: 100px; height: 2px; overflow: hidden; opacity: 0.5; }
+.wk-ground i { position: absolute; inset: 0 -22px 0 0; background: repeating-linear-gradient(90deg, var(--muted) 0 10px, transparent 10px 22px); animation: wk-ground 0.183s linear infinite; }
 @keyframes wk-ground { to { transform: translateX(-22px); } }
-.wk-leo-pix { position: absolute; left: 0; top: 0; width: 192px; height: 160px; image-rendering: pixelated; will-change: transform; }
-.wk-game small { color: var(--muted); font-size: 12px; margin-top: -54px; }
-.wk-leo-off { position: absolute; top: 0; right: -6px; width: 26px; height: 26px; display: grid; place-items: center; border: none; border-radius: 50%; background: color-mix(in srgb, var(--menu) 80%, transparent); color: var(--muted); cursor: pointer; }
+.wk-leo-pix { position: absolute; left: 0; top: 0; z-index: 1; width: 192px; height: 160px; image-rendering: pixelated; will-change: transform; }
+.wk-game small { color: var(--muted); font-size: 12px; }
+.wk-ob { position: absolute; left: 0; image-rendering: pixelated; pointer-events: none; will-change: transform; transition: opacity 0.3s ease, translate 0.3s ease, rotate 0.3s ease; }
+.wk-ob.hit { opacity: 0; translate: 0 -14px; rotate: 50deg; }
+.wk-score { position: absolute; top: 2px; right: 30px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-leo-off { position: absolute; top: 0; right: 0; width: 26px; height: 26px; display: grid; place-items: center; border: none; border-radius: 50%; background: color-mix(in srgb, var(--menu) 80%, transparent); color: var(--muted); cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .wk-grid i { animation: none; transform: scale(0.8); } .qk-cover.qk-spin .qk-ring { animation-duration: 2.4s; } }

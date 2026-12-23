@@ -7,16 +7,14 @@ import { pressBack } from '../../lib/backButton';
 
 /** before this, a long job looks like loader 1 (a job done sooner never shows the dots: no flash) */
 const QUICK_MS = 3000;
-/** after this, the dots dim and Leo comes to play */
-const GAME_MS = 8000;
 const COLS = 12;
 
 /**
  * Loader 2, «IA o largo» (his choice 23 Dec, after ChatGPT's picture loader): a grid of dots that breathe and, as the
  * work advances, take the colours of the photo itself (each dot its own spot of the picture, so the photo seems to
  * appear). Above, the real step; below, a pill with the real % (none when there is no real number) and Cancelar.
- * The first ~3 s it is loader 1 (`quickCover`); past ~8 s the dots dim and Leo runs at the bottom: a tap makes him
- * jump (its ✕ turns it off for good, Configuración brings it back). The dots breathe with a CSS transform animation
+ * The first ~3 s it is loader 1 (`quickCover`); with the dots, Leo runs at the bottom at once (his choice 23 Dec) and
+ * obstacles come: a tap makes him jump (its ✕ turns it off for good, Configuración brings it back). The dots breathe with a CSS transform animation
  * (the compositor's, so it stays smooth while the job keeps the page busy).
  *
  * `progress` 0…1 from the job's real source; `label` what is being done now; `onCancel` stops the job (default: back); `onHide`
@@ -27,7 +25,6 @@ export default function WorkLoader({ progress, label = 'Trabajando…', onCancel
   // always a way out: without its own Cancelar, it does what the phone's back does (closes the tool)
   const onCancel = cancel ?? (() => void pressBack());
   const [stage, setStage] = useState<'quick' | 'dots'>('quick');
-  const [game, setGame] = useState(false);
   const leoOn = usePrefs((s) => s.leoGame);
   const quick = useRef<QuickCover | null>(null);
   const live = useRef({ progress, label, onCancel });
@@ -42,10 +39,8 @@ export default function WorkLoader({ progress, label = 'Trabajando…', onCancel
       q.cancel();
       setStage('dots');
     }, QUICK_MS);
-    const b = window.setTimeout(() => setGame(true), GAME_MS);
     return () => {
       clearTimeout(a);
-      clearTimeout(b);
       // done within ~3 s: it ends like loader 1 (sharp, «Listo»), the dots never showed
       if (quick.current) void quick.current.done();
       quick.current = null;
@@ -58,7 +53,7 @@ export default function WorkLoader({ progress, label = 'Trabajando…', onCancel
   }, [progress, label]);
 
   if (stage === 'quick') return null;
-  return <Dots progress={progress} label={label} onCancel={onCancel} onHide={onHide} note={note} src={src} game={game && leoOn} />;
+  return <Dots progress={progress} label={label} onCancel={onCancel} onHide={onHide} note={note} src={src} game={leoOn} />;
 }
 
 function Dots({ progress, label, onCancel, onHide, note, src, game }: { progress?: number; label: string; onCancel?: () => void; onHide?: () => void; note?: string; src?: string; game: boolean }) {
@@ -124,7 +119,7 @@ function Dots({ progress, label, onCancel, onHide, note, src, game }: { progress
   }, [game]);
 
   return createPortal(
-    <div className={game ? 'wk-loader game' : 'wk-loader'} data-testid="ai-loader" role="status" onPointerDown={(e) => (e.stopPropagation(), game && leo.current?.jump())}>
+    <div className="wk-loader" data-testid="ai-loader" role="status" onPointerDown={(e) => (e.stopPropagation(), game && leo.current?.jump())}>
       <div key={label} className="wk-step">{label}</div>
       <div className="wk-grid" style={{ gridTemplateColumns: `repeat(${COLS}, 1fr)`, aspectRatio: `${COLS} / ${rows}` }}>
         {dots.map((d, i) => {
