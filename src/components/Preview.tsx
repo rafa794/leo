@@ -58,14 +58,17 @@ export const buzz = (ms = 8) => {
  * toques, en todos lados»). Disabled buttons stay silent.
  */
 export function installTapBuzz() {
+  // only a real tap ON a button (click), never a touch that scrolls, paints or drags (Rafa, 23 Dec 2026)
+  let touch = false;
+  document.addEventListener('pointerdown', (e) => void (touch = e.pointerType === 'touch'), { capture: true, passive: true });
   document.addEventListener(
-    'pointerdown',
+    'click',
     (e) => {
-      if (e.pointerType !== 'touch') return;
-      const b = (e.target as Element | null)?.closest?.('button, [role="button"], [role="tab"], label.switch, .m-tile, .m-tool, a');
+      if (!touch) return;
+      const b = (e.target as Element | null)?.closest?.('button, [role="button"], [role="tab"]');
       if (b && !(b as HTMLButtonElement).disabled && b.getAttribute('aria-disabled') !== 'true') buzz(6);
     },
-    { capture: true, passive: true },
+    { capture: true },
   );
 }
 
