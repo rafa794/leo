@@ -4,7 +4,8 @@
 
 <<<<<<< HEAD
 **Loaders (23 Dec)**: photo waits use the two shared loaders in `src/components/loaders/` (photo-editor.md «Two loaders
-only»); Android photo projects open with loader 1 «Preparando foto» through `prepOverlay.preparePhoto`; video untouched.
+only»); every project opens with loader 1 (`prepOverlay.prepare`: «Preparando foto» / «Preparando tus clips» / «Mezclando el
+sonido», same 8 s rule); video AI covers and export use loader 2 too.
 =======
 **Borrar fluido (23 Dec, branch `claude/foto-borrar-81edd2`)**: the loop / tap selections and LaMa's blend no longer
 loop over the photo on the page: small crop in a worker + GPU compositing (photo-editor.md «Borrar, how it stays

@@ -108,9 +108,13 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   springs, pixelated on 96 × 80 at 13 fps, the physics every frame is arithmetic only) and pixel obstacles (bone,
   stone, cone) come from the right on Web Animations at 120 px/s (positions from the clock, no page reads); a tap =
   jump (on the real clock too), a hit = stumble + count back to 0, best in `orion.leoBest`; its ✕ = pref `leoGame`
-  off (Configuración › Edición brings it back). Small rings (jobs pill, project saving, music…) stay. Video still uses `AiLoader` (orb) until its own pass.
-  Borrar (`EraseDialog`) still shows `AiLoader`: pending (another session was in it; its lasso sets `busy = "select"`
-  0.1–3.5 s → WorkLoader is right there; the first «Tocar objeto» tap uses the `selecting` ref, < 0.1 s, no loader).
+  off (Configuración › Edición brings it back). Small rings (jobs pill, project saving, music…) and the in-panel `JobProgress` line stay. Since 23 Dec video uses them
+  too (his «en todos los sitios»): AI covers, desktop export, Auto-edición and the voice (`onCancel={null}` + «Seguir
+  editando»: they can't be stopped), «Preparando tus clips». `AiLoader` (orb), `BarLoader` and `loadingTips.ts` are gone;
+  the phone's export page (`PhoneExportScreen`) stays as it is.
+  Borrar (23 Dec, after merging `claude/foto-borrar-81edd2`): opening = loader 1, «Eliminar» = loader 2 with Cancelar
+  (the result is dropped: `dropped` ref), the AI's first download = loader 2, the save = loader 1; its lasso sets
+  `busy = "select"` but shows a loader only while the model downloads (`dl`); the first «Tocar objeto» tap none.
   S22 (23 Dec, `window.__orionLoaderTest(ms)` = loader 2 alone, measured over adb): no task over 50 ms from either
   loader or Leo; frames p50 12 ms (dots) / 17 ms (dots + Leo), p95 25–27 ms; an 8 ms-chunk page job got 65 / s without
   a loader, 76 / s with the dots, 63 / s with Leo (Leo ≈ 7 ms of page time per drawing, 13 a second). With the obstacles

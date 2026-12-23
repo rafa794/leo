@@ -36,84 +36,15 @@ export function prepareOnOpen(projectId: string, hash: number) {
     all[projectId] = hash;
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-100))));
   };
-  // a photo project: loader 1 (components/loaders/quickCover.ts, his choice 23 Dec), «Preparando foto»
-  if (useEditor.getState().settings.mode === 'photo') return void preparePhoto(id, quiet, t0, mark);
-  let target = 0.02;
-  let shown = 0;
-  let label = 'Preparando tus clips';
-  const app = document.getElementById('root');
-  const cover = document.createElement('div');
-  cover.className = 'prep-cover';
-  cover.innerHTML =
-    '<div class="prep-label"><div class="prep-row"><span></span><b translate="no"></b></div><i><em></em></i></div>';
-  const txt = cover.querySelector('span')!, pct = cover.querySelector('b')!, bar = cover.querySelector('em')!;
-  // drawn every frame, easing towards `shown`, so the blur never moves in steps
-  let vis = 0, raf = 0, on = false;
-  const draw = () => {
-    vis = shown >= 1 && vis > 0.995 ? 1 : vis + (shown - vis) * 0.12;
-    const soft = Math.pow(1 - vis, 1.4); // sharpens gently, the last bit of focus lands softly
-    if (app) app.style.filter = vis >= 1 ? '' : `blur(${(16 * soft).toFixed(2)}px) saturate(${(0.45 + 0.55 * vis).toFixed(3)}) brightness(${(0.62 + 0.38 * vis).toFixed(3)})`;
-    cover.style.setProperty('--prep', vis.toFixed(3));
-    txt.textContent = label;
-    pct.textContent = `${Math.floor(vis * 100)} %`;
-    bar.style.transform = `scaleX(${vis.toFixed(3)})`;
-    raf = requestAnimationFrame(draw);
-  };
-  const show = () => {
-    if (on || id !== runId) return;
-    on = true;
-    document.body.appendChild(cover);
-    draw();
-  };
-  if (!quiet) show();
-  const late = quiet ? setTimeout(show, QUIET) : 0;
-  // smooth: eases towards the known progress; while a step has no progress of its own it creeps on slowly
-  const tick = setInterval(() => {
-    const cap = target >= 1 ? 1 : Math.min(0.97, target + 0.25);
-    shown = target >= 1 ? Math.min(1, shown + 0.15) : Math.max(shown, Math.min(cap, shown + Math.max((target - shown) * 0.15, (cap - shown) * 0.015)));
-  }, 100);
-  void (async () => {
-    try {
-      await new Promise((r) => setTimeout(r, 0)); // (the project goes into the editor first)
-      const ok = await nativePreview.ensure();
-      if (id !== runId) return;
-      if (!ok) return mark(); // (the web preview plays it: nothing to prepare next time)
-      const nx = await import('./nativeExport');
-      // load 10 %, copies 60 %, sound 30 %
-      for (;;) {
-        if (id !== runId) return;
-        if (performance.now() - t0 > GIVE_UP) break; // (usable now: copies / sound go on in the background)
-        const c = await nx.nativePlugin!.copiesStatus().catch(() => ({ total: 0, done: 0, busy: false }));
-        const sound = nativePreview.soundStarted || nativePreview.soundDone;
-        if (!c.busy && sound) break;
-        target = Math.max(target, 0.1 + 0.6 * (c.busy && c.total > 0 ? c.done / c.total : 1) + (sound ? 0.3 : 0));
-        label = c.busy ? 'Preparando tus clips' : 'Mezclando el sonido';
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      if (nativePreview.soundStarted || nativePreview.soundDone) mark();
-      clearTimeout(late);
-      if (!on) return;
-      // (the number runs up to 100 % as the picture gets sharp)
-      target = 1;
-      label = 'Listo';
-      while (vis < 1 && id === runId) await new Promise((r) => setTimeout(r, 50));
-      cover.classList.add('done'); // the card fades out over the now sharp editor
-      await new Promise((r) => setTimeout(r, 260));
-    } finally {
-      clearTimeout(late);
-      clearInterval(tick);
-      cancelAnimationFrame(raf);
-      if (app) app.style.filter = '';
-      cover.remove();
-    }
-  })();
+  // loader 1 for every project (components/loaders/quickCover.ts, his choice 23 Dec: the ring pill, no long bar)
+  void prepare(id, quiet, t0, mark, useEditor.getState().settings.mode === 'photo');
 }
 
-/** The same wait for a photo project, shown by loader 1 (lazy: the video editor doesn't load it). */
-async function preparePhoto(id: number, quiet: boolean, t0: number, mark: () => void) {
+/** The wait, shown by loader 1: «Preparando foto» / «Preparando tus clips» (then «Mezclando el sonido»). */
+async function prepare(id: number, quiet: boolean, t0: number, mark: () => void, photo: boolean) {
   const { quickCover } = await import('../components/loaders/quickCover');
   if (id !== runId) return;
-  const qc = quickCover('Preparando foto', { quiet: quiet ? QUIET : 0 });
+  const qc = quickCover(photo ? 'Preparando foto' : 'Preparando tus clips', { quiet: quiet ? QUIET : 0 });
   try {
     await new Promise((r) => setTimeout(r, 0)); // (the project goes into the editor first)
     const ok = await nativePreview.ensure();
@@ -130,7 +61,7 @@ async function preparePhoto(id: number, quiet: boolean, t0: number, mark: () => 
       const c = await nx.nativePlugin!.copiesStatus().catch(() => ({ total: 0, done: 0, busy: false }));
       const sound = nativePreview.soundStarted || nativePreview.soundDone;
       if (!c.busy && sound) break;
-      qc.set(0.1 + 0.6 * (c.busy && c.total > 0 ? c.done / c.total : 1) + (sound ? 0.3 : 0));
+      qc.set(0.1 + 0.6 * (c.busy && c.total > 0 ? c.done / c.total : 1) + (sound ? 0.3 : 0), photo ? undefined : c.busy ? 'Preparando tus clips' : 'Mezclando el sonido');
       await new Promise((r) => setTimeout(r, 250));
     }
     if (nativePreview.soundStarted || nativePreview.soundDone) mark();

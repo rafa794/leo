@@ -1266,30 +1266,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .frame-shapes.wrap { flex-wrap: wrap; overflow: visible; }
 
 /* ---- AI loading cover ("magic", like phone editors) ---- */
-.ai-loader { position: fixed; inset: 0; z-index: 2900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; overflow: hidden;
-  background: radial-gradient(ellipse at center, rgba(20, 10, 40, .35), rgba(5, 5, 15, .72)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: #fff; }
-.ai-sweep { position: absolute; inset: -50% -20%; background: linear-gradient(115deg, transparent 38%, rgba(140, 90, 255, .35) 46%, rgba(80, 220, 255, .45) 50%, rgba(255, 90, 200, .35) 54%, transparent 62%);
-  animation: ai-sweep 2.4s cubic-bezier(.45, 0, .55, 1) infinite; mix-blend-mode: screen; pointer-events: none; }
-@keyframes ai-sweep { from { transform: translateX(-55%); } to { transform: translateX(55%); } }
-.ai-orb { position: relative; width: 84px; height: 84px; filter: drop-shadow(0 0 18px rgba(150, 110, 255, .8)); }
-.ai-orb span { position: absolute; inset: 0; border-radius: 42% 58% 61% 39% / 45% 39% 61% 55%; mix-blend-mode: screen; opacity: .85;
-  background: conic-gradient(from 0deg, #7b5cff, #00c2ff, #ff4fd8, #ffd23f, #7b5cff); animation: ai-morph 3.2s ease-in-out infinite, ai-spin 4s linear infinite; }
-.ai-orb span:nth-child(2) { inset: 8px; animation-duration: 2.6s, 3s; animation-direction: reverse, reverse; filter: blur(2px); }
-.ai-orb span:nth-child(3) { inset: 22px; background: radial-gradient(circle, #fff, rgba(255,255,255,0) 70%); animation: ai-pulse 1.6s ease-in-out infinite; border-radius: 50%; }
-@keyframes ai-spin { to { rotate: 360deg; } }
-@keyframes ai-morph { 0%, 100% { border-radius: 42% 58% 61% 39% / 45% 39% 61% 55%; } 33% { border-radius: 61% 39% 42% 58% / 58% 55% 45% 42%; } 66% { border-radius: 38% 62% 55% 45% / 40% 62% 38% 60%; } }
-@keyframes ai-pulse { 0%, 100% { transform: scale(.7); opacity: .6; } 50% { transform: scale(1.1); opacity: 1; } }
-.ai-spark { position: absolute; font-style: normal; color: #fff; text-shadow: 0 0 8px #b9a4ff, 0 0 16px #6fd8ff; animation: ai-twinkle 2.2s ease-in-out infinite; pointer-events: none; }
-.ai-spark.s0 { left: 22%; top: 30%; font-size: 14px; }
-.ai-spark.s1 { left: 72%; top: 26%; font-size: 20px; animation-delay: .5s; }
-.ai-spark.s2 { left: 64%; top: 64%; font-size: 12px; animation-delay: 1s; }
-.ai-spark.s3 { left: 30%; top: 68%; font-size: 18px; animation-delay: 1.4s; }
-.ai-spark.s4 { left: 50%; top: 18%; font-size: 10px; animation-delay: .8s; }
-.ai-spark.s5 { left: 82%; top: 50%; font-size: 13px; animation-delay: 1.8s; }
-@keyframes ai-twinkle { 0%, 100% { opacity: 0; transform: scale(.4) rotate(0deg); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
-.ai-text { position: relative; font-size: 15px; font-weight: 600; letter-spacing: .2px; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
-.ai-text b { font-variant-numeric: tabular-nums; }
-.ai-cancel { position: relative; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; border-radius: 99px; padding: 6px 16px; font: inherit; font-size: 13px; cursor: pointer; }
 
 /* ---- Leo's own confirm box ---- */
 .confirm-back { position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,.55); display: grid; place-items: center; padding: 24px; animation: confirm-in .14s ease-out; }
@@ -1440,7 +1416,6 @@ html.native-hole .retouch-modal .zoom-inner > canvas { visibility: hidden; }
 .ae-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; margin-top: 4px; }
 .ae-label { font-size: 12px; color: var(--muted); }
 .ae-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.autoedit-modal .ai-loader { position: absolute; inset: 0; border-radius: inherit; }
 
 /* Portada */
 .cover-modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; display: grid; gap: 8px; }
@@ -1870,13 +1845,7 @@ canvas.mk-paint { cursor: none; touch-action: none; }
   .mk-studio-tools .mk-kind.active span { font-weight: 600; }
 }
 /* loader: each step slides in; a tip about Leo fades in underneath */
-.ai-step { display: inline-block; animation: ai-step-in .35s ease-out; }
 @keyframes ai-step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.ai-tip { position: relative; max-width: min(320px, 82%); margin-top: 14px; text-align: center; font-size: 13px; line-height: 1.4; color: #fff; opacity: .88; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); animation: ai-tip-in .6s ease-out; }
-.ai-note { position: relative; max-width: min(320px, 82%); margin: 8px 0 0; text-align: center; font-size: 13px; color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
-.ai-cancel + .ai-cancel { margin-top: 8px; }
-.ai-tip small { display: block; margin-bottom: 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
-@keyframes ai-tip-in { from { opacity: 0; transform: translateY(8px); } to { opacity: .88; transform: none; } }
 /* while a loader shows, everything behind it is blurred (the loader is portalled to body, outside #root) */
 body[data-ai-loading] > #root { filter: blur(12px) brightness(.7); }
 /* the picked colour: a ring and a check on the chip (the studio's panels hid the plain border) */
@@ -1908,10 +1877,6 @@ body[data-ai-loading] > #root { filter: blur(12px) brightness(.7); }
    what's behind every frame made pinching and painting stutter on Android */
 @media (pointer: coarse) {
   * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-  /* except the «IA» waiting cover: nothing is pinched or painted under it, and without the blur the photo showed
-     through it half-hidden, in its provisional place, «floating» (his report, 22 Dec): fully blurred behind (the blur
-     itself is inline in AiLoader.tsx: the build keeps only the -webkit- form here, which Chromium ignores) */
-  .ai-loader { background: radial-gradient(ellipse at center, rgba(20, 10, 40, .55), rgba(5, 5, 15, .85)); }
 }
 /* Ayudas: a settings list (icon · name + what it does · switch), like the rest of Leo's settings */
 .fs-helpers { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }
@@ -2211,8 +2176,6 @@ button:has(> .gift-bow) { position: relative; }
 .url-dl-update { align-self: flex-start; }
 
 /* phone export / busy card: plain bar, no blur or animation */
-.bar-loader { width: min(86vw, 360px); display: flex; flex-direction: column; gap: 10px; align-items: stretch; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.4); }
-.bar-loader .icon-btn { align-self: flex-end; }
 .set-slow { margin: 8px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.4; color: var(--muted, #999); max-height: 220px; overflow: auto; }
 /* Android's native preview (lib/nativePreview.ts): the viewer shows the native surface under the WebView, so the
    canvas and everything behind it turn transparent (Android paints the app's colour around the surface) */
@@ -2233,22 +2196,8 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
   /* vignette that lifts as the editor gets sharp (overlay on the picture: fixed colours are fine) */
   background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, calc(0.55 * (1 - var(--prep, 0)))) 100%);
 }
-.prep-label {
-  min-width: 200px;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
 .prep-cover.solid { background: var(--bg); transition: opacity 0.25s ease; }
 .prep-cover.solid.done { opacity: 0; }
-.prep-cover.done .prep-label { opacity: 0; transform: translateY(6px) scale(0.98); }
-.prep-row { display: flex; justify-content: space-between; gap: 16px; }
-.prep-label b { font-variant-numeric: tabular-nums; opacity: 0.8; }
-.prep-label i { display: block; height: 2px; margin-top: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); box-shadow: 0 1px 8px rgba(0, 0, 0, 0.4); overflow: hidden; }
-.prep-label em { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
 
 /* ---- Loaders (components/loaders, his choice 23 Dec): 1 «rápido» = quickCover, 2 «IA o largo» = WorkLoader ---- */
 /* 1: the pill with the ring over the blurred editor (the cover itself is .prep-cover); theme colours */
