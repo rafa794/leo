@@ -89,8 +89,9 @@ Photo projects, photo tools (Retoque, Borrar, Quitar fondo, Pincel, Marco, Integ
   0.1–3.5 s → WorkLoader is right there; the first «Tocar objeto» tap uses the `selecting` ref, < 0.1 s, no loader).
   S22 (23 Dec, `window.__orionLoaderTest(ms)` = loader 2 alone, measured over adb): no task over 50 ms from either
   loader or Leo; frames p50 12 ms (dots) / 17 ms (dots + Leo), p95 25–27 ms; an 8 ms-chunk page job got 65 / s without
-  a loader, 76 / s with the dots, 63 / s with Leo (Leo ≈ 7 ms of page time per drawing, 13 a second). Measured before
-  the obstacles (they add 1–3 Web Animations + a little arithmetic a frame; not re-measured on the S22 yet). Quick "Mejorar" works on a ≤ 1600 px copy
+  a loader, 76 / s with the dots, 63 / s with Leo (Leo ≈ 7 ms of page time per drawing, 13 a second). With the obstacles
+  (23 Dec, auto-jumper): still no task over 50 ms; 83 / s without → 84 / s loader 1 → 75 / s dots + Leo + obstacles;
+  frames p95 12 → 20 ms. Hit box made forgiving (feet 84–108 px, 5 px of height to spare). Quick "Mejorar" works on a ≤ 1600 px copy
   (`QUICK_INPUT`) ×4. `ZoomStage` = two-finger pinch / ⌘+wheel zoom (+ a bottom bar `.zoom-btns`: − · % with presets · + | fit · `extra` buttons · full screen = the stage alone, photo centred on black, Esc exits; no native slider) for Remodelar, Retrato and Borrar (brushes keep
   their on-screen size, so zooming in = finer work); `onPinchStart` drops the dab the first finger began. Borrar is
   like InShot: pick Básico (MI-GAN) / Avanzado (LaMa) / Clonar / Mosaico / Desenfoque, then undo · redo · «Eliminar» ·
