@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { ArrowRight, Brush as BrushIcon, Eraser, Globe, Pipette, RotateCcw, SlidersHorizontal, Target, Undo2 } from 'lucide-react';
 import { useCompact } from '../../store/layout';
-import CustomColours from '../ColourPicker';
+import CustomColours, { ColourButton } from '../ColourPicker';
 import { Tile, TileRow, ToolSlider } from '../../mobile/Tiles';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
@@ -257,9 +257,7 @@ export function RecolorPanel({ clip }: { clip: MediaClip }) {
           {TARGETS.map((c) => (
             <button key={c} className={`te-swatch ${st.to === c ? 'active' : ''}`} style={{ background: c }} onClick={() => useRecolor.setState({ to: c, mode: st.mode === 'pickTo' ? 'tap' : st.mode })} />
           ))}
-          <label className="te-swatch canvas-bg-pick" title="Otro color" style={st.to && !TARGETS.includes(st.to) ? { background: st.to } : undefined}>
-            <input type="color" value={st.to ?? '#ff8fb1'} onChange={(e) => useRecolor.setState({ to: e.target.value })} />
-          </label>
+          <ColourButton className="te-swatch canvas-bg-pick" style={st.to && !TARGETS.includes(st.to) ? { background: st.to } : undefined} value={st.to ?? '#ff8fb1'} onChange={(c) => useRecolor.setState({ to: c })} />
         </div>
         {st.to && <Slider label="Intensidad" value={st.amount} min={0} max={100} onChange={(v) => useRecolor.setState({ amount: v })} />}
         {old && (

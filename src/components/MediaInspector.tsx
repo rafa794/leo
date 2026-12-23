@@ -1,3 +1,4 @@
+import { ColourButton } from './ColourPicker';
 import WorkLoader from './loaders/WorkLoader';
 import { prefs } from '../store/prefs';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -846,7 +847,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
           Quita un color de fondo (pantalla verde o azul) para poner otra cosa debajo.
         </p>
         <div className="btn-row">
-          <input type="color" value={ch.color} style={{ width: 44, flex: 'none' }} onChange={(e) => setCh({ color: e.target.value, on: true })} />
+          <ColourButton className="te-swatch" style={{ background: ch.color, flex: 'none' }} value={ch.color} onChange={(c) => setCh({ color: c, on: true })} />
           <button
             className={`btn small ${picking ? 'primary' : ''}`}
             onClick={() => startColorPick(picking ? null : (hex) => store.updateClip(clip.id, { chroma: { ...(useEditorClip(clip.id)?.chroma ?? ch), color: hex, on: true } }))}
@@ -1891,9 +1892,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
               {AI_FX_COLORS.map((c) => (
                 <button key={c} className={`ai-color ${(fx.color ?? def.color) === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => store.updateClip(clip.id, { aiFx: { ...fx, color: c } })} />
               ))}
-              <label className="ai-color custom" title="Otro color">
-                <input type="color" value={fx.color ?? def.color} onChange={(e) => store.updateClip(clip.id, { aiFx: { ...fx, color: e.target.value } })} />
-              </label>
+              <ColourButton className="ai-color custom" value={fx.color ?? def.color} onChange={(c) => store.updateClip(clip.id, { aiFx: { ...fx, color: c } })} />
             </div>
           )}
         </Group>
