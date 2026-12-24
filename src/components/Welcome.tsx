@@ -101,7 +101,7 @@ function WelcomeLeo() {
     // his mouth ~25 px above where the ball rests
     const nose = (px: number, l: boolean) => (l ? px + 16 : px + 103);
     const BALL = 16, MOUTH_Y = -25;
-    const inMouth = (px: number, l: boolean) => ({ x: l ? nose(px, l) - BALL + 6 : nose(px, l) - 6, y: MOUTH_Y });
+    const inMouth = (px: number, l: boolean) => ({ x: l ? nose(px, l) - BALL + 11 : nose(px, l) - 6, y: MOUTH_Y });
     const clampX = (v: number) => Math.max(8, Math.min(W - BALL - 8, v));
     // a quick lunge of his head forward (the touch), then back
     const lunge = (l: boolean) => dog.animate([{ transform: at(x, l) }, { transform: at(x + (l ? -7 : 7), l) }, { transform: at(x, l) }], { duration: 260, easing: 'ease-out' });
