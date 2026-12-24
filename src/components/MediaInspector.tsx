@@ -33,7 +33,7 @@ import { isMediaClip, type AudioFx } from '../types';
 import { TRANSFORM_KEYS, hasKeyAt, keyTimes, srcTime, timelineTime, valueAt } from '../lib/keyframes';
 import { BUILTIN_LUTS, FILTER_GROUPS, GALLERY_LUTS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
 import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
-import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
+import { EFFECTS, EFFECT_GROUPS, HIDDEN_EFFECTS, effectDef } from '../lib/effects';
 import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
 import { dropFrames, loadSharpBase, lookFrames, lookThumb, peekThumb } from '../lib/lookPreview';
 import AnimatedThumb from './AnimatedThumb';
@@ -1700,11 +1700,11 @@ export function EffectsTab({ clip, only, skip }: { clip: MediaClip; only?: strin
   // a photo doesn't move: effects that only make sense in motion (shakes, beats, flashes) are not offered
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
   const fits = (id: string) => !photoMode || !effectDef(id)?.motion;
-  // the photo editor shows "Artístico" on its own (only) and the rest without it (skip)
+  // the photo editor may show one group on its own (only) and the rest without it (skip)
   const groups: [string, string[]][] = (
     only
       ? EFFECT_GROUPS.filter(([g]) => g === only)
-      : [...EFFECT_GROUPS.filter(([g]) => g !== skip), ['Todos', EFFECTS.map((e) => e.id).filter((id) => !skip || !EFFECT_GROUPS.find(([g]) => g === skip)?.[1].includes(id))] as [string, string[]]]
+      : [...EFFECT_GROUPS.filter(([g]) => g !== skip), ['Todos', EFFECTS.map((e) => e.id).filter((id) => !HIDDEN_EFFECTS.includes(id)).filter((id) => !skip || !EFFECT_GROUPS.find(([g]) => g === skip)?.[1].includes(id))] as [string, string[]]]
   )
     .map(([g, ids]) => [g, ids.filter(fits)] as [string, string[]])
     .filter(([, ids]) => ids.length);
