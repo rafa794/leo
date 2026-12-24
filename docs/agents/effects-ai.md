@@ -75,7 +75,10 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   frames without a face skip it. JS only makes the model ready (`stageFaces` → `nativeFacesReady` = warmFaces);
   `unsupported()` sends face clips to the web exporter only if that failed. Preview: faces every other frame.
   **Measured, S22, 5 s of a 720p clip with a face**: landmarker on the GPU delegate ~75 ms a frame (it waits for
-  Media3's GPU work; alone it is ~14 ms) → export 10–14 s; switched to the CPU delegate (not measured yet).
+  Media3's GPU work; alone it is ~14 ms) → export 10–14 s; CPU delegate ~45–50 ms; so the faces are searched every
+  2nd frame in export (every 3rd in preview), the last ones held in between → **~29 ms a frame** on the S22 (search
+  ~45 ms + small read 4–6 ms). Emulator (`-gpu host`): 5 s exports 2.5–4.3 s, hearts / big head / big eyes / thermal /
+  horns / tears drawn right. Preview not measured; his hand test pending.
   Tried first: faces found before the export with `faceTrack` → 6.4 s of decoding for 5 s (CPU-readable 1080p
   frames ~33 ms each), dropped. **Web exporter found NO faces** in the test job (plain frames, 5.2–6.2 s): to check.
 - **Texturas 0.1.11**: 69 textures, all drawn by code in `lib/textures.ts` (`makeMore` holds the 0.1.11 ones: light

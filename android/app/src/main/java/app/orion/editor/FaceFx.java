@@ -275,8 +275,9 @@ final class FaceFx implements GlEffect {
             texture("uDrawn", input, 1); // (Media3 wants every sampler set)
             textures();
             long a0 = System.nanoTime();
-            // the faces of this frame (the preview: every other frame, the last ones in between)
-            if (!preview || frameN++ % 2 == 0) {
+            // the faces: every 2nd frame (preview every 3rd), the last ones in between — ~45 ms a search on the S22's
+            // processor (its GPU delegate waits for Media3: ~75 ms), so fluidity first (24 Dec)
+            if (frameN++ % (preview ? 3 : 2) == 0) {
                 long r0 = System.nanoTime();
                 readBack(tex[2], dw, dh, small);
                 readNs += System.nanoTime() - r0;
