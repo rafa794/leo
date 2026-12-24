@@ -773,9 +773,8 @@ export function aiFxThumb(id: string, color?: string): string {
 
 /* ---------- tiles with her own photo (photos only, like Maquillaje's): the same drawing on a small copy ---------- */
 
-const PHOTO_TILE = 160;
+const PHOTO_TILE = 420; // (the tile is a crop of it around the face)
 let photoTileSrc: { photo: object; small: HTMLCanvasElement; cut: HTMLCanvasElement | null } | null = null;
-const photoTiles = new Map<string, string>(); // `${photoKey}|${id}` (this session only: they depend on the photo)
 /** the scaled copy of the photo the tiles are drawn on (one per photo, ~2 ms) */
 export function photoTileBase(photo: CanvasImageSource & object, w: number, h: number) {
   if (photoTileSrc?.photo !== photo) {
@@ -795,25 +794,37 @@ export function setPhotoTileCut(base: { small: HTMLCanvasElement; cut: HTMLCanva
   g.drawImage(mask, 0, 0, cut.width, cut.height);
   base.cut = cut;
 }
+/** tiles made on her photo, by `${photoKey}|${id}` (this session only: they depend on the photo) */
+export const photoTiles = new Map<string, string>();
 export const aiFxPhotoThumbReady = (photoKey: string, id: string) => photoTiles.get(`${photoKey}|${id}`) ?? '';
-/** one tile drawn on her photo; '' when what it needs (the person map / the faces) isn't there yet */
-export function aiFxPhotoThumb(photoKey: string, id: string, base: { small: HTMLCanvasElement; cut: HTMLCanvasElement | null }, faces: import('./faceFxGeom').FaceInfo[] | null): string {
-  const key = `${photoKey}|${id}`;
-  const hit = photoTiles.get(key);
-  if (hit) return hit;
+const TILE_W = 128, TILE_H = 160;
+/**
+ * One tile drawn on her photo, framed on the face (centred, like Maquillaje's; the whole photo put the face low, his
+ * report 24 Dec) or on the middle of the photo when no face is known; null when what it needs isn't there yet.
+ */
+export function aiFxPhotoTile(id: string, base: { small: HTMLCanvasElement; cut: HTMLCanvasElement | null }, faces: import('./faceFxGeom').FaceInfo[] | null): HTMLCanvasElement | null {
   const def = aiFxDef(id);
-  if (!def) return '';
+  if (!def) return null;
   const { small, cut } = base;
   let c: HTMLCanvasElement;
   if (isFaceFx(id)) {
-    if (!faces?.length) return '';
+    if (!faces?.length) return null;
     c = drawFaceFx({ id, intensity: def.intensity, color: def.color }, def.color ?? '#ffffff', small, faces, small.width, small.height, 0.4);
   } else {
-    if (!cut) return '';
+    if (!cut) return null;
     c = drawAiFx({ id, intensity: def.intensity, color: def.color }, small, cut, small.width, small.height, 0.4);
   }
-  const url = c.toDataURL('image/jpeg', 0.8);
-  photoTiles.set(key, url);
-  if (photoTiles.size > 600) photoTiles.delete(photoTiles.keys().next().value!);
-  return url;
+  // the frame: ~2.3 face heights tall around the face (a bit more room above for hair, horns, halos)
+  const W = small.width, H = small.height;
+  const f = faces?.[0];
+  let h = f ? Math.min(H, f.size * 2.3) : H;
+  let w = (h * TILE_W) / TILE_H;
+  if (w > W) (w = W), (h = (w * TILE_H) / TILE_W);
+  const cx = f ? f.cx : W / 2, cy = f ? f.cy - f.size * 0.08 : H / 2;
+  const x = Math.max(0, Math.min(W - w, cx - w / 2)), y = Math.max(0, Math.min(H - h, cy - h / 2));
+  const t = newCanvas(TILE_W, TILE_H);
+  const g = t.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(c, x, y, w, h, 0, 0, TILE_W, TILE_H);
+  return t;
 }

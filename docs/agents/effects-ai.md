@@ -226,3 +226,9 @@ track at 0 s; «Bajar la voz original» sets the other video/audio clips' volume
 - `src/lib/aiEffectsMore.ts`: Fondo retrato, Movimiento, Luz y sombra, Arte en la persona (44 effects, canvas 2D,
   pixel passes at ≤ 640 px, no `ctx.filter`). Ideas from InShot's photo AI effects, behaviour only. Not native in
   video export.
+- 24 Dec, later: the photo tiles use **Maquillaje's tile maker**, now shared in `src/lib/tileMaker.ts` (`renderTiles`,
+  `jpegUrl`, `lastInput`, `tileJobs`; RetouchDialog imports it): first 5 of the shown group together under the same
+  solid `progressCover` Maquillaje uses (≤ 1.3 s), the rest and the other groups only while nobody touches the screen
+  (the old per-tile re-render + a 1.5 s timer made the panel drag slowly). Tiles are a crop around the face
+  (`aiFxPhotoTile`, ~2.3 face heights, 128 × 160 from a 420 px copy): the whole photo put the face low. S22: the Cara
+  tiles were there, centred, 0.3 s after the tap.

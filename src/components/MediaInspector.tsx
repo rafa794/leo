@@ -1,7 +1,7 @@
 import { ColourButton } from './ColourPicker';
 import WorkLoader from './loaders/WorkLoader';
 import { prefs } from '../store/prefs';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DesignEditor from './DesignEditor';
 import AvatarPanel from './AvatarPanel';
 import MotionPanel from './MotionPanel';
@@ -37,9 +37,11 @@ import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
 import { dropFrames, loadSharpBase, lookFrames, lookThumb, peekThumb } from '../lib/lookPreview';
 import AnimatedThumb from './AnimatedThumb';
-import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb, aiFxThumbReady, isFaceFx, aiFxPhotoThumb, aiFxPhotoThumbReady, photoTileBase, setPhotoTileCut } from '../lib/aiEffects';
+import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb, aiFxThumbReady, isFaceFx, aiFxPhotoTile, aiFxPhotoThumbReady, photoTileBase, photoTiles, setPhotoTileCut } from '../lib/aiEffects';
 import { faceFxState, lastFaceCount, onFacesChange, warmFaces, facesFor, photoFaces } from '../lib/faceFx';
 import { player } from '../lib/player';
+import { progressCover } from '../lib/progressCover';
+import { jpegUrl, lastInput, renderTiles } from '../lib/tileMaker';
 import { clamp } from '../lib/util';
 import { isObjectCut, masksCover, masksLoading, masksOf, onObjectMasks } from '../lib/objectMask';
 import { objectError, objectJob, objectModeHere, onObjectJobs, trackObject } from '../lib/objectTrack';
@@ -1829,56 +1831,112 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
   // the tiles one per frame after the panel shows (all at once in the render stopped the page ~0.26 s on opening, Galaxy
   // S22, Dec 2026); each is cached, so the next time they are there at once
   const [, tileTick] = useState(0);
-  // a photo: the tiles show HER photo with each effect (like Maquillaje), drawn on a 160 px copy once its person map /
-  // faces are found; the drawn sample until then
+  // a photo: the tiles show HER photo with each effect (like Maquillaje): drawn on a 160 px copy once its person map /
+  // faces are found, under one loading cover when the panel opens (the drawn sample then the photo flashed, his report
+  // 24 Dec); the other groups are made behind it. The drawn sample only where the model isn't on the device yet.
   const photo = clip.type === 'image' ? player.shownPhoto(clip.id) : null;
   const photoKey = photo ? `${clip.mediaId}:${photo.src.length}:${photo.naturalWidth}` : '';
   const [found, setFound] = useState(0);
+  const [faceHere, setFaceHere] = useState<boolean | null>(null);
   useEffect(() => {
     if (!photo) return;
     warmFaces();
+    let alive = true;
+    void import('../lib/faceRetouch').then((m) => m.isFaceModelCached()).then((y) => alive && setFaceHere(!!y));
     const a = onFacesChange(() => setFound((x) => x + 1));
     const b = onSegmenterChange(() => setFound((x) => x + 1));
-    const id = setInterval(() => setFound((x) => x + 1), 1500); // (the photo's map comes without a notice on some paths)
-    return () => (a(), b(), clearInterval(id));
+    return () => ((alive = false), a(), b());
   }, [photo]);
+  const askedCut = useRef('');
   const photoBase = () => {
     if (!photo) return null;
-    const w = photo.naturalWidth, h = photo.naturalHeight;
-    const base = photoTileBase(photo, w, h);
+    const base = photoTileBase(photo, photo.naturalWidth, photo.naturalHeight);
     if (!base.cut) {
-      const m = photoPersonMask(photo) ?? (segmenterState() === 'ready' ? cutout(photo, base.small.width, base.small.height, '') : null);
+      let m: CanvasImageSource | null = photoPersonMask(photo);
+      // asked once per photo (it was asked again every 1.5 s, a full person search each time)
+      if (!m && segmenterState() === 'ready' && askedCut.current !== photoKey) {
+        askedCut.current = photoKey;
+        m = cutout(photo, base.small.width, base.small.height, '');
+      }
       if (m) setPhotoTileCut(base, m);
     }
     return base;
   };
+  const askedFaces = useRef('');
   const photoFacesNow = () => {
     if (!photo) return null;
     const base = photoTileBase(photo, photo.naturalWidth, photo.naturalHeight);
     const f = photoFaces(photo, base.small.width, base.small.height);
-    if (!f && faceFxState() === 'ready') facesFor(photo, base.small.width, base.small.height, '', 0);
+    if (!f && faceFxState() === 'ready' && askedFaces.current !== photoKey) (askedFaces.current = photoKey), facesFor(photo, base.small.width, base.small.height, '', 0);
     return f;
   };
-  const tileOf = (id: string) => {
-    const mine = photo ? aiFxPhotoThumbReady(photoKey, id) : '';
-    return mine || aiFxThumb(id);
-  };
+  // can this group be drawn on her photo (its model is on the device)?
+  const mine = (g: string) => !!photo && (g === 'Cara' || g === 'Adornos' ? faceHere === true && faceFxState() !== 'error' : onDevice);
+  const tileOf = (id: string, g: string) => (mine(g) ? aiFxPhotoThumbReady(photoKey, id) : aiFxThumb(id));
+  // the drawn samples (no model on the device): one per frame, as before
   useEffect(() => {
-    const ids = AI_FX.filter((d) => d.group === group && (photo ? !aiFxPhotoThumbReady(photoKey, d.id) : !aiFxThumbReady(d.id))).map((d) => d.id);
-    if (!ids.length) return;
-    const base = photoBase();
-    const faces = photoFacesNow();
+    if (mine(group)) return;
+    const ids = AI_FX.filter((d) => d.group === group && !aiFxThumbReady(d.id)).map((d) => d.id);
     let i = 0, t = 0;
     const step = () => {
       if (i >= ids.length) return;
-      const id = ids[i++];
-      if (!(base && aiFxPhotoThumb(photoKey, id, base, faces))) aiFxThumb(id);
+      aiFxThumb(ids[i++]);
       tileTick((x) => x + 1);
       t = window.setTimeout(step, 16);
     };
     t = window.setTimeout(step, 30);
     return () => clearTimeout(t);
-  }, [group, photoKey, found]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [group, photoKey, faceHere, onDevice]); // eslint-disable-line react-hooks/exhaustive-deps
+  // her photo: Maquillaje's tile maker (lib/tileMaker.ts): the first 5 of the shown group together (then the cover
+  // goes), the rest of it and the other groups only while nobody touches the screen
+  const [firstReady, setFirstReady] = useState(false);
+  useEffect(() => {
+    if (!photo) return;
+    const base = photoBase();
+    const faces = photoFacesNow();
+    const order = [group, ...AI_FX_GROUPS.map((x) => x[0]).filter((g) => g !== group)].filter(mine);
+    const can = (g: string) => (g === 'Cara' || g === 'Adornos' ? !!faces?.length : !!base?.cut);
+    const jobs = order.filter(can).flatMap((g) =>
+      AI_FX.filter((d) => d.group === g).map((d) => ({ key: d.id, cache: `${photoKey}|${d.id}`, make: () => {
+        const c = base && aiFxPhotoTile(d.id, base, faces);
+        return c ? jpegUrl(c, 0.85) : '';
+      } })),
+    );
+    if (!jobs.length) return;
+    let alive = true;
+    const shown = AI_FX.filter((d) => d.group === group).length;
+    const head = order[0] === group && can(group) ? Math.min(5, shown) : 0;
+    void renderTiles(jobs, photoTiles, () => alive, () => (performance.now() - openAt.current < 1500 ? 0 : lastInput() + 700), () => alive && tileTick((x) => x + 1), head ? { n: head, done: () => alive && setFirstReady(true) } : undefined);
+    return () => {
+      alive = false;
+    };
+  }, [group, photoKey, found, faceHere, onDevice]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the loading cover (Maquillaje's: up at once over the editor, until the first 5 tiles, never over 1.3 s)
+  const cover = useRef<ReturnType<typeof progressCover> | null>(null);
+  const coverOver = useRef(false);
+  const openAt = useRef(performance.now());
+  useLayoutEffect(() => {
+    if (coverOver.current) return;
+    if (!photo) return void (coverOver.current = true);
+    const known = faceHere !== null || (group !== 'Cara' && group !== 'Adornos');
+    const made = AI_FX.filter((d) => d.group === group && aiFxPhotoThumbReady(photoKey, d.id)).length;
+    if ((known && (!mine(group) || firstReady || made >= 5)) || performance.now() - openAt.current > 1300) {
+      coverOver.current = true;
+      void cover.current?.done();
+      cover.current = null;
+      return;
+    }
+    cover.current ??= progressCover('Preparando los efectos', { solid: true });
+    cover.current.set(0.1 + 0.9 * Math.min(1, made / 5));
+  });
+  useEffect(() => {
+    const t = window.setTimeout(() => ((coverOver.current = true), cover.current?.done(), (cover.current = null), tileTick((x) => x + 1)), 1300);
+    return () => {
+      clearTimeout(t);
+      cover.current?.cancel();
+      cover.current = null;
+    };
+  }, []);
   const choose = (id: string) => {
     if (!id) return store.updateClip(clip.id, { aiFx: undefined, keyframes: stripKeys(clip, ['aiFx.intensity']) });
     const d = aiFxDef(id)!;
@@ -1902,7 +1960,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
             key={d.id}
             id={d.id}
             name={d.name}
-            thumb={tileOf(d.id)}
+            thumb={tileOf(d.id, d.group)}
             active={fx?.id === d.id}
             onClick={() => choose(d.id)}
             badge={
