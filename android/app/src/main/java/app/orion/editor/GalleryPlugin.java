@@ -194,11 +194,18 @@ public class GalleryPlugin extends Plugin {
                 } else {
                     b = getContext().getContentResolver().loadThumbnail(u, new Size(size, size), null);
                 }
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                b.compress(Bitmap.CompressFormat.JPEG, 90, out);
+                // a file in the cache, not a base64 string through the bridge (that copy was most of the wait)
+                java.io.File dir = new java.io.File(getContext().getCacheDir(), "gallery-preview");
+                dir.mkdirs();
+                java.io.File[] old = dir.listFiles();
+                if (old != null && old.length > 40) for (java.io.File f : old) f.delete();
+                java.io.File f = new java.io.File(dir, Integer.toHexString(uri.hashCode()) + "-" + size + ".jpg");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                    b.compress(Bitmap.CompressFormat.JPEG, 88, out);
+                }
                 b.recycle();
                 JSObject ret = new JSObject();
-                ret.put("src", "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                ret.put("path", f.getAbsolutePath());
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("preview", e);

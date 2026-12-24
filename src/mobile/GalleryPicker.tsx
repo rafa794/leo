@@ -28,7 +28,7 @@ interface GalleryApi {
   list(): Promise<{ items: GalleryItem[]; denied?: boolean; limited?: boolean }>;
   thumb(o: { uri: string; size?: number }): Promise<{ src: string }>;
   /** the real photo decoded at most `size` px (the long-press preview) */
-  preview(o: { uri: string; size?: number }): Promise<{ src: string }>;
+  preview(o: { uri: string; size?: number }): Promise<{ path: string }>;
   queue(o: { uris: string[] }): Promise<void>;
   chooseMore(): Promise<{ items: GalleryItem[]; denied?: boolean; limited?: boolean }>;
   toJpeg(o: { uri?: string; data?: string }): Promise<{ path: string }>;
@@ -150,6 +150,18 @@ export async function relinkPicked(uris: string[], wait = 15000): Promise<number
 // thumbnails stay for the whole session: opening the gallery again is instant
 const thumbCache = new Map<string, string>();
 const thumbWaiting = new Map<string, Promise<string>>();
+/** the long-press preview's sharp picture: started when the finger goes down (the long press gives it a head start),
+ *  remembered per photo */
+const bigCache = new Map<string, Promise<string | null>>();
+function bigPicture(uri: string) {
+  let p = bigCache.get(uri);
+  if (!p) {
+    p = Gallery.preview({ uri, size: 2400 }).then((r) => Capacitor.convertFileSrc(r.path), () => null);
+    bigCache.set(uri, p);
+    if (bigCache.size > 40) bigCache.delete(bigCache.keys().next().value!);
+  }
+  return p;
+}
 let active = 0;
 const queue: (() => void)[] = [];
 function loadThumb(uri: string): Promise<string> {
@@ -291,10 +303,10 @@ export default function GalleryPicker({
   useEffect(() => {
     if (!preview || preview.kind === 'video') return;
     let off = false;
-    Gallery.preview({ uri: preview.uri, size: 2400 }).then((r) => !off && setBigThumb({ uri: preview.uri, src: r.src }), () => undefined);
+    void bigPicture(preview.uri).then((src) => !off && src && setBigThumb({ uri: preview.uri, src }));
     return () => void (off = true);
   }, [preview]);
-  const press = useRef({ timer: 0, long: false, x: 0, y: 0 });
+  const press = useRef({ timer: 0, pre: 0, long: false, x: 0, y: 0 });
   const toggle = (uri: string) => (single ? onPick([uri]) : setPicked((p) => (p.includes(uri) ? p.filter((u) => u !== uri) : [...p, uri])));
   const totalSecs = picked.reduce((a, u) => a + (byUri.get(u)?.duration || 0), 0);
 
@@ -371,14 +383,17 @@ export default function GalleryPicker({
                 p.x = e.clientX;
                 p.y = e.clientY;
                 clearTimeout(p.timer);
+                // the sharp picture starts decoding during the long press (a held finger, not a scroll going by)
+                clearTimeout(p.pre);
+                if (i.kind !== 'video') p.pre = window.setTimeout(() => void bigPicture(i.uri), 150);
                 p.timer = window.setTimeout(() => ((p.long = true), navigator.vibrate?.(10), setPreview(i)), 450);
               }}
               onPointerMove={(e) => {
                 const p = press.current;
-                if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) clearTimeout(p.timer);
+                if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) (clearTimeout(p.timer), clearTimeout(p.pre));
               }}
-              onPointerUp={() => clearTimeout(press.current.timer)}
-              onPointerCancel={() => clearTimeout(press.current.timer)}
+              onPointerUp={() => (clearTimeout(press.current.timer), clearTimeout(press.current.pre))}
+              onPointerCancel={() => (clearTimeout(press.current.timer), clearTimeout(press.current.pre))}
             >
               <Thumb item={i} />
               {i.kind === 'video' && <span className="gp-dur">{formatTime(i.duration)}</span>}
