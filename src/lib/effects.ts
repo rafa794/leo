@@ -41,7 +41,7 @@ export const EFFECTS: EffectDef[] = [
   { id: 'comic', name: 'Cómic', code: 17, intensity: 70 },
   { id: 'duotone', name: 'Duotono', code: 18, intensity: 80 },
   { id: 'invert', name: 'Negativo', code: 19, intensity: 100 },
-  { id: 'glow', name: 'Resplandor', code: 20, intensity: 50 },
+  { id: 'glow', name: 'Resplandor', code: 20, intensity: 30 },
   { id: 'bars', name: 'Barras de cine', code: 21, intensity: 60 },
   { id: 'rainbow', name: 'Arcoíris', code: 22, intensity: 50, animated: true },
   // "Artístico": the free, on-device answer to the AI style effects of photo apps (drawn by the shader, no model)
@@ -55,17 +55,17 @@ export const EFFECTS: EffectDef[] = [
   { id: 'comicbook', name: 'Tebeo', code: 131, intensity: 90 },
   { id: 'engraving', name: 'Grabado', code: 132, intensity: 100 },
   { id: 'popart', name: 'Pop art', code: 133, intensity: 100 },
-  { id: 'charcoal', name: 'Carboncillo', code: 134, intensity: 100 },
+  { id: 'charcoal', name: 'Carboncillo', code: 134, intensity: 75 },
   { id: 'pointillism', name: 'Puntillismo', code: 135, intensity: 100 },
-  { id: 'sumie', name: 'Tinta china', code: 136, intensity: 100 },
+  { id: 'sumie', name: 'Tinta china', code: 136, intensity: 75 },
   { id: 'neonedges', name: 'Bordes de neón', code: 137, intensity: 100 },
 
   // ---- 0.1.11: families of lib/effectsGlsl.ts (codes ≥ 30); "p" = the family's settings ----
   // Glitch
   { id: 'glitchblocks', name: 'Glitch de bloques', code: 48, intensity: 60, animated: true, motion: true, p: [10, 0, 0, 0] },
-  { id: 'jpeg', name: 'Bloques JPEG', code: 67, intensity: 55, animated: true },
+  { id: 'jpeg', name: 'Bloques JPEG', code: 67, intensity: 30, animated: true },
   { id: 'nosignal', name: 'Señal perdida', code: 111, intensity: 70, animated: true, motion: true },
-  { id: 'static', name: 'Estática', code: 112, intensity: 50, animated: true, p: [0.6, 0, 0, 0] },
+  { id: 'static', name: 'Estática', code: 112, intensity: 30, animated: true, p: [0.6, 0, 0, 0] },
   { id: 'tvroll', name: 'Tele estropeada', code: 47, intensity: 50, animated: true, motion: true },
   { id: 'rgbv', name: 'RGB vertical', code: 63, intensity: 55, p: [0, 1, 0, 0] },
   { id: 'rgbdiag', name: 'RGB diagonal', code: 63, intensity: 55, p: [1, 1, 0, 0] },
@@ -75,16 +75,16 @@ export const EFFECTS: EffectDef[] = [
   { id: 'swirl', name: 'Remolino', code: 30, intensity: 60, p: [4, 0, 0, 0] },
   { id: 'swirlmove', name: 'Remolino vivo', code: 30, intensity: 60, animated: true, motion: true, p: [4, 0, 1.5, 0] },
   { id: 'sway', name: 'Vaivén', code: 31, intensity: 50, animated: true, motion: true, p: [0.02, 9, 3, 0] },
-  { id: 'wavesh', name: 'Ondas', code: 31, intensity: 50, p: [0.015, 30, 0, 0] },
-  { id: 'wavesv', name: 'Ondas verticales', code: 31, intensity: 50, p: [0.015, 30, 0, 1] },
+  { id: 'wavesh', name: 'Ondas', code: 31, intensity: 50, p: [0.03, 30, 0, 0] },
+  { id: 'wavesv', name: 'Ondas verticales', code: 31, intensity: 50, p: [0.03, 30, 0, 1] },
   { id: 'tiltx', name: 'Inclinar a un lado', code: 32, intensity: 50, p: [0, 0, 0, 0] },
   { id: 'tilty', name: 'Inclinar hacia atrás', code: 32, intensity: 50, p: [1, 0, 0, 0] },
   { id: 'spin3d', name: 'Giro 3D', code: 32, intensity: 60, animated: true, motion: true, p: [0, 0, 1.8, 0] },
-  { id: 'pinch', name: 'Pellizco', code: 33, intensity: 60 },
+  { id: 'pinch', name: 'Pellizco', code: 33, intensity: 100 },
   { id: 'ripple', name: 'Ondas de agua', code: 34, intensity: 55, animated: true, motion: true, p: [60, 6, 0, 0] },
   { id: 'heat', name: 'Calor', code: 35, intensity: 60, animated: true, motion: true, p: [1, 0, 0, 0] },
   { id: 'jelly', name: 'Gelatina', code: 36, intensity: 60, animated: true, motion: true, p: [0, 7, 0, 0] },
-  { id: 'stretch', name: 'Estirar', code: 36, intensity: 50, p: [1, 0, 0, 0] },
+  { id: 'stretch', name: 'Estirar', code: 36, intensity: 80, p: [1, 0, 0, 0] },
   { id: 'planet', name: 'Pequeño planeta', code: 37, intensity: 50 },
   { id: 'zigzag', name: 'Zigzag', code: 38, intensity: 50, p: [16, 0, 0, 0] },
   { id: 'shatter', name: 'Cristal roto', code: 39, intensity: 60 },
@@ -111,10 +111,10 @@ export const EFFECTS: EffectDef[] = [
   { id: 'scratched', name: 'Película rayada', code: 80, intensity: 80, animated: true, p: [0.3, 1, 1, 0.3] },
   { id: 'sepia', name: 'Sepia', code: 80, intensity: 80, p: [1, 0, 0, 0] },
   { id: 'bw', name: 'Blanco y negro', code: 83, intensity: 100, p: [0.2, 0, 0, 0] },
-  { id: 'bwgrain', name: 'B/N con grano', code: 83, intensity: 100, animated: true, p: [0.5, 0.6, 0, 0] },
+  { id: 'bwgrain', name: 'B/N con grano', code: 83, intensity: 60, animated: true, p: [0.5, 0.6, 0, 0] },
   { id: 'bwcold', name: 'B/N frío', code: 83, intensity: 100, p: [0.3, 0.1, 1, 0] },
   { id: 'bwwarm', name: 'B/N cálido', code: 83, intensity: 100, p: [0.3, 0.1, 2, 0] },
-  { id: 'noir', name: 'Cine negro', code: 83, intensity: 100, p: [1.2, 0.3, 0, 0] },
+  { id: 'noir', name: 'Cine negro', code: 83, intensity: 70, p: [1.2, 0.3, 0, 0] },
   { id: 'crt', name: 'Tele antigua', code: 82, intensity: 70 },
   { id: 'leakwarm', name: 'Fuga de luz', code: 81, intensity: 70, p: [0.05, 0.15, 0.06, 0] },
   { id: 'leakpink', name: 'Fuga rosa', code: 81, intensity: 70, p: [0.95, 0.2, 0.92, 0] },
@@ -138,7 +138,7 @@ export const EFFECTS: EffectDef[] = [
   { id: 'miniature', name: 'Miniatura', code: 61, intensity: 70 },
   { id: 'edgeblur', name: 'Bordes desenfocados', code: 65, intensity: 70 },
   { id: 'dreamy', name: 'Ensueño', code: 64, intensity: 70 },
-  { id: 'starfilter', name: 'Filtro estrella', code: 71, intensity: 70 },
+  { id: 'starfilter', name: 'Filtro estrella', code: 71, intensity: 40 },
   { id: 'motionecho', name: 'Desenfoque de movimiento', code: 0, intensity: 50, echo: true, motion: true },
   { id: 'motionblur', name: 'Desenfoque horizontal', code: 60, intensity: 50, p: [0, 0, 0, 0] },
   { id: 'motionblurv', name: 'Desenfoque vertical', code: 60, intensity: 50, p: [90, 0, 0, 0] },
@@ -213,23 +213,46 @@ export const EFFECTS: EffectDef[] = [
   { id: 'filmfadedf', name: 'Recuerdo desvaído con marco', code: 140, intensity: 100, animated: true, p: [3, 1, 0.8, 1.3] },
   { id: 'filmsummerf', name: 'Verano de película con marco', code: 140, intensity: 100, animated: true, p: [4, 1, 0.9, 0.8] },
   { id: 'filmframe', name: 'Marco de negativo', code: 140, intensity: 50, p: [-1, 1, 0, 0] },
+  // 24 Dec 2026 (ideas from InShot's list, our own looks): shape blurs, glass, edges, ice, bloom, light beams
+  { id: 'shapecircle', name: 'Enfoque en círculo', code: 141, intensity: 70, p: [1, 0.42, 0, 0] },
+  { id: 'shapediamond', name: 'Enfoque en rombo', code: 141, intensity: 70, p: [2, 0.5, 0, 0] },
+  { id: 'shapehex', name: 'Enfoque en hexágono', code: 141, intensity: 70, p: [3, 0.44, 0, 0] },
+  { id: 'shapeheart', name: 'Enfoque en corazón', code: 141, intensity: 70, p: [4, 0.5, 0, 0] },
+  { id: 'glassfrost', name: 'Cristal esmerilado', code: 142, intensity: 60, p: [0, 0, 0, 0] },
+  { id: 'glassribbed', name: 'Cristal acanalado', code: 142, intensity: 70, p: [1, 0, 0, 0] },
+  { id: 'glasswavy', name: 'Cristal ondulado', code: 142, intensity: 70, p: [2, 0, 0, 0] },
+  { id: 'edgecolor', name: 'Bordes de colores', code: 143, intensity: 80, animated: true, p: [0, 0, 0, 0] },
+  { id: 'edgecolordark', name: 'Bordes de colores en negro', code: 143, intensity: 90, animated: true, p: [1, 0, 0, 0] },
+  { id: 'frost', name: 'Escarcha', code: 144, intensity: 70, p: [0, 0, 0, 0] },
+  { id: 'snowglobe', name: 'Bola de nieve', code: 144, intensity: 90, animated: true, p: [1, 0, 0, 0] },
+  { id: 'bloom', name: 'Brillo suave', code: 145, intensity: 70, p: [1, 0.97, 0.92, 0] },
+  { id: 'bloomgold', name: 'Brillo dorado', code: 145, intensity: 70, p: [1, 0.75, 0.4, 0] },
+  { id: 'bloompink', name: 'Brillo rosa', code: 145, intensity: 70, p: [1, 0.55, 0.8, 0] },
+  { id: 'lightbeam', name: 'Rayo de luz', code: 146, intensity: 70, animated: true, p: [1, 0.95, 0.85, 0] },
+  { id: 'laser', name: 'Láser', code: 146, intensity: 80, animated: true, p: [1, 0.15, 0.35, 1] },
+  { id: 'laserblue', name: 'Láser azul', code: 146, intensity: 80, animated: true, p: [0.2, 0.6, 1, 1] },
 ];
 
+/**
+ * The gallery (reviewed 24 Dec 2026). An effect missing here is hidden (weak or a near copy of another) but still
+ * resolves through `effectDef`, so old projects keep it: see HIDDEN_EFFECTS.
+ */
 export const EFFECT_GROUPS: [string, string[]][] = [
-  ['Básicos', ['blur', 'zoomblur', 'pixel', 'glow', 'bars', 'motionecho', 'motionblur', 'motionblurv']],
-  ['Glitch', ['glitch', 'glitchblocks', 'jpeg', 'nosignal', 'static', 'tvroll', 'rgb', 'rgbv', 'rgbdiag', 'rgbpulse', 'scan']],
+  ['Básicos', ['blur', 'zoomblur', 'pixel', 'bars', 'glow', 'bloom', 'bloomgold', 'bloompink', 'invert', 'posterize', 'vigblack', 'vigwhite', 'vigpink']],
+  ['Desenfoque', ['shapecircle', 'shapeheart', 'shapehex', 'shapediamond', 'miniature', 'edgeblur', 'bokehblur', 'dreamy', 'glassfrost', 'glassribbed', 'glasswavy', 'motionecho', 'motionblur', 'motionblurv']],
+  ['Glitch', ['glitch', 'glitchblocks', 'nosignal', 'static', 'tvroll', 'rgb', 'rgbv', 'rgbdiag', 'rgbpulse', 'scan', 'prism', 'hologram']],
   ['Distorsión', ['swirl', 'swirlmove', 'sway', 'wave', 'wavesh', 'wavesv', 'tiltx', 'tilty', 'spin3d', 'bulge', 'pinch', 'ripple', 'heat', 'jelly', 'stretch', 'planet', 'zigzag', 'shatter']],
-  ['Dividir', ['split2', 'split2v', 'split', 'split4', 'split6', 'split9', 'split16', 'splitmulti', 'mirror', 'mirrorv', 'mirrorr', 'mirrorb', 'mirrord', 'kaleido', 'kaleido6', 'kaleido8', 'kaleido12', 'kaleidospin', 'pop4', 'pop9']],
-  ['Película', ['filmnostalgia', 'filmcity', 'filmxmas', 'filmfaded', 'filmsummer', 'filmnostalgiaf', 'filmcityf', 'filmxmasf', 'filmfadedf', 'filmsummerf', 'filmframe']],
-  ['Retro', ['vhs', 'vhsplay', 'rec', 'datestamp', 'super8', 'filmstrip', 'polaroid', 'slide', 'viewfinder', 'oldfilm', 'scratched', 'grain', 'sepia', 'bw', 'bwgrain', 'bwcold', 'bwwarm', 'noir', 'crt', 'leakwarm', 'leakpink', 'leakblue', 'leakmove']],
-  ['Lente', ['flare', 'flareblue', 'bokehlights', 'bokehcolor', 'bokehblur', 'prism', 'miniature', 'edgeblur', 'dreamy', 'starfilter', 'vigblack', 'vigwhite', 'vigpink']],
-  ['Fantasía', ['sparkles', 'glitter', 'aurora', 'hologram', 'starsky', 'fairydust', 'neon', 'neonpink', 'neonblue', 'neongreen', 'rainbow']],
-  ['Clima', ['rain', 'storm', 'snow', 'blizzard', 'fog', 'lightning', 'sunrays', 'dust']],
-  ['Vibración', ['shake', 'vibrate', 'quake', 'pulse', 'beatzoom', 'softzoom', 'rock', 'bounce', 'flash', 'strobe', 'echo', 'doubleexp']],
-  ['Celebrar', ['confetti', 'fireworks', 'hearts', 'bubbles', 'partylights', 'golddust']],
-  ['Estilo', ['comic', 'duotone', 'invert', 'posterize', 'ink', 'thermal', 'nightvision', 'xray', 'infrared', 'emboss', 'crossprocess', 'colorshift', 'colorshift2', 'duopinkblue', 'duoorange', 'duopurple', 'duored', 'led', 'hexagons']],
-  ['Artístico', ['sketch', 'colorpencil', 'charcoal', 'crosshatch', 'watercolor', 'oil', 'cartoon', 'comicbook', 'halftone', 'popart', 'engraving', 'sumie', 'stainedglass', 'pointillism', 'pastel', 'neonedges']],
+  ['Dividir', ['split2', 'split2v', 'split', 'split4', 'split6', 'split9', 'split16', 'splitmulti', 'mirror', 'mirrorv', 'mirrorb', 'mirrord', 'kaleido', 'kaleido6', 'kaleido12', 'kaleidospin', 'pop4', 'pop9']],
+  ['Retro y película', ['filmnostalgia', 'filmcity', 'filmxmas', 'filmfaded', 'filmsummer', 'filmnostalgiaf', 'filmcityf', 'filmxmasf', 'filmfadedf', 'filmsummerf', 'filmframe', 'vhs', 'vhsplay', 'rec', 'datestamp', 'super8', 'filmstrip', 'polaroid', 'slide', 'viewfinder', 'oldfilm', 'scratched', 'grain', 'sepia', 'bw', 'bwgrain', 'bwcold', 'bwwarm', 'noir', 'crt']],
+  ['Luz', ['lightbeam', 'laser', 'laserblue', 'flare', 'flareblue', 'leakwarm', 'leakpink', 'leakblue', 'leakmove', 'bokehlights', 'bokehcolor', 'starfilter', 'sunrays', 'neon', 'neonpink', 'neongreen', 'edgecolor', 'edgecolordark', 'rainbow', 'aurora', 'led']],
+  ['Clima y fiesta', ['snowglobe', 'frost', 'snow', 'blizzard', 'rain', 'storm', 'fog', 'lightning', 'dust', 'sparkles', 'glitter', 'starsky', 'fairydust', 'confetti', 'fireworks', 'hearts', 'bubbles', 'partylights', 'golddust']],
+  ['Arte', ['sketch', 'colorpencil', 'charcoal', 'crosshatch', 'watercolor', 'oil', 'cartoon', 'comic', 'comicbook', 'halftone', 'popart', 'engraving', 'sumie', 'stainedglass', 'hexagons', 'pointillism', 'pastel', 'neonedges', 'ink', 'emboss', 'duotone', 'duopinkblue', 'duoorange', 'duopurple', 'duored', 'crossprocess', 'colorshift', 'thermal', 'nightvision', 'xray', 'infrared']],
+  // only moves: the photo editor drops these (EffectDef.motion)
+  ['Movimiento', ['shake', 'vibrate', 'quake', 'pulse', 'beatzoom', 'softzoom', 'rock', 'bounce', 'flash', 'strobe', 'echo', 'doubleexp']],
 ];
+
+/** Reviewed out of the gallery on 24 Dec 2026 (near copies or weak); still applied when a project uses them. */
+export const HIDDEN_EFFECTS = ['kaleido8', 'neonblue', 'colorshift2', 'mirrorr', 'jpeg'];
 
 const byId = new Map(EFFECTS.map((e) => [e.id, e]));
 export const effectDef = (id: string | undefined) => (id ? byId.get(id) : undefined);

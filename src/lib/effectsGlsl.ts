@@ -203,6 +203,31 @@ vec4 fetch2(vec2 p) {
     vec4 s = texture(tex, p + o) + texture(tex, p - o) + texture(tex, p + vec2(o.x, -o.y)) + texture(tex, p - vec2(o.x, -o.y));
     return mix(m, s * 0.25, 0.55 * fxA);
   }
+  if (fx == 141) { // desenfoque con forma: sharp inside a shape at the centre, blurred outside. P.x shape, P.y size
+    vec2 d = (uv - 0.5) * vec2(aspect(), 1.0) / fxP.y; // square units, 1 = the shape's edge
+    float s;
+    if (fxP.x < 1.5) s = length(d); // círculo
+    else if (fxP.x < 2.5) s = abs(d.x) + abs(d.y); // rombo
+    else if (fxP.x < 3.5) { vec2 a = abs(d); s = max(a.x * 0.866 + a.y * 0.5, a.y); } // hexágono
+    else { vec2 h = vec2(d.x, -d.y * 1.1 + 0.25); h.x = abs(h.x); s = length(vec2(h.x, h.y - sqrt(h.x) * 0.55)) * 1.15; } // corazón
+    float amt = smoothstep(0.92, 1.12, s);
+    float rad = 0.045 * fxA * amt;
+    if (rad < 0.0005) return texture(tex, p);
+    vec4 b = vec4(0);
+    for (int i = 0; i < 16; i++) {
+      float an = float(i) * 2.39996;
+      b += texture(tex, p + vec2(cos(an) * aspect(), sin(an)) * sqrt((float(i) + 0.5) / 16.0) * rad);
+    }
+    b /= 16.0;
+    return vec4(b.rgb * (1.0 - 0.3 * fxA * amt), b.a); // the outside a touch darker, so the shape reads
+  }
+  if (fx == 142) { // cristal: P.x 0 = esmerilado (frosted), 1 = acanalado (ribbed), 2 = ondulado
+    vec2 o;
+    if (fxP.x < 0.5) o = (vec2(hash(uv * size), hash(uv * size + 7.1)) - 0.5) * 0.014;
+    else if (fxP.x < 1.5) { float x = fract(uv.x * 14.0); o = vec2((x - 0.5) * 0.06, 0.0); }
+    else o = vec2(sin(uv.y * 40.0 + fbm(uv * 6.0) * 4.0), cos(uv.x * 36.0)) * 0.012;
+    return texture(tex, p + o * fxA);
+  }
   return texture(tex, p);
 }
 
@@ -476,6 +501,54 @@ vec3 color2(vec3 c, vec2 p) {
       c = mix(c, g, fxA);
     }
     if (fxP.y > 0.5) c = mix(vec3(0.012), c, filmInside());
+  } else if (fx == 143) { // bordes de colores: the picture stays, its outlines light up in a moving rainbow (P.x 1 = dark background)
+    vec2 e = px * 1.5;
+    float gx = dot(texture(tex, p + vec2(e.x, 0)).rgb - texture(tex, p - vec2(e.x, 0)).rgb, W);
+    float gy = dot(texture(tex, p + vec2(0, e.y)).rgb - texture(tex, p - vec2(0, e.y)).rgb, W);
+    float g = smoothstep(0.04, 0.22, length(vec2(gx, gy)));
+    vec3 base = fxP.x > 0.5 ? c * 0.25 : c;
+    c = mix(c, max(base, hue3(uv.x * 0.8 + uv.y * 0.5 - fxT * 0.15) * g * 1.2), fxA);
+  } else if (fx == 144) { // escarcha (P.x 0) / bola de nieve (P.x 1)
+    if (fxP.x < 0.5) { // icy crystals creeping in from the borders, a cold tint
+      vec2 b = abs(uv - 0.5) * 2.0;
+      float edge = max(b.x, b.y);
+      float n = fbm(q * 9.0) * 0.6 + fbm(q * 31.0) * 0.4;
+      float ice = smoothstep(0.55, 0.95, edge + n * 0.45 - 0.2) * fxA;
+      vec3 cold = mix(c, vec3(dot(c, W)) * vec3(0.85, 0.95, 1.08) + vec3(0.02, 0.05, 0.1), 0.5 * fxA);
+      c = mix(cold, vec3(0.86, 0.94, 1.0) * (0.8 + 0.3 * n), ice);
+    } else { // a glass ball: the picture inside a circle with a rim light, snow falling inside, dark outside
+      vec2 d = (uv - 0.5) * vec2(aspect(), 1.0);
+      float r = length(d), R = 0.46;
+      float inside = 1.0 - smoothstep(R - 0.004, R + 0.004, r);
+      vec2 cell;
+      float s = particle(q, 14.0, 0.05, 0.6, 0.09, cell);
+      c += smoothstep(1.0, 0.4, s) * 0.85 * step(0.4, hash(cell + 1.7)) * inside * fxA;
+      c += vec3(0.9, 0.95, 1.0) * smoothstep(0.06, 0.0, abs(r - R + 0.01)) * 0.5 * fxA * inside; // rim
+      c += pow(max(0.0, 1.0 - length(d - vec2(-0.16, 0.18)) / 0.12), 2.0) * 0.35 * fxA * inside; // highlight
+      c = mix(c, c * 0.15, (1.0 - inside) * fxA);
+    }
+  } else if (fx == 145) { // brillo suave (bloom): only the light parts spread a soft glow; P.xyz its tint
+    vec3 h = vec3(0);
+    for (int i = 0; i < 12; i++) {
+      float an = float(i) * 2.39996;
+      vec3 t = texture(tex, p + vec2(cos(an) * aspect(), sin(an)) * sqrt((float(i) + 0.5) / 12.0) * 0.035).rgb;
+      h += t * smoothstep(0.45, 0.9, dot(t, W));
+    }
+    h = h / 12.0 * fxP.xyz * 1.8;
+    c = 1.0 - (1.0 - c) * (1.0 - clamp(h * fxA, 0.0, 1.0)); // screen: never clips
+  } else if (fx == 146) { // rayo de luz (P.w 0): a wide beam sweeping across; láser (P.w 1): thin coloured lines. P.xyz colour
+    if (fxP.w < 0.5) {
+      float x = uv.x + uv.y * 0.5 - fract(fxT * 0.25) * 2.2 + 0.35;
+      c = 1.0 - (1.0 - c) * (1.0 - fxP.xyz * exp(-x * x * 60.0) * 0.8 * fxA);
+    } else {
+      float l = 0.0;
+      for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        float y = uv.y - (0.5 + 0.35 * sin(fxT * (0.7 + k * 0.35) + k * 2.1)) - (uv.x - 0.5) * (0.6 - k * 0.5);
+        l += exp(-y * y * 9000.0) + exp(-y * y * 400.0) * 0.25;
+      }
+      c = 1.0 - (1.0 - c) * (1.0 - clamp(fxP.xyz * l * fxA, 0.0, 1.0));
+    }
   }
   return c;
 }
