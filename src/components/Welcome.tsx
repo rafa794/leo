@@ -156,6 +156,23 @@ function WelcomeLeo() {
           await wait(350);
           if (stop) break;
         }
+        // now and then (like Rafa's dog): picks it up facing right, a jerk of the neck, and tosses it back over his head
+        if (n % 3 === 1 && dir > 0 && bAbs > 150) {
+          lunge(false);
+          await ball([inMouth(x, false)], 200, 'ease-out');
+          g.setMode('stand', P);
+          await wait(350);
+          if (stop) break;
+          const base = at(x, false);
+          await dog.animate([{ transform: base }, { transform: `${base} rotate(5deg)` }], { duration: 220, easing: 'ease-out' }).finished.catch(() => undefined); // winds up, head down
+          if (stop) break;
+          void dog.animate([{ transform: `${base} rotate(5deg)` }, { transform: `${base} rotate(-9deg)` }, { transform: base }], { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' }); // the jerk up and back
+          const back = clampX(x - 70 - Math.random() * 40);
+          await ball([{ x: x + 40, y: -70 }, { x: back, y: 0 }], 750, 'cubic-bezier(.3,.6,.6,1)');
+          g.setMode('stand', { x: -1, y: 0.2 }); // looks where it went
+          await wait(1100);
+          continue;
+        }
         lunge(dir < 0);
         if (n % 3 === 2) g.jump(); // now and then a pounce
         await ball([{ x: clampX(bAbs + dir * (45 + Math.random() * 45)), y: 0 }], 750); // the push
