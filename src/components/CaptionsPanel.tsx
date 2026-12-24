@@ -13,6 +13,7 @@ import type { TextClip, TextStyle } from '../types';
 import { formatTime } from '../lib/util';
 import { player } from '../lib/player';
 import Range from './Range';
+import TranscribeFile from './TranscribeFile';
 
 
 /** one real percentage for the whole job: audio 0–3 %, model download 3–30 % (first time only), listening 30–100 % */
@@ -297,6 +298,7 @@ export default function CaptionsPanel() {
           {captions.length ? 'Volver a generar' : 'Generar'}
         </button>
         {list}
+        <TranscribeFile />
         {progress && createPortal(<CaptionBusy progress={progress} />, document.body)}
       </div>
     );
@@ -351,6 +353,7 @@ export default function CaptionsPanel() {
         {!hasAudio && <p className="hint">Añade primero un vídeo o audio a la línea de tiempo.</p>}
         {error && <p className="text-danger">{error}</p>}
         {list}
+        <TranscribeFile />
       </div>
     </>
   );
