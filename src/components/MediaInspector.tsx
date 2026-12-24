@@ -26,7 +26,7 @@ import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask
 import { cancelReverse, freezeFrame, onReverseJobs, reverseClip, reverseJob } from '../lib/clipTools';
 import { openEraser } from './EraseDialog';
 import { STAB_DEFAULT, analyzeClip, cancelAnalysis, onStabJobs, stabCovers, stabJob, stabPath } from '../lib/stabilize';
-import { onSegmenterChange, segmenterState, segmenterProgress, ensurePeople, ensureSegmenter, segmenterDownloaded, warmPeople, lastPersonCoverage } from '../ai/segmenter';
+import { onSegmenterChange, segmenterState, segmenterProgress, ensurePeople, ensureSegmenter, segmenterDownloaded, warmPeople, lastPersonCoverage, photoPersonMask, cutout } from '../ai/segmenter';
 import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
 import { isMediaClip, type AudioFx } from '../types';
@@ -37,8 +37,8 @@ import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
 import { dropFrames, loadSharpBase, lookFrames, lookThumb, peekThumb } from '../lib/lookPreview';
 import AnimatedThumb from './AnimatedThumb';
-import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb, aiFxThumbReady, isFaceFx } from '../lib/aiEffects';
-import { faceFxState, lastFaceCount, onFacesChange, warmFaces } from '../lib/faceFx';
+import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb, aiFxThumbReady, isFaceFx, aiFxPhotoThumb, aiFxPhotoThumbReady, photoTileBase, setPhotoTileCut } from '../lib/aiEffects';
+import { faceFxState, lastFaceCount, onFacesChange, warmFaces, facesFor, photoFaces } from '../lib/faceFx';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
 import { isObjectCut, masksCover, masksLoading, masksOf, onObjectMasks } from '../lib/objectMask';
@@ -1829,18 +1829,56 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
   // the tiles one per frame after the panel shows (all at once in the render stopped the page ~0.26 s on opening, Galaxy
   // S22, Dec 2026); each is cached, so the next time they are there at once
   const [, tileTick] = useState(0);
+  // a photo: the tiles show HER photo with each effect (like Maquillaje), drawn on a 160 px copy once its person map /
+  // faces are found; the drawn sample until then
+  const photo = clip.type === 'image' ? player.shownPhoto(clip.id) : null;
+  const photoKey = photo ? `${clip.mediaId}:${photo.src.length}:${photo.naturalWidth}` : '';
+  const [found, setFound] = useState(0);
   useEffect(() => {
-    const ids = AI_FX.filter((d) => d.group === group && !aiFxThumbReady(d.id)).map((d) => d.id);
+    if (!photo) return;
+    warmFaces();
+    const a = onFacesChange(() => setFound((x) => x + 1));
+    const b = onSegmenterChange(() => setFound((x) => x + 1));
+    const id = setInterval(() => setFound((x) => x + 1), 1500); // (the photo's map comes without a notice on some paths)
+    return () => (a(), b(), clearInterval(id));
+  }, [photo]);
+  const photoBase = () => {
+    if (!photo) return null;
+    const w = photo.naturalWidth, h = photo.naturalHeight;
+    const base = photoTileBase(photo, w, h);
+    if (!base.cut) {
+      const m = photoPersonMask(photo) ?? (segmenterState() === 'ready' ? cutout(photo, base.small.width, base.small.height, '') : null);
+      if (m) setPhotoTileCut(base, m);
+    }
+    return base;
+  };
+  const photoFacesNow = () => {
+    if (!photo) return null;
+    const base = photoTileBase(photo, photo.naturalWidth, photo.naturalHeight);
+    const f = photoFaces(photo, base.small.width, base.small.height);
+    if (!f && faceFxState() === 'ready') facesFor(photo, base.small.width, base.small.height, '', 0);
+    return f;
+  };
+  const tileOf = (id: string) => {
+    const mine = photo ? aiFxPhotoThumbReady(photoKey, id) : '';
+    return mine || aiFxThumb(id);
+  };
+  useEffect(() => {
+    const ids = AI_FX.filter((d) => d.group === group && (photo ? !aiFxPhotoThumbReady(photoKey, d.id) : !aiFxThumbReady(d.id))).map((d) => d.id);
+    if (!ids.length) return;
+    const base = photoBase();
+    const faces = photoFacesNow();
     let i = 0, t = 0;
     const step = () => {
       if (i >= ids.length) return;
-      aiFxThumb(ids[i++]);
+      const id = ids[i++];
+      if (!(base && aiFxPhotoThumb(photoKey, id, base, faces))) aiFxThumb(id);
       tileTick((x) => x + 1);
       t = window.setTimeout(step, 16);
     };
     t = window.setTimeout(step, 30);
     return () => clearTimeout(t);
-  }, [group]);
+  }, [group, photoKey, found]); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (id: string) => {
     if (!id) return store.updateClip(clip.id, { aiFx: undefined, keyframes: stripKeys(clip, ['aiFx.intensity']) });
     const d = aiFxDef(id)!;
@@ -1864,7 +1902,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
             key={d.id}
             id={d.id}
             name={d.name}
-            thumb={aiFxThumb(d.id)}
+            thumb={tileOf(d.id)}
             active={fx?.id === d.id}
             onClick={() => choose(d.id)}
             badge={

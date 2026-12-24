@@ -463,6 +463,10 @@ class PreviewEngine {
     return el;
   }
 
+  /** the photo the preview shows for this clip (decoded), for tiles drawn from it */
+  shownPhoto(clipId: string): HTMLImageElement | null {
+    return this.shownImage.get(clipId) ?? null;
+  }
   private getImage(mediaId: string): HTMLImageElement | null {
     let img = this.images.get(mediaId);
     if (!img) {

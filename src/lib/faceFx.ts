@@ -104,6 +104,12 @@ export function facesFor(source: CanvasImageSource, w: number, h: number, key: s
   return found && found.map((f) => faceInfo(f, w, h));
 }
 
+/** the faces of a photo if they are found already ([] = none, null = not yet; the Efectos IA tiles) */
+export function photoFaces(source: object, w: number, h: number): FaceInfo[] | null {
+  const f = stills.get(source);
+  return f ? f.map((x) => faceInfo(x, w, h)) : null;
+}
+
 /** Export: makes sure the faces of this exact frame are there (so the export draws what the preview showed). */
 export async function facesReady(source: CanvasImageSource, w: number, h: number, key: string, t: number) {
   if (isStill(key)) {

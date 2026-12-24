@@ -1,6 +1,7 @@
 import type { ClipAiFx } from '../types';
 import { newCanvas } from './canvas';
 import { drawFaceFx, faceScene } from './faceFx';
+import { drawMoreFx, MORE_FX, MORE_GROUPS, type MoreGroup } from './aiEffectsMore';
 
 /**
  * "Efectos IA": effects that know where the PERSON is (like the "AI effects" of phone editors), made only with the
@@ -13,7 +14,7 @@ import { drawFaceFx, faceScene } from './faceFx';
  * the person on top is always drawn at full resolution.
  */
 
-type AiFxGroup = 'Cara' | 'Adornos' | 'Contorno' | 'Clones' | 'Brillos' | 'Fondo';
+type AiFxGroup = 'Cara' | 'Adornos' | 'Contorno' | 'Clones' | 'Brillos' | 'Fondo' | MoreGroup;
 interface AiFxDef {
   id: string;
   name: string;
@@ -92,6 +93,7 @@ export const AI_FX: AiFxDef[] = [
   { id: 'bgduo', name: 'Duotono', group: 'Fondo', intensity: 80, color: '#00c2ff' },
   { id: 'bgmosaic', name: 'Mosaico', group: 'Fondo', intensity: 55 },
   { id: 'bgpop', name: 'Pop art', group: 'Fondo', intensity: 100, color: '#ff4f7b' },
+  ...MORE_FX,
 ];
 export const AI_FX_GROUPS: [AiFxGroup, string][] = [
   ['Cara', 'Cara'],
@@ -100,6 +102,10 @@ export const AI_FX_GROUPS: [AiFxGroup, string][] = [
   ['Clones', 'Clones'],
   ['Brillos', 'Brillos y adornos'],
   ['Fondo', 'Fondo'],
+  ['Retrato', 'Fondo retrato'],
+  ['Movimiento', 'Movimiento'],
+  ['Luz', 'Luz y sombra'],
+  ['Arte', 'Arte en la persona'],
 ];
 export const aiFxDef = (id: string | undefined) => AI_FX.find((d) => d.id === id);
 /** a face effect (follows the faces, lib/faceFx.ts) rather than one drawn around the person */
@@ -273,6 +279,10 @@ export function drawAiFx(fx: ClipAiFx, src: CanvasImageSource, cut: CanvasImageS
   };
   const ring = (c: string, r: number, dx = 0, dy = 0) => dilate(L, silhouette(c), r, dx, dy);
 
+  if ((MORE_GROUPS as readonly string[]).includes(def.group)) {
+    drawMoreFx(def.id, o, src, cut, w, h, k, color, t);
+    return out;
+  }
   switch (def.group) {
     case 'Fondo':
       background(def.id, o, src, w, h, k, color, t);
@@ -758,5 +768,52 @@ export function aiFxThumb(id: string, color?: string): string {
   const url = c.toDataURL('image/jpeg', 0.82);
   tiles.set(key, url);
   keepTiles();
+  return url;
+}
+
+/* ---------- tiles with her own photo (photos only, like Maquillaje's): the same drawing on a small copy ---------- */
+
+const PHOTO_TILE = 160;
+let photoTileSrc: { photo: object; small: HTMLCanvasElement; cut: HTMLCanvasElement | null } | null = null;
+const photoTiles = new Map<string, string>(); // `${photoKey}|${id}` (this session only: they depend on the photo)
+/** the scaled copy of the photo the tiles are drawn on (one per photo, ~2 ms) */
+export function photoTileBase(photo: CanvasImageSource & object, w: number, h: number) {
+  if (photoTileSrc?.photo !== photo) {
+    const k = PHOTO_TILE / Math.max(w, h);
+    const small = newCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+    small.getContext('2d')!.drawImage(photo, 0, 0, small.width, small.height);
+    photoTileSrc = { photo, small, cut: null };
+  }
+  return photoTileSrc;
+}
+/** the person cut of the tile copy, from the photo's person map (or a cut already at this size) */
+export function setPhotoTileCut(base: { small: HTMLCanvasElement; cut: HTMLCanvasElement | null }, mask: CanvasImageSource) {
+  const cut = newCanvas(base.small.width, base.small.height);
+  const g = cut.getContext('2d')!;
+  g.drawImage(base.small, 0, 0);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(mask, 0, 0, cut.width, cut.height);
+  base.cut = cut;
+}
+export const aiFxPhotoThumbReady = (photoKey: string, id: string) => photoTiles.get(`${photoKey}|${id}`) ?? '';
+/** one tile drawn on her photo; '' when what it needs (the person map / the faces) isn't there yet */
+export function aiFxPhotoThumb(photoKey: string, id: string, base: { small: HTMLCanvasElement; cut: HTMLCanvasElement | null }, faces: import('./faceFxGeom').FaceInfo[] | null): string {
+  const key = `${photoKey}|${id}`;
+  const hit = photoTiles.get(key);
+  if (hit) return hit;
+  const def = aiFxDef(id);
+  if (!def) return '';
+  const { small, cut } = base;
+  let c: HTMLCanvasElement;
+  if (isFaceFx(id)) {
+    if (!faces?.length) return '';
+    c = drawFaceFx({ id, intensity: def.intensity, color: def.color }, def.color ?? '#ffffff', small, faces, small.width, small.height, 0.4);
+  } else {
+    if (!cut) return '';
+    c = drawAiFx({ id, intensity: def.intensity, color: def.color }, small, cut, small.width, small.height, 0.4);
+  }
+  const url = c.toDataURL('image/jpeg', 0.8);
+  photoTiles.set(key, url);
+  if (photoTiles.size > 600) photoTiles.delete(photoTiles.keys().next().value!);
   return url;
 }

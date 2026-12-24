@@ -201,3 +201,15 @@ track at 0 s; «Bajar la voz original» sets the other video/audio clips' volume
 - UI: `ColorMatchGroup` in `MediaInspector.tsx` (top of «Ajustar»). Reference = module-level clip id; targets = the
   selection if the clip is in it. Frames come from `loadSharpBase` (5 per video, 1 per photo). «Pegar ajustes» copies
   `adjust` + `lut`.
+
+## Efectos IA: tiles with her photo, 4 more groups (24 Dec 2026)
+
+- Photos: `AiEffectsTab` draws each tile on a 160 px copy of the photo the preview shows (`player.shownPhoto`), with
+  the person map (`photoPersonMask`, else `cutout` at tile size once the segmenter is ready) and the faces
+  (`photoFaces`; `facesFor` starts it only when the face model is ready, never a download). Until they are there the
+  drawn sample tile shows (`aiFxThumb`); tiles are made one per frame and cached per photo for the session
+  (`aiFxPhotoThumb`). Seen on the S22 for Cara; the people model downloads on the first tap, so Contorno / Clones…
+  show the sample before that.
+- `src/lib/aiEffectsMore.ts`: Fondo retrato, Movimiento, Luz y sombra, Arte en la persona (44 effects, canvas 2D,
+  pixel passes at ≤ 640 px, no `ctx.filter`). Ideas from InShot's photo AI effects, behaviour only. Not native in
+  video export.

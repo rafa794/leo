@@ -363,6 +363,9 @@ export function cutWith(source: TexImageSource, mask: HTMLCanvasElement, width: 
 }
 
 /** the picture where the mask is, w × h */
+/** the person map of a photo if it is found already (the Efectos IA tiles with her own photo) */
+export const photoPersonMask = (source: object) => photoMasks.get(source)?.mask ?? null;
+
 function keep(source: TexImageSource, mask: HTMLCanvasElement, width: number, height: number, key: string) {
   outKey = key;
   if (outCanvas.width !== width || outCanvas.height !== height) {
