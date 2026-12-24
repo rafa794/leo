@@ -740,7 +740,10 @@ the WebView, photo / Retrato / Maquillaje (see «Plan in small phases» at the e
   only (`saveFile` in platform.ts, `galleryDir()` in NativeExportPlugin, then a media scan), other files stay in
   Documentos/Leo (Android refuses them in DCIM). A folder in the phone's root would need «all files access»: not done.
   Notification text changed in Spanish: en / fr / pt keys to redo in the next translation pass.
-- 19 Dec, 00:16 — **HAND-OVER (latest). Efectos IA on video tried on the S22: export, preview and pause; pause jump
+- 24 Dec — **Efectos IA › Cara native (video export + preview)**: `FaceFx.java`, faces per frame by a VIDEO-mode
+  MediaPipe landmarker on its own thread inside the pass (details, numbers and what is open: effects-ai.md «Cara»).
+  Lesson: MediaPipe's GPU delegate inside a Media3 export waits for Media3's GPU (~75 ms vs 14 ms alone).
+- 19 Dec, 00:16 — **HAND-OVER. Efectos IA on video tried on the S22: export, preview and pause; pause jump
   fixed.** His person clip (1000302039, 1080p30), test projects made and deleted (scripts in `/tmp/s22fx`, copied from
   session local_bad2828f…; `rec.mjs` = screen recording of play → pause, `ana.py` = what changes after the pause).
   (1) **Times, 5 s with «Línea»**: web **62.5 s** (this time really web: no LeoRemoveBg lines) → native **12.6–12.9 s**.

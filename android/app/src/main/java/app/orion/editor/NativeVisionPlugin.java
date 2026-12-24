@@ -39,6 +39,47 @@ public class NativeVisionPlugin extends Plugin {
     private static final String TAG = "LeoVision";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private FaceLandmarker faces;
+    /** the plugin, for FaceFx (export / preview passes) */
+    static volatile NativeVisionPlugin self;
+
+    @Override
+    public void load() {
+        self = this;
+    }
+
+    /**
+     * «Efectos IA › Cara» (FaceFx.java): a face landmarker of its own in VIDEO mode (follows the face from frame to
+     * frame instead of searching the whole picture each time), same model and delegate as warmFaces opened. Must be
+     * made and used on one thread of the caller's (MediaPipe's GL context stays off Media3's). null = no model yet.
+     */
+    static FaceLandmarker videoFaces() {
+        NativeVisionPlugin p = self;
+        if (p == null || p.facesModel == null) return null;
+        FaceLandmarker.FaceLandmarkerOptions o = FaceLandmarker.FaceLandmarkerOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(p.modelFile(p.facesModel).getAbsolutePath()).setDelegate(Delegate.CPU).build()) // (on the GPU it waits for Media3: ~75 ms a frame vs CPU, S22 24 Dec)
+            .setRunningMode(RunningMode.VIDEO)
+            .setNumFaces(5)
+            .setMinFaceDetectionConfidence(0.4f)
+            .setMinFacePresenceConfidence(0.4f)
+            .setMinTrackingConfidence(0.4f)
+            .build();
+        return FaceLandmarker.createFromOptions(p.getContext(), o);
+    }
+
+    /** normalised (x, y per landmark) of each face found */
+    static java.util.List<float[]> points(FaceLandmarkerResult r) {
+        java.util.List<float[]> l = new java.util.ArrayList<>();
+        for (List<NormalizedLandmark> face : r.faceLandmarks()) {
+            if (face.size() < 468) continue;
+            float[] o = new float[face.size() * 2];
+            for (int i = 0; i < face.size(); i++) {
+                o[i * 2] = face.get(i).x();
+                o[i * 2 + 1] = face.get(i).y();
+            }
+            l.add(o);
+        }
+        return l;
+    }
     private boolean facesGpu;
     private String facesModel;
 

@@ -65,9 +65,19 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   `facesReady` per frame (both web exporters) so it matches the preview. Warps: a tiny WebGL2 shader (≤ 10 items, 5
   faces); stickers live in the head's frame (`onHead`: origin above the forehead, 1 unit = forehead→chin, tilted).
   Glow = 3 strokes with `lighter` (no shadowBlur, slow on phones). Tiles use a code-drawn face (`faceScene`).
-  **Not native on Android yet**: `unsupported()` in nativeExport.ts sends a clip with a face effect to the web
-  exporter (slower; a native pass would need the landmarks per frame in Java — next step if Rafa finds it slow).
-  Not tried on the S22 yet; preview lag while playing = one detection per frame cycle.
+  **Android video export / preview native (24 Dec)**: `FaceFx.java` (a GpuPass at the effect size ew × eh, put where
+  RemoveBgPass goes; web `removeBg` is ignored with a face effect, as render.ts does). Per frame: the frame drawn
+  small (≤ 480 px) on the GPU and read back (~6 ms at 720p), faces by its own MediaPipe landmarker in VIDEO mode on
+  its own thread (`NativeVisionPlugin.videoFaces`, never on Media3's GL thread: MediaPipe's GL context); `faceInfo` /
+  `warpItems` ported to Java. Warps = the FS in GLSL ES 1.0 with one uniform per item (`uA0…uA9`: Media3's GlProgram
+  re-binds array uniforms with zeros). Eyes / filters / stickers = full frame read back, drawn with android.graphics
+  (port of faceFx.ts, same Skia as the page; BlendMode for multiply / color / difference, API 29+), uploaded again;
+  frames without a face skip it. JS only makes the model ready (`stageFaces` → `nativeFacesReady` = warmFaces);
+  `unsupported()` sends face clips to the web exporter only if that failed. Preview: faces every other frame.
+  **Measured, S22, 5 s of a 720p clip with a face**: landmarker on the GPU delegate ~75 ms a frame (it waits for
+  Media3's GPU work; alone it is ~14 ms) → export 10–14 s; switched to the CPU delegate (not measured yet).
+  Tried first: faces found before the export with `faceTrack` → 6.4 s of decoding for 5 s (CPU-readable 1080p
+  frames ~33 ms each), dropped. **Web exporter found NO faces** in the test job (plain frames, 5.2–6.2 s): to check.
 - **Texturas 0.1.11**: 69 textures, all drawn by code in `lib/textures.ts` (`makeMore` holds the 0.1.11 ones: light
   leaks, rainbow, neon, string lights, stars, fireworks, blind / leaf shadows, storm, drops, petals, smoke, film burn,
   sepia, folded photo, VHS, papers, canvas, patterns, wood, marble, concrete, brick).
