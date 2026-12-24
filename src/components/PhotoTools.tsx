@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useCompact } from '../store/layout';
 import GiftBow from './GiftBow';
 import { Ban, SplitSquareHorizontal, Droplets, Eraser, Grid3x3, Hand, ImageUpscale, Paintbrush, Palette, ScanFace, Smile, Sparkles, Stamp, Wand2 } from 'lucide-react';
 import { useEditor } from '../store/editor';
@@ -126,6 +127,7 @@ export function EnhancePanel({ clip }: { clip: MediaClip }) {
   const h = media?.height ?? 0;
   const can = w > 0 && h > 0;
   const enhanced = !!clip.orig && clip.orig !== clip.mediaId;
+  const compact = useCompact();
   const st = useEditor.getState();
   const original = () => {
     if (!enhanced || !clip.orig) return;
@@ -141,6 +143,23 @@ export function EnhancePanel({ clip }: { clip: MediaClip }) {
     busy.current = !!job;
   });
   useEffect(() => () => setSplit(null), []);
+  if (compact) {
+    // phones (Rafa, 24 Dec 2026): ONE button. Before: «Mejorar» (big, golden); while it runs: «Cancelar»; after:
+    // «Comparar» to show / hide the before / after divider (↶ takes the improvement back)
+    return (
+      <div className="m-enhance">
+        {enhanced && !job ? (
+          <button className={`cta m-enhance-btn ${split != null ? '' : 'ghost'}`} data-testid="enhance-compare" onClick={() => setSplit(split != null ? null : 0.5)}>
+            <SplitSquareHorizontal size={20} /> {split != null ? 'Ocultar antes / después' : 'Ver antes / después'}
+          </button>
+        ) : (
+          <button className={`cta m-enhance-btn ${job ? 'ghost' : ''}`} data-testid="enhance" disabled={!can} onClick={() => (job ? cancelUpscale(clip.id) : void quickEnhanceClip(clip.id))}>
+            <ImageUpscale size={20} /> {job ? 'Cancelar' : 'Mejorar'}
+          </button>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="enhance">
       <button className={`portrait-item ${!enhanced && !job ? 'active' : ''}`} onClick={original}>

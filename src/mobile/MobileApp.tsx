@@ -783,7 +783,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             {sheet.kind === 'design' && (media ? <DesignEditor clip={media} /> : <p className="hint">Selecciona un sticker.</p>)}
             {sheet.kind === 'search' && <ToolSearch entries={searchEntries()} />}
             {sheet.kind === 'ptool' && (media ? <PhotoToolBody tool={sheet.tool} clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
-            {sheet.kind === 'upscale' && (media ? <><EnhancePanel clip={media} /><MoreQuality clip={media} /></> : <p className="hint">Selecciona una foto.</p>)}
+            {sheet.kind === 'upscale' && (media ? <EnhancePanel clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'rotate' && <RotateTools />}
             {sheet.kind === 'export' && <ExportSettings />}
             {sheet.kind === 'integrate' && (media ? <IntegratePanel clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
