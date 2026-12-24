@@ -382,7 +382,7 @@ export default function GalleryPicker({
             {preview.kind === 'video' ? (
               <video src={Capacitor.convertFileSrc(preview.uri)} poster={thumbCache.get(preview.uri)} autoPlay loop playsInline controls />
             ) : (
-              <img src={Capacitor.convertFileSrc(preview.uri)} alt="" />
+              <img src={Capacitor.convertFileSrc(preview.uri)} alt="" style={thumbCache.get(preview.uri) ? { backgroundImage: `url(${thumbCache.get(preview.uri)})` } : undefined} />
             )}
             {/* Leo's look (Rafa, 24 Dec 2026): a round ✕ up top, the golden ✓ bottom right like «Añadir» */}
             <button className="gp-pv-close" title="Cerrar" onClick={() => setPreview(null)}>
