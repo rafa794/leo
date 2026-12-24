@@ -283,6 +283,15 @@ export default function GalleryPicker({
 
   // long press on a cell: a big preview that plays the video (or shows the photo) before picking it
   const [preview, setPreview] = useState<GalleryItem | null>(null);
+  // the preview asks Android for a 1600 px picture (it decodes every format: HEIC, cloud copies…); loading the file
+  // itself failed for some photos (a broken-picture icon over the blurry thumbnail: Rafa, 24 Dec 2026)
+  const [bigThumb, setBigThumb] = useState<{ uri: string; src: string } | null>(null);
+  useEffect(() => {
+    if (!preview || preview.kind === 'video') return;
+    let off = false;
+    Gallery.thumb({ uri: preview.uri, size: 1600 }).then((r) => !off && setBigThumb({ uri: preview.uri, src: r.src }), () => undefined);
+    return () => void (off = true);
+  }, [preview]);
   const press = useRef({ timer: 0, long: false, x: 0, y: 0 });
   const toggle = (uri: string) => (single ? onPick([uri]) : setPicked((p) => (p.includes(uri) ? p.filter((u) => u !== uri) : [...p, uri])));
   const totalSecs = picked.reduce((a, u) => a + (byUri.get(u)?.duration || 0), 0);
@@ -382,7 +391,7 @@ export default function GalleryPicker({
             {preview.kind === 'video' ? (
               <video src={Capacitor.convertFileSrc(preview.uri)} poster={thumbCache.get(preview.uri)} autoPlay loop playsInline controls />
             ) : (
-              <img src={Capacitor.convertFileSrc(preview.uri)} alt="" style={thumbCache.get(preview.uri) ? { backgroundImage: `url(${thumbCache.get(preview.uri)})` } : undefined} />
+              <img src={bigThumb?.uri === preview.uri ? bigThumb.src : thumbCache.get(preview.uri)} alt="" />
             )}
             {/* Leo's look (Rafa, 24 Dec 2026): a round ✕ up top, the golden ✓ bottom right like «Añadir» */}
             <button className="gp-pv-close" title="Cerrar" onClick={() => setPreview(null)}>
