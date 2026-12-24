@@ -66,7 +66,8 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
       return_timestamps: true,
       chunk_length_s: 30,
       stride_length_s: 5,
-      ...(language ? { language, task: 'transcribe' } : {}),
+      task: 'transcribe', // never translate to English (it did when no language was given)
+      ...(language ? { language } : {}),
     });
     self.postMessage({ type: 'done', chunks: out.chunks ?? [{ text: out.text, timestamp: [0, audio.length / 16000] }] });
   } catch (err) {
