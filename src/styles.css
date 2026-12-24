@@ -2420,3 +2420,18 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .leo-intro.v2 b { margin-top: 16px; font: 600 54px 'Bricolage Grotesque Variable', 'Manrope Variable', sans-serif; letter-spacing: -1.5px; color: #f3f1ec; animation: leo-rise .55s .6s cubic-bezier(.2, .8, .2, 1) both; }
 .leo-intro.v2 small { margin-top: 4px; font: 600 11px 'Manrope Variable', sans-serif; letter-spacing: .32em; text-transform: uppercase; color: #8d877d; animation: leo-rise .55s .78s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes leo-rise { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } }
+
+/* first launch, «elige tu idioma» (Rafa, 24 Dec 2026: distinguished): no box, a big greeting going round the
+   languages, the languages as thin rows */
+.lang-screen.first { place-items: stretch; padding: max(40px, env(safe-area-inset-top)) 28px max(28px, env(safe-area-inset-bottom)); }
+.lang-screen.first .lang-card { width: min(460px, 100%); margin: auto; background: none; border: 0; box-shadow: none; padding: 0; text-align: left; }
+.lang-screen.first .lang-logo { margin-bottom: 44px; font: 600 22px 'Bricolage Grotesque Variable', var(--app-font, sans-serif); }
+.lang-screen.first .lang-logo .logo-face { width: 30px; height: 27px; }
+.lang-screen.first .lang-hello { font: 600 52px/1.05 'Bricolage Grotesque Variable', var(--app-font, sans-serif); letter-spacing: -1.5px; margin: 0; animation: lang-hello .6s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes lang-hello { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } }
+.lang-screen.first .lang-sub { margin: 12px 0 36px; font-size: 14px; letter-spacing: .02em; }
+.lang-screen.first .lang-grid { grid-template-columns: 1fr; gap: 0; border-top: 1px solid var(--border); }
+.lang-screen.first .lang-opt { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; padding: 18px 4px; font-size: 18px; font-weight: 600; }
+.lang-screen.first .lang-opt .flag { font-size: 20px; opacity: .9; }
+.lang-screen.first .lang-opt::after { content: '›'; font-size: 22px; color: var(--muted); }
+.lang-screen.first .lang-opt.focus { background: none; color: var(--accent); }

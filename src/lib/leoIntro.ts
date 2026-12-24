@@ -10,7 +10,7 @@ export function playLeoIntro() {
   el.className = 'leo-intro v2';
   el.innerHTML =
     '<i class="leo-intro-glow"></i><div class="leo-intro-col"><div class="leo-intro-dog"><div class="wk-leo"></div></div>' +
-    '<i class="leo-intro-line"></i><b>Leo</b><small>editor libre</small></div>';
+    '<i class="leo-intro-line"></i><b>Leo</b><small>editor de foto y vídeo</small></div>';
   document.body.append(el);
   const host = el.querySelector<HTMLElement>('.wk-leo')!;
   let game: { destroy: () => void } | null = null;

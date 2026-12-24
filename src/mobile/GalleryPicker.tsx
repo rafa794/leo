@@ -395,12 +395,13 @@ export default function GalleryPicker({
           </div>
         </div>
       )}
-      <footer className="gp-bottom" hidden={!picked.length}>
-        <span className="gp-count">{(picked.length === 1 ? '1 seleccionado' : `${picked.length} seleccionados`) + (totalSecs > 0 ? ` · ${formatTime(totalSecs)}` : '')}</span>
-        <button className="btn primary" data-testid="gallery-add" onClick={() => onPick(picked)}>
-          <Check size={16} /> Añadir
+      {/* a floating ✓ over the photos, like every other «done» in Leo (Rafa, 24 Dec 2026), with how many are picked */}
+      {picked.length > 0 && (
+        <button className="gp-done" data-testid="gallery-add" title={`Añadir (${picked.length}${totalSecs > 0 ? ` · ${formatTime(totalSecs)}` : ''})`} onClick={() => onPick(picked)}>
+          <Check size={28} strokeWidth={2.6} />
+          <b>{picked.length}</b>
         </button>
-      </footer>
+      )}
     </div>
   );
 }

@@ -47,7 +47,7 @@ const ArtLocal = () => (
  * Leo (the loader's pixel-art dog) running on the floor under the cards, small and quiet: a present, a phone, a ball
  * next to him by card (Rafa, 23 Dec 2026). One Leo for all three cards, so he keeps running between them.
  */
-function WelcomeLeo({ prop }: { prop: 'gift' | 'phone' | 'ball' }) {
+function WelcomeLeo() {
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const thing = useRef<HTMLSpanElement>(null);
@@ -63,74 +63,74 @@ function WelcomeLeo({ prop }: { prop: 'gift' | 'phone' | 'ball' }) {
     });
     return () => ((off = true), game.current?.destroy());
   }, []);
-  // each card: Leo runs to the thing and does something with it, over and over, quietly (Rafa, 23 Dec 2026)
+  // ONE scene under all the cards, never restarted (Rafa, 24 Dec 2026): Leo runs to the ball, picks it up, carries it
+  // back, throws it, then stays playing with it (nudges, little pounces), calm
   useEffect(() => {
     const g = game.current, st = stage.current, dog = host.current, it = thing.current;
     if (!ready || !g || !st || !dog || !it) return;
     let stop = false;
     const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     const W = st.clientWidth, DOG = 119; // his drawn width (192 px × 0.62)
-    let x = -DOG;
-    // facing the way he goes (the drawing looks right; mirrored, shifted back by his width)
-    const at = (p: number, left: boolean) => (left ? `translateX(${p + DOG}px) scale(-.62, .62)` : `translateX(${p}px) scale(.62)`);
-    let left = false;
+    const B0 = it.offsetLeft; // the ball's place in the CSS
+    let x = -DOG, left = false, bx = 0, by = 0, turn = 0;
+    const at = (p: number, l: boolean) => (l ? `translateX(${p + DOG}px) scale(-.62, .62)` : `translateX(${p}px) scale(.62)`);
     const move = async (to: number, ms: number) => {
-      const nl = to < x;
-      const a = dog.animate([{ transform: at(x, nl) }, { transform: at(to, nl) }], { duration: ms, easing: 'ease-in-out', fill: 'forwards' });
+      const l = to < x;
+      const a = dog.animate([{ transform: at(x, l) }, { transform: at(to, l) }], { duration: ms, easing: 'ease-in-out', fill: 'forwards' });
       x = to;
-      left = nl;
+      left = l;
       await a.finished.catch(() => undefined);
     };
     const face = (l: boolean) => {
-      if (l === left) return;
       left = l;
       dog.animate([{ transform: at(x, l) }], { duration: 1, fill: 'forwards' });
     };
-    const roll = (from: number, to: number, ms: number, turns: number) =>
-      it.animate([{ transform: `translateX(${from}px) rotate(0)` }, { transform: `translateX(${to}px) rotate(${turns * 360}deg)` }], { duration: ms, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).finished.catch(() => undefined);
-    const nose = () => it.offsetLeft - DOG * 0.82; // his nose at the thing
+    const ball = (ax: number, ay: number, ms: number, easing = 'cubic-bezier(.2,.7,.3,1)') => {
+      const nx = ax - B0, nturn = turn + ((nx - bx) / 50) * 360;
+      const a = it.animate([{ transform: `translate(${bx}px, ${by}px) rotate(${turn}deg)` }, { transform: `translate(${nx}px, ${ay}px) rotate(${nturn}deg)` }], { duration: ms, easing, fill: 'forwards' });
+      bx = nx;
+      by = ay;
+      turn = nturn;
+      return a.finished.catch(() => undefined);
+    };
+    const mouth = (px: number, l: boolean) => (l ? px + DOG * 0.1 : px + DOG * 0.84);
+    const clampX = (v: number) => Math.max(10, Math.min(W - 26, v));
     void (async () => {
       dog.style.transform = at(x, false);
-      if (prop === 'gift') {
+      g.setMode('run');
+      await move(B0 - DOG * 0.84, 1700); // to the ball
+      if (stop) return;
+      g.setMode('sniff');
+      await wait(500);
+      await ball(mouth(x, false), -30, 220, 'ease-out'); // picks it up
+      if (stop) return;
+      g.setMode('run');
+      const home = W * 0.04;
+      await Promise.all([move(home, 1500), ball(mouth(home, true), -30, 1500, 'ease-in-out')]); // carries it back
+      if (stop) return;
+      face(false);
+      void ball(mouth(home, false), -30, 1);
+      g.setMode('stand', { x: 1, y: 0 });
+      await wait(400);
+      g.jump(); // and throws it
+      await ball(clampX(W * 0.62), 0, 900);
+      // then plays with it, calmly
+      for (let n = 0; !stop; n++) {
         g.setMode('run');
-        await move(nose(), 1500);
-        while (!stop) {
-          g.setMode('sniff');
-          await wait(1700);
-          if (stop) break;
-          it.animate([{ transform: 'none' }, { transform: 'translateX(7px) rotate(6deg)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }); // a nudge with his nose
-          g.setMode('stand', { x: 0, y: 0.1 }); // looks at you, tail going
-          await wait(1800);
-        }
-      } else if (prop === 'phone') {
-        g.setMode('run');
-        await move(nose() - 14, 1500);
-        while (!stop) {
-          g.setMode('sit', { x: 1, y: 0.2 }); // keeps an eye on the phone
-          await wait(2600);
-          if (stop) break;
-          g.setMode('sit', { x: 0, y: 0 }); // and on you
-          await wait(1400);
-        }
-      } else {
-        const far = Math.max(30, W - it.offsetLeft - 24); // how far the ball can fly right
-        while (!stop) {
-          g.setMode('run');
-          face(false);
-          await move(nose(), 1400);
-          if (stop) break;
-          g.jump(); // a pounce: the ball shoots off to the right
-          await roll(0, far, 800, 3);
-          g.setMode('stand', { x: 1, y: 0.1 }); // watching it go
-          await wait(700);
-          if (stop) break;
-          g.setMode('run'); // trots back, the ball rolls home behind him
-          void roll(far, 0, 1500, -3);
-          await move(W * 0.08, 1500);
-          face(false);
-          g.setMode('stand', { x: 0.5, y: 0.1 });
-          await wait(900);
-        }
+        const bAbs = B0 + bx;
+        const goLeft = bAbs < x + DOG * 0.5;
+        await move(goLeft ? bAbs + 14 - DOG * 0.1 : bAbs - DOG * 0.84, 1200);
+        if (stop) break;
+        g.setMode('sniff');
+        await wait(700);
+        if (stop) break;
+        if (n % 3 === 2) g.jump(); // now and then a little pounce
+        const dir = goLeft ? -1 : 1;
+        let to = bAbs + dir * (50 + Math.random() * 50);
+        if (to < 14 || to > W - 26) to = bAbs - dir * 60;
+        await ball(clampX(to), 0, 800); // a nudge with his nose
+        g.setMode('stand', { x: to > x ? 1 : -1, y: 0.1 });
+        await wait(1300);
       }
     })();
     return () => {
@@ -138,12 +138,11 @@ function WelcomeLeo({ prop }: { prop: 'gift' | 'phone' | 'ball' }) {
       dog.getAnimations().forEach((a) => a.cancel());
       it.getAnimations().forEach((a) => a.cancel());
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, prop]);
+  }, [ready]);
   return (
     <div className="wl-stage" ref={stage} aria-hidden onClick={() => game.current?.jump()}>
       <i className="wl-floor" />
-      <span className={`wl-prop ${prop}`} key={prop} ref={thing} />
+      <span className="wl-prop ball" ref={thing} />
       <div className="wk-leo wl-leo" ref={host} />
     </div>
   );
@@ -163,15 +162,15 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const slides = [
     {
       art: <ArtFree />,
-      title: 'Leo es gratis.',
-      hi: 'De verdad.',
-      text: 'Sin anuncios, sin cuenta, sin marca de agua y sin versión «Pro».',
+      title: 'Leo es',
+      hi: 'gratis.',
+      text: 'Sin anuncios, sin marca de agua, sin versión «Pro».',
     },
     {
       art: <ArtLocal />,
-      title: 'Todo pasa',
-      hi: 'en tu móvil.',
-      text: 'Tus fotos y vídeos no se suben a ningún sitio. La IA funciona en tu dispositivo.',
+      title: 'Tus fotos se quedan',
+      hi: 'contigo.',
+      text: 'Nada sale de tu móvil. Lo que editas es solo tuyo.',
     },
     {
       art: (
@@ -191,15 +190,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
                 <b>{name}</b>
                 <small>{ex}</small>
               </span>
-              <span className="wl-bar">
-                <i style={{ width: `${n * 33.3}%` }} data-tier={t} />
-              </span>
             </div>
           ))}
-          <div className="wl-bow-axis">
-            <span>menos trabajo</span>
-            <span>más trabajo</span>
-          </div>
         </div>
       ),
       title: 'Cada lazo,',
@@ -233,7 +225,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
         <p>{s.text}</p>
         <div className="wl-art-wrap">{s.art}</div>
       </div>
-      <WelcomeLeo prop={(['gift', 'phone', 'ball'] as const)[i]} />
+      <WelcomeLeo />
       <div className="wl-foot">
         <div className="wl-dots">
           {slides.map((_, k) => (
