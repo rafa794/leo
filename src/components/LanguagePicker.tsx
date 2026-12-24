@@ -27,6 +27,13 @@ export default function LanguagePicker() {
     };
   }, []);
   const [welcome, setWelcome] = useState(() => !savedLang() && welcomeDue());
+  // the greeting goes round the languages, slowly (Rafa, 24 Dec 2026: «más distinguido»)
+  const [g, setG] = useState(0);
+  useEffect(() => {
+    if (!mode) return;
+    const t = setInterval(() => setG((n) => n + 1), 1600);
+    return () => clearInterval(t);
+  }, [mode]);
   if (!mode) return null;
   if (mode === 'first' && welcome) return <Welcome onDone={() => setWelcome(false)} />;
 
@@ -35,6 +42,7 @@ export default function LanguagePicker() {
     setMode(null);
   };
   const shown = LANGS.find((l) => l.id === hover) ?? LANGS[0];
+  const greet = LANGS[g % LANGS.length];
 
   return (
     <div className={`lang-screen ${mode}`} translate="no" onPointerDown={(e) => mode === 'change' && e.target === e.currentTarget && setMode(null)}>
@@ -45,10 +53,12 @@ export default function LanguagePicker() {
           </button>
         )}
         <div className="lang-logo">
-          <div className="logo-dot">◆</div> Leo
+          <img className="logo-face" src="./leo-face.svg" alt="" draggable={false} /> Leo
         </div>
-        <h1>{shown.hello}</h1>
-        <p className="hint">{LANGS.filter((l) => l.id !== shown.id).map((l) => l.hello).join(' · ')}</p>
+        <h1 className="lang-hello" key={mode === 'first' ? greet.id : shown.id}>
+          {mode === 'first' ? greet.hello : shown.hello}
+        </h1>
+        <p className="hint lang-sub">{mode === 'first' ? 'Elige tu idioma · Choose your language' : LANGS.filter((l) => l.id !== shown.id).map((l) => l.hello).join(' · ')}</p>
         <div className="lang-grid">
           {LANGS.map((l) => (
             <button

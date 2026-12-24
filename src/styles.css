@@ -2,33 +2,33 @@
   --sheet-h: 40vh; /* phones: the one height of every tool panel (bottom sheet) a feature opens — Rafa, 9 dic 2026 */
   /* behind text previews (tiles of effects, templates, animations…): like the video they'll sit on, in every theme */
   --text-stage: color-mix(in srgb, var(--accent) 14%, #1e1e24); /* dark themes: their panel, a hint of their colour */
-  --bg: #0e0e10;
-  --panel: #18181b;
-  --panel-2: #202024;
-  --panel-3: #2a2a2f;
-  --border: #2c2c31;
-  --text: #ececef;
-  --muted: #8d8d96;
-  --accent: #22d3ee;
-  --accent-2: #0ea5c4;
+  --bg: #0c0c0d; /* «Leo» (Rafa, 23 dic 2026): warm graphite + Leo's caramel; picked = a white ring */
+  --panel: #161617;
+  --panel-2: #1f1f21;
+  --panel-3: #29292c;
+  --border: #2c2c30;
+  --text: #f3f1ec;
+  --muted: #b9b3a8; /* lighter than before: he found the old grey labels too dim */
+  --accent: #e0a15e;
+  --accent-2: #c9844a;
   --danger: #f43f5e;
   --video: #2b6f8a;
   --audio: #2f7a4d;
   --text-clip: #7a4bb8;
   --caption: #b8873a;
   /* themes (lib/themes.ts) set all of these */
-  --on-accent: #001318; /* text on accent-coloured buttons */
-  --accent-hover: #5ee6f7;
-  --grad-2: #a855f7; /* second colour of the accent gradients (progress bars, logo, badges) */
+  --on-accent: #1a1008; /* text on accent-coloured buttons */
+  --accent-hover: #f0bd85;
+  --grad-2: #f0bd85; /* second colour of the accent gradients (progress bars, logo, badges) */
   --hi: #ffffff; /* playhead, selection frame, grips: the most visible mark on the background */
   --hi-contrast: #000000; /* what's drawn on top of --hi */
   --key: #fde047; /* keyframes */
-  --line: #1e1e22;
-  --line-2: #3a3a40;
-  --scroll: #3a3a41;
-  --menu: #232328;
-  --menu-border: #34343b;
-  --range-track: #34343b;
+  --line: #1d1d1f;
+  --line-2: #3a3936;
+  --scroll: #3a3936;
+  --menu: #1f1f21;
+  --menu-border: #34332f;
+  --range-track: #3a3936;
   --pattern: none; /* a background pattern (Flores) */
   color-scheme: dark;
 }
@@ -44,7 +44,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--bg) var(--pattern);
   color: var(--text);
-  font: 13px/1.4 Inter, system-ui, -apple-system, sans-serif;
+  font: 13px/1.4 var(--app-font, 'Manrope Variable'), Inter, system-ui, -apple-system, sans-serif; /* Manrope by default, lib/appFont.ts */
+  font-weight: var(--app-weight, 400);
+  letter-spacing: var(--app-spacing, 0);
+  /* «Tamaño» of the letter scales the whole interface (Configuración › Letra) */
+  zoom: var(--app-zoom, 1);
+  height: calc(100% / var(--app-zoom, 1));
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -95,6 +100,9 @@ input, select, textarea { font: inherit; color: var(--text); }
   display: inline-grid; place-items: center; width: 30px; height: 30px; border: none; background: transparent;
   border-radius: 6px; cursor: pointer; color: var(--text);
 }
+/* undo / redo in the tools: a short press (ToolHead) */
+.tool-bar .icon-btn.pressed { animation: btn-press .26s ease-out; }
+@keyframes btn-press { 0% { transform: scale(1); background: transparent; } 35% { transform: scale(.82); background: color-mix(in srgb, var(--hi) 22%, transparent); } 100% { transform: scale(1); background: transparent; } }
 .icon-btn:hover:not(:disabled) { background: var(--panel-3); }
 .icon-btn:disabled { opacity: 0.35; cursor: default; }
 .icon-btn.active { color: var(--accent); }
@@ -189,7 +197,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   -webkit-appearance: none; appearance: none; background: transparent; height: 18px; margin: 0; cursor: pointer; outline: none;
 }
 .range::-webkit-slider-runnable-track {
-  height: 4px; border-radius: 999px;
+  height: 3px; border-radius: 999px;
   background: linear-gradient(to right, var(--track) var(--a), var(--fill) var(--a), var(--fill) var(--b), var(--track) var(--b));
 }
 .range.bipolar::-webkit-slider-runnable-track {
@@ -201,15 +209,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .range.tone-tint::-webkit-slider-runnable-track { background: linear-gradient(to right, #22c55e, #9ca3af 50%, #d946ef); }
 .range.tone-saturation::-webkit-slider-runnable-track { background: linear-gradient(to right, #8b8b93, #ef4444 40%, #eab308 60%, #22c55e 80%, #3b82f6); }
 .range::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
-  background: #f4f4f5; border: none; box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.5); transition: transform .1s, box-shadow .1s;
+  -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -7.5px; border-radius: 50%;
+  background: #f3f1ec; border: none; box-shadow: inset 0 0 0 4px #f3f1ec, inset 0 0 0 6px var(--fill), 0 1px 5px rgba(0,0,0,.55); transition: transform .1s, box-shadow .1s;
 }
-.range:hover::-webkit-slider-thumb { transform: scale(1.12); }
-.range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent), 0 1px 3px rgba(0,0,0,.5); }
+.range:hover::-webkit-slider-thumb { transform: scale(1.1); }
+.range:active::-webkit-slider-thumb, .range:focus-visible::-webkit-slider-thumb { transform: scale(1.15); box-shadow: inset 0 0 0 4px #f3f1ec, inset 0 0 0 6px var(--fill), 0 0 0 6px color-mix(in srgb, var(--fill) 22%, transparent), 0 1px 5px rgba(0,0,0,.55); }
 .range:disabled { opacity: .45; cursor: default; }
-.range::-moz-range-track { height: 4px; border-radius: 999px; background: var(--track); }
-.range::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--fill); }
-.range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #f4f4f5; border: none; }
+.range::-moz-range-track { height: 3px; border-radius: 999px; background: var(--track); }
+.range::-moz-range-progress { height: 3px; border-radius: 999px; background: var(--fill); }
+.range::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #f3f1ec; border: none; box-shadow: inset 0 0 0 4px #f3f1ec, inset 0 0 0 6px var(--fill); }
 
 /* selects: our own arrow instead of the system one */
 select.input {
@@ -679,6 +687,19 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .erase-size { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 160px; font-size: 12px; color: var(--muted); }
 .erase-size .range { flex: 1; }
 .clone-origin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none; }
+.tap-ripple { position: absolute; width: 0; height: 0; pointer-events: none; }
+.tap-ripple::before, .tap-ripple::after { content: ''; position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 12px var(--hi), inset 0 0 8px var(--hi); animation: tap-ripple 0.9s ease-out infinite; }
+.tap-ripple::after { animation-delay: 0.45s; }
+@keyframes tap-ripple { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
+/* what was picked shows from the bottom up, a bright line at its front (Borrar › Tocar / Lazo) */
+.erase-mask.reveal { animation: sel-reveal 0.5s cubic-bezier(0.3, 0.6, 0.3, 1); }
+@keyframes sel-reveal { from { clip-path: inset(var(--y1) 0 0 0); } to { clip-path: inset(var(--y0) 0 0 0); } }
+.sel-sweep { position: absolute; overflow: hidden; pointer-events: none; }
+.sel-sweep::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 16%; background: linear-gradient(to top, transparent, color-mix(in srgb, var(--hi) 45%, transparent) 75%, rgba(255, 255, 255, 0.95)); mix-blend-mode: screen; animation: sel-line 0.5s cubic-bezier(0.3, 0.6, 0.3, 1) forwards; }
+@keyframes sel-line { from { transform: translateY(0); opacity: 1; } 85% { opacity: 1; } to { transform: translateY(-625%); opacity: 0; } }
+/* «Deshecho · 2 de 5»: a small note at the top of the picture */
+.step-note { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 7; padding: 5px 12px; border-radius: 999px; background: var(--menu); color: var(--text); font-size: 13px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); pointer-events: none; animation: step-note 1.2s ease forwards; }
+@keyframes step-note { 0% { opacity: 0; transform: translate(-50%, -4px); } 12%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
 .clone-origin::after { content: ''; position: absolute; inset: 8px; background: #fff; border-radius: 50%; }
 .seg { display: inline-flex; background: var(--panel-3); border-radius: 8px; padding: 2px; gap: 2px; }
 .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer; }
@@ -701,8 +722,11 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .set-ctl select.input { min-width: 200px; max-width: 100%; }
 .set-switch { width: 42px; height: 24px; border-radius: 999px; border: none; background: var(--panel-3); position: relative; cursor: pointer; padding: 0; flex: none; margin-top: 3px; transition: background .15s; }
 .set-switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
-.set-switch.on { background: var(--accent); }
-.set-switch.on span { left: 21px; }
+/* Leo's own switch (Rafa 23 dic 2026): off = an outline with a small grey knob, on = caramel with a dark knob */
+.set-switch { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 30%, transparent); }
+.set-switch span { top: 6px; left: 6px; width: 12px; height: 12px; background: color-mix(in srgb, var(--text) 45%, transparent); transition: left .15s, width .15s, height .15s, top .15s; }
+.set-switch.on { background: var(--accent); box-shadow: none; }
+.set-switch.on span { top: 3px; left: 21px; width: 18px; height: 18px; background: var(--on-accent); }
 .set-num { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .set-num input { width: 72px; text-align: center; }
 .set-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--panel-2); border-radius: 8px; }
@@ -1087,9 +1111,20 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .photo-overlay canvas { display: block; background: transparent !important; box-shadow: none !important; }
 .brush-overlay { cursor: none; }
 .brush-ring { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+/* the brush's size while its slider moves (BrushSizePreview): white ring + dark edge, readable on any photo */
+.brush-size-preview { position: absolute; left: 50%; top: 50%; z-index: 6; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.55); background: rgba(255,255,255,.12); border-radius: 50%; transform: translate(-50%, -50%) scale(.92); opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none; }
+.brush-size-preview.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .compare-btn { position: absolute; left: 12px; bottom: 10px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 99px; border: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; user-select: none; touch-action: none; }
 .compare-btn.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
-.compare-img { position: absolute; width: calc(100% - 28px); height: calc(100% - 28px); object-fit: contain; z-index: 2; pointer-events: none; }
+.compare-box { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.compare-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+/* before / after divider (Mejorar): a wide invisible grip around a thin line, a round knob, «Antes» / «Después» beside it */
+.compare-split { position: absolute; width: 44px; margin-left: -22px; z-index: 3; touch-action: none; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
+.compare-split-line { position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 3px rgba(0, 0, 0, 0.55); }
+.compare-split-knob { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: #111; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); }
+.compare-split-tag { position: absolute; top: 10px; padding: 3px 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 11px; white-space: nowrap; pointer-events: none; }
+.compare-split-tag.before { right: 30px; }
+.compare-split-tag.after { left: 30px; }
 .photo-side { display: flex; flex-direction: column; min-height: 0; }
 .photo-side > .photo-back, .photo-side > .batch-bar { margin: 10px 14px 0; }
 .photo-side .batch-bar { display: flex; flex-direction: column; gap: 6px; font-size: 12px; padding: 8px 10px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--border); }
@@ -1247,30 +1282,6 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .frame-shapes.wrap { flex-wrap: wrap; overflow: visible; }
 
 /* ---- AI loading cover ("magic", like phone editors) ---- */
-.ai-loader { position: fixed; inset: 0; z-index: 2900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; overflow: hidden;
-  background: radial-gradient(ellipse at center, rgba(20, 10, 40, .35), rgba(5, 5, 15, .72)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: #fff; }
-.ai-sweep { position: absolute; inset: -50% -20%; background: linear-gradient(115deg, transparent 38%, rgba(140, 90, 255, .35) 46%, rgba(80, 220, 255, .45) 50%, rgba(255, 90, 200, .35) 54%, transparent 62%);
-  animation: ai-sweep 2.4s cubic-bezier(.45, 0, .55, 1) infinite; mix-blend-mode: screen; pointer-events: none; }
-@keyframes ai-sweep { from { transform: translateX(-55%); } to { transform: translateX(55%); } }
-.ai-orb { position: relative; width: 84px; height: 84px; filter: drop-shadow(0 0 18px rgba(150, 110, 255, .8)); }
-.ai-orb span { position: absolute; inset: 0; border-radius: 42% 58% 61% 39% / 45% 39% 61% 55%; mix-blend-mode: screen; opacity: .85;
-  background: conic-gradient(from 0deg, #7b5cff, #00c2ff, #ff4fd8, #ffd23f, #7b5cff); animation: ai-morph 3.2s ease-in-out infinite, ai-spin 4s linear infinite; }
-.ai-orb span:nth-child(2) { inset: 8px; animation-duration: 2.6s, 3s; animation-direction: reverse, reverse; filter: blur(2px); }
-.ai-orb span:nth-child(3) { inset: 22px; background: radial-gradient(circle, #fff, rgba(255,255,255,0) 70%); animation: ai-pulse 1.6s ease-in-out infinite; border-radius: 50%; }
-@keyframes ai-spin { to { rotate: 360deg; } }
-@keyframes ai-morph { 0%, 100% { border-radius: 42% 58% 61% 39% / 45% 39% 61% 55%; } 33% { border-radius: 61% 39% 42% 58% / 58% 55% 45% 42%; } 66% { border-radius: 38% 62% 55% 45% / 40% 62% 38% 60%; } }
-@keyframes ai-pulse { 0%, 100% { transform: scale(.7); opacity: .6; } 50% { transform: scale(1.1); opacity: 1; } }
-.ai-spark { position: absolute; font-style: normal; color: #fff; text-shadow: 0 0 8px #b9a4ff, 0 0 16px #6fd8ff; animation: ai-twinkle 2.2s ease-in-out infinite; pointer-events: none; }
-.ai-spark.s0 { left: 22%; top: 30%; font-size: 14px; }
-.ai-spark.s1 { left: 72%; top: 26%; font-size: 20px; animation-delay: .5s; }
-.ai-spark.s2 { left: 64%; top: 64%; font-size: 12px; animation-delay: 1s; }
-.ai-spark.s3 { left: 30%; top: 68%; font-size: 18px; animation-delay: 1.4s; }
-.ai-spark.s4 { left: 50%; top: 18%; font-size: 10px; animation-delay: .8s; }
-.ai-spark.s5 { left: 82%; top: 50%; font-size: 13px; animation-delay: 1.8s; }
-@keyframes ai-twinkle { 0%, 100% { opacity: 0; transform: scale(.4) rotate(0deg); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
-.ai-text { position: relative; font-size: 15px; font-weight: 600; letter-spacing: .2px; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
-.ai-text b { font-variant-numeric: tabular-nums; }
-.ai-cancel { position: relative; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; border-radius: 99px; padding: 6px 16px; font: inherit; font-size: 13px; cursor: pointer; }
 
 /* ---- Leo's own confirm box ---- */
 .confirm-back { position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,.55); display: grid; place-items: center; padding: 24px; animation: confirm-in .14s ease-out; }
@@ -1309,6 +1320,11 @@ html.native-hole .m-app > :not(.modal-back:has(.retouch-modal)) { visibility: hi
 html.native-hole .retouch-modal .zoom-inner > canvas { visibility: hidden; }
 .zoom-inner { position: absolute; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--line); will-change: transform; }
 .zoom-inner > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* photo/MaskStage (Pincel de ajustes, Cambiar color): the photo zooms; the painted mask = a tint shown while painting */
+.mask-overlay { display: flex; flex-direction: column; }
+.mask-tint-host { position: absolute; inset: 0; pointer-events: none; }
+.mask-tint { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; opacity: 0; transition: opacity .25s; }
+.mask-tint.on, .mask-tint.flash { opacity: .55; }
 
 /* ---- full-screen photo tools (Remodelar, Retrato, Borrar…): picture on top, minimal controls under it ---- */
 .tool-tiles { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: safe center; }
@@ -1421,7 +1437,6 @@ html.native-hole .retouch-modal .zoom-inner > canvas { visibility: hidden; }
 .ae-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; margin-top: 4px; }
 .ae-label { font-size: 12px; color: var(--muted); }
 .ae-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.autoedit-modal .ai-loader { position: absolute; inset: 0; border-radius: inherit; }
 
 /* Portada */
 .cover-modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; display: grid; gap: 8px; }
@@ -1563,6 +1578,17 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 
 /* «Lazo»: marching ants over a soft tint (like desktop editors), constant width at any zoom */
 .lasso-ants { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+/* «Lazo» on release (his request 23 Dec, like Samsung's eraser): the loop shrinks onto the object's edge (an SVG
+   <animate> of its points, 0.42 s), then a red burst and a white ring grow inside that edge only, and the red mask fades
+   in as they end; the overlay fades away at ~0.9 s. Transform / opacity only. */
+.lasso-snap { animation: lasso-snap-out 0.25s ease 0.85s forwards; }
+@keyframes lasso-snap-out { to { opacity: 0; } }
+.lasso-snap .lasso-burst { transform-box: fill-box; transform-origin: center; animation: lasso-burst 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) 0.32s both; }
+@keyframes lasso-burst { from { transform: scale(0.05); opacity: 0; } 30% { opacity: 1; } to { transform: scale(1); opacity: 0; } }
+.lasso-snap .lasso-wave { fill: none; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: lasso-wave 0.6s ease-out 0.32s both; }
+@keyframes lasso-wave { from { transform: scale(0.1); opacity: 0.95; } to { transform: scale(1.15); opacity: 0; } }
+.erase-mask.lasso-hold { animation: lasso-hold 0.8s ease both; }
+@keyframes lasso-hold { 0%, 55% { opacity: 0; } }
 .lasso-ants .lasso-fill { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: none; }
 .lasso-ants .lasso-base { fill: none; stroke: #fff; stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px rgba(0,0,0,.45)); }
 .lasso-ants .lasso-dash { fill: none; stroke: #111; stroke-width: 2.5px; stroke-dasharray: 7 7; stroke-linejoin: round; vector-effect: non-scaling-stroke; animation: lasso-march .6s linear infinite; }
@@ -1851,13 +1877,7 @@ canvas.mk-paint { cursor: none; touch-action: none; }
   .mk-studio-tools .mk-kind.active span { font-weight: 600; }
 }
 /* loader: each step slides in; a tip about Leo fades in underneath */
-.ai-step { display: inline-block; animation: ai-step-in .35s ease-out; }
 @keyframes ai-step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.ai-tip { position: relative; max-width: min(320px, 82%); margin-top: 14px; text-align: center; font-size: 13px; line-height: 1.4; color: #fff; opacity: .88; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); animation: ai-tip-in .6s ease-out; }
-.ai-note { position: relative; max-width: min(320px, 82%); margin: 8px 0 0; text-align: center; font-size: 13px; color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
-.ai-cancel + .ai-cancel { margin-top: 8px; }
-.ai-tip small { display: block; margin-bottom: 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
-@keyframes ai-tip-in { from { opacity: 0; transform: translateY(8px); } to { opacity: .88; transform: none; } }
 /* while a loader shows, everything behind it is blurred (the loader is portalled to body, outside #root) */
 body[data-ai-loading] > #root { filter: blur(12px) brightness(.7); }
 /* the picked colour: a ring and a check on the chip (the studio's panels hid the plain border) */
@@ -1889,10 +1909,6 @@ body[data-ai-loading] > #root { filter: blur(12px) brightness(.7); }
    what's behind every frame made pinching and painting stutter on Android */
 @media (pointer: coarse) {
   * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-  /* except the «IA» waiting cover: nothing is pinched or painted under it, and without the blur the photo showed
-     through it half-hidden, in its provisional place, «floating» (his report, 22 Dec): fully blurred behind (the blur
-     itself is inline in AiLoader.tsx: the build keeps only the -webkit- form here, which Chromium ignores) */
-  .ai-loader { background: radial-gradient(ellipse at center, rgba(20, 10, 40, .55), rgba(5, 5, 15, .85)); }
 }
 /* Ayudas: a settings list (icon · name + what it does · switch), like the rest of Leo's settings */
 .fs-helpers { display: flex; flex-direction: column; gap: 2px; padding: 2px 0; }
@@ -2192,8 +2208,6 @@ button:has(> .gift-bow) { position: relative; }
 .url-dl-update { align-self: flex-start; }
 
 /* phone export / busy card: plain bar, no blur or animation */
-.bar-loader { width: min(86vw, 360px); display: flex; flex-direction: column; gap: 10px; align-items: stretch; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.4); }
-.bar-loader .icon-btn { align-self: flex-end; }
 .set-slow { margin: 8px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.4; color: var(--muted, #999); max-height: 220px; overflow: auto; }
 /* Android's native preview (lib/nativePreview.ts): the viewer shows the native surface under the WebView, so the
    canvas and everything behind it turn transparent (Android paints the app's colour around the surface) */
@@ -2214,19 +2228,219 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
   /* vignette that lifts as the editor gets sharp (overlay on the picture: fixed colours are fine) */
   background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, calc(0.55 * (1 - var(--prep, 0)))) 100%);
 }
-.prep-label {
-  min-width: 200px;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
 .prep-cover.solid { background: var(--bg); transition: opacity 0.25s ease; }
 .prep-cover.solid.done { opacity: 0; }
-.prep-cover.done .prep-label { opacity: 0; transform: translateY(6px) scale(0.98); }
-.prep-row { display: flex; justify-content: space-between; gap: 16px; }
-.prep-label b { font-variant-numeric: tabular-nums; opacity: 0.8; }
-.prep-label i { display: block; height: 2px; margin-top: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); box-shadow: 0 1px 8px rgba(0, 0, 0, 0.4); overflow: hidden; }
-.prep-label em { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+
+/* Phones, Maquillaje (Rafa 23 dic 2026, canvas row 4): nothing floats over her face — the open Brocha / Color /
+   Ayudas section sits inside the dock, the tutorial card at the bottom of the photo, zoom by pinching only */
+@media (max-width: 820px) {
+  .zoom-btns .zoom-grip, .zoom-btns > button[title="Alejar"], .zoom-btns > button[title="Acercar"] { display: none; }
+  .mk-studio .fs-sec { position: static; max-height: 26vh; margin: 0 8px 6px; background: var(--panel-2); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; border-color: var(--border); }
+  .mk-studio .fs-coach { top: auto; bottom: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); }
+  .mk-studio-top .cta.sm { padding: 0; width: 40px; height: 40px; justify-content: center; border-radius: 20px; }
+  .mk-studio-top .cta.sm .cta-word, .mk-studio-top .fs-top-copy { display: none; }
+}
+.logo-face { width: 22px; height: 20px; image-rendering: pixelated; margin-right: 6px; vertical-align: -3px; } /* Leo, the dog (Rafa 23 dic 2026) */
+/* Opening (lib/leoIntro.ts) */
+.leo-intro { position: fixed; inset: 0; z-index: 2147483600; background: #0c0c0d; display: grid; place-items: center; transition: opacity .4s ease; pointer-events: none; }
+.leo-intro.out { opacity: 0; }
+.leo-intro-row { display: flex; align-items: center; gap: 14px; margin-bottom: 40px; }
+.leo-intro img { width: 68px; height: 61px; image-rendering: pixelated; animation: leo-in .75s cubic-bezier(.2,.9,.25,1) both; }
+.leo-intro b { font: 600 52px 'Bricolage Grotesque Variable', 'Manrope Variable', sans-serif; letter-spacing: -1.5px; color: #f3f1ec; animation: leo-name .6s .35s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes leo-in { 0% { transform: translateX(-60vw) rotate(-14deg); } 70% { transform: translateX(6px) rotate(3deg); } 100% { transform: none; } }
+@keyframes leo-name { 0% { opacity: 0; transform: translateX(-16px); clip-path: inset(0 100% 0 0); } 100% { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+
+/* «Teclas de partida»: three equal parts */
+.set-seg.set-seg-even { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+/* Configuración on phones: name left, control right; tapping the name explains it in a sheet */
+.set-row.m { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.set-row.m.inline { flex-direction: row; align-items: center; justify-content: space-between; min-height: 48px; }
+.set-row.m .set-label { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 15px; font-weight: 600; color: var(--text); }
+.set-row.m .set-ctl { display: flex; flex-wrap: wrap; gap: 8px; }
+.set-row.m.inline .set-ctl { flex: none; }
+.set-row.m .set-switch { margin-top: 0; }
+.set-explain { position: fixed; inset: 0; z-index: 2000; background: rgba(8, 8, 9, .6); display: flex; align-items: flex-end; animation: set-fade .18s ease-out; }
+.set-explain-sheet { width: 100%; background: var(--panel); border-radius: 26px 26px 0 0; padding: 8px 22px calc(28px + env(safe-area-inset-bottom)); box-shadow: 0 -20px 60px rgba(0,0,0,.45); animation: m-up .22s cubic-bezier(.2,.8,.2,1); }
+.set-explain-grip { display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--line-2); margin: 0 auto 14px; }
+.set-explain-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.set-explain-head b { font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+.set-explain p { margin: 16px 0 0; font-size: 15px; line-height: 1.6; color: color-mix(in srgb, var(--text) 88%, transparent); }
+@keyframes set-fade { from { opacity: 0; } }
+/* «Imán»: one timeline, the clip glides in and sticks to the playhead with a caramel flash */
+.set-explain-art { position: relative; height: 150px; margin-top: 18px; border-radius: 20px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, #1b1a18, #0c0c0d); box-shadow: inset 0 0 0 1px var(--border); }
+.set-explain-art i { position: absolute; display: block; }
+.set-explain-art .track { left: 20px; right: 20px; top: 58px; height: 34px; border-radius: 9px; background: var(--panel-2); }
+.set-explain-art .clip, .set-explain-art .ghost { left: 42%; top: 58px; width: 34%; height: 34px; border-radius: 9px; background: linear-gradient(180deg, #ecb576, #d8944f); animation: set-glide 2.8s cubic-bezier(.22,.8,.2,1) infinite; }
+.set-explain-art .ghost { filter: blur(3px); opacity: 0; animation: set-glide 2.8s cubic-bezier(.22,.8,.2,1) -.08s infinite, set-ghost 2.8s linear infinite; }
+.set-explain-art .head { left: calc(42% - 1px); top: 22px; bottom: 22px; width: 2px; border-radius: 1px; background: #f3f1ec; }
+.set-explain-art .edge { left: calc(42% - 3px); top: 52px; width: 6px; height: 46px; border-radius: 3px; background: #ffd9a8; box-shadow: 0 0 14px var(--accent); opacity: 0; animation: set-edge 2.8s ease-out infinite; }
+.set-explain-art .ring { left: calc(42% - 16px); top: 59px; width: 32px; height: 32px; border-radius: 16px; box-shadow: 0 0 0 1.5px var(--accent); opacity: 0; animation: set-ring 2.8s ease-out infinite; }
+@keyframes set-glide { 0% { transform: translateX(-74px); } 46% { transform: translateX(-14px); } 58% { transform: translateX(2px); } 66%, 100% { transform: none; } }
+@keyframes set-edge { 0%, 54% { opacity: 0; transform: scaleY(.3); } 62% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes set-ring { 0%, 56% { opacity: 0; transform: scale(.4); } 64% { opacity: .9; } 100% { opacity: 0; transform: scale(2.4); } }
+@keyframes set-ghost { 0% { opacity: 0; } 20%, 46% { opacity: .35; } 60%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .set-explain-art i { animation: none !important; } .set-explain-art .ghost, .set-explain-art .edge, .set-explain-art .ring { opacity: 0; } }
+
+/* ---- Loaders (components/loaders, his choice 23 Dec): 1 «rápido» = quickCover, 2 «IA o largo» = WorkLoader ---- */
+/* 1: the pill with the ring over the blurred editor (the cover itself is .prep-cover); theme colours */
+.qk-cover .qk-pill { display: flex; align-items: center; gap: 10px; padding: 9px 16px 9px 11px; border-radius: 99px; background: color-mix(in srgb, var(--menu) 90%, transparent); border: 1px solid var(--menu-border); color: var(--text); font-size: 14px; font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); transition: opacity 0.25s ease, transform 0.25s ease; }
+.qk-cover .qk-pill b { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; min-width: 3ch; }
+.qk-cover .qk-pill b:empty { display: none; }
+.qk-cover.done .qk-pill { opacity: 0; transform: translateY(6px) scale(0.98); }
+.qk-ring { flex: none; }
+.qk-ring circle { fill: none; stroke-width: 2.6; }
+.qk-ring .tr { stroke: var(--line); }
+.qk-ring .fg { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 12px 12px; transition: stroke-dashoffset 0.15s linear; }
+.qk-cover.qk-spin .qk-ring { animation: qk-turn 0.9s linear infinite; }
+@keyframes qk-turn { to { transform: rotate(360deg); } }
+.qk-close { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 10px; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--menu-border); border-radius: 50%; background: color-mix(in srgb, var(--menu) 85%, transparent); color: var(--text); cursor: pointer; }
+
+/* 2: the breathing dots that take the photo's colours */
+.wk-loader { position: fixed; inset: 0; z-index: 2900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px); overflow: hidden; touch-action: none; color: var(--text);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--bg) 35%, transparent), color-mix(in srgb, var(--bg) 78%, transparent)); }
+.wk-step { font-size: 15px; font-weight: 600; text-align: center; animation: ai-step-in 0.3s ease both; }
+.wk-grid { display: grid; gap: clamp(5px, 1.6vmin, 10px); width: min(70vw, 46vh, 340px); transition: opacity 0.6s ease; }
+.wk-grid i { display: block; aspect-ratio: 1; border-radius: 50%; background: var(--text); opacity: 0.18; transform: scale(0.55); animation: wk-breathe 2.4s ease-in-out infinite; transition: background-color 0.8s ease, opacity 0.8s ease; }
+.wk-grid i.on { opacity: 1; }
+@keyframes wk-breathe { 0%, 100% { transform: scale(0.5); } 50% { transform: scale(1); } }
+.wk-pill { min-width: 64px; padding: 6px 14px; border-radius: 99px; text-align: center; background: color-mix(in srgb, var(--menu) 90%, transparent); border: 1px solid var(--menu-border); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wk-wait { letter-spacing: 0.2em; color: var(--muted); }
+.wk-note { margin: 0; max-width: min(320px, 82%); text-align: center; font-size: 13px; color: var(--muted); }
+.wk-buttons { display: flex; gap: 8px; }
+.wk-btn { border: 1px solid var(--menu-border); background: color-mix(in srgb, var(--menu) 85%, transparent); color: var(--text); border-radius: 99px; padding: 7px 18px; font: inherit; font-size: 13px; cursor: pointer; }
+/* with the dots, Leo runs at once (lazy leoGame.ts) and obstacles come; a tap anywhere makes him jump */
+.wk-game { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; animation: ai-step-in 0.4s ease both; }
+.wk-leo { position: relative; width: min(320px, 88vw); height: 112px; clip-path: inset(-80px 0 0 0); }
+.wk-ground { position: absolute; left: 0; right: 0; top: 100px; height: 2px; overflow: hidden; opacity: 0.5; }
+.wk-ground i { position: absolute; inset: 0 -22px 0 0; background: repeating-linear-gradient(90deg, var(--muted) 0 10px, transparent 10px 22px); animation: wk-ground 0.183s linear infinite; }
+@keyframes wk-ground { to { transform: translateX(-22px); } }
+.wk-leo-pix { position: absolute; left: 0; top: 0; z-index: 1; width: 192px; height: 160px; image-rendering: pixelated; will-change: transform; }
+.wk-game small { color: var(--muted); font-size: 12px; }
+.wk-ob { position: absolute; left: 0; image-rendering: pixelated; pointer-events: none; will-change: transform; transition: opacity 0.3s ease, translate 0.3s ease, rotate 0.3s ease; }
+.wk-ob.hit { opacity: 0; translate: 0 -14px; rotate: 50deg; }
+.wk-score { position: absolute; top: 2px; right: 30px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-leo-off { position: absolute; top: 0; right: 0; width: 26px; height: 26px; display: grid; place-items: center; border: none; border-radius: 50%; background: color-mix(in srgb, var(--menu) 80%, transparent); color: var(--muted); cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .wk-grid i { animation: none; transform: scale(0.8); } .qk-cover.qk-spin .qk-ring { animation-duration: 2.4s; } }
+
+/* UndoPill: the one undo / redo control of the photo editor (main view, Lienzo, every tool). Round buttons inside the
+   oval, no square hover / pressed background (it stuck out of the pill on phones); a short squeeze when pressed. */
+.undo-pill { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px; border-radius: 99px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .35); backdrop-filter: blur(6px); flex: none; }
+.undo-pill-btn { position: relative; display: grid; place-items: center; width: 40px; height: 36px; border: none; border-radius: 99px; background: transparent; color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; outline: none; transition: transform .12s ease, opacity .12s; }
+.undo-pill-btn:disabled { color: var(--muted); opacity: .4; cursor: default; }
+.undo-pill-btn:not(:disabled):active { transform: scale(.82); }
+.undo-pill-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--hi); }
+.undo-pill-btn:focus:not(:focus-visible), .undo-pill-btn:hover { background: transparent; }
+.undo-pill-btn.hit svg { animation: undo-hit .32s ease-out; }
+@keyframes undo-hit { 0% { color: var(--accent); filter: drop-shadow(0 0 6px var(--accent)); transform: scale(.8); } 100% { color: inherit; filter: none; transform: none; } }
+
+/* Configuración › Letra: every font as a card in its own face, then size / weight / spacing */
+.font-pick { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.font-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.font-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 8px; border: 0; border-radius: 14px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); color: var(--text); cursor: pointer; }
+.font-card b { font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: 0; }
+.font-card span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.font-card.active { box-shadow: inset 0 0 0 2px var(--hi); background: var(--panel-3); }
+.font-card.active span { color: var(--text); }
+
+/* Tema on phones: a row that opens the carousel of the photo editor in each theme */
+.theme-open { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 16px; background: var(--panel-2); color: var(--text); font: inherit; }
+.theme-open .theme-swatch { width: 44px; height: 32px; }
+.theme-open b { flex: 1; text-align: left; font-size: 15px; }
+.theme-car { position: fixed; inset: 0; z-index: 3000; background: #070708; display: flex; flex-direction: column; color: #f3f1ec; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); animation: set-fade .2s ease-out; }
+.theme-car-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.theme-car-top b { font-size: 17px; }
+.theme-car-top .icon-btn { color: #f3f1ec; }
+.theme-car-strip { flex: 1; min-height: 0; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.theme-car-strip::-webkit-scrollbar { display: none; }
+.theme-car-slide { flex: 0 0 100%; scroll-snap-align: center; display: grid; place-items: center; padding: 8px 0; }
+.theme-mock { position: relative; height: 100%; max-height: 560px; aspect-ratio: 9 / 18.5; border-radius: 30px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 0 0 6px #1e1e20, 0 24px 60px rgba(0, 0, 0, .6); color: var(--text); }
+.tm-bar { display: flex; align-items: center; padding: 14px 14px 8px; }
+.tm-bar i { display: block; height: 14px; border-radius: 7px; }
+.tm-back { width: 14px; background: var(--muted); opacity: .7; }
+.tm-export { width: 62px; height: 22px !important; border-radius: 11px !important; background: var(--accent); }
+.tm-photo { flex: 1; margin: 8px 0; background-size: cover; background-position: center; }
+.tm-undo { display: flex; gap: 12px; align-self: flex-start; margin: 0 0 8px 12px; padding: 7px 12px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); }
+.tm-undo i { width: 12px; height: 8px; border-radius: 4px; background: var(--text); opacity: .8; }
+.tm-sheet { background: var(--panel); border-radius: 18px 18px 0 0; padding: 8px 14px 12px; }
+.tm-grip { width: 30px; height: 4px; border-radius: 2px; background: var(--line-2, var(--border)); margin: 0 auto 8px; }
+.tm-title { font-size: 13px; font-weight: 700; text-align: center; margin-bottom: 10px; }
+.tm-slider span { font-size: 11px; color: var(--muted); }
+.tm-slider div { position: relative; height: 3px; margin: 10px 0 14px; border-radius: 2px; background: var(--line, var(--border)); }
+.tm-slider em { position: absolute; left: 50%; width: 22%; height: 3px; background: var(--accent); }
+.tm-slider b { position: absolute; left: 72%; top: -6px; width: 15px; height: 15px; margin-left: -7px; border-radius: 50%; background: var(--text); box-shadow: inset 0 0 0 3px var(--accent); }
+.tm-tiles { display: flex; justify-content: space-between; }
+.tm-tiles span { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.tm-tiles i { width: 40px; height: 40px; border-radius: 13px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
+.tm-tiles .on i { box-shadow: inset 0 0 0 2px var(--hi); background: var(--panel-3); }
+.tm-tiles small { width: 30px; height: 5px; border-radius: 3px; background: var(--muted); opacity: .6; }
+.tm-tools { display: flex; justify-content: space-around; padding: 10px 8px 16px; background: var(--bg); border-top: 1px solid var(--border); }
+.tm-tools i { width: 22px; height: 22px; border-radius: 7px; background: var(--muted); opacity: .55; }
+.theme-car-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 20px 18px; }
+.theme-car-dots { display: flex; gap: 6px; margin-bottom: 6px; }
+.theme-car-dots i { width: 6px; height: 6px; border-radius: 3px; background: #4a4a4e; transition: width .2s, background .2s; }
+.theme-car-dots i.on { width: 18px; background: #f3f1ec; }
+.theme-car-name { font-size: 22px; letter-spacing: -.3px; }
+.theme-car-foot .hint { color: #b9b3a8; }
+.theme-car-use { margin-top: 8px; width: 100%; max-width: 320px; justify-content: center; }
+
+/* Welcome cards (Rafa, 23 Dec 2026): the title on top (its 2nd half golden), the card's drawing in the middle, Leo
+   running small on the floor at the bottom with a present / a phone / a ball */
+.wl-screen { justify-content: flex-start; align-items: stretch; }
+.wl-slide { width: 100%; max-width: 440px; margin: 0 auto; align-items: stretch; justify-content: flex-start; text-align: left; gap: 0; padding-top: 48px; }
+.wl-slide h1 { margin: 0; font: 700 30px/1.12 'Bricolage Grotesque Variable', var(--app-font, sans-serif); letter-spacing: -.02em; color: var(--text); }
+.wl-slide h1 em { font-style: normal; color: var(--accent); }
+.wl-slide p { margin: 14px 0 0; font-size: 16px; line-height: 1.55; color: color-mix(in srgb, var(--text) 82%, transparent); }
+.wl-slide .wl-art-wrap { flex: 1; width: 100%; min-height: 0; margin: 10px auto 0; }
+.wl-slide .wl-art { width: min(220px, 58vw); }
+.wl-slide .wl-bows { width: 100%; }
+.wl-stage { position: relative; width: 100%; max-width: 440px; height: 92px; margin: 0 auto 16px; flex: none; }
+.wl-floor { position: absolute; left: -24px; right: -24px; bottom: 6px; height: 1px; background: var(--border); }
+.wl-leo { position: absolute; left: 0; bottom: -1px; width: 192px; height: 112px; transform: translateX(-130px) scale(.62); transform-origin: bottom left; }
+.wl-leo .wk-score, .wl-leo .wk-ground, .wl-leo .wk-ob { display: none; }
+.wl-leo .wk-leo-pix { top: auto; bottom: -48px; }
+.wl-prop { position: absolute; bottom: 7px; animation: wl-prop-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes wl-prop-in { from { opacity: 0; transform: translateY(8px); } }
+.wl-prop.gift { right: 22%; width: 30px; height: 24px; border-radius: 3px; background: var(--accent); }
+.wl-prop.gift::after { content: ''; position: absolute; left: 12px; top: -6px; width: 6px; height: 30px; background: #ff8fc4; border-radius: 2px; }
+.wl-prop.phone { right: 20%; width: 24px; height: 42px; border-radius: 6px; background: var(--panel-2); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 30%, transparent); }
+.wl-prop.ball { right: 16%; width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffe08a, var(--accent) 60%, #a8672c); }
+@keyframes wl-roll { 0%, 100% { transform: translateX(0) rotate(0); } 50% { transform: translateX(-46px) rotate(-280deg); } }
+
+/* Opening v2 (lib/leoIntro.ts): line → Leo runs in → «Leo» rises with a glow */
+.leo-intro.v2 { display: grid; place-items: center; }
+.leo-intro-glow { position: absolute; left: 50%; top: 44%; width: 300px; height: 300px; margin: -150px; border-radius: 50%; background: radial-gradient(circle, rgba(224, 161, 94, .22), transparent 64%); opacity: 0; animation: leo-glow 1.2s .55s ease-out forwards; }
+@keyframes leo-glow { to { opacity: 1; } }
+.leo-intro-col { position: relative; display: flex; flex-direction: column; align-items: center; margin-bottom: 40px; }
+.leo-intro-dog { width: 192px; height: 112px; animation: leo-run-in .85s cubic-bezier(.15, .7, .2, 1) both; }
+.leo-intro-dog .wk-leo { width: 192px; }
+.leo-intro-dog .wk-score, .leo-intro-dog .wk-ground, .leo-intro-dog .wk-ob { display: none; }
+@keyframes leo-run-in { 0% { transform: translateX(-70vw); } 82% { transform: translateX(8px); } 100% { transform: none; } }
+.leo-intro-line { display: block; width: 210px; height: 2px; margin-top: -10px; background: linear-gradient(90deg, transparent, #e0a15e 30%, #e0a15e 70%, transparent); transform-origin: left; animation: leo-line .6s cubic-bezier(.4, 0, .2, 1) both; }
+@keyframes leo-line { from { transform: scaleX(0); } }
+.leo-intro.v2 b { margin-top: 16px; font: 600 54px 'Bricolage Grotesque Variable', 'Manrope Variable', sans-serif; letter-spacing: -1.5px; color: #f3f1ec; animation: leo-rise .55s .6s cubic-bezier(.2, .8, .2, 1) both; }
+.leo-intro.v2 small { margin-top: 4px; font: 600 11px 'Manrope Variable', sans-serif; letter-spacing: .32em; text-transform: uppercase; color: #8d877d; animation: leo-rise .55s .78s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes leo-rise { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } }
+
+/* first launch, «elige tu idioma» (Rafa, 24 Dec 2026: distinguished): no box, a big greeting going round the
+   languages, the languages as thin rows */
+.lang-screen.first { place-items: stretch; padding: max(40px, env(safe-area-inset-top)) 28px max(28px, env(safe-area-inset-bottom)); }
+.lang-screen.first .lang-card { width: min(460px, 100%); margin: auto; background: none; border: 0; box-shadow: none; padding: 0; text-align: left; }
+.lang-screen.first .lang-logo { margin-bottom: 44px; font: 600 22px 'Bricolage Grotesque Variable', var(--app-font, sans-serif); }
+.lang-screen.first .lang-logo .logo-face { width: 30px; height: 27px; }
+.lang-screen.first .lang-hello { font: 600 52px/1.05 'Bricolage Grotesque Variable', var(--app-font, sans-serif); letter-spacing: -1.5px; margin: 0; animation: lang-hello .6s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes lang-hello { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } }
+.lang-screen.first .lang-sub { margin: 12px 0 36px; font-size: 14px; letter-spacing: .02em; }
+.lang-screen.first .lang-grid { grid-template-columns: 1fr; gap: 0; border-top: 1px solid var(--border); }
+.lang-screen.first .lang-opt { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; padding: 18px 4px; font-size: 18px; font-weight: 600; }
+.lang-screen.first .lang-opt .flag { font-size: 20px; opacity: .9; }
+.lang-screen.first .lang-opt::after { content: '›'; font-size: 22px; color: var(--muted); }
+.lang-screen.first .lang-opt.focus { background: none; color: var(--accent); }
+.wl-stage .wl-prop { z-index: 2; } /* the ball in front of him (in his mouth, not behind his ear) */
+.wl-stage .wl-leo { z-index: 1; }
+/* the cards follow the finger: a strip of all cards, moved by the drag, then it settles on one */
+.wl-viewport { flex: 1; min-height: 0; width: calc(100% + 48px); margin: 0 -24px; overflow: hidden; display: flex; }
+.wl-track { flex: 1; display: flex; min-width: 0; transition: transform .38s cubic-bezier(.2, .8, .2, 1); }
+.wl-track.dragging { transition: none; }
+.wl-track > .wl-slide { flex: 0 0 100%; max-width: none; padding: 48px 24px 0; box-sizing: border-box; animation: none; }
+.wl-track > .wl-slide > * { max-width: 440px; width: 100%; margin-left: auto; margin-right: auto; }
+.wl-skip { z-index: 3; } /* above the cards strip (the strip covered it: «Saltar» did nothing) */

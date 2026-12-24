@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useReducer, useRef } from 'react';
 /**
  * The phone's back button (and back gesture) = "undo the last step", like the ↶ arrow — inside a tool too.
  *
@@ -29,6 +29,11 @@ const pop = () => {
   if (fallback?.()) return rearm();
   armed = false; // nothing to do here: the next back press does what the system does
 };
+/** What the phone's back does, from a button (the loaders' ✕): the newest handler, else the editor's own. */
+export function pressBack() {
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i]()) return true;
+  return !!fallback?.();
+}
 const rearm = () => {
   history.pushState({ leoBack: 1 }, '');
   armed = true;
@@ -69,11 +74,13 @@ export function useBack(fn: () => void, undo?: { can: () => boolean; run: () => 
   useEffect(() => {
     const entry = { can: () => !!u.current?.can(), undo: () => u.current?.run(), canRedo: () => !!u.current?.canRedo?.(), redo: () => u.current?.redo?.() };
     undoers.push(entry);
+    toolStepsChanged();
     const off = onBack(() => (ref.current(), true));
     return () => {
       off();
       const i = undoers.indexOf(entry);
       if (i >= 0) undoers.splice(i, 1);
+      toolStepsChanged();
     };
   }, []);
 }
@@ -101,3 +108,20 @@ if (typeof window !== 'undefined')
     },
     true,
   );
+
+/**
+ * The editor's main ↶ ↷ (the phone's pill on the photo) while a tool with steps is open: that tool's steps, so there is
+ * one undo / redo on screen, never a second one inside the tool (maintainer's rule, 23 Dec 2026). Tools call
+ * `toolStepsChanged()` after a step changes; null = no such tool open (the project's own undo).
+ */
+const stepsEvt = new EventTarget();
+export const toolStepsChanged = () => stepsEvt.dispatchEvent(new Event('c'));
+export function useOpenToolSteps() {
+  const [, force] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    stepsEvt.addEventListener('c', force);
+    return () => stepsEvt.removeEventListener('c', force);
+  }, []);
+  const t = undoers[undoers.length - 1];
+  return t ? { can: t.can(), canRedo: t.canRedo(), undo: t.undo, redo: t.redo } : null;
+}

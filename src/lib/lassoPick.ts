@@ -198,3 +198,88 @@ export function regionPick(map: Float32Array, W: number, b: Box, inside: (i: num
   for (let i = 0; i < m.length; i++) if (m[i] && (sizes[label[i]] < big * 0.1 || !inside(i))) m[i] = 0;
   return m;
 }
+
+/** A pick grown by `r` px (square): the soft, anti-aliased edge of a stroke goes too. */
+export function grow(m: Uint8Array, W: number, H: number, r: number): Uint8Array {
+  if (r < 1) return m;
+  const out = new Uint8Array(m);
+  for (let y = r; y < H - r; y++)
+    for (let x = r; x < W - r; x++) {
+      if (!m[y * W + x]) continue;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) out[(y + dy) * W + x + dx] = 1;
+    }
+  return out;
+}
+
+/**
+ * «Tocar objeto», first tap: the small thing under the finger (a pen stroke, a sticker, a spot) — a flood fill from the
+ * tapped colour (and, if that runs away, from a few points `r` px around it), kept only when it is a closed area of at
+ * most `maxArea` px that doesn't reach the picture's edge. `px` is the window around the tap (RGBA, W×H).
+ */
+export function tapRegion(px: ArrayLike<number>, W: number, H: number, tx: number, ty: number, maxArea: number, r: number): Uint8Array | null {
+  const fill = (sx: number, sy: number): Uint8Array | null => {
+    const s0 = (sy * W + sx) * 4;
+    const sr = px[s0], sg = px[s0 + 1], sb = px[s0 + 2];
+    const T = 22 * 22 * 9; // tight: a pen stroke stops where the colour changes, even against darker lashes or hair
+    const out = new Uint8Array(W * H);
+    const stack = [sy * W + sx];
+    out[sy * W + sx] = 1;
+    let area = 0;
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (++area > maxArea) return null;
+      const x = i % W, y = (i - x) / W;
+      if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) return null; // reached the window's edge: not a small thing
+      for (const n of [i - 1, i + 1, i - W, i + W]) {
+        if (out[n]) continue;
+        const j = n * 4, dr = px[j] - sr, dg = px[j + 1] - sg, db = px[j + 2] - sb;
+        if (2 * dr * dr + 4 * dg * dg + 3 * db * db < T) {
+          out[n] = 1;
+          stack.push(n);
+        }
+      }
+    }
+    return area >= 6 ? out : null;
+  };
+  const cx = Math.round(tx), cy = Math.round(ty);
+  const seeds: [number, number][] = [[cx, cy]];
+  for (let k = 0; k < 8; k++) seeds.push([Math.round(tx + Math.cos((k * Math.PI) / 4) * r), Math.round(ty + Math.sin((k * Math.PI) / 4) * r)]);
+  let best: Uint8Array | null = null, bestArea = Infinity;
+  for (const [x, y] of seeds) {
+    if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) continue;
+    const m = fill(x, y);
+    if (!m) continue;
+    let a = 0;
+    for (let i = 0; i < m.length; i++) a += m[i];
+    if (a < bestArea) (best = m, bestArea = a);
+    if (x === cx && y === cy) break; // what's right under the finger wins
+  }
+  return best;
+}
+
+/**
+ * «Lazo» from colours alone: `loop` = the loop's pixels (1 inside, drawn a little wider), `ring` = colours ON the loop
+ * line (the surroundings). First what clearly isn't the surroundings, if it is one clean shape (busy surroundings like
+ * hair raise the distance step by step, a pale stroke on a pale wall lowers it); else the whole region that differs
+ * (an eye: white, iris, lashes). null = nothing sensible stands out (the AI is asked next).
+ */
+export function lassoColours(px: ArrayLike<number>, W: number, H: number, loop: Uint8Array, ring: number[][], growBy: number): Uint8Array | null {
+  let loopArea = 0;
+  for (let i = 0; i < loop.length; i++) loopArea += loop[i];
+  const box = { x0: 0, y0: 0, x1: W, y1: H };
+  const inside = (i: number) => loop[i] > 0;
+  const map = contrastMap(px, W, H, inside, ring, box);
+  const count = (m: Uint8Array) => {
+    let c = 0;
+    for (let i = 0; i < m.length; i++) c += m[i];
+    return c;
+  };
+  for (const t of [48, 60, 75, 95, 36, 28]) {
+    const m = thresholdPick(map, t);
+    const c = count(m);
+    if (c >= loopArea * 0.003 && c <= loopArea * 0.6 && isCoherent(m, W, box)) return grow(m, W, H, growBy);
+  }
+  const m = regionPick(map, W, box, inside);
+  const c = count(m);
+  return c >= loopArea * 0.02 && c <= loopArea * 0.92 ? m : null;
+}

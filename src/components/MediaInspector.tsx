@@ -1,4 +1,6 @@
-import AiLoader from './AiLoader';
+import { ColourButton } from './ColourPicker';
+import WorkLoader from './loaders/WorkLoader';
+import { prefs } from '../store/prefs';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DesignEditor from './DesignEditor';
 import AvatarPanel from './AvatarPanel';
@@ -13,9 +15,11 @@ import {
   ChevronLeft, ChevronRight, Diamond, Download, Combine, FolderInput, Waves, Snowflake, Rewind, FlipHorizontal2, FlipVertical2, Pipette, RotateCcw, RotateCw, Undo2, Ungroup, Upload,
   Crop,
   CloudDownload, Ban, Contrast,
+  Thermometer, Palette, Droplet, Droplets, Aperture, Sun, Gem, CloudFog, SunMedium, Moon, CircleDot, Disc, Blend, Focus, Crosshair, Grip, Rainbow, Wand2, Zap, SunDim,
 } from 'lucide-react';
 import { openPhotoTool } from '../lib/photoEdit';
 import { useCompact } from '../store/layout';
+import { Tile, TileRow } from '../mobile/Tiles';
 import { BeatsPanel, CameraFollowPanel, CurvePanel, SilencePanel, VoiceEnhancePanel, TranscriptPanel, VoicePanel } from './VideoTools';
 import { useEditor, MIN_CLIP, MAIN_TRACK, defaultAdjust } from '../store/editor';
 import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
@@ -27,7 +31,7 @@ import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
 import { isMediaClip, type AudioFx } from '../types';
 import { TRANSFORM_KEYS, hasKeyAt, keyTimes, srcTime, timelineTime, valueAt } from '../lib/keyframes';
-import { BUILTIN_LUTS, FILTER_GROUPS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
+import { BUILTIN_LUTS, FILTER_GROUPS, GALLERY_LUTS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
 import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
 import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
@@ -127,7 +131,7 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
   const stuck = useRef<number | null>(null);
   const dragging = useRef(false); // only a drag sticks: arrow keys must be able to step off 0
   const magnet = (x: number) => {
-    if (!dragging.current) return fromSlider(x);
+    if (!dragging.current || !prefs().magnet) return fromSlider(x);
     const span = toSlider(hi) - toSlider(lo);
     const near = snaps.find((p) => p >= lo && p <= hi && Math.abs(toSlider(p) - x) < span * 0.02);
     if (near === undefined) {
@@ -146,6 +150,7 @@ export function Prop({ clip, path, label, min, max, step, scale = 1, unit = '', 
       </div>
       <div className="prop-body hrow">
         <Range
+          snaps={[]}
           tone={path === 'adjust.temp' ? 'temp' : path === 'adjust.tint' ? 'tint' : path === 'adjust.saturation' ? 'saturation' : undefined} min={toSlider(lo)}
           max={toSlider(hi)}
           step={log ? 0.001 : (step ?? 1)}
@@ -815,7 +820,8 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
       {clip.removeBg && video && <CutTarget clip={clip} />}
       {clip.removeBg && !object && segState === 'loading' && (
         <div className="seg-loading" data-testid="bg-loading">
-          <AiLoader context="photo" label={segPct < 1 ? 'Descargando la IA (solo la primera vez)' : 'Preparando la IA…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} />
+          {/* loader 2 (his choice 23 Dec); Cancelar = the switch off again */}
+          <WorkLoader label={segPct > 0 && segPct < 1 ? 'Preparando la IA que encuentra a la persona…' : 'Buscando a la persona…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} onCancel={() => store.updateClip(clip.id, { removeBg: false })} />
         </div>
       )}
       {clip.removeBg && !object && segState === 'ready' && <p className="hint">Listo: el fondo se quita en el visor y al exportar.</p>}
@@ -842,7 +848,7 @@ export function VideoBackground({ clip }: { clip: MediaClip }) {
           Quita un color de fondo (pantalla verde o azul) para poner otra cosa debajo.
         </p>
         <div className="btn-row">
-          <input type="color" value={ch.color} style={{ width: 44, flex: 'none' }} onChange={(e) => setCh({ color: e.target.value, on: true })} />
+          <ColourButton className="te-swatch" style={{ background: ch.color, flex: 'none' }} value={ch.color} onChange={(c) => setCh({ color: c, on: true })} />
           <button
             className={`btn small ${picking ? 'primary' : ''}`}
             onClick={() => startColorPick(picking ? null : (hex) => store.updateClip(clip.id, { chroma: { ...(useEditorClip(clip.id)?.chroma ?? ch), color: hex, on: true } }))}
@@ -1242,6 +1248,12 @@ const ADJ: [keyof MediaClip['adjust'], string, number, number][] = [
   ['grain', 'Grano', 0, 100],
   ['blur', 'Desenfoque', 0, 30],
 ];
+const ADJ_ICONS: Record<string, ReactNode> = {
+  temp: <Thermometer />, tint: <Palette />, saturation: <Droplet />, vibrance: <Droplets />, exposure: <Aperture />,
+  brightness: <Sun />, contrast: <Contrast />, clarity: <Gem />, dehaze: <CloudFog />, highlights: <SunMedium />,
+  shadows: <Moon />, whites: <CircleDot />, blacks: <Disc />, fade: <Blend />, vignette: <Focus />,
+  sharpen: <Crosshair />, grain: <Grip />, blur: <Waves />,
+};
 const HSL_COLORS: [string, string, string][] = [
   ['red', 'Rojos', '#e5484d'],
   ['orange', 'Naranjas', '#f76b15'],
@@ -1280,6 +1292,62 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
   };
   const hslBand = HSL_COLORS[band];
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
+  const compact = useCompact();
+  const [pick, setPick] = useState<string>('quick');
+  // each quick look its own icon (they all had ✨: Rafa, 23 Dec 2026)
+  const QUICK_ICONS: Record<string, ReactNode> = { auto: <Wand2 />, enhance: <Sparkles />, color: <Palette />, dehaze: <CloudFog />, flash: <Zap />, hdr: <SunDim /> };
+  const quickTiles = (
+    <TileRow start>
+      {QUICK_ADJUSTS.map((q) => (
+        <span key={q.id} data-quick={q.id}>
+          <Tile icon={QUICK_ICONS[q.id]} label={q.label} on={lastQuick === q.id} onClick={() => quick(q.id)} />
+        </span>
+      ))}
+    </TileRow>
+  );
+  const quickRow = (
+    <div className="quick-adjust" data-testid="quick-adjust">
+      {QUICK_ADJUSTS.map((q) => (
+        <button key={q.id} className={`quick-adj ${lastQuick === q.id ? 'on' : ''}`} data-quick={q.id} title={q.hint} onClick={() => quick(q.id)}>
+          <Sparkles size={16} />
+          <span>{q.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const hslBody = (
+    <>
+      <div className="hsl-bands">
+        {HSL_COLORS.map(([id, name, col], i) => (
+          <button key={id} className={`hsl-dot ${i === band ? 'on' : ''}`} style={{ background: col }} title={name} data-band={id} onClick={() => setBand(i)} />
+        ))}
+      </div>
+      <Prop key={`${hslBand[0]}H`} clip={clip} path={`adjust.hsl.${hslBand[0]}H`} label="Tono" min={-100} max={100} />
+      <Prop key={`${hslBand[0]}S`} clip={clip} path={`adjust.hsl.${hslBand[0]}S`} label="Saturación" min={-100} max={100} />
+      <Prop key={`${hslBand[0]}L`} clip={clip} path={`adjust.hsl.${hslBand[0]}L`} label="Luminosidad" min={-100} max={100} />
+    </>
+  );
+  if (compact && photoMode) {
+    // phones: one tile per adjustment and ONE slider above for the picked one; «Auto» = the quick looks, «HSL» = per colour
+    const adj = ADJ.find(([k]) => k === pick);
+    const changed = (k: string) => !!(clip.adjust as unknown as Record<string, number | undefined>)[k];
+    return (
+      <div className="m-adjust">
+        <div className="m-adjust-top">
+          {pick === 'quick' ? quickTiles : pick === 'hsl' ? hslBody : adj && <Prop key={adj[0]} clip={clip} path={`adjust.${adj[0]}`} label={adj[1]} min={adj[2]} max={adj[3]} />}
+        </div>
+        <TileRow start>
+          <Tile icon={<Wand2 />} label="Retoques" on={pick === 'quick'} onClick={() => setPick('quick')} />
+          {ADJ.map(([k, label]) => (
+            <span key={k} className={`m-tile-wrap ${changed(k) ? 'changed' : ''}`}>
+              <Tile icon={ADJ_ICONS[k]} label={label} on={pick === k} onClick={() => setPick(k)} />
+            </span>
+          ))}
+          <Tile icon={<Rainbow />} label="HSL" on={pick === 'hsl'} onClick={() => setPick('hsl')} />
+        </TileRow>
+      </div>
+    );
+  }
   return (
     <>
       <div className="quick-adjust" data-testid="quick-adjust">
@@ -1568,7 +1636,7 @@ export function FiltersTab({ clip }: { clip: MediaClip }) {
     if (!id) return store.updateClip(clip.id, { lut: undefined, keyframes: stripKeys(clip, ['lut.intensity']) });
     store.updateClip(clip.id, { lut: { id, name: nameOf(id), intensity: lut?.intensity ?? 100 } });
   };
-  const groups: [string, string[]][] = [...FILTER_GROUPS, ['Todos', BUILTIN_LUTS.map(([id]) => id)]];
+  const groups: [string, string[]][] = [...FILTER_GROUPS, ['Todos', GALLERY_LUTS]];
   if (importedLuts.size) groups.push(['Importados', [...importedLuts.keys()]]);
   const c = Math.min(cat, groups.length - 1);
   const thumb = useLazyThumbs(base, groups[c][1], (id) => ({ lut: { id, name: '', intensity: 100 } as Lut }));
@@ -1819,9 +1887,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
       )}
       {fx && faceFx && faceInfo.st === 'error' && <p className="hint text-danger">No se pudo cargar la IA de caras (¿sin conexión?).</p>}
       {fx && !faceFx && slow && segState === 'loading' && (
-        <p className="hint" data-testid="aifx-loading">
-          {segPct > 0 && segPct < 1 ? `Descargando la IA que encuentra a la persona… ${Math.round(segPct * 100)} %` : 'Preparando la IA que encuentra a la persona…'}
-        </p>
+        <WorkLoader label={segPct > 0 && segPct < 1 ? 'Preparando la IA que encuentra a la persona…' : 'Buscando a la persona…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} onCancel={() => choose('')} />
       )}
       {fx && !faceFx && segState === 'ready' && person >= 0 && person < 0.004 && (
         <p className="ai-noperson" data-testid="aifx-noperson">
@@ -1844,9 +1910,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
               {AI_FX_COLORS.map((c) => (
                 <button key={c} className={`ai-color ${(fx.color ?? def.color) === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => store.updateClip(clip.id, { aiFx: { ...fx, color: c } })} />
               ))}
-              <label className="ai-color custom" title="Otro color">
-                <input type="color" value={fx.color ?? def.color} onChange={(e) => store.updateClip(clip.id, { aiFx: { ...fx, color: e.target.value } })} />
-              </label>
+              <ColourButton className="ai-color custom" value={fx.color ?? def.color} onChange={(c) => store.updateClip(clip.id, { aiFx: { ...fx, color: c } })} />
             </div>
           )}
         </Group>

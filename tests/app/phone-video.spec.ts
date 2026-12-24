@@ -265,7 +265,7 @@ test('clip bar: Borrar objetos (erase the green square in the video)', async () 
   await tap('erase');
   const dialog = p.getByTestId('erase-dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.erase-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(p.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 30_000 });
   // videos open straight on the brush (no Básico / Avanzado)
   const b = (await p.getByTestId('erase-mask').boundingBox())!;
   const at = (x: number, y: number) => [b.x + (x * b.width) / 1280, b.y + (y * b.height) / 720] as const;
@@ -417,7 +417,7 @@ test('reload keeps an edited project, then export from the phone', async () => {
   const before = await clips();
   await reloadProject(p);
   // the phone opens on its project list: open the newest
-  if (await p.locator('.m-home').count()) await p.locator('.m-project').first().click();
+  if (await p.locator('.m-home').count()) (await p.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await p.locator('.m-pcell').first().click());
   await expect.poll(clips, { timeout: 30_000 }).toBe(before);
   await p.locator('.m-export').click();
   await expect(p.locator('.modal')).toContainText('Exportar');

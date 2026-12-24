@@ -1,3 +1,4 @@
+import { UndoPill } from './UndoPill';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -622,12 +623,9 @@ export default function FaceStudio({
         <b>Maquillar a mano</b>
         <span className="mk-studio-grow" />
         <span className="fs-top-group">
-        <button onClick={undo} disabled={!canUndo} title="Deshacer (⌘Z)">
-          <Undo2 size={17} />
-        </button>
-        <button onClick={redoOne} disabled={!redo.length} title="Rehacer (⇧⌘Z)">
-          <Redo2 size={17} />
-        </button>
+        </span>
+        <UndoPill onUndo={undo} onRedo={redoOne} back={hist.length || (canUndo ? 1 : 0)} fwd={redo.length} canUndo={canUndo} canRedo={redo.length > 0} />
+        <span className="fs-top-group">
         <button onClick={() => change((o) => ({ ...o, faceArtStrokes: [], eyeArtStrokes: [], lipArtStrokes: [] }))} disabled={!anything} title="Quitar todo lo pintado a mano">
           <Trash2 size={17} />
         </button>
@@ -639,7 +637,7 @@ export default function FaceStudio({
           <GraduationCap size={17} /> <span>Tutorial</span>
         </button>
         <button className="cta sm" onClick={onClose} title="Listo: se queda en la foto">
-          <Check size={17} /> Listo
+          <Check size={17} /> <span className="cta-word">Listo</span>
         </button>
       </header>
       <div className="mk-studio-stage">

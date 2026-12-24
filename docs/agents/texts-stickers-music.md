@@ -198,3 +198,10 @@ the handshake goes through `functions/app/__signal.js` → Durable Object `Room`
 relay, 2 peers max, nothing stored). Needs the worker deployed and the Pages binding `HAND_SIGNAL`; without it the
 endpoint answers 503 and the dialog shows an error. QR:
 `qrcode-generator` (MIT). Test: `tests/unit/handRemote.test.ts`. Not tried yet with a real phone.
+
+- **Transcribir un archivo a texto** (24 Dec 2026, `components/TranscribeFile.tsx`, button at the bottom of the Subtítulos
+  panel): pick any audio / video file → plain text in an editable box with «Copiar todo». Nothing goes on the timeline.
+  Reuses `transcribe()` (native whisper.cpp on Android, web worker elsewhere), 10-min windows via `decodeAudioRange`,
+  resampled to 16 kHz mono. One line per Whisper segment as `[m:ss] text`; «Traducir» (`translateLines`, keeps the times) and
+  «Deshacer» (back to the text before a translation). Language defaults to Spanish; the web worker now always passes
+  `task: 'transcribe'` (with «Detectar» it used to come out translated to English).

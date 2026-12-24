@@ -95,9 +95,9 @@ test('search finds a tool', async () => {
   await closeSheet();
 });
 
-test('geometry: canvas, crop, rotate, straighten, resize', async () => {
+test('geometry: canvas, crop, rotate, straighten', async () => {
   await tap('canvas');
-  await changesAndUndoes(() => sheet().locator('.m-shape', { hasText: /^1:1$/ }).click());
+  await changesAndUndoes(() => sheet().locator('.m-tile', { hasText: /^1:1$/ }).click());
   await tap('crop');
   await expect(p.locator('.m-crop-bar')).toBeVisible();
   await changesAndUndoes(async () => {
@@ -108,31 +108,31 @@ test('geometry: canvas, crop, rotate, straighten, resize', async () => {
   await changesAndUndoes(() => sheet().locator('button', { hasText: /^Voltear$/ }).click());
   await tap('straighten');
   await changesAndUndoes(async () => (await setRange('.m-sheet input.range', 0.8), await closeSheet())); // saved when leaving the tool
-  await tap('resize');
-  await changesAndUndoes(() => sheet().locator('button.chip', { hasText: /^50 %$/ }).click());
+  await expect(p.locator('.m-tool[data-tool="resize"]'), 'Tamaño is computer-only (23 Dec 2026)').toHaveCount(0);
 });
 
-test('colour: adjust, levels, curves, replace colour', async () => {
+test('colour: adjust, curves, replace colour', async () => {
   await tap('adjust');
   await changesAndUndoes(() => picture(() => sheet().locator('[data-quick="flash"]').click()));
-  await tap('levels');
-  await changesAndUndoes(async () => (await setRange('.m-sheet input.range', 0.6, 0), await closeSheet()));
+  await expect(p.locator('.m-tool[data-tool="levels"]'), 'Niveles is computer-only (23 Dec 2026)').toHaveCount(0);
   await tap('curves');
   await changesAndUndoes(() => picture(() => sheet().locator('button.chip', { hasText: 'Contraste fuerte' }).click()));
   await tap('replace');
   await changesAndUndoes(async () => {
-    await sheet().locator('.te-swatch').first().click();
-    await sheet().locator('button.primary', { hasText: 'Aplicar' }).click();
+    await p.locator('[data-testid="recolor-overlay"] canvas.draw-ink').click(); // 1. tap what to change: marked pink
+    await sheet().locator('.canvas-bg-swatches button.te-swatch').nth(1).click(); // 2. new colour
+    await closeSheet(); // kept when leaving the tool
   });
 });
 
-// App bug (Dec 2026): painting shows on the viewer, but ✓ on the phone sheet keeps nothing — the sheet unmounts
-// BrushPanel, whose cleanup sets the module `mask = null` while applyBrush is still awaiting loadPicture.
-test.fixme('adjustment brush (Pincel de ajustes) keeps the painting when leaving the tool', async () => {
+// (was a known bug until 23 Dec 2026: the sheet's cleanup dropped the mask while it was being kept; the mask is now
+// taken before any wait)
+test('adjustment brush (Pincel de ajustes) keeps the painting when leaving the tool', async () => {
   await tap('brush');
   await changesAndUndoes(async () => {
     await sheet().locator('button.primary', { hasText: 'Pintar' }).click();
-    await paint('[data-testid="brush-overlay"]', 300, 300, 1300, 900);
+    await paint('[data-testid="brush-overlay"] canvas.draw-ink', 300, 300, 1300, 900);
+    await closeSheet();
   });
 });
 
@@ -185,7 +185,7 @@ test('layers: text, stickers, draw, add photo', async () => {
 test('liquify (Remodelar)', async () => {
   await tap('liquify');
   await expect(p.getByTestId('liquify')).toBeVisible();
-  await expect(p.getByTestId('liquify').locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
+  await expect(p.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 20_000 });
   await changesAndUndoes(async () => {
     await paint('[data-testid="liquify"] canvas.draw-ink', 600, 450, 900, 600);
     await p.getByTestId('liquify-apply').click();
@@ -198,9 +198,9 @@ test('AI: erase the green square (Borrar)', async () => {
   await tap('erase');
   const dialog = p.getByTestId('erase-dialog');
   await expect(dialog).toBeVisible();
-  await expect(p.locator('.erase-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(p.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 30_000 });
   await changesAndUndoes(async () => {
-    await dialog.locator('[data-quality="fast"]').click();
+    await dialog.locator('[data-quality="high"]').click();
     await paint('[data-testid="erase-mask"]', 1100, 680, 1320, 950);
     await p.getByTestId('erase-go').click();
     await expect(p.getByTestId('erase-hand-ok')).toBeEnabled({ timeout: 240_000 });
@@ -286,7 +286,7 @@ test('reload keeps the edit; «Guardar foto» saves a picture', async () => {
   await closeSheet();
   const before = await clips();
   await reloadProject(p);
-  if (await p.locator('.m-home').count()) await p.locator('.m-project').first().click();
+  if (await p.locator('.m-home').count()) (await p.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await p.locator('.m-pcell').first().click());
   await expect.poll(clips, { timeout: 30_000 }).toBe(before);
   await p.locator('.m-export').click();
   await p.getByTestId('save-photo').click();

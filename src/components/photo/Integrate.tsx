@@ -2,22 +2,23 @@ import { useState } from 'react';
 import { create } from 'zustand';
 import { Combine, Contrast, Droplet, Scan } from 'lucide-react';
 import Range from '../Range';
-import AiLoader from '../AiLoader';
+import WorkLoader from '../loaders/WorkLoader';
 import { useEditor } from '../../store/editor';
 import type { MediaClip } from '../../types';
 import { INTEGRATE_DEFAULTS, integrateLayer, type IntegrateOptions } from '../../lib/integrate';
 
 /** One «Integrar» at a time; the cover on the viewer follows it. */
-const useJob = create<{ busy: boolean; progress: number }>(() => ({ busy: false, progress: 0 }));
+const useJob = create<{ busy: boolean; progress: number; cancel?: () => void }>(() => ({ busy: false, progress: 0 }));
 
 /** Runs «Integrar» on a layer (with the magic loading cover on the picture); errors go to the status line. */
 export async function runIntegrate(clipId: string, o: IntegrateOptions = INTEGRATE_DEFAULTS) {
   if (useJob.getState().busy) return;
-  useJob.setState({ busy: true, progress: 0 });
+  const ctrl = new AbortController();
+  useJob.setState({ busy: true, progress: 0, cancel: () => ctrl.abort() });
   try {
-    await integrateLayer(clipId, o, (p) => useJob.setState({ progress: p }));
+    await integrateLayer(clipId, o, (p) => useJob.setState({ progress: p }), ctrl.signal);
   } catch (e) {
-    useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo integrar');
+    if (!ctrl.signal.aborted) useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo integrar');
   } finally {
     useJob.setState({ busy: false });
   }
@@ -25,8 +26,8 @@ export async function runIntegrate(clipId: string, o: IntegrateOptions = INTEGRA
 
 /** The loading cover over the viewer while «Integrar» works. */
 export function IntegrateCover() {
-  const { busy, progress } = useJob();
-  return busy ? <AiLoader context="photo" key="integrate" progress={progress} /> : null;
+  const { busy, progress, cancel } = useJob();
+  return busy ? <WorkLoader key="integrate" label="Integrando la capa en la foto…" progress={progress} onCancel={() => (cancel?.(), useJob.setState({ busy: false }))} /> : null;
 }
 
 /**

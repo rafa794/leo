@@ -1,4 +1,8 @@
+import '@fontsource-variable/manrope'; // the app's letter (Rafa, 23 dic 2026), bundled so it works offline
+import '@fontsource-variable/bricolage-grotesque'; // Leo's name on the home screen
 import { createRoot } from 'react-dom/client';
+import { playLeoIntro } from './lib/leoIntro';
+import { applyAppFont } from './lib/appFont';
 import App from './App';
 import LanguagePicker from './components/LanguagePicker';
 import { initI18n } from './i18n';
@@ -35,6 +39,8 @@ setTimeout(initScrubCache, 3000);
 document.documentElement.dataset.version = import.meta.env.VITE_APP_VERSION ?? '';
 // a model left over from a feature that was tried and removed (smooth slow motion): free the space
 void globalThis.caches?.delete('orion-models-v1').catch(() => {});
+applyAppFont();
+playLeoIntro();
 createRoot(document.getElementById('root')!).render(
   <>
     <App />

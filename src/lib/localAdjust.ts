@@ -22,8 +22,8 @@ export const LOCAL_PRESETS: { id: string; label: string; v: Partial<LocalAdjust>
   { id: 'darken', label: 'Oscurecer', v: { exposure: -45 } },
   { id: 'pop', label: 'Dar color', v: { saturation: 45, contrast: 15 } },
   { id: 'mute', label: 'Quitar color', v: { saturation: -80 } },
-  { id: 'warm', label: 'Más cálido', v: { temp: 40 } },
-  { id: 'cool', label: 'Más frío', v: { temp: -40 } },
+  { id: 'warm', label: 'Más cálido', v: { temp: 70 } },
+  { id: 'cool', label: 'Más frío', v: { temp: -70 } },
   { id: 'shadows', label: 'Abrir sombras', v: { shadows: 55 } },
 ];
 
@@ -45,8 +45,8 @@ export function adjustPixel(r: number, g: number, b: number, a: LocalAdjust): [n
     B += k;
   }
   if (a.temp) {
-    R += (a.temp / 100) * 0.08;
-    B -= (a.temp / 100) * 0.08;
+    R += (a.temp / 100) * 0.16; // 23 Dec: 0.08 was barely visible on the phone
+    B -= (a.temp / 100) * 0.16;
   }
   if (a.contrast) {
     const c = 1 + (a.contrast / 100) * 0.8;

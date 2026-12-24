@@ -1,3 +1,4 @@
+import { ColourButton } from './ColourPicker';
 import { useEffect, useMemo, useState } from 'react';
 import Range from './Range';
 import { COLLAGE_RATIOS, layoutsFor, makeCollage, type Layout } from '../lib/collage';
@@ -102,9 +103,7 @@ function CollageMaker({ files, onClose, onDone }: { files: File[]; onClose: () =
         {COLORS.map((c) => (
           <button key={c} className={`te-swatch sm ${color === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => setColor(c)} />
         ))}
-        <label className="te-swatch sm canvas-bg-pick" title="Otro color">
-          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-        </label>
+        <ColourButton className="te-swatch sm canvas-bg-pick" value={color} onChange={setColor} />
       </div>
       <p className="hint">Luego puedes mover, ampliar o retocar cada foto como una capa.</p>
       <button className="btn primary block" data-testid="collage-create" disabled={busy} onClick={() => void create()}>

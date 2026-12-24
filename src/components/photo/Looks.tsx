@@ -1,3 +1,4 @@
+import { ColourButton } from '../ColourPicker';
 import { useEffect, useMemo, useState } from 'react';
 import { Ban, Dice5, Undo2 } from 'lucide-react';
 import { useEditor } from '../../store/editor';
@@ -135,9 +136,7 @@ export function FramesPanel() {
             {SWATCHES.map((c) => (
               <button key={c} className={`te-swatch ${frame.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => st.setSettings({ frame: { ...frame, color: c } })} />
             ))}
-            <label className="te-swatch canvas-bg-pick" title="Otro color">
-              <input type="color" value={frame.color} onFocus={st.checkpoint} onChange={(e) => live({ color: e.target.value })} />
-            </label>
+            <ColourButton className="te-swatch canvas-bg-pick" value={frame.color} onStart={st.checkpoint} onChange={(c) => live({ color: c })} />
           </div>
         </div>
       )}

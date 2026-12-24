@@ -13,7 +13,8 @@ import { fetchGpuModel, gpuModelMb } from '../lib/nativeAi';
 import { autoMask, composeCutout, cutoutModelReady, maskCoverage, tapMask, type Backdrop, type Outline } from '../lib/cutout';
 import { CUTOUT_MODELS, type CutoutModel } from '../lib/aiModels';
 import { GRADIENTS } from './CanvasBackground';
-import AiLoader from './AiLoader';
+import WorkLoader from './loaders/WorkLoader';
+import QuickLoader from './loaders/QuickLoader';
 import ZoomStage from './ZoomStage';
 import { useToolMemory } from '../lib/toolMemory';
 import { newCanvas } from '../lib/canvas';
@@ -707,7 +708,7 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
   };
   return (
     <Modal onClose={onClose} canClose={!busy} className="erase-modal portrait cutout" testId="cutout">
-      <ToolHead onClose={() => void finish()} closeId="cutout-apply" closeDisabled={busy || !!job} onUndo={undoStroke} canUndo={canUndo} onRedo={redoStroke} canRedo={redoStrokes.current.length > 0} title={eraserOnly ? 'Borrador' : 'Quitar fondo'}>
+      <ToolHead onClose={() => void finish()} closeId="cutout-apply" closeDisabled={busy || !!job} onUndo={undoStroke} canUndo={canUndo} onRedo={redoStroke} canRedo={redoStrokes.current.length > 0} back={strokes.current.length} fwd={redoStrokes.current.length} title={eraserOnly ? 'Borrador' : 'Quitar fondo'}>
         <HoldCompare on={compare} set={setCompare} />
       </ToolHead>
       <div
@@ -742,9 +743,20 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
             </button>
           </div>
         )}
-        {job && <AiLoader context="photo" key={job.model} progress={job.running || job.p >= 1 ? undefined : job.p} />}
-        {finding && !job && <AiLoader context="photo" key="tap" />}
-        {!job && (status || busy) && <div className="erase-loading retouch-status">{busy ? 'Aplicando…' : status}</div>}
+        {job && (
+          <WorkLoader
+            key={job.model}
+            progress={job.running || job.p >= 1 ? undefined : job.p}
+            label={!job.running && job.p < 1 ? 'Preparando la IA…' : job.model === 'modnet' ? 'Buscando a la persona…' : 'Buscando lo que destaca…'}
+            onCancel={() => {
+              abort.current?.abort();
+              setJob(null);
+            }}
+          />
+        )}
+        {finding && !job && <QuickLoader key="tap" label="Buscando lo que tocaste…" />}
+        {!job && busy && <QuickLoader key="apply" label="Aplicando…" />}
+        {!job && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
       </div>
       {tool === 'eraser' && (
         <div className="cutout-sub">

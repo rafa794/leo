@@ -483,6 +483,20 @@ class PreviewEngine {
     return img;
   }
 
+  /**
+   * Photo editor: every tool's result is a new picture, and each one stayed decoded here (with its screen copy) for good:
+   * ~50 MB per 12 MP picture, so a few «Mejorar» / retouches in a row took Leo's memory from 0.65 to 1 GB on a Galaxy S22.
+   * Pictures no clip shows any more are let go (undo brings one back from its file, the picture before stays on screen).
+   */
+  prunePictures(inUse: Set<string>) {
+    for (const [id, im] of this.images) {
+      if (inUse.has(id)) continue;
+      this.images.delete(id);
+      this.copies.get(im)?.close();
+      this.copies.delete(im);
+    }
+  }
+
   private stopFxVoice(key: string) {
     const v = this.fxVoices.get(key);
     if (!v) return;
@@ -1001,7 +1015,7 @@ class PreviewEngine {
         ctx.save();
         ctx.translate(h.cx, h.cy);
         ctx.rotate((h.rotation * Math.PI) / 180);
-        ctx.strokeStyle = '#22d3ee';
+        ctx.strokeStyle = selColor();
         ctx.lineWidth = Math.max(1.5, hp / 5);
         ctx.strokeRect(-h.w / 2, -h.h / 2, h.w, h.h);
         ctx.fillStyle = '#ffffff';
@@ -1022,7 +1036,7 @@ class PreviewEngine {
           const a = (h.rotation * Math.PI) / 180;
           const e = { x: h.cx + (h.h / 2) * Math.sin(a), y: h.cy - (h.h / 2) * Math.cos(a) };
           ctx.lineWidth = Math.max(1.5, hp / 5);
-          ctx.strokeStyle = '#22d3ee';
+          ctx.strokeStyle = selColor();
           ctx.beginPath();
           ctx.moveTo(e.x, e.y);
           ctx.lineTo(q.x, q.y);
@@ -1044,6 +1058,9 @@ class PreviewEngine {
     ctx.restore(); // the visible-part clip
   };
 }
+
+/** The selection frame's colour: the theme's --hi (white on dark themes; Rafa 23 dic 2026: picked = white). */
+const selColor = () => getComputedStyle(document.documentElement).getPropertyValue('--hi').trim() || '#ffffff';
 
 export const player = new PreviewEngine();
 // measuring hook for scripts/preview-check.mjs: the drift (s) of each piece sounding right now (updated in the last
@@ -1092,6 +1109,17 @@ useEditor.subscribe((s, prev) => {
   ) {
     player.invalidate();
   }
+});
+
+// photo editor: pictures no clip shows are let go a moment after the change (not on every undo step of a quick run)
+let pruneSoon = 0;
+useEditor.subscribe((s, prev) => {
+  if (s.clips === prev.clips || s.settings.mode !== 'photo') return;
+  clearTimeout(pruneSoon);
+  pruneSoon = window.setTimeout(() => {
+    const st = useEditor.getState();
+    if (st.settings.mode === 'photo') player.prunePictures(new Set(st.clips.map((c) => (c as { mediaId?: string }).mediaId).filter((x): x is string => !!x)));
+  }, 2000);
 });
 
 // Redraw once AI models / processed audio are ready

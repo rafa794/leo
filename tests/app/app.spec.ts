@@ -535,9 +535,9 @@ test('photo: erase an object with AI (beta), then save the picture', async () =>
   await page.locator('.panel.right [data-tool="erase"]').click();
   const dialog = page.getByTestId('erase-dialog');
   await expect(dialog).toBeVisible();
-  await expect(page.locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
-  // photos open on «Básico / Avanzado»; «Básico» → the brush, paint over the red block (x 300–360, y 180–300 of the 640×400 photo)
-  await page.locator('.erase-picks [data-quality="fast"]').click();
+  await expect(page.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 20_000 });
+  // photos open on «Borrar» (LaMa) and the modes without AI; «Borrar» → the brush, paint over the red block (x 300–360, y 180–300 of the 640×400 photo)
+  await page.locator('.erase-picks [data-quality="high"]').click();
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   const at = (x: number, y: number) => [b.x + (x * b.width) / 640, b.y + (y * b.height) / 400] as const;
   for (let y = 172; y <= 308; y += 12) {
@@ -593,7 +593,7 @@ test('erasing in a video runs in the background («En marcha» pill) and can be 
   const video = page.locator('.tl-clip', { hasText: 'clip1.mp4' }).first();
   await video.click({ position: { x: 12, y: 20 } });
   await page.locator('.panel.right [data-tool="erase"]').click();
-  await expect(page.locator('.erase-loading')).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator('.erase-loading, .qk-cover')).toHaveCount(0, { timeout: 20_000 });
   // videos open straight on the brush; «Eliminar» (erase-apply on videos) runs the job outside the dialog
   const b = (await page.getByTestId('erase-mask').boundingBox())!;
   await page.mouse.move(b.x + b.width * 0.4, b.y + b.height * 0.4);
@@ -795,7 +795,7 @@ test('phone: keyframes show on the clip; tap one = its curve menu, drag = move i
   await page.setViewportSize({ width: 412, height: 900 });
   // the phone editor starts at its home screen: open the project we were editing (the newest)
   await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
-  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  if (await page.locator('.m-home').isVisible()) (await page.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await page.locator('.m-pcell').first().click());
   // finished exports listed at the bottom would cover the timeline: clear them (their × buttons)
   const jobs = page.locator('.export-jobs .ej-row .icon-btn.sm');
   while (await jobs.count()) await jobs.last().click();
@@ -1043,7 +1043,7 @@ test('tracking: draw a box on the viewer, the text follows it (position keyframe
 test('phone: zooming the timeline keeps the moment under the fingers; the ◆ button shows + / −', async () => {
   await page.setViewportSize({ width: 412, height: 900 });
   await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
-  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  if (await page.locator('.m-home').isVisible()) (await page.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await page.locator('.m-pcell').first().click());
   const jobs = page.locator('.export-jobs .ej-row .icon-btn.sm');
   while (await jobs.count()) await jobs.last().click();
   const clip = page.locator('.mt-row.main .mt-clip').first();
@@ -1130,7 +1130,7 @@ test('voice-over: a voice from a text without any text on screen (Audio › Voz 
   // phones: its own tool in the bottom bar
   await page.setViewportSize({ width: 412, height: 900 });
   await expect(page.locator('.m-home, .mt-playhead').first()).toBeVisible();
-  if (await page.locator('.m-home').isVisible()) await page.locator('.m-project').first().click();
+  if (await page.locator('.m-home').isVisible()) (await page.locator('.m-home-row:has(.m-row-thumbs > *)').first().click(), await page.locator('.m-pcell').first().click());
   await expect(page.locator('.mt-playhead')).toBeVisible();
   if (await page.locator('.m-back').isVisible()) await page.locator('.m-back').click(); // the general tools
   await page.locator('.m-tool[data-tool="audio"]').click();

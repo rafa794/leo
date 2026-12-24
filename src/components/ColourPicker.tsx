@@ -156,3 +156,35 @@ export default function CustomColours({
     </>
   );
 }
+
+/**
+ * Drop-in for `<label><input type="color"/></label>`: a button (with the caller's class and content) that opens Leo's
+ * own picker — never Android's grey dialog (Rafa, 23 Dec 2026). `onStart` runs once when it opens (an undo step).
+ */
+export function ColourButton({ value, onChange, onStart, className, title = 'Otro color', style, children }: {
+  value: string;
+  onChange: (c: string) => void;
+  onStart?: () => void;
+  className?: string;
+  title?: string;
+  style?: React.CSSProperties;
+  children?: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const before = useRef(value);
+  return (
+    <>
+      <button type="button" className={className} title={title} style={style} onClick={() => ((before.current = value), onStart?.(), setOpen(true))}>
+        {children}
+      </button>
+      {open && (
+        <Picker
+          start={/^#[0-9a-f]{6}$/i.test(value) ? value : '#c25563'}
+          onChange={onChange}
+          onDone={(c) => (onChange(c), setOpen(false))}
+          onClose={() => (onChange(before.current), setOpen(false))}
+        />
+      )}
+    </>
+  );
+}

@@ -1,3 +1,4 @@
+import { ColourButton } from './ColourPicker';
 import { CaptionStylePanel } from './CaptionLooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -82,10 +83,9 @@ export function Colors({ value, onPick, none, id }: { value: string | undefined;
           <Ban size={16} />
         </button>
       )}
-      <label className="te-swatch picker" title="Elegir otro color">
+      <ColourButton className="te-swatch picker" title="Elegir otro color" value={value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onStart={checkpoint} onChange={(c) => onPick(c, false)}>
         <Pipette size={15} />
-        <input type="color" value={value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onFocus={checkpoint} onChange={(e) => onPick(e.target.value, false)} />
-      </label>
+      </ColourButton>
       {SWATCHES.map((c) => (
         <button key={c} className={`te-swatch ${v === c ? 'active' : ''}`} style={{ background: c }} title={c} onClick={() => onPick(c, true)} />
       ))}

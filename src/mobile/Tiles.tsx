@@ -1,0 +1,74 @@
+import { buzz } from '../components/Preview';
+import type { ReactNode } from 'react';
+import Range from '../components/Range';
+
+/**
+ * The phone panels' shared pieces (Rafa, 23 dic 2026: «one button, one slider, the same in every tool»):
+ *  - `Tile`: THE button of tool panels — a 54 px rounded box with a 24 px icon and its name under it; the picked one
+ *    gets a ring in the theme's --hi (white on dark themes), never a colour wash.
+ *  - `TileRow`: a row of tiles, centred when they fit, sliding sideways when they don't.
+ *  - `ToolSlider`: name on the left, value on the right, the shared `Range` under them.
+ * Many-slider tools (Girar, Perspectiva, Ajustar) show tiles + ONE slider for the picked tile.
+ */
+export function Tile({ icon, label, on, disabled, onClick, title }: { icon: ReactNode; label: string; on?: boolean; disabled?: boolean; onClick?: () => void; title?: string }) {
+  return (
+    <button type="button" className={`m-tile ${on ? 'on' : ''}`} disabled={disabled} onClick={() => (buzz(6), onClick?.())} title={title} aria-pressed={on}>
+      <span className="bx">{icon}</span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function TileRow({ children, start }: { children: ReactNode; start?: boolean }) {
+  return <div className={`m-tiles ${start ? 'start' : ''}`}>{children}</div>;
+}
+
+export function ToolSlider({
+  label,
+  value,
+  shown,
+  min,
+  max,
+  step,
+  onStart,
+  onChange,
+  reset,
+  disabled,
+  snaps,
+}: {
+  label: string;
+  value: number;
+  /** the number as shown (with its unit) */
+  shown?: string;
+  min: number;
+  max: number;
+  step?: number;
+  onStart?: () => void;
+  onChange: (v: number) => void;
+  /** value a double tap goes back to (default: 0 for − / + sliders, else min) */
+  reset?: number;
+  disabled?: boolean;
+  /** values the drag sticks to with «Imán» on (default: the reset value when it isn't an end) */
+  snaps?: number[];
+}) {
+  const home = reset ?? (min < 0 ? 0 : min);
+  return (
+    <div className="m-tslider">
+      <div className="m-tslider-h">
+        <span>{label}</span>
+        <b translate="no">{shown ?? Math.round(value)}</b>
+      </div>
+      <Range
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        snaps={snaps ?? (home > min && home < max ? [home] : [])}
+        onPointerDown={onStart}
+        onChange={(e) => onChange(Number(e.currentTarget.value))}
+        onDoubleClick={() => onChange(home)}
+      />
+    </div>
+  );
+}

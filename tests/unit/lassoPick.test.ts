@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrastMap, isCoherent, regionPick, thresholdPick } from '../../src/lib/lassoPick';
+import { contrastMap, isCoherent, lassoColours, regionPick, tapRegion, thresholdPick } from '../../src/lib/lassoPick';
 
 const W = 120, H = 100;
 const box = { x0: 0, y0: 0, x1: W, y1: H };
@@ -55,5 +55,22 @@ describe('Lazo picking', () => {
     }
     expect(hit / total).toBeGreaterThan(0.8); // most of the eye
     expect(out).toBeLessThan(total * 0.4); // and not the whole loop
+  });
+
+  it('a tap on a pen stroke picks the stroke, a tap on plain skin picks nothing small', () => {
+    const px = picture((x, y) => (Math.abs(y - 50) <= 2 && x > 30 && x < 90 ? [30, 40, 160] : null));
+    const m = tapRegion(px, W, H, 60, 50, 0.03 * W * H * 4, 2)!;
+    expect(m).not.toBeNull();
+    expect(m[50 * W + 40]).toBe(1);
+    expect(m[30 * W + 60]).toBe(0);
+    expect(tapRegion(px, W, H, 60, 20, 0.03 * W * H, 2)).toBeNull();
+  });
+  it('lassoColours takes a stroke inside the loop and gives up on a plain loop', () => {
+    const px = picture((x, y) => (Math.abs(y - 50) <= 2 && x > 30 && x < 90 ? [30, 40, 160] : null));
+    const loop = new Uint8Array(W * H).map((_, i) => (inLoop(i) ? 1 : 0));
+    const m = lassoColours(px, W, H, loop, skinBg, 1)!;
+    expect(m[50 * W + 60]).toBe(1);
+    expect(count(m)).toBeLessThan(count(loop) * 0.2);
+    expect(lassoColours(picture(() => null), W, H, loop, skinBg, 1)).toBeNull();
   });
 });

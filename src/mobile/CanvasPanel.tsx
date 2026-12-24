@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Expand, Shrink, Smartphone } from 'lucide-react';
-import Range from '../components/Range';
+import { Tile, TileRow, ToolSlider } from './Tiles';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { markFormatChosen, originalSize } from '../lib/autoFormat';
 import type { MediaClip } from '../types';
@@ -91,50 +91,44 @@ export default function CanvasPanel() {
     }
   };
 
+  // a shape's tile: its own proportion drawn as an outline, all tiles the same size (Rafa 23 dic 2026)
+  const glyph = (rw: number, rh: number, dashed?: boolean) => {
+    const k = 22 / Math.max(rw, rh);
+    return <i className="m-ratio" style={{ width: Math.max(10, rw * k), height: Math.max(10, rh * k), borderStyle: dashed ? 'dashed' : 'solid' }} />;
+  };
   return (
     <div className="m-canvas">
       <div className="m-canvas-row">
-        <button className="icon-btn" title={vertical ? 'Arriba' : 'Izquierda'} disabled={!base} onClick={() => align(-1)}>
-          {vertical ? <AlignStartHorizontal size={20} /> : <AlignStartVertical size={20} />}
+        <button className="icon-btn m-ib" title={vertical ? 'Arriba' : 'Izquierda'} disabled={!base} onClick={() => align(-1)}>
+          {vertical ? <AlignStartHorizontal size={22} /> : <AlignStartVertical size={22} />}
         </button>
-        <button className="icon-btn" title={vertical ? 'Abajo' : 'Derecha'} disabled={!base} onClick={() => align(1)}>
-          {vertical ? <AlignEndHorizontal size={20} /> : <AlignEndVertical size={20} />}
+        <button className="icon-btn m-ib" title={vertical ? 'Abajo' : 'Derecha'} disabled={!base} onClick={() => align(1)}>
+          {vertical ? <AlignEndHorizontal size={22} /> : <AlignEndVertical size={22} />}
         </button>
-        <Range
-          min={0.2}
-          max={Math.max(2, cover * 1.5)}
-          step={0.01}
-          value={scale}
-          disabled={!base}
-          title="Tamaño de la foto en el lienzo"
-          onPointerDown={() => st.checkpoint()}
-          onChange={(e) => setTr({ scale: Number(e.currentTarget.value) }, false)}
-        />
-        <button className="icon-btn" title={filled ? 'Encajar: la foto entera' : 'Rellenar el lienzo'} disabled={!base} onClick={() => setTr({ scale: filled ? 1 : cover, x: 0, y: 0 })}>
-          {filled ? <Shrink size={20} /> : <Expand size={20} />}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <ToolSlider
+            label="Tamaño"
+            value={scale}
+            shown={`${Math.round(scale * 100)} %`}
+            min={0.2}
+            max={Math.max(2, cover * 1.5)}
+            step={0.01}
+            reset={1}
+            disabled={!base}
+            onStart={() => st.checkpoint()}
+            onChange={(v) => setTr({ scale: v }, false)}
+          />
+        </div>
+        <button className="icon-btn m-ib" title={filled ? 'Encajar: la foto entera' : 'Rellenar el lienzo'} disabled={!base} onClick={() => setTr({ scale: filled ? 1 : cover, x: 0, y: 0 })}>
+          {filled ? <Shrink size={22} /> : <Expand size={22} />}
         </button>
       </div>
-      <div className="m-canvas-shapes">
-        {orig && (
-          <button className={`m-shape ${active === 'orig' ? 'active' : ''}`} title="El tamaño de tu foto" onClick={() => setShape(orig.width, orig.height)}>
-            <span className="m-shape-box" style={{ width: 44, height: 44 }}>
-              <Expand size={18} />
-            </span>
-            <span>Original</span>
-          </button>
-        )}
-        {SHAPES.map((s) => {
-          const k = 46 / Math.max(s.rw, s.rh);
-          return (
-            <button key={s.id} className={`m-shape ${active === s.id ? 'active' : ''}`} title={s.hint} onClick={() => setShape(sizeFor(s.rw, s.rh).width, sizeFor(s.rw, s.rh).height)}>
-              <span className="m-shape-box" style={{ width: Math.max(26, s.rw * k), height: Math.max(22, s.rh * k) }}>
-                {s.icon}
-              </span>
-              <span>{s.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <TileRow start>
+        {orig && <Tile icon={glyph(orig.width, orig.height, true)} label="Original" title="El tamaño de tu foto" on={active === 'orig'} onClick={() => setShape(orig.width, orig.height)} />}
+        {SHAPES.map((s) => (
+          <Tile key={s.id} icon={glyph(s.rw, s.rh)} label={s.label} title={s.hint} on={active === s.id} onClick={() => setShape(sizeFor(s.rw, s.rh).width, sizeFor(s.rw, s.rh).height)} />
+        ))}
+      </TileRow>
     </div>
   );
 }

@@ -1,11 +1,10 @@
 import { useEditor } from '../store/editor';
 import type { MediaClip } from '../types';
 import { syncTasks } from './busy';
-import { importFile } from './media';
 import { mb } from './modelCache';
-import { sourceFrame } from './objectRemoval';
+import { replacePicture, sourceFrame } from './objectRemoval';
 import { onToolRelease } from './toolMemory';
-import { canvasBlob, newCanvas } from './canvas';
+import { newCanvas } from './canvas';
 import { sleep } from './util';
 
 /**
@@ -80,6 +79,17 @@ function maxPixels() {
   const mem = (globalThis.navigator as Navigator & { deviceMemory?: number } | undefined)?.deviceMemory ?? 8;
   return mem <= 4 ? 16e6 : MAX_PIXELS;
 }
+
+/**
+ * Phones: the biggest picture «Mejorar» (quick or AI) leaves in the editor. Bigger looked no sharper on a phone screen
+ * but made every drag / zoom / later tool lag, and an 8192 px result (S22, 8 GB → 40 MP) ran Leo out of memory
+ * (23 Dec 2026). The AI model still works ×4, so a smaller result is its ×4 picture shrunk: more detail per pixel.
+ */
+export const EDIT_SIDE = 4096;
+export const EDIT_PIXELS = 16e6;
+const PHONE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const editSide = () => (PHONE ? EDIT_SIDE : MAX_SIDE);
+const editPixels = () => (PHONE ? Math.min(EDIT_PIXELS, maxPixels()) : maxPixels());
 
 /* ---------------- worker ---------------- */
 
@@ -188,6 +198,11 @@ function clarityGpu(pic: HTMLCanvasElement, soft: HTMLCanvasElement, lo: number,
   return gl.isContextLost() ? null : c;
 }
 
+/** The clarity canvas back to 1 × 1 (it stayed at the photo's size after «Mejorar»). */
+function clarityRelease() {
+  if (clarity) clarity.c.width = clarity.c.height = 1;
+}
+
 /** True when some pixel isn't fully opaque (read in strips, so a big photo isn't copied whole). */
 function hasAlpha(c: HTMLCanvasElement) {
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
@@ -237,7 +252,7 @@ export async function upscaleCanvas(
   const rgbSource = alpha ? bleed(source) : source;
   const sctx = rgbSource.getContext('2d', { willReadFrequently: true })!;
 
-  const size = upscaleSize(w, h, factor, MAX_SIDE, maxPixels());
+  const size = upscaleSize(w, h, factor, editSide(), editPixels());
   const s = size.scale;
   const out = newCanvas(size.width, size.height);
   const octx = out.getContext('2d')!;
@@ -354,8 +369,10 @@ export async function upscalePhotoClip(clipId: string, factor: 2 | 4, quick = fa
       return small;
     };
     // quick (phones, "Mejorar"): a copy ≤ QUICK_INPUT px enlarged ×4, and at most ~25 s of work on this device
-    let long = quick ? Math.min(QUICK_INPUT, Math.max(src0.width, src0.height)) : Infinity;
-    let src = quick ? shrink(src0, long) : src0;
+    // (phones: never a bigger input than the result the editor keeps, EDIT_SIDE / EDIT_PIXELS: the rest is wasted work)
+    const fit = Math.min(editSide(), Math.max(src0.width, src0.height) * Math.min(1, Math.sqrt(editPixels() / (src0.width * src0.height))));
+    let long = quick ? Math.min(QUICK_INPUT, fit) : fit;
+    let src = shrink(src0, long);
     let out: HTMLCanvasElement | null = null;
     for (let tries = 0; !out; tries++) {
       try {
@@ -380,20 +397,11 @@ export async function upscalePhotoClip(clipId: string, factor: 2 | 4, quick = fa
     job.label = 'Guardando…';
     emit();
     const png = hasAlpha(src);
-    const type = png ? 'image/png' : 'image/jpeg';
-    const blob = await canvasBlob(out, type, 0.95);
-    if (!blob) throw new Error('La imagen es demasiado grande para este dispositivo');
-    const name = `${media.name.replace(/\.[^.]+$/, '')} (mejorada ×${factor}).${png ? 'png' : 'jpg'}`;
-    const item = await importFile(new File([blob], name, { type }));
-    item.generated = true;
-    const st = useEditor.getState();
-    st.addMedia(item);
-    if (find(clipId)) {
-      st.checkpoint();
-      const c = find(clipId);
-      st.updateClip(clipId, { mediaId: item.id, orig: c?.orig ?? c?.mediaId, cropFrom: undefined }, false);
-      st.setStatus('Calidad mejorada');
-    }
+    if (src !== src0) src.width = src.height = 0;
+    src0.width = src0.height = 0;
+    if (!find(clipId)) return;
+    // on screen at once, the file written in a worker, the big canvas freed after it (no second full-size copy)
+    await replacePicture(clipId, media, out, `mejorada ×${factor}`, 'Calidad mejorada', png, {}, true);
   } catch (e) {
     if (!job.ctrl.signal.aborted) useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo mejorar la calidad');
   } finally {
@@ -423,28 +431,45 @@ export async function quickEnhanceClip(clipId: string) {
     await sleep(0);
   };
   try {
-    const src = await sourceFrame(clip, media, st0.time);
+    let src = await sourceFrame(clip, media, st0.time);
+    // a JPEG has no transparency: don't scan the photo for it
+    const png = !/\.jpe?g$/i.test(media.name) && hasAlpha(src);
     const w = src.width;
     const h = src.height;
     const long = Math.max(w, h);
-    // small photos get twice the pixels (up to 3000 px), big ones keep their size and only gain detail
-    const k = long < 1500 ? Math.min(2, 3000 / long) : 1;
+    // small photos get twice the pixels (up to 3000 px); big ones keep their size and only gain detail, but on phones
+    // never more than the editor can move fluidly (EDIT_SIDE / EDIT_PIXELS: a 28 MP photo comes out at 4096 px, sharper)
+    const cap = Math.min(editSide() / long, Math.sqrt(editPixels() / (w * h)));
+    const k = Math.min(long < 1500 ? Math.min(2, 3000 / long) : 1, cap);
     const ow = Math.round(w * k);
     const oh = Math.round(h * k);
+    if (k < 1) {
+      // made smaller first with high-quality smoothing (FSR only enlarges), then FSR sharpens it 1:1
+      const small = newCanvas(ow, oh);
+      const g = small.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(src, 0, 0, ow, oh);
+      src.width = src.height = 0;
+      src = small;
+    }
     await step(0.2);
     const { upscalePass } = await import('./upscale');
+    // (no willReadFrequently: that keeps the whole picture in the processor's memory and reads it back from the GPU)
     const out = newCanvas(ow, oh);
-    const octx = out.getContext('2d', { willReadFrequently: true })!;
-    const sharp = upscalePass.run(src, 0, 0, w, h, ow, oh);
+    const octx = out.getContext('2d')!;
+    const sharp = upscalePass.run(src, 0, 0, src.width, src.height, ow, oh);
     if (sharp) octx.drawImage(sharp, 0, 0);
     else {
       octx.imageSmoothingQuality = 'high';
       octx.drawImage(src, 0, 0, ow, oh);
     }
+    // the photo-size buffers go at once (they stayed for good and the editor lagged, then ran out of memory)
+    upscalePass.release();
+    src.width = src.height = 0;
     await step(0.5);
     // clarity: the picture minus a soft copy of itself, a little; then a gentle levels stretch
     const soft = newCanvas(Math.max(8, Math.round(ow / 6)), Math.max(8, Math.round(oh / 6)));
-    const sctx = soft.getContext('2d', { willReadFrequently: true })!;
+    const sctx = soft.getContext('2d')!;
     sctx.filter = 'blur(2px)';
     sctx.drawImage(out, 0, 0, soft.width, soft.height);
     // levels from a quarter-size copy (the full picture is never read back: 9 MP took ~1 s of frozen screen on the S22)
@@ -452,6 +477,7 @@ export async function quickEnhanceClip(clipId: string) {
     const pctx = probe.getContext('2d', { willReadFrequently: true })!;
     pctx.drawImage(out, 0, 0, probe.width, probe.height);
     const pd = pctx.getImageData(0, 0, probe.width, probe.height).data;
+    probe.width = probe.height = 0;
     const hist = new Uint32Array(256);
     for (let i = 0; i < pd.length; i += 4) hist[(pd[i] * 77 + pd[i + 1] * 150 + pd[i + 2] * 29) >> 8]++;
     let n = 0;
@@ -470,39 +496,37 @@ export async function quickEnhanceClip(clipId: string) {
     if (gpu) {
       octx.clearRect(0, 0, ow, oh);
       octx.drawImage(gpu, 0, 0);
+      clarityRelease();
     } else {
-      const big = newCanvas(ow, oh);
+      // (no WebGL2: on the processor, in bands so the whole picture is never copied twice at once)
+      const rctx = out.getContext('2d', { willReadFrequently: true }) ?? octx;
+      const big = newCanvas(ow, Math.min(oh, 256));
       const bctx = big.getContext('2d', { willReadFrequently: true })!;
       bctx.imageSmoothingQuality = 'high';
-      bctx.drawImage(soft, 0, 0, ow, oh);
-      const img = octx.getImageData(0, 0, ow, oh);
-      const d = img.data;
-      const b = bctx.getImageData(0, 0, ow, oh).data;
-      for (let i = 0; i < d.length; i += 4) {
-        for (let c = 0; c < 3; c++) {
-          const v = d[i + c];
-          const clar = v + (v - b[i + c]) * 0.35;
-          d[i + c] = (clar - lo) * span;
+      for (let y = 0; y < oh; y += 256) {
+        const bh = Math.min(256, oh - y);
+        bctx.clearRect(0, 0, ow, 256);
+        bctx.drawImage(soft, 0, (y / oh) * soft.height, soft.width, (bh / oh) * soft.height, 0, 0, ow, bh);
+        const img = rctx.getImageData(0, y, ow, bh);
+        const d = img.data;
+        const b = bctx.getImageData(0, 0, ow, bh).data;
+        for (let i = 0; i < d.length; i += 4) {
+          for (let c = 0; c < 3; c++) {
+            const v = d[i + c];
+            d[i + c] = (v + (v - b[i + c]) * 0.35 - lo) * span;
+          }
         }
+        rctx.putImageData(img, 0, y);
       }
-      octx.putImageData(img, 0, 0);
+      big.width = big.height = 0;
     }
+    soft.width = soft.height = 0;
     await step(0.85);
-    // a JPEG has no transparency: don't scan 9 MP for it
-    const png = !/\.jpe?g$/i.test(media.name) && hasAlpha(src);
-    const type = png ? 'image/png' : 'image/jpeg';
-    const blob = await canvasBlob(out, type, 0.95);
-    if (!blob) throw new Error('La imagen es demasiado grande para este dispositivo');
-    const item = await importFile(new File([blob], `${media.name.replace(/\.[^.]+$/, '')} (mejorada).${png ? 'png' : 'jpg'}`, { type }));
-    item.generated = true;
-    const st = useEditor.getState();
-    st.addMedia(item);
-    if (find(clipId)) {
-      st.checkpoint();
-      const c = find(clipId);
-      st.updateClip(clipId, { mediaId: item.id, orig: c?.orig ?? c?.mediaId, cropFrom: undefined }, false);
-      st.setStatus('Calidad mejorada');
-    }
+    if (job.ctrl.signal.aborted) return;
+    const cur = find(clipId);
+    if (!cur) return;
+    // on screen at once (its screen-size copy), the full-size file written in a worker, the canvas freed after it
+    await replacePicture(clipId, media, out, 'mejorada', 'Calidad mejorada', png, {}, true);
   } catch (e) {
     useEditor.getState().setStatus(e instanceof Error ? e.message : 'No se pudo mejorar la calidad');
   } finally {

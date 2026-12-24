@@ -535,23 +535,6 @@ export const BUILTIN_LUTS: [string, string][] = [
   ['verano', 'Verano de película'],
 ];
 
-/** The filter gallery ("Filtros"): categories of the built-in looks. */
-export const FILTER_GROUPS: [string, string[]][] = [
-  ['Destacado', ['cine', 'vivo', 'dorada', 'mate', 'noir', 'polaroid']],
-  ['Tendencia', []],
-  ['Película', ['nostalgica', 'ciudad', 'navidad', 'desvaido', 'verano']],
-  ['Retrato', ['suave', 'rosa', 'dorada', 'calido']],
-  ['Paisaje', ['vivo', 'bosque', 'cielo', 'atardecer']],
-  ['Comida', ['comida']],
-  ['Pastel', []],
-  ['Sombrío', []],
-  ['Películas', ['cine', 'accion', 'mate', 'western']],
-  ['Retro', ['vintage', 'polaroid', 'setenta', 'cruzado']],
-  ['Vivo', []],
-  ['Blanco y negro', ['bn', 'noir', 'sepia', 'selenio']],
-  ['Noche', ['noche', 'neonoche', 'luna']],
-  ['Frío y cálido', ['frio', 'invierno', 'calido', 'comida']],
-];
 luts.set('cine', makeLut('Cine', (r, g, b) => {
   const l = lum(r, g, b);
   const t = l < 0.5 ? (0.5 - l) * 2 : 0;
@@ -803,12 +786,249 @@ const GENERATED: [string, string, string[], Recipe][] = [
 for (const [id, name, groups, p] of GENERATED) {
   luts.lazy(id, () => makeLut(name, recipe(p)));
   BUILTIN_LUTS.push([id, name]);
-  for (const g of groups) {
-    const row = FILTER_GROUPS.find(([n]) => n === g);
-    if (row) row[1].push(id);
-    else FILTER_GROUPS.push([g, [id]]);
-  }
+  void groups; // their old gallery rows (Tendencia, Retro…) were replaced by FILTER_GROUPS below (24 Dec 2026)
 }
+
+/**
+ * The filter gallery (Rafa, 24 Dec 2026: «rehacer y ampliar», ~55 looks by category). Every look is our own `pro`
+ * recipe (no copied presets, no brand names) built as a 25³ LUT the first time it's used, so on the GPU a look costs
+ * the same as any other: one 3D-texture fetch. The looks that were in the gallery before stay registered (above) so
+ * old projects keep their colour, but only these are offered.
+ *
+ * How a look is built (the order a colourist works in): white balance + exposure → per-hue saturation / hue shifts
+ * (skin hues protected, teal & orange pushes warm hues to amber and cool ones to teal) → filmic contrast (S-curve
+ * plus a soft highlight shoulder) → split toning by luminance → lifted, tinted blacks («fade») and a lowered white.
+ * B/N looks mix the channels like a coloured lens filter (red = dark skies) before toning.
+ */
+type Pro = {
+  temp?: number; tint?: number; exp?: number;
+  /** S-curve contrast; negative = flatter */ con?: number;
+  /** highlight roll-off 0…1 (film shoulder) */ roll?: number;
+  /** midtones: < 1 brighter */ gamma?: number;
+  sat?: number; vib?: number;
+  /** 0…1: how much skin hues ignore the saturation change and get smoothed */ skin?: number;
+  /** teal & orange amount 0…1 */ to?: number;
+  /** per hue band: [hue shift in degrees, saturation ×, lightness +] */
+  reds?: V3; oranges?: V3; yellows?: V3; greens?: V3; aquas?: V3; blues?: V3; purples?: V3;
+  sh?: V3; hi?: V3;
+  /** black point lift (grey or a colour) */ fade?: number | V3;
+  white?: number;
+  /** B/N: channel weights (like a lens filter) then the tone colour */ mono?: V3; tone?: V3;
+};
+const BANDS: [keyof Pro, number][] = [['reds', 0], ['oranges', 30], ['yellows', 60], ['greens', 120], ['aquas', 180], ['blues', 225], ['purples', 285]];
+const hdist = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+/** signed shortest turn from a to b */
+const hdiff = (b: number, a: number) => ((b - a + 540) % 360) - 180;
+const band = (h: number, c: number, w: number) => { const t = Math.max(0, 1 - hdist(h, c) / w); return t * t * (3 - 2 * t); };
+function toHsv(r: number, g: number, b: number): V3 {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d > 1e-6) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, mx > 0 ? d / mx : 0, mx];
+}
+function fromHsv(h: number, s: number, v: number): V3 {
+  const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [r + m, g + m, b + m];
+}
+const pro = (p: Pro) => (r: number, g: number, b: number): V3 => {
+  const e = Math.pow(2, p.exp ?? 0), t = p.temp ?? 0, ti = p.tint ?? 0;
+  let c: V3 = [r * e * (1 + t * 0.08), g * e * (1 - ti * 0.05), b * e * (1 - t * 0.1)];
+  if (p.mono) {
+    const w = p.mono, k = w[0] + w[1] + w[2];
+    const l = (c[0] * w[0] + c[1] * w[1] + c[2] * w[2]) / k;
+    c = [l, l, l];
+  } else {
+    let [h, s, v] = toHsv(...c);
+    const h0 = h;
+    // skin: orange hues, moderate saturation
+    const sk = band(h0, 20, 30) * Math.min(1, s * 5) * (1 - Math.max(0, s - 0.65) * 2.5);
+    let sat = p.sat ?? 1;
+    if (p.vib) sat *= 1 + p.vib * (1 - Math.min(1, s * 1.6)) * (1 - sk * 0.7);
+    if (p.skin) sat = mixc(sat, Math.min(sat, 1) * 0.97, sk * p.skin);
+    for (const [key, hc] of BANDS) {
+      const o = p[key] as V3 | undefined;
+      if (!o) continue;
+      const w = band(h0, hc, key === 'greens' || key === 'blues' ? 45 : 32) * Math.min(1, s * 4);
+      // skin keeps out of the other bands' pushes (only «oranges» is meant to touch it)
+      const wk = key === 'oranges' ? w : w * (1 - sk * 0.85);
+      h += o[0] * wk;
+      sat *= 1 + (o[1] - 1) * wk;
+      v *= 1 + o[2] * w;
+    }
+    if (p.to) {
+      const warm = band(h0, 35, 60) * (1 - sk * 0.5), cool = band(h0, 200, 70);
+      h += hdiff(32, h0) * 0.35 * warm * p.to + hdiff(195, h0) * 0.5 * cool * p.to;
+      sat *= 1 + 0.25 * p.to * (warm + cool);
+    }
+    c = fromHsv((h + 360) % 360, clamp01(s * sat), v);
+  }
+  if (p.gamma) c = c.map((x) => Math.pow(Math.max(0, x), p.gamma!)) as V3;
+  if (p.con) c = c.map((x) => sCurve(clamp01(x), p.con!)) as V3;
+  // film shoulder: highlights (and anything pushed past white) bend softly instead of clipping
+  if (p.roll) c = c.map((x) => (x <= 0.75 ? x : 0.75 + (x - 0.75) / (1 + p.roll! * 2 * (x - 0.75)))) as V3;
+  if (p.mono && p.tone) c = c.map((x, i) => x * p.tone![i]) as V3;
+  const l = clamp01(lum(...c));
+  const ks = (1 - l) * (1 - l), kh = l * l;
+  if (p.sh) c = c.map((x, i) => x + p.sh![i] * ks) as V3;
+  if (p.hi) c = c.map((x, i) => x + p.hi![i] * kh) as V3;
+  const f: V3 = typeof p.fade === 'number' ? [p.fade, p.fade, p.fade] : p.fade ?? [0, 0, 0];
+  const w = p.white ?? 1;
+  return c.map((x, i) => f[i] + clamp01(x) * (w - f[i])) as V3;
+};
+const GALLERY: [string, string, Pro | null][] = [];
+export const FILTER_GROUPS: [string, string[]][] = [];
+const cat = (group: string, items: [string, string, Pro | null][]) => {
+  const row = FILTER_GROUPS.find(([g]) => g === group);
+  if (row) row[1].push(...items.map(([id]) => id));
+  else FILTER_GROUPS.push([group, items.map(([id]) => id)]);
+  for (const it of items) {
+    const [id, name, p] = it;
+    if (p) {
+      luts.lazy(id, () => makeLut(name, pro(p), 25));
+      BUILTIN_LUTS.push([id, name]);
+    }
+    if (!GALLERY.find(([g]) => g === id)) GALLERY.push(it);
+  }
+};
+const SKIN = 0.8;
+cat('Cine', [
+  ['c-naranja-azul', 'Naranja y azul', { to: 0.8, con: 0.2, roll: 0.5, sat: 0.95, skin: SKIN, sh: [-0.03, 0.02, 0.06], hi: [0.04, 0.015, -0.03] }],
+  ['c-taquilla', 'Taquillazo', { to: 1, con: 0.32, roll: 0.6, exp: -0.05, sat: 1.05, skin: SKIN, sh: [-0.04, 0.03, 0.08], hi: [0.05, 0.02, -0.04] }],
+  ['c-thriller', 'Thriller', { temp: -0.1, tint: -0.2, sat: 0.65, con: 0.28, roll: 0.5, greens: [10, 0.8, -0.05], sh: [-0.02, 0.04, 0.03], hi: [0.01, 0.03, 0] }],
+  ['c-drama', 'Drama', { sat: 0.6, con: 0.35, roll: 0.6, exp: -0.06, skin: 0.5, hi: [0.03, 0.015, -0.01], fade: 0.015 }],
+  ['c-indie', 'Indie', { temp: 0.15, sat: 0.8, con: -0.05, fade: [0.07, 0.06, 0.05], white: 0.95, greens: [-15, 0.75, 0], hi: [0.03, 0.02, -0.02] }],
+  ['c-futuro', 'Ciencia ficción', { temp: -0.3, sat: 0.85, con: 0.22, roll: 0.5, aquas: [0, 1.2, 0], oranges: [0, 0.8, 0], sh: [-0.02, 0.02, 0.06], hi: [-0.01, 0.03, 0.04] }],
+  ['c-blanqueado', 'Blanqueado', { sat: 0.45, con: 0.42, roll: 0.4, gamma: 1.05, skin: 0.3, hi: [0.02, 0.02, 0.01] }],
+  ['c-epica', 'Épica', { temp: 0.1, to: 0.5, sat: 0.85, con: 0.3, roll: 0.6, exp: -0.08, blues: [-10, 0.9, -0.08], sh: [-0.02, 0.01, 0.04] }],
+  ['nostalgica', 'Película nostálgica', null],
+]);
+cat('Analógico', [
+  ['a-retrato400', 'Retrato 400', { temp: 0.12, sat: 0.88, con: -0.04, roll: 0.8, skin: 1, oranges: [-3, 0.95, 0.03], greens: [-8, 0.8, 0], blues: [-6, 0.85, 0], fade: [0.035, 0.03, 0.03], hi: [0.025, 0.015, -0.01] }],
+  ['a-color100', 'Color 100', { sat: 1.2, vib: 0.2, con: 0.22, roll: 0.5, skin: 0.8, reds: [0, 1.1, 0], blues: [-5, 1.15, -0.04], hi: [0.02, 0.01, -0.01] }],
+  ['a-verde400', 'Verde 400', { tint: -0.1, sat: 0.82, con: -0.05, roll: 0.8, exp: 0.08, skin: 0.9, greens: [20, 0.85, 0.02], blues: [-10, 0.8, 0.04], oranges: [0, 0.9, 0.04], sh: [-0.01, 0.025, 0.03], fade: 0.03 }],
+  ['a-diapo50', 'Diapositiva 50', { sat: 1.15, con: 0.28, roll: 0.3, exp: -0.04, skin: 1, greens: [-5, 1.2, -0.04], blues: [5, 1.2, -0.08], reds: [0, 1.15, 0] }],
+  ['a-tungsteno', 'Tungsteno 800', { temp: -0.35, sat: 0.92, skin: 0.9, con: 0.16, roll: 0.7, reds: [-5, 1.12, 0.03], oranges: [-3, 1, 0.02], aquas: [5, 1.1, 0], sh: [-0.01, 0.02, 0.05], fade: [0.02, 0.025, 0.04] }],
+  ['a-super200', 'Super 200', { tint: -0.15, temp: 0.05, sat: 1.05, con: 0.14, roll: 0.5, greens: [15, 1.1, 0], sh: [0, 0.025, 0.015], hi: [0.02, 0.02, -0.01], fade: 0.025 }],
+  ['a-oro200', 'Oro 200', { temp: 0.3, sat: 1.05, con: 0.12, roll: 0.6, yellows: [-5, 1.1, 0.03], blues: [-10, 0.85, 0], hi: [0.04, 0.025, -0.03], fade: [0.03, 0.025, 0.015] }],
+  ['a-instantanea', 'Instantánea', { temp: 0.12, sat: 0.8, con: 0.06, fade: [0.08, 0.08, 0.1], white: 0.93, sh: [0, 0.02, 0.03], hi: [0.04, 0.02, -0.03] }],
+  ['desvaido', 'Recuerdo desvaído', null],
+  ['verano', 'Verano de película', null],
+]);
+cat('Retrato', [
+  ['r-natural', 'Natural', { vib: 0.2, con: 0.06, roll: 0.4, skin: 1, oranges: [0, 1, 0.02] }],
+  ['r-melocoton', 'Melocotón', { temp: 0.18, tint: 0.1, sat: 0.92, roll: 0.6, skin: 1, oranges: [-4, 0.95, 0.04], fade: 0.03, hi: [0.03, 0.01, 0] }],
+  ['r-porcelana', 'Porcelana', { exp: 0.08, sat: 0.8, con: -0.06, temp: -0.05, tint: 0.06, skin: 1, oranges: [0, 0.85, 0.05], fade: 0.025, white: 0.98 }],
+  ['r-dorado', 'Dorado', { temp: 0.3, sat: 0.98, con: 0.08, roll: 0.6, skin: 0.9, oranges: [-2, 1, 0.03], hi: [0.04, 0.02, -0.03] }],
+  ['r-rubor', 'Rubor', { tint: 0.18, temp: 0.08, sat: 0.92, skin: 0.8, reds: [5, 1.05, 0.03], fade: 0.025 }],
+  ['r-luz', 'Luz suave', { exp: 0.12, gamma: 0.94, sat: 0.9, con: -0.08, roll: 0.8, skin: 1, fade: 0.035, white: 0.97 }],
+  ['r-bronce', 'Bronceado', { temp: 0.28, sat: 1.08, con: 0.14, roll: 0.5, oranges: [-4, 1.08, -0.02], sh: [0.02, 0.01, -0.02] }],
+  ['r-estudio', 'Estudio', { sat: 0.9, con: 0.16, roll: 0.5, skin: 1, oranges: [0, 0.95, 0.03], sh: [-0.01, 0, 0.02], hi: [0.015, 0.01, 0] }],
+]);
+cat('Comida', [
+  ['f-apetitoso', 'Apetitoso', { temp: 0.12, vib: 0.4, sat: 1.1, skin: 0.7, con: 0.14, exp: 0.05, reds: [0, 1.12, 0.02], yellows: [-4, 1.1, 0.03], greens: [0, 1.1, 0] }],
+  ['f-horno', 'Recién hecho', { temp: 0.25, vib: 0.3, con: 0.12, exp: 0.04, oranges: [0, 1.12, 0.03], hi: [0.03, 0.015, -0.02] }],
+  ['f-fresco', 'Fresco', { tint: -0.08, vib: 0.4, con: 0.1, exp: 0.07, greens: [-5, 1.2, 0.03], reds: [0, 1.1, 0] }],
+  ['f-cafe', 'Café', { temp: 0.25, sat: 0.85, con: 0.22, roll: 0.5, sh: [0.03, 0.01, -0.02], fade: [0.03, 0.025, 0.015] }],
+  ['f-brunch', 'Brunch', { exp: 0.1, temp: 0.08, sat: 1, vib: 0.2, con: 0.04, roll: 0.7, fade: 0.03, white: 0.98 }],
+]);
+cat('Paisaje', [
+  ['p-vivo', 'Vivo', { vib: 0.5, sat: 1.12, skin: 0.8, con: 0.16, roll: 0.5, greens: [0, 1.12, 0], blues: [0, 1.12, -0.04] }],
+  ['p-cielo', 'Cielo profundo', { vib: 0.3, con: 0.14, roll: 0.6, blues: [-5, 1.3, -0.12], aquas: [5, 1.15, -0.05] }],
+  ['p-verde', 'Verde intenso', { vib: 0.3, con: 0.12, greens: [-12, 1.3, 0.02], yellows: [-8, 1.15, 0] }],
+  ['p-atardecer', 'Atardecer', { temp: 0.3, sat: 1.08, skin: 0.8, con: 0.16, roll: 0.6, oranges: [-6, 1.2, 0], purples: [-10, 1.15, 0], sh: [0.01, -0.01, 0.04] }],
+  ['p-montana', 'Montaña', { temp: -0.15, vib: 0.35, con: 0.18, roll: 0.6, greens: [10, 0.9, -0.03], blues: [0, 1.15, -0.06], hi: [0, 0.01, 0.03] }],
+  ['p-mar', 'Mar', { temp: -0.15, vib: 0.4, con: 0.1, aquas: [0, 1.3, 0.02], blues: [-8, 1.15, 0], sh: [-0.02, 0.02, 0.03] }],
+  ['p-otono', 'Otoño', { temp: 0.2, sat: 1.1, con: 0.14, greens: [-30, 0.9, 0], yellows: [-10, 1.15, 0], oranges: [-5, 1.15, 0], sh: [0.02, 0, -0.02] }],
+]);
+cat('Noche', [
+  ['ciudad', 'Noche de ciudad', null],
+  ['n-neon', 'Neón', { sat: 1.02, skin: 1, con: 0.2, roll: 0.6, purples: [0, 1.3, 0.05], reds: [-8, 1.1, 0.02], aquas: [0, 1.25, 0.03], sh: [0.01, -0.01, 0.06] }],
+  ['n-farolas', 'Farolas', { temp: 0.25, sat: 1.05, con: 0.2, roll: 0.7, oranges: [0, 1.15, 0.03], sh: [-0.01, 0.01, 0.05] }],
+  ['n-hora-azul', 'Hora azul', { temp: -0.35, sat: 1.05, con: 0.16, roll: 0.6, exp: 0.05, oranges: [0, 1.15, 0.03], blues: [0, 1.15, 0] }],
+  ['n-medianoche', 'Medianoche', { temp: -0.25, sat: 0.75, con: 0.18, roll: 0.6, exp: -0.08, sh: [-0.01, 0, 0.05], fade: [0.01, 0.015, 0.03] }],
+  ['navidad', 'Navidad cálida', null],
+]);
+cat('Redes', [
+  ['s-mate', 'Mate', { sat: 0.85, con: 0.04, fade: [0.09, 0.09, 0.1], white: 0.95 }],
+  ['s-crema', 'Crema', { temp: 0.22, sat: 0.82, fade: [0.06, 0.05, 0.04], skin: 0.8, hi: [0.03, 0.02, -0.02] }],
+  ['s-pastel', 'Pastel', { exp: 0.12, sat: 0.7, con: -0.08, fade: [0.08, 0.07, 0.09], white: 0.97, tint: 0.08 }],
+  ['s-algodon', 'Algodón', { exp: 0.1, sat: 0.72, fade: [0.1, 0.08, 0.1], tint: 0.15, white: 0.97, skin: 0.6 }],
+  ['s-vintage', 'Vintage', { temp: 0.2, sat: 0.72, con: 0.08, greens: [-15, 0.8, 0], fade: [0.08, 0.07, 0.05], white: 0.94, sh: [0, 0.02, 0.03], hi: [0.04, 0.02, -0.03] }],
+  ['s-polvo', 'Polvo', { temp: 0.08, sat: 0.6, con: 0.05, fade: [0.06, 0.055, 0.055], oranges: [0, 0.9, 0], blues: [0, 0.7, 0], skin: 0.7 }],
+  ['s-oliva', 'Oliva', { temp: 0.12, tint: -0.18, sat: 0.8, con: 0.16, greens: [-20, 0.8, -0.04], blues: [-15, 0.65, 0], sh: [0, 0.025, 0.01], fade: 0.03, skin: 0.7 }],
+  ['s-brillo', 'Brillo limpio', { exp: 0.1, vib: 0.3, con: 0.08, temp: 0.04, roll: 0.6, skin: 0.8 }],
+  ['s-moody', 'Sombrío', { temp: -0.08, sat: 0.7, con: 0.22, exp: -0.1, roll: 0.5, greens: [-10, 0.7, -0.05], blues: [-5, 0.8, -0.05], sh: [-0.01, 0.015, 0.03], fade: 0.025 }],
+]);
+cat('B/N', [
+  ['b-clasico', 'Clásico', { mono: [0.3, 0.59, 0.11], con: 0.22, roll: 0.5 }],
+  ['b-noir', 'Noir', { mono: [0.25, 0.65, 0.1], con: 0.5, exp: -0.08, roll: 0.3 }],
+  ['b-suave', 'B/N suave', { mono: [0.35, 0.55, 0.1], con: -0.05, roll: 0.8, fade: 0.06, white: 0.96 }],
+  ['b-rojo', 'Filtro rojo', { mono: [0.7, 0.3, 0], con: 0.28, roll: 0.5 }],
+  ['b-selenio', 'Selenio', { mono: [0.3, 0.59, 0.11], con: 0.2, tone: [0.95, 0.97, 1.04], sh: [-0.005, 0, 0.02] }],
+  ['b-sepia', 'Sepia', { mono: [0.3, 0.59, 0.11], con: 0.12, tone: [1.08, 0.96, 0.8], fade: [0.04, 0.03, 0.02], white: 0.97 }],
+]);
+// second batch (Rafa, 24 Dec 2026: «añade hasta 100»): variants and styles the first 60 lacked
+cat('Cine', [
+  ['c-noche-cine', 'Noche americana', { temp: -0.45, sat: 0.7, con: 0.22, exp: -0.15, roll: 0.5, sh: [-0.02, 0.01, 0.06], fade: [0.01, 0.015, 0.03] }],
+  ['c-verano-cine', 'Verano indie', { temp: 0.3, tint: -0.05, sat: 0.9, con: 0.08, roll: 0.7, skin: SKIN, greens: [-20, 0.85, 0.02], fade: [0.04, 0.035, 0.02], hi: [0.04, 0.025, -0.02] }],
+  ['c-matrix', 'Pantalla verde', { tint: -0.35, sat: 0.7, con: 0.25, roll: 0.5, skin: 0.6, sh: [-0.01, 0.04, 0.01], hi: [0, 0.03, 0.01] }],
+  ['c-mexico', 'Sepia de cine', { temp: 0.5, sat: 0.85, con: 0.2, roll: 0.6, blues: [-30, 0.6, 0], hi: [0.04, 0.025, -0.04] }],
+  ['c-romance', 'Romance', { temp: 0.15, tint: 0.08, sat: 0.9, con: -0.04, roll: 0.8, skin: 1, fade: [0.04, 0.03, 0.035], hi: [0.04, 0.02, 0.01], white: 0.97 }],
+]);
+cat('Analógico', [
+  ['a-retrato160', 'Retrato 160', { temp: 0.06, sat: 0.82, con: -0.08, roll: 0.9, skin: 1, oranges: [-3, 0.92, 0.03], greens: [-5, 0.78, 0], fade: [0.03, 0.03, 0.03] }],
+  ['a-retrato800', 'Retrato 800', { temp: 0.18, sat: 0.95, con: 0.04, roll: 0.8, skin: 1, oranges: [-4, 1, 0.03], sh: [0, 0.01, 0.02], fade: [0.04, 0.035, 0.035] }],
+  ['a-color200', 'Color 200', { temp: 0.15, sat: 1.1, con: 0.16, roll: 0.6, skin: 0.8, yellows: [-5, 1.1, 0], hi: [0.03, 0.02, -0.02], fade: 0.02 }],
+  ['a-cine500', 'Cine 500T', { temp: -0.2, sat: 0.9, con: 0.12, roll: 0.8, skin: 0.9, aquas: [5, 1.1, 0], sh: [-0.01, 0.025, 0.04], fade: [0.025, 0.03, 0.035] }],
+  ['a-cine250', 'Cine 250D', { temp: 0.05, sat: 0.85, con: 0.06, roll: 0.9, skin: 1, greens: [5, 0.85, 0], fade: [0.03, 0.03, 0.03], hi: [0.02, 0.015, 0] }],
+  ['a-caducado', 'Carrete caducado', { temp: 0.1, tint: 0.15, sat: 0.75, con: 0.04, fade: [0.08, 0.05, 0.07], white: 0.93, sh: [0.01, -0.01, 0.03], hi: [0.04, 0.03, -0.04] }],
+]);
+cat('Retrato', [
+  ['r-calido', 'Cálido suave', { temp: 0.2, sat: 0.95, roll: 0.6, skin: 1, oranges: [0, 1, 0.03], fade: 0.02 }],
+  ['r-frio', 'Frío elegante', { temp: -0.15, sat: 0.85, con: 0.1, roll: 0.6, skin: 1, oranges: [0, 0.95, 0.03], sh: [-0.01, 0, 0.02] }],
+  ['r-glow', 'Brillo de piel', { exp: 0.08, sat: 0.95, con: -0.04, roll: 0.9, skin: 1, oranges: [-2, 0.95, 0.06], hi: [0.03, 0.02, 0.01], white: 0.98 }],
+  ['r-novia', 'Boda', { exp: 0.1, temp: 0.05, tint: 0.05, sat: 0.85, con: -0.06, roll: 0.9, skin: 1, fade: [0.035, 0.03, 0.035], white: 0.97 }],
+]);
+cat('Comida', [
+  ['f-postre', 'Postre', { exp: 0.08, tint: 0.1, temp: 0.08, sat: 1.05, con: 0.06, roll: 0.7, reds: [5, 1.1, 0.03], fade: 0.03 }],
+  ['f-parrilla', 'Parrilla', { temp: 0.3, sat: 1.12, con: 0.22, roll: 0.5, oranges: [-4, 1.15, 0], reds: [0, 1.1, -0.02], sh: [0.02, 0.005, -0.02] }],
+  ['f-ensalada', 'Verde fresco', { exp: 0.06, vib: 0.4, con: 0.08, greens: [-10, 1.25, 0.04], yellows: [-5, 1.1, 0.02] }],
+  ['f-oscuro', 'Mesa oscura', { sat: 0.95, con: 0.3, exp: -0.1, roll: 0.5, temp: 0.12, oranges: [0, 1.1, 0.03], fade: 0.015 }],
+]);
+cat('Paisaje', [
+  ['p-niebla', 'Niebla', { sat: 0.7, con: -0.12, temp: -0.08, fade: [0.08, 0.085, 0.09], white: 0.95 }],
+  ['p-nieve', 'Nieve', { exp: 0.1, temp: -0.2, sat: 0.85, con: 0.1, roll: 0.8, blues: [0, 1.1, 0], hi: [0, 0.01, 0.03] }],
+  ['p-tropical', 'Tropical', { vib: 0.5, sat: 1.08, temp: 0.08, con: 0.1, aquas: [-10, 1.3, 0.03], greens: [-8, 1.15, 0] }],
+  ['p-desierto', 'Desierto', { temp: 0.35, sat: 0.9, con: 0.16, roll: 0.6, yellows: [-8, 1.1, 0], blues: [0, 1.1, -0.05], fade: 0.02 }],
+  ['p-dorada', 'Hora dorada', { temp: 0.35, sat: 1.05, con: 0.1, roll: 0.7, skin: 0.8, oranges: [-4, 1.1, 0.03], hi: [0.05, 0.025, -0.03] }],
+  ['p-tormenta', 'Tormenta', { temp: -0.15, sat: 0.65, con: 0.3, exp: -0.08, roll: 0.5, blues: [0, 0.9, -0.08], sh: [-0.01, 0.01, 0.03] }],
+]);
+cat('Noche', [
+  ['n-ciberpunk', 'Ciberpunk', { tint: 0.25, temp: -0.2, sat: 1.1, con: 0.24, skin: 0.8, purples: [0, 1.3, 0.05], aquas: [0, 1.3, 0.03], sh: [0.02, -0.01, 0.07] }],
+  ['n-fiesta', 'Fiesta', { sat: 1.15, con: 0.2, exp: 0.04, skin: 0.9, reds: [0, 1.1, 0.03], purples: [0, 1.25, 0.05], sh: [0.02, 0, 0.04] }],
+  ['n-luna', 'Luz de luna', { temp: -0.3, sat: 0.55, con: 0.15, exp: -0.05, roll: 0.6, sh: [-0.01, 0.01, 0.05], hi: [0, 0.01, 0.03] }],
+  ['n-velas', 'Velas', { temp: 0.45, sat: 1.05, con: 0.18, roll: 0.7, skin: 0.8, oranges: [-5, 1.1, 0.04], sh: [0.01, 0, -0.01] }],
+]);
+cat('Redes', [
+  ['s-beige', 'Beige', { temp: 0.18, sat: 0.65, con: 0.04, skin: 0.8, fade: [0.07, 0.06, 0.05], greens: [-20, 0.6, 0], blues: [-10, 0.6, 0] }],
+  ['s-rosa', 'Rosa', { tint: 0.15, temp: 0.05, exp: 0.06, sat: 0.85, skin: 0.7, fade: [0.07, 0.05, 0.06], hi: [0.03, 0, 0.02] }],
+  ['s-azulado', 'Azulado', { temp: -0.2, exp: 0.05, sat: 0.8, con: 0.04, skin: 0.8, fade: [0.05, 0.06, 0.08] }],
+  ['s-y2k', 'Años 2000', { exp: 0.08, sat: 1.15, con: 0.1, tint: 0.08, skin: 0.7, roll: 0.3, hi: [0.03, 0.02, 0.04], sh: [0.01, 0, 0.03] }],
+  ['s-flash', 'Flash', { exp: 0.12, sat: 1.05, con: 0.3, roll: 0.2, skin: 0.8, sh: [-0.01, -0.01, 0.01] }],
+  ['s-verde', 'Verde musgo', { temp: 0.05, tint: -0.15, sat: 0.75, con: 0.1, skin: 0.8, greens: [-25, 0.85, -0.03], fade: [0.05, 0.06, 0.05] }],
+]);
+cat('B/N', [
+  ['b-alto', 'Alto contraste', { mono: [0.3, 0.59, 0.11], con: 0.6, roll: 0.2 }],
+  ['b-mate', 'B/N mate', { mono: [0.33, 0.55, 0.12], con: 0.1, fade: 0.1, white: 0.94 }],
+  ['b-azul', 'Filtro azul', { mono: [0.1, 0.35, 0.55], con: 0.22, roll: 0.5 }],
+  ['b-cianotipo', 'Cianotipo', { mono: [0.3, 0.59, 0.11], con: 0.15, tone: [0.75, 0.92, 1.12], fade: [0.02, 0.04, 0.08] }],
+  ['b-plata', 'Plata', { mono: [0.3, 0.6, 0.1], exp: 0.06, con: 0.25, roll: 0.7, tone: [0.98, 1, 1.02], white: 0.98 }],
+]);
+FILTER_GROUPS.unshift(['Destacado', ['c-naranja-azul', 'a-retrato400', 'r-melocoton', 'f-apetitoso', 'p-vivo', 's-mate', 'a-verde400', 'b-clasico']]);
+/** Every look the gallery offers, in order («Todos»). */
+export const GALLERY_LUTS = GALLERY.map(([id]) => id);
+
 
 /** Parses an Adobe/Resolve .cube file (the common free LUT format). */
 export async function importCube(file: File): Promise<string> {

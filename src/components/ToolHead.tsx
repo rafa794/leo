@@ -1,5 +1,8 @@
 import { Fragment, type ReactNode, type Ref } from 'react';
-import { Eye, Redo2, Undo2, X } from 'lucide-react';
+import { Eye, X } from 'lucide-react';
+import { UndoPill } from './UndoPill';
+import { useEditor } from '../store/editor';
+import { buzz } from './Preview';
 
 /**
  * The head of a full-screen photo tool (Borrar, Quitar fondo, Retrato, Dibujar, Licuar): ✕ (closes and keeps the
@@ -15,6 +18,8 @@ export function ToolHead({
   canUndo,
   onRedo,
   canRedo,
+  back,
+  fwd,
   title,
   children,
 }: {
@@ -26,24 +31,32 @@ export function ToolHead({
   canUndo: boolean;
   onRedo?: () => void;
   canRedo?: boolean;
+  /** steps back / forward for the pill's badges (default: 1 / 0 from canUndo / canRedo is not shown) */
+  back?: number;
+  fwd?: number;
   title?: ReactNode;
   children?: ReactNode;
 }) {
+  // ONE undo for the whole photo (Rafa, 23 Dec 2026): once the tool has no steps of its own left, ↶ / ↷ leave the
+  // tool (nothing of it to keep) and go on through the photo's history, as outside the tool
+  const projBack = useEditor((s) => s.past.length > 0);
+  const projFwd = useEditor((s) => s.future.length > 0);
+  const outer = (go: 'undo' | 'redo') => {
+    onClose?.();
+    setTimeout(() => useEditor.getState()[go](), 400); // (after the tool has closed)
+  };
+  const uUndo = canUndo || !onClose || closeDisabled ? onUndo : () => outer('undo');
+  const uRedo = canRedo || !onClose || closeDisabled ? onRedo : () => outer('redo');
+  const okUndo = canUndo || (!!onClose && !closeDisabled && projBack);
+  const okRedo = !!canRedo || (!!onClose && !closeDisabled && projFwd);
   return (
     <div className="tool-bar" ref={ref}>
       {onClose && (
-        <button className="icon-btn" title="Cerrar (se guarda)" data-testid={closeId} onClick={onClose} disabled={closeDisabled}>
+        <button className="icon-btn" title="Cerrar (se guarda)" data-testid={closeId} onClick={() => (buzz(6), onClose())} disabled={closeDisabled}>
           <X size={22} />
         </button>
       )}
-      <button className="icon-btn" title="Deshacer (⌘Z)" onClick={onUndo} disabled={!canUndo}>
-        <Undo2 size={20} />
-      </button>
-      {onRedo && (
-        <button className="icon-btn" title="Rehacer (⇧⌘Z)" onClick={onRedo} disabled={!canRedo}>
-          <Redo2 size={20} />
-        </button>
-      )}
+      <UndoPill onUndo={uUndo} onRedo={uRedo ?? (onClose ? () => outer('redo') : undefined)} back={back ?? 0} fwd={fwd ?? 0} canUndo={okUndo} canRedo={okRedo} />
       {title ? <b className="tool-bar-title">{title}</b> : <span className="spacer" />}
       {children}
     </div>
@@ -102,7 +115,7 @@ export function ToolTiles<K extends string>({
             title={t.title ?? t.label}
             {...(attr ? { [attr]: t.id } : null)}
             {...t.data}
-            onClick={() => onPick(t.id)}
+            onClick={() => (buzz(6), onPick(t.id))}
           >
             {t.icon}
             <span>{t.label}</span>

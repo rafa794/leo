@@ -19,8 +19,10 @@ interface PhotoUi {
   tool: PhotoTool;
   /** "Comparar": the original picture is shown while held */
   compare: boolean;
+  /** before / after divider (Mejorar): where it is across the visible photo, 0 (left) … 1 (right); null = off */
+  split: number | null;
 }
-export const usePhotoUi = create<PhotoUi>(() => ({ group: 'edit', tool: null, compare: false }));
+export const usePhotoUi = create<PhotoUi>(() => ({ group: 'edit', tool: null, compare: false, split: null }));
 
 export const openPhotoTool = (tool: PhotoTool, group?: PhotoGroup) => usePhotoUi.setState((s) => ({ tool, group: group ?? s.group }));
 /**

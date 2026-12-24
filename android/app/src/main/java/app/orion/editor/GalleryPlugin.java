@@ -6,6 +6,7 @@ import android.content.ContentUris;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
@@ -161,6 +162,53 @@ public class GalleryPlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("thumb", e);
+            }
+        });
+    }
+
+    /**
+     * A photo for the long-press preview: the real file decoded at most `size` px on its long side (ImageDecoder: every
+     * format the phone reads, HEIC too, turned upright). loadThumbnail gave MediaStore's ~512 px cache, blurry when
+     * stretched to the screen (Rafa, 24 Dec 2026).
+     */
+    @PluginMethod
+    public void preview(PluginCall call) {
+        String uri = call.getString("uri");
+        int size = call.getInt("size", 1600);
+        if (uri == null) {
+            call.reject("uri");
+            return;
+        }
+        thumbs.execute(() -> {
+            try {
+                Bitmap b;
+                Uri u = Uri.parse(uri);
+                if (Build.VERSION.SDK_INT >= 28) {
+                    ImageDecoder.Source src = ImageDecoder.createSource(getContext().getContentResolver(), u);
+                    b = ImageDecoder.decodeBitmap(src, (dec, info, s) -> {
+                        int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                        float k = Math.min(1f, (float) size / Math.max(w, h));
+                        dec.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+                        dec.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    });
+                } else {
+                    b = getContext().getContentResolver().loadThumbnail(u, new Size(size, size), null);
+                }
+                // a file in the cache, not a base64 string through the bridge (that copy was most of the wait)
+                java.io.File dir = new java.io.File(getContext().getCacheDir(), "gallery-preview");
+                dir.mkdirs();
+                java.io.File[] old = dir.listFiles();
+                if (old != null && old.length > 40) for (java.io.File f : old) f.delete();
+                java.io.File f = new java.io.File(dir, Integer.toHexString(uri.hashCode()) + "-" + size + ".jpg");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                    b.compress(Bitmap.CompressFormat.JPEG, 88, out);
+                }
+                b.recycle();
+                JSObject ret = new JSObject();
+                ret.put("path", f.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("preview", e);
             }
         });
     }

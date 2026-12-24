@@ -1,6 +1,9 @@
 import { AUTHOR } from '../config/author';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Trash2 } from 'lucide-react';
+import { isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCompact } from '../store/layout';
+import { APP_FONTS, getAppFont, getFontLook, loadAllFonts, setAppFont, setFontLook, type FontLook } from '../lib/appFont';
+import { ToolSlider } from '../mobile/Tiles';
+import { ChevronRight, Trash2, X } from 'lucide-react';
 import { DEFAULT_PREFS, resetPrefs, setPrefs, usePrefs, type Prefs } from '../store/prefs';
 import { EXPORT_FPS } from '../lib/fps';
 import { LANGS, useLang } from '../i18n';
@@ -61,6 +64,42 @@ async function modelsBytes() {
 }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const compact = useCompact();
+  const [explain, setExplain] = useState(false);
+  if (compact) {
+    // phones (Rafa 23 dic 2026): name on the left, the control on the right; the explanation is behind the name
+    const inline = isValidElement(children) && children.type === Switch;
+    return (
+      <div className={`set-row m ${inline ? 'inline' : ''}`}>
+        <button type="button" className="set-label" disabled={!hint} onClick={() => setExplain(true)}>
+          {label}
+        </button>
+        <div className="set-ctl">{children}</div>
+        {explain && hint && (
+          <div className="set-explain" onClick={() => setExplain(false)}>
+            <div className="set-explain-sheet" onClick={(e) => e.stopPropagation()}>
+              <i className="set-explain-grip" />
+              <div className="set-explain-head">
+                <b>{label}</b>
+                {inline && children}
+              </div>
+              {label === 'Imán' && (
+                <div className="set-explain-art" aria-hidden="true">
+                  <i className="track" />
+                  <i className="ghost" />
+                  <i className="clip" />
+                  <i className="head" />
+                  <i className="edge" />
+                  <i className="ring" />
+                </div>
+              )}
+              <p>{hint}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="set-row">
       <div className="set-label">{label}</div>
@@ -68,6 +107,89 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
         {children}
         {hint && <div className="set-hint">{hint}</div>}
       </div>
+    </div>
+  );
+}
+
+/** a small landscape for the theme previews (no image file) */
+const SCENE = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3a67"/><stop offset=".55" stop-color="#f08a5d"/><stop offset="1" stop-color="#ffd79a"/></linearGradient></defs><rect width="300" height="200" fill="url(#s)"/><circle cx="210" cy="112" r="26" fill="#ffe3b0"/><path d="M0 140 L60 92 L110 130 L170 80 L240 136 L300 104 V200 H0Z" fill="#3a2a4a"/><path d="M0 170 L80 128 L150 166 L230 126 L300 160 V200 H0Z" fill="#1d1830"/></svg>')}")`;
+
+/**
+ * Phones: Tema opens a full-screen carousel — the photo editor drawn in each theme, swiped sideways (Rafa, 23 Dec 2026).
+ */
+function ThemeCarousel({ current, onPick, onClose }: { current: string; onPick: (id: string) => void; onClose: () => void }) {
+  const [at, setAt] = useState(Math.max(0, THEMES.findIndex((t) => t.id === current)));
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = strip.current;
+    if (el) el.scrollLeft = at * el.clientWidth;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const t = THEMES[at];
+  return (
+    <div className="theme-car">
+      <div className="theme-car-top">
+        <button className="icon-btn" title="Cerrar" onClick={onClose}>
+          <X size={22} />
+        </button>
+        <b>Tema</b>
+        <span className="spacer" />
+      </div>
+      <div className="theme-car-strip" ref={strip} onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
+        {THEMES.map((th) => (
+          <div key={th.id} className="theme-car-slide">
+            <div className="theme-mock" style={{ ...(th.vars as React.CSSProperties), background: `${th.vars['--bg'] ?? '#0c0c0d'} ${th.vars['--pattern'] ?? ''}` }}>
+              <div className="tm-bar">
+                <i className="tm-back" />
+                <span className="spacer" />
+                <i className="tm-export" />
+              </div>
+              <div className="tm-photo" style={{ backgroundImage: SCENE }} />
+              <div className="tm-undo"><i /><i /></div>
+              <div className="tm-sheet">
+                <div className="tm-grip" />
+                <div className="tm-title">Ajustar</div>
+                <div className="tm-slider"><span>Brillo</span><div><em /><b /></div></div>
+                <div className="tm-tiles">
+                  {[0, 1, 2, 3].map((k) => <span key={k} className={k === 1 ? 'on' : ''}><i /><small /></span>)}
+                </div>
+              </div>
+              <div className="tm-tools">{[0, 1, 2, 3, 4].map((k) => <i key={k} />)}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="theme-car-foot">
+        <div className="theme-car-dots">{THEMES.map((th, i) => <i key={th.id} className={i === at ? 'on' : ''} />)}</div>
+        <b className="theme-car-name">{t.name}</b>
+        <span className="hint">{t.light ? 'Claro' : 'Oscuro'}</span>
+        <button className="cta theme-car-use" style={{ background: t.vars['--accent'], color: t.vars['--on-accent'] }} disabled={t.id === current} onClick={() => (onPick(t.id), onClose())}>
+          {t.id === current ? 'Es tu tema' : 'Usar este tema'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FontPick() {
+  const [f, setF] = useState(getAppFont());
+  const [look, setLook] = useState(getFontLook());
+  useEffect(() => void loadAllFonts(), []);
+  const upd = (p: Partial<FontLook>) => (setFontLook(p), setLook(getFontLook()));
+  const WEIGHTS: Record<number, string> = { 300: 'Fina', 400: 'Normal', 500: 'Media', 600: 'Semi', 700: 'Negrita' };
+  return (
+    <div className="font-pick">
+      <div className="font-grid">
+        {APP_FONTS.map((x) => (
+          <button key={x.id} className={`font-card ${f === x.id ? 'active' : ''}`} style={{ fontFamily: `${x.css}, system-ui` }} onClick={() => (setAppFont(x.id), setF(x.id))}>
+            <b>Aa</b>
+            <span>{x.name}</span>
+          </button>
+        ))}
+      </div>
+      <ToolSlider label="Tamaño" value={look.size} shown={`${look.size} %`} min={85} max={130} reset={100} onChange={(v) => upd({ size: Math.round(v) })} />
+      <ToolSlider label="Grosor" value={look.weight} shown={WEIGHTS[look.weight] ?? String(look.weight)} min={300} max={700} step={100} reset={400} onChange={(v) => upd({ weight: v })} />
+      <ToolSlider label="Espaciado" value={look.spacing} shown={look.spacing > 0 ? `+${look.spacing}` : String(look.spacing)} min={-4} max={8} reset={0} onChange={(v) => upd({ spacing: v })} />
     </div>
   );
 }
@@ -141,6 +263,8 @@ export default function SettingsDialog() {
   const [tab, setTab] = useState<Tab>('edit');
   const p = usePrefs();
   const lang = useLang();
+  const [carousel, setCarousel] = useState(false);
+  const curTheme = THEMES.find((t) => t.id === p.theme);
   const [sizes, setSizes] = useState<{ models: number | null; total: number | null; scrub?: number | null; proxies?: number | null; render?: number | null }>({ models: null, total: null, scrub: null });
   const proxiesOn = useEditor((s) => s.settings.proxies !== false);
   const proxyCount = useEditor((s) => s.media.filter(needsProxy).length);
@@ -192,11 +316,12 @@ export default function SettingsDialog() {
 
   const set = (patch: Partial<Prefs>) => setPrefs(patch);
   const touch = matchMedia('(pointer: coarse)').matches;
+  const compact = touch || matchMedia('(max-width: 820px)').matches;
 
   return (
     <Modal onClose={() => setOpen(false)} backClass="settings-back" className="settings" role="dialog" label="Configuración" title="Configuración">
       <div className="set-tabs">
-        {TABS.map((t) => (
+        {TABS.filter((t) => !(compact && t.id === 'keys')).map((t) => (
           <button key={t.id} className={tab === t.id ? 'active' : ''} data-tab={t.id} onClick={() => setTab(t.id)}>
             {t.label}
           </button>
@@ -211,8 +336,11 @@ export default function SettingsDialog() {
             <Row label="Mostrar lazos de regalo" hint="Un lazo pequeño en las herramientas que en otros editores son de pago.">
               <Switch id="giftBows" on={p.giftBows} onChange={(v) => set({ giftBows: v })} />
             </Row>
+            <Row label="Leo en las esperas largas" hint="Si algo tarda más de unos segundos, Leo corre abajo y salta cuando lo tocas.">
+              <Switch id="leoGame" on={p.leoGame} onChange={(v) => set({ leoGame: v })} />
+            </Row>
             {(touch || isNative) && (
-              <Row label="Vibrar al imantar" hint="Una vibración muy corta cuando algo se pega a la aguja.">
+              <Row label="Vibrar" hint="Una vibración muy corta al tocar un botón y cuando algo se pega (a la aguja o al valor normal de una barra).">
                 <Switch id="vibrate" on={p.vibrate} onChange={(v) => set({ vibrate: v })} />
               </Row>
             )}
@@ -305,7 +433,7 @@ export default function SettingsDialog() {
             <Row label="Acelerar la exportación por hardware" hint="Usa el codificador de vídeo del equipo: mucho más rápido. Desactívalo solo si una exportación sale con fallos.">
               <Switch id="hwEncode" on={p.hwEncode} onChange={(v) => set({ hwEncode: v })} />
             </Row>
-            {isNative && <SlowPathList />}
+            {/* «Lo que fue por el camino lento» (SlowPathList): a developer list, off the screen (Rafa, 23 Dec 2026); the notes stay in lib/engineLog.ts */}
           </>
         )}
 
@@ -354,6 +482,16 @@ export default function SettingsDialog() {
         {tab === 'general' && (
           <>
             <Row label="Tema" hint="Los colores de Leo. Solo cambia cómo se ve el editor, no tus vídeos.">
+              {compact ? (
+                <button className="theme-open" data-pref="theme" onClick={() => setCarousel(true)}>
+                  <span className="theme-swatch" style={{ background: `${curTheme?.vars['--bg'] ?? '#0c0c0d'}` }}>
+                    <i style={{ background: curTheme?.vars['--panel'] ?? '#161617' }} />
+                    <i style={{ background: curTheme?.vars['--accent'] ?? '#e0a15e' }} />
+                  </span>
+                  <b>{curTheme?.name ?? 'Leo'}</b>
+                  <ChevronRight size={18} />
+                </button>
+              ) : (
               <div className="theme-grid" data-pref="theme">
                 {[false, true].map((isLight) => (
                   <div key={String(isLight)} className="theme-group">
@@ -373,6 +511,23 @@ export default function SettingsDialog() {
                   </div>
                 ))}
               </div>
+              )}
+              {carousel && <ThemeCarousel current={p.theme} onPick={(id) => set({ theme: id })} onClose={() => setCarousel(false)} />}
+            </Row>
+            <Row label="Letra" hint="La letra de los menús y botones de Leo. No cambia los textos de tus vídeos ni fotos.">
+              <FontPick />
+            </Row>
+            <Row label="Bienvenida" hint="Vuelve a mostrar las tarjetas del principio (luego te pedirá el idioma otra vez).">
+              <button
+                className="btn"
+                onClick={() => {
+                  localStorage.removeItem('orion.welcomed');
+                  localStorage.removeItem('orion.lang');
+                  setTimeout(() => location.reload(), 300); // (the WebView writes localStorage a moment later)
+                }}
+              >
+                Ver la bienvenida otra vez
+              </button>
             </Row>
             <Row label="Idioma">
               <button className="btn" onClick={() => openLanguagePicker()}>

@@ -58,6 +58,8 @@ interface ProjectDoc {
   zoom?: number;
   time?: number;
   cover?: string;
+  /** the cover is the 640 px one (bigCover), not a filmstrip thumbnail */
+  coverHi?: boolean;
   extra?: Record<string, unknown>;
 }
 
@@ -210,7 +212,9 @@ export async function saveNow(auto = false): Promise<void> {
       .find((m) => m && m.kind !== 'audio' && m.thumbnails.length);
     const usedIds = new Set(root.clips.map((c) => ('mediaId' in c ? (c as { mediaId: string }).mediaId : '')));
     const firstVisual = firstMain ?? s.media.find((m) => usedIds.has(m.id) && m.kind !== 'audio' && m.thumbnails.length);
+    const hi = firstVisual ? await bigCover(firstVisual) : undefined;
     const doc: ProjectDoc = {
+      coverHi: !!hi,
       id: proj.id,
       name: proj.name,
       createdAt: proj.createdAt,
@@ -222,7 +226,7 @@ export async function saveNow(auto = false): Promise<void> {
       media,
       zoom: s.zoom,
       time: s.compoundStack.length ? s.compoundStack[0].time : s.time,
-      cover: s.settings.coverImage ?? firstVisual?.thumbnails[Math.floor(firstVisual.thumbnails.length / 3)] ?? prev?.cover,
+      cover: s.settings.coverImage ?? hi ?? firstVisual?.thumbnails[Math.floor(firstVisual.thumbnails.length / 3)] ?? prev?.cover,
       extra: { ...(prev?.extra ?? {}), ...collectExtra() },
     };
     await idbPut('projects', doc);
@@ -291,6 +295,7 @@ export function startAutosave() {
 
 export async function listProjects(): Promise<ProjectSummary[]> {
   const all = await idbAll<ProjectDoc>('projects');
+  void upgradeCovers(all);
   return all
     .filter((p) => !p.settings.coverFor) // a video's «Portada» lives inside that video, not in the list
     .map((p) => ({ id: p.id, name: p.name, createdAt: p.createdAt, updatedAt: p.updatedAt, cover: p.cover, clips: p.clips.length, missing: p.media.filter((m) => !m.stored).length, photo: p.settings.mode === 'photo' }))
@@ -310,6 +315,66 @@ export async function patchProjectSettings(id: string, patch: Partial<ProjectDoc
 }
 
 /** The full-size «Portada» picture of a video project (kept next to its files). */
+/**
+ * The project grid's cover (home → Fotos / Vídeos): a 640 px picture of the photo, made once per file. The filmstrip
+ * thumbnails (120–150 px tall) looked blurry in a grid cell (Rafa, 23 Dec 2026). Videos keep a filmstrip frame.
+ */
+const covers = new Map<string, Promise<string | undefined>>();
+async function makeCover(blob: Blob, mw: number, mh: number): Promise<string | undefined> {
+  try {
+    const k = Math.min(1, 640 / Math.max(mw || 640, mh || 640));
+    const w = Math.max(1, Math.round((mw || 640) * k)), h = Math.max(1, Math.round((mh || 640) * k));
+    const probe = await createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }); // decoded small, off the page
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(probe, 0, 0, w, h);
+    probe.close();
+    return c.toDataURL('image/webp', 0.86);
+  } catch {
+    return undefined;
+  }
+}
+function bigCover(m: MediaItem): Promise<string | undefined> {
+  if (m.kind !== 'image' || !m.file?.size) return Promise.resolve(undefined);
+  const key = `${m.id}:${m.file.size}`;
+  let p = covers.get(key);
+  if (!p) {
+    p = makeCover(m.file, m.width, m.height);
+    covers.set(key, p);
+  }
+  return p;
+}
+
+/** Projects saved before the 640 px covers: remake theirs once, in the background, from the stored photo. */
+let upgrading = false;
+async function upgradeCovers(all: ProjectDoc[]) {
+  if (upgrading) return;
+  upgrading = true;
+  try {
+    for (const p of all) {
+      if (p.coverHi || p.settings.mode !== 'photo' || p.settings.coverImage) continue;
+      const first = p.clips
+        .filter((c) => c.trackId === 'main' && 'mediaId' in c)
+        .sort((a, b) => a.start - b.start)
+        .map((c) => p.media.find((m) => m.id === (c as { mediaId: string }).mediaId))
+        .find((m) => m && m.kind === 'image' && m.stored);
+      const blob = first && (await idbGet<Blob>('blobs', `${p.id}:${first.id}`).catch(() => undefined));
+      const cover = blob && (await makeCover(blob, first!.width, first!.height));
+      const fresh = await idbGet<ProjectDoc>('projects', p.id);
+      if (!fresh) continue;
+      fresh.coverHi = true; // (tried once, even without a stored photo)
+      if (cover) fresh.cover = cover;
+      await idbPut('projects', fresh);
+      if (cover) emit();
+    }
+  } finally {
+    upgrading = false;
+  }
+}
+
 export const saveCoverBlob = (projectId: string, blob: Blob) => idbPut('blobs', blob, `${projectId}:cover`);
 export const loadCoverBlob = (projectId: string) => idbGet<Blob>('blobs', `${projectId}:cover`);
 
