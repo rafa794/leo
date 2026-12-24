@@ -17,6 +17,19 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   serves several looks. `overlay` = camera / film decorations drawn by canvas in `lib/fxOverlay.ts` (REC, VHS clock,
   date stamp, film strip, Super 8, Polaroid, slide, viewfinder), also in the tiles. `motion: true` = only makes sense
   moving → hidden in the photo editor (and no speed slider there).
+- **Filter gallery redone (24 Dec 2026, «rehacer y ampliar»)**: 60 looks in 8 categories (Destacado, Cine, Analógico,
+  Retrato, Comida, Paisaje, Noche, Redes, B/N) = `FILTER_GROUPS` / `GALLERY_LUTS` in `gl.ts`; «Todos» shows only these.
+  Each is a `pro` recipe (our own numbers, no brand names, no copied presets) built once as a 25³ LUT, so on the GPU
+  it costs one 3D-texture read like any filter. Recipe order, as colourists work: white balance + exposure → per-hue
+  band hue / saturation / lightness (7 bands) with **skin hues protected** (bands other than «oranges» barely touch
+  them; `skin` keeps them out of the saturation change) → teal & orange by hue (`to`) → S-curve + film shoulder
+  (`roll`) → split toning by luminance → tinted lifted blacks (`fade`) + lowered white. B/N mixes channels like a lens
+  filter (`mono`, red = dark skies) then tones. The ~90 old looks (`cine`, `g-*`…) stay registered so old projects keep
+  their colour; only 5 «Película» ones (`nostalgica`, `desvaido`, `verano`, `ciudad`, `navidad`) are still offered.
+  Free LUT packs were looked at (e.g. RawTherapee's film-simulation HaldCLUTs, CC BY-SA) and left out: big files,
+  film brand names, ShareAlike — own recipes are smaller and ours. Grain / halation are not in a LUT: they're the
+  «Película» effect. Check looks with a contact sheet (apply `luts.get(id)` to a photo in a throwaway vitest and write
+  a PPM): reds pushed by saturation is the usual flaw (skin turns red).
 - **«Película» (Dec 2026, nostalgic film look, asked for Christmas)**: effect family **code 140** in
   `lib/effectsGlsl.ts`, one pass: teal / amber split toning, contained saturation except warm tones, deep blacks,
   whites rolling off to ~150/255 (`g / (1 + g·(1/wp − 1))`), **halation** (12 taps of the raw footage's highlights,

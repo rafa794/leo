@@ -31,7 +31,7 @@ import { clipHasAudio, sourceDuration } from '../lib/timeline';
 import { useFxStatus } from '../ai/voice';
 import { isMediaClip, type AudioFx } from '../types';
 import { TRANSFORM_KEYS, hasKeyAt, keyTimes, srcTime, timelineTime, valueAt } from '../lib/keyframes';
-import { BUILTIN_LUTS, FILTER_GROUPS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
+import { BUILTIN_LUTS, FILTER_GROUPS, GALLERY_LUTS, HSL_BANDS, importCube, importedLuts, onLutsChange } from '../lib/gl';
 import { QUICK_ADJUSTS, pictureStats, quickAdjust, type QuickAdjust } from '../lib/autoAdjust';
 import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
@@ -1635,7 +1635,7 @@ export function FiltersTab({ clip }: { clip: MediaClip }) {
     if (!id) return store.updateClip(clip.id, { lut: undefined, keyframes: stripKeys(clip, ['lut.intensity']) });
     store.updateClip(clip.id, { lut: { id, name: nameOf(id), intensity: lut?.intensity ?? 100 } });
   };
-  const groups: [string, string[]][] = [...FILTER_GROUPS, ['Todos', BUILTIN_LUTS.map(([id]) => id)]];
+  const groups: [string, string[]][] = [...FILTER_GROUPS, ['Todos', GALLERY_LUTS]];
   if (importedLuts.size) groups.push(['Importados', [...importedLuts.keys()]]);
   const c = Math.min(cat, groups.length - 1);
   const thumb = useLazyThumbs(base, groups[c][1], (id) => ({ lut: { id, name: '', intensity: 100 } as Lut }));

@@ -52,3 +52,4 @@ State only, no history (that's `git log`). Update your area's line when you fini
   a video that isn't in the gallery, a timeline with several cuts, playing while it works. APKs other than arm64 never run.
 - Block 2 (19 Dec), Animal u objeto: «Solo esa parte», a tap on a plain object, a clip of minutes, HDR video, with an
   «Efecto IA», playing while the job runs, cancel, the processor path.
+- **Filtros (24 Dec)**: gallery redone, 60 own looks in 8 categories with skin protection (effects-ai.md); checked on a contact sheet, not yet on the S22.
