@@ -16,9 +16,9 @@ describe('built-in filters (item 15: many more, generated)', () => {
     }
   });
 
-  it('the gallery offers 40–60 looks (24 Dec 2026 redo), old ids still resolve', () => {
+  it('the gallery offers 40–100 looks (24 Dec 2026 redo), old ids still resolve', () => {
     expect(GALLERY_LUTS.length).toBeGreaterThanOrEqual(40);
-    expect(GALLERY_LUTS.length).toBeLessThanOrEqual(60);
+    expect(GALLERY_LUTS.length).toBe(100);
     expect(lutName('a-retrato400')).toBe('Retrato 400');
     expect(hasLut('cine') && hasLut('g-crema')).toBe(true);
   });

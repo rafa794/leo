@@ -17,7 +17,7 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   serves several looks. `overlay` = camera / film decorations drawn by canvas in `lib/fxOverlay.ts` (REC, VHS clock,
   date stamp, film strip, Super 8, Polaroid, slide, viewfinder), also in the tiles. `motion: true` = only makes sense
   moving → hidden in the photo editor (and no speed slider there).
-- **Filter gallery redone (24 Dec 2026, «rehacer y ampliar»)**: 60 looks in 8 categories (Destacado, Cine, Analógico,
+- **Filter gallery redone (24 Dec 2026, «rehacer y ampliar»)**: 100 looks (60 on 24 Dec, +40 variants the same day: «añade hasta 100») in 8 categories (Destacado, Cine, Analógico,
   Retrato, Comida, Paisaje, Noche, Redes, B/N) = `FILTER_GROUPS` / `GALLERY_LUTS` in `gl.ts`; «Todos» shows only these.
   Each is a `pro` recipe (our own numbers, no brand names, no copied presets) built once as a 25³ LUT, so on the GPU
   it costs one 3D-texture read like any filter. Recipe order, as colourists work: white balance + exposure → per-hue
