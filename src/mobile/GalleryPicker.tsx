@@ -27,6 +27,8 @@ interface GalleryItem {
 interface GalleryApi {
   list(): Promise<{ items: GalleryItem[]; denied?: boolean; limited?: boolean }>;
   thumb(o: { uri: string; size?: number }): Promise<{ src: string }>;
+  /** the real photo decoded at most `size` px (the long-press preview) */
+  preview(o: { uri: string; size?: number }): Promise<{ src: string }>;
   queue(o: { uris: string[] }): Promise<void>;
   chooseMore(): Promise<{ items: GalleryItem[]; denied?: boolean; limited?: boolean }>;
   toJpeg(o: { uri?: string; data?: string }): Promise<{ path: string }>;
@@ -283,13 +285,13 @@ export default function GalleryPicker({
 
   // long press on a cell: a big preview that plays the video (or shows the photo) before picking it
   const [preview, setPreview] = useState<GalleryItem | null>(null);
-  // the preview asks Android for a 1600 px picture (it decodes every format: HEIC, cloud copies…); loading the file
+  // the preview: the real photo decoded by Android at ≤ 2400 px (every format: HEIC, cloud copies…); loading the file
   // itself failed for some photos (a broken-picture icon over the blurry thumbnail: Rafa, 24 Dec 2026)
   const [bigThumb, setBigThumb] = useState<{ uri: string; src: string } | null>(null);
   useEffect(() => {
     if (!preview || preview.kind === 'video') return;
     let off = false;
-    Gallery.thumb({ uri: preview.uri, size: 1600 }).then((r) => !off && setBigThumb({ uri: preview.uri, src: r.src }), () => undefined);
+    Gallery.preview({ uri: preview.uri, size: 2400 }).then((r) => !off && setBigThumb({ uri: preview.uri, src: r.src }), () => undefined);
     return () => void (off = true);
   }, [preview]);
   const press = useRef({ timer: 0, long: false, x: 0, y: 0 });
