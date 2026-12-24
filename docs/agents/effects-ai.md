@@ -30,6 +30,17 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   film brand names, ShareAlike — own recipes are smaller and ours. Grain / halation are not in a LUT: they're the
   «Película» effect. Check looks with a contact sheet (apply `luts.get(id)` to a photo in a throwaway vitest and write
   a PPM): reds pushed by saturation is the usual flaw (skin turns red).
+- **Efectos gallery reviewed (24 Dec 2026)**: all 171 looked at on a contact sheet (dev server + `colorPass.run` on
+  `public/author.jpg` from the browser console, one canvas per id). Rafa's rule: don't cut for the sake of it, only
+  weak / near copies. Hidden (`HIDDEN_EFFECTS`, still resolve through `effectDef`, «Todos» skips them): `kaleido8`
+  (same as 6 / 12), `neonblue` (= `neon`), `colorshift2`, `mirrorr`, `jpeg` (garish at any strength). Tuned defaults:
+  glow 30, jpeg/static 30, starfilter 40, noir 70, bwgrain 60, charcoal / sumie 75, pinch 100, stretch 80, Ondas
+  amplitude ×2 (they barely showed). 10 categories now: Básicos, Desenfoque, Glitch, Distorsión, Dividir, Retro y
+  película, Luz, Clima y fiesta, Arte, Movimiento (all `motion`, so the photo editor drops it). New (ideas from
+  InShot's list, our own looks; one pass, ≤ 16 taps): 141 enfoque con forma (círculo / rombo / hexágono / corazón,
+  P.x shape, P.y size), 142 cristal (esmerilado / acanalado / ondulado), 143 bordes de colores (on the picture or on
+  black), 144 escarcha / bola de nieve, 145 brillo suave (bloom of the light parts only, screen blend, P.xyz tint),
+  146 rayo de luz / láser. Android export needs nothing: `nativeSpec` ships the same shader. Not tried on the S22.
 - **«Película» (Dec 2026, nostalgic film look, asked for Christmas)**: effect family **code 140** in
   `lib/effectsGlsl.ts`, one pass: teal / amber split toning, contained saturation except warm tones, deep blacks,
   whites rolling off to ~150/255 (`g / (1 + g·(1/wp − 1))`), **halation** (12 taps of the raw footage's highlights,

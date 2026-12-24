@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EFFECTS, EFFECT_GROUPS, effectDef } from '../../src/lib/effects';
+import { EFFECTS, EFFECT_GROUPS, HIDDEN_EFFECTS, effectDef } from '../../src/lib/effects';
 
 describe('effects catalog', () => {
   it('has ~150 effects, unique ids, every one in a group', () => {
@@ -7,7 +7,7 @@ describe('effects catalog', () => {
     expect(ids.length).toBeGreaterThanOrEqual(150);
     expect(new Set(ids).size).toBe(ids.length);
     const grouped = new Set(EFFECT_GROUPS.flatMap(([, g]) => g));
-    for (const id of ids) expect(grouped.has(id)).toBe(true);
+    for (const id of ids) expect(grouped.has(id) !== HIDDEN_EFFECTS.includes(id), id).toBe(true);
     for (const id of grouped) expect(effectDef(id)).toBeDefined();
   });
   it('photo editor still gets plenty (motion-only effects are hidden there)', () => {

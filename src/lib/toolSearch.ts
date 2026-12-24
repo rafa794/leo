@@ -74,7 +74,7 @@ export function lookEntries(
       const d = EFFECTS.find((e) => e.id === id);
       if (!d || seen.has(id) || (photo && d.motion)) continue;
       seen.add(id);
-      out.push({ id: `fx:${id}`, label: d.name, group: `Efectos · ${g}`, kind: 'effect', words: g === 'Artístico' ? 'arte pintura dibujo art painting drawing peinture dessin pintura desenho' : '', run: () => apply.effect(id) });
+      out.push({ id: `fx:${id}`, label: d.name, group: `Efectos · ${g}`, kind: 'effect', words: g === 'Arte' ? 'arte pintura dibujo art painting drawing peinture dessin pintura desenho' : '', run: () => apply.effect(id) });
     }
   const fg = new Map<string, string>();
   for (const [g, ids] of filters.groups) for (const id of ids) if (!fg.has(id)) fg.set(id, g);
