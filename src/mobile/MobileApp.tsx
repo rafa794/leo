@@ -149,7 +149,24 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     const fits = photo && !!body && body.scrollHeight <= body.clientHeight + 2 && !sheetH;
     const { min, max } = sheetLimits();
     const clamp = (v: number) => Math.max(min, Math.min(max, v));
-    const move = (ev: PointerEvent) => setSheetH(clamp(fits ? Math.min(h0, h0 + (y0 - ev.clientY)) : h0 + (y0 - ev.clientY)));
+    // the panel (and the photo following it) move on the page itself while dragging; React hears the height only on
+    // release (a state per move re-rendered the whole editor + panel on every pixel, Efectos IA's ~100 tiles, 24 Dec)
+    const app = el.closest<HTMLElement>('.m-app');
+    const move = (ev: PointerEvent) => {
+      const h = clamp(fits ? Math.min(h0, h0 + (y0 - ev.clientY)) : h0 + (y0 - ev.clientY));
+      el.classList.add('up');
+      el.style.height = `${h}px`;
+      el.style.maxHeight = 'none';
+      if (photo) app?.style.setProperty('--dock-live', `${h}px`);
+    };
+    // the page is left as React would draw the final state (React only rewrites what changed in its own render)
+    const settle = (h: number | null) => {
+      el.classList.toggle('up', !!h);
+      el.style.height = h ? `${h}px` : '';
+      el.style.maxHeight = h ? 'none' : '';
+      if (h) app?.style.setProperty('--dock-live', `${h}px`);
+      else app?.style.removeProperty('--dock-live');
+    };
     const up = (ev: PointerEvent) => {
       const raw = h0 + (y0 - ev.clientY);
       if (raw < Math.min(normal, h0) - 80) {
@@ -158,6 +175,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         return;
       }
       const pulledUp = !fits && (h0 < max - 40 ? raw > h0 + 40 : raw > h0 - 40);
+      settle(pulledUp ? max : null);
       setSheetH(pulledUp ? max : null);
     };
     followPointer(move, up, { cancel: true });

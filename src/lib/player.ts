@@ -9,7 +9,7 @@ import { avatarFrame } from './avatars';
 import type { Clip, MediaClip, MediaItem, Track } from '../types';
 import { colorPass } from './gl';
 import { bitmapOffPage } from './bitmapOff';
-import { renderFrame, setVisibleArea, type FrameSource, type HitBox } from './render';
+import { onFxKeptStale, renderFrame, setPreviewPool, setVisibleArea, type FrameSource, type HitBox } from './render';
 import { releaseScrub, scrubFrame, shownTime } from './scrub';
 import { setScrubbing } from './scrubCache';
 
@@ -1129,6 +1129,8 @@ useEditor.subscribe((s, prev) => {
 // Redraw once AI models / processed audio are ready
 onSegmenterChange(() => player.invalidate());
 onFacesChange(() => player.invalidate());
+onFxKeptStale(() => player.invalidate());
+setPreviewPool((player as unknown as { pool: unknown }).pool);
 onObjectMasks(() => player.invalidate());
 onFxReady(() => player.invalidate());
 // "Nitidez al ampliar" turned on / off in Configuración
