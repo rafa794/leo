@@ -85,52 +85,81 @@ function WelcomeLeo() {
       left = l;
       dog.animate([{ transform: at(x, l) }], { duration: 1, fill: 'forwards' });
     };
-    const ball = (ax: number, ay: number, ms: number, easing = 'cubic-bezier(.2,.7,.3,1)') => {
-      const nx = ax - B0, nturn = turn + ((nx - bx) / 50) * 360;
-      const a = it.animate([{ transform: `translate(${bx}px, ${by}px) rotate(${turn}deg)` }, { transform: `translate(${nx}px, ${ay}px) rotate(${nturn}deg)` }], { duration: ms, easing, fill: 'forwards' });
+    // the ball only moves when Leo touches it (Rafa, 24 Dec 2026): carried in his mouth, thrown, nudged with his nose
+    const ball = (frames: { x: number; y: number }[], ms: number, easing = 'cubic-bezier(.2,.7,.3,1)') => {
+      const start = { x: bx, y: by, r: turn };
+      const last = frames[frames.length - 1];
+      const nx = last.x - B0, nturn = turn + ((nx - bx) / 50) * 360;
+      const kf = [{ transform: `translate(${start.x}px, ${start.y}px) rotate(${start.r}deg)` }, ...frames.map((f, i) => ({ transform: `translate(${f.x - B0}px, ${f.y}px) rotate(${start.r + ((nturn - start.r) * (i + 1)) / frames.length}deg)` }))];
+      const a = it.animate(kf, { duration: ms, easing, fill: 'forwards' });
       bx = nx;
-      by = ay;
+      by = last.y;
       turn = nturn;
       return a.finished.catch(() => undefined);
     };
-    const mouth = (px: number, l: boolean) => (l ? px + DOG * 0.1 : px + DOG * 0.84);
-    const clampX = (v: number) => Math.max(10, Math.min(W - 26, v));
+    // where his nose is (measured on the drawing's pixels): 103 px from his left looking right, 16 px mirrored;
+    // his mouth ~25 px above where the ball rests
+    const nose = (px: number, l: boolean) => (l ? px + 16 : px + 103);
+    const BALL = 16, MOUTH_Y = -25;
+    const inMouth = (px: number, l: boolean) => ({ x: l ? nose(px, l) - BALL + 6 : nose(px, l) - 6, y: MOUTH_Y });
+    const clampX = (v: number) => Math.max(8, Math.min(W - BALL - 8, v));
+    // a quick lunge of his head forward (the touch), then back
+    const lunge = (l: boolean) => dog.animate([{ transform: at(x, l) }, { transform: at(x + (l ? -7 : 7), l) }, { transform: at(x, l) }], { duration: 260, easing: 'ease-out' });
     void (async () => {
       dog.style.transform = at(x, false);
       g.setMode('run');
-      await move(B0 - DOG * 0.84, 1700); // to the ball
+      await move(B0 - 101, 1700); // nose to the ball
       if (stop) return;
       g.setMode('sniff');
-      await wait(500);
-      await ball(mouth(x, false), -30, 220, 'ease-out'); // picks it up
+      await wait(450);
       if (stop) return;
+      lunge(false);
+      await ball([inMouth(x, false)], 200, 'ease-out'); // picks it up in his mouth
       g.setMode('run');
-      const home = W * 0.04;
-      await Promise.all([move(home, 1500), ball(mouth(home, true), -30, 1500, 'ease-in-out')]); // carries it back
+      const home = W * 0.04 + 40;
+      const carry = (to: number, ms: number, l: boolean) =>
+        Promise.all([move(to, ms), it.animate([{ transform: `translate(${bx}px, ${by}px) rotate(${turn}deg)` }, { transform: `translate(${inMouth(to, l).x - B0}px, ${MOUTH_Y}px) rotate(${turn}deg)` }], { duration: ms, easing: 'ease-in-out', fill: 'forwards' }).finished.catch(() => undefined)]).then(() => void ((bx = inMouth(to, l).x - B0), (by = MOUTH_Y)));
+      void ball([inMouth(x, true)], 120); // (turns round with it)
+      face(true);
+      await carry(home, 1500, true); // carries it back
       if (stop) return;
       face(false);
-      void ball(mouth(home, false), -30, 1);
+      void ball([inMouth(x, false)], 120);
       g.setMode('stand', { x: 1, y: 0 });
-      await wait(400);
-      g.jump(); // and throws it
-      await ball(clampX(W * 0.62), 0, 900);
-      // then plays with it, calmly
+      await wait(450);
+      if (stop) return;
+      g.jump(); // and throws it: an arc, then it rolls
+      const land = clampX(W * 0.62);
+      await ball([{ x: (B0 + bx + land) / 2, y: -46 }, { x: land, y: 0 }], 700, 'linear');
+      await ball([{ x: clampX(land + 24), y: 0 }], 500);
+      // then plays with it, calmly: goes to it, sniffs, nudges it with his nose the way he faces
       for (let n = 0; !stop; n++) {
-        g.setMode('run');
         const bAbs = B0 + bx;
-        const goLeft = bAbs < x + DOG * 0.5;
-        await move(goLeft ? bAbs + 14 - DOG * 0.1 : bAbs - DOG * 0.84, 1200);
+        const l = bAbs + BALL / 2 < x + 66; // the ball is behind him
+        g.setMode('run');
+        await move(l ? bAbs + BALL - 18 : bAbs - 101, 1100);
         if (stop) break;
         g.setMode('sniff');
-        await wait(700);
+        await wait(600);
         if (stop) break;
-        if (n % 3 === 2) g.jump(); // now and then a little pounce
-        const dir = goLeft ? -1 : 1;
-        let to = bAbs + dir * (50 + Math.random() * 50);
-        if (to < 14 || to > W - 26) to = bAbs - dir * 60;
-        await ball(clampX(to), 0, 800); // a nudge with his nose
-        g.setMode('stand', { x: to > x ? 1 : -1, y: 0.1 });
-        await wait(1300);
+        // room ahead? else he turns and pushes it back the other way
+        let dir = l ? -1 : 1;
+        if ((dir < 0 && bAbs < 70) || (dir > 0 && bAbs > W - 70)) {
+          // no room ahead: he hops over it to the other side and pushes it back
+          g.setMode('run');
+          g.jump();
+          await move(dir > 0 ? bAbs + BALL - 18 : bAbs - 101, 700);
+          dir = -dir;
+          face(dir < 0);
+          g.setMode('sniff');
+          await wait(350);
+          if (stop) break;
+        }
+        lunge(dir < 0);
+        if (n % 3 === 2) g.jump(); // now and then a pounce
+        await ball([{ x: clampX(bAbs + dir * (45 + Math.random() * 45)), y: 0 }], 750); // the push
+        g.setMode('stand', { x: dir, y: 0.1 });
+        await wait(1200);
       }
     })();
     return () => {

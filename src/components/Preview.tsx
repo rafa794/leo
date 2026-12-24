@@ -158,6 +158,13 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     return !!b?.orig && b.orig !== b.mediaId;
   });
   const splitOn = split != null && hasBefore && !comparing;
+  // before / after: the two halves are ONE photo (Rafa, 24 Dec 2026) — moving and zooming act on both, nothing turns
+  // it and no frame / turn handle shows while the divider is up
+  const splitRef = useRef(false);
+  splitRef.current = splitOn;
+  useEffect(() => {
+    if (splitOn) useEditor.getState().select([]);
+  }, [splitOn]);
   // the original is placed like the photo itself (position, size, turn, flip: render.ts drawMedia), so both sides match
   const baseTr = useEditor((s) => (s.settings.mode === 'photo' ? baseClip(s.clips)?.transform : undefined));
   const baseFlip = useEditor((s) => {
@@ -357,7 +364,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     const id = s.selectedIds.length === 1 ? s.selectedIds[0] : [...player.hits].reverse().find((h) => inside(h, mid))?.clipId;
     const clip = id && s.clips.find((c) => c.id === id);
     if (!clip) return;
-    s.select([clip.id]);
+    if (!splitRef.current) s.select([clip.id]);
     s.checkpoint();
     const size0 = getSize(clip);
     const rot0 = isMediaClip(clip) ? valueAt(clip, 'transform.rotation', s.time) : 0;
@@ -386,7 +393,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         if (atRight) r = near;
         if (atRight && !snappedRot) buzz();
         snappedRot = atRight;
-        useEditor.getState().setTransform(cur.id, { scale: clamp(size, 0.05, MAX_CLIP_SCALE), rotation: Math.round(r * 10) / 10 }, false);
+        useEditor.getState().setTransform(cur.id, { scale: clamp(size, 0.05, MAX_CLIP_SCALE), rotation: splitRef.current ? rot0 : Math.round(r * 10) / 10 }, false);
       } else setSize(cur, size, false);
     };
     const end = (ev: PointerEvent) => {
@@ -492,7 +499,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
       s.select([]);
       return;
     }
-    if (!corner) s.select([hit.clipId]);
+    if (!corner && !splitRef.current) s.select([hit.clipId]);
     // the photo editor's base picture stays put (crop it to frame it)
     if (fixedOnViewer().still.has(hit.clipId)) return;
     const clip = s.clips.find((c) => c.id === hit.clipId)!;
