@@ -2435,3 +2435,11 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .lang-screen.first .lang-opt .flag { font-size: 20px; opacity: .9; }
 .lang-screen.first .lang-opt::after { content: '›'; font-size: 22px; color: var(--muted); }
 .lang-screen.first .lang-opt.focus { background: none; color: var(--accent); }
+.wl-stage .wl-prop { z-index: 2; } /* the ball in front of him (in his mouth, not behind his ear) */
+.wl-stage .wl-leo { z-index: 1; }
+/* the cards follow the finger: a strip of all cards, moved by the drag, then it settles on one */
+.wl-viewport { flex: 1; min-height: 0; width: calc(100% + 48px); margin: 0 -24px; overflow: hidden; display: flex; }
+.wl-track { flex: 1; display: flex; min-width: 0; transition: transform .38s cubic-bezier(.2, .8, .2, 1); }
+.wl-track.dragging { transition: none; }
+.wl-track > .wl-slide { flex: 0 0 100%; max-width: none; padding: 48px 24px 0; box-sizing: border-box; animation: none; }
+.wl-track > .wl-slide > * { max-width: 440px; width: 100%; margin-left: auto; margin-right: auto; }

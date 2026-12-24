@@ -97,25 +97,26 @@ function WelcomeLeo() {
       turn = nturn;
       return a.finished.catch(() => undefined);
     };
-    // where his nose is (measured on the drawing's pixels): 103 px from his left looking right, 16 px mirrored;
-    // his mouth ~25 px above where the ball rests
-    const nose = (px: number, l: boolean) => (l ? px + 16 : px + 103);
-    const BALL = 16, MOUTH_Y = -25;
-    const inMouth = (px: number, l: boolean) => ({ x: l ? nose(px, l) - BALL + 11 : nose(px, l) - 6, y: MOUTH_Y });
+    // where his nose is (the black nose pixels, his face in profile): 83 px from his left looking right, 36 px
+    // mirrored (his ear sticks out 10 px further: never measure the outline); his mouth ~22 px above the resting ball
+    const nose = (px: number, l: boolean) => (l ? px + 36 : px + 83);
+    const P = { x: 1, y: 0.2 }; // his face in profile while he plays (the ball at his nose, not his ear)
+    const BALL = 16, MOUTH_Y = -22;
+    const inMouth = (px: number, l: boolean) => ({ x: l ? nose(px, l) - BALL + 7 : nose(px, l) - 7, y: MOUTH_Y });
     const clampX = (v: number) => Math.max(8, Math.min(W - BALL - 8, v));
     // a quick lunge of his head forward (the touch), then back
     const lunge = (l: boolean) => dog.animate([{ transform: at(x, l) }, { transform: at(x + (l ? -7 : 7), l) }, { transform: at(x, l) }], { duration: 260, easing: 'ease-out' });
     void (async () => {
       dog.style.transform = at(x, false);
-      g.setMode('run');
-      await move(B0 - 101, 1700); // nose to the ball
+      g.setMode('run', P);
+      await move(B0 - 84, 1700); // nose to the ball
       if (stop) return;
-      g.setMode('sniff');
+      g.setMode('sniff', { x: 1, y: 0.7 });
       await wait(450);
       if (stop) return;
       lunge(false);
       await ball([inMouth(x, false)], 200, 'ease-out'); // picks it up in his mouth
-      g.setMode('run');
+      g.setMode('run', P);
       const home = W * 0.04 + 40;
       const carry = (to: number, ms: number, l: boolean) =>
         Promise.all([move(to, ms), it.animate([{ transform: `translate(${bx}px, ${by}px) rotate(${turn}deg)` }, { transform: `translate(${inMouth(to, l).x - B0}px, ${MOUTH_Y}px) rotate(${turn}deg)` }], { duration: ms, easing: 'ease-in-out', fill: 'forwards' }).finished.catch(() => undefined)]).then(() => void ((bx = inMouth(to, l).x - B0), (by = MOUTH_Y)));
@@ -135,23 +136,23 @@ function WelcomeLeo() {
       // then plays with it, calmly: goes to it, sniffs, nudges it with his nose the way he faces
       for (let n = 0; !stop; n++) {
         const bAbs = B0 + bx;
-        const l = bAbs + BALL / 2 < x + 66; // the ball is behind him
-        g.setMode('run');
-        await move(l ? bAbs + BALL - 18 : bAbs - 101, 1100);
+        const l = bAbs + BALL / 2 < x + 59; // the ball is behind him
+        g.setMode('run', P);
+        await move(l ? bAbs + BALL - 36 : bAbs - 84, 1100);
         if (stop) break;
-        g.setMode('sniff');
+        g.setMode('sniff', { x: 1, y: 0.7 });
         await wait(600);
         if (stop) break;
         // room ahead? else he turns and pushes it back the other way
         let dir = l ? -1 : 1;
         if ((dir < 0 && bAbs < 70) || (dir > 0 && bAbs > W - 70)) {
           // no room ahead: he hops over it to the other side and pushes it back
-          g.setMode('run');
+          g.setMode('run', P);
           g.jump();
-          await move(dir > 0 ? bAbs + BALL - 18 : bAbs - 101, 700);
+          await move(dir > 0 ? bAbs + BALL - 36 : bAbs - 84, 700);
           dir = -dir;
           face(dir < 0);
-          g.setMode('sniff');
+          g.setMode('sniff', { x: 1, y: 0.7 });
           await wait(350);
           if (stop) break;
         }
@@ -180,6 +181,7 @@ function WelcomeLeo() {
 export default function Welcome({ onDone }: { onDone: () => void }) {
   const [i, setI] = useState(0);
   const x0 = useRef<number | null>(null);
+  const [dx, setDx] = useState(0);
   const done = () => {
     try {
       localStorage.setItem(SEEN, '1');
@@ -228,31 +230,45 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       text: 'En otros editores estas herramientas son de pago. Aquí llevan un lazo.',
     },
   ];
-  const s = slides[i];
   const last = i === slides.length - 1;
   return (
     <div
       className="wl-screen"
-      onPointerDown={(e) => (x0.current = e.clientX)}
+      onPointerDown={(e) => ((x0.current = e.clientX), setDx(0))}
+      onPointerMove={(e) => {
+        if (x0.current == null) return;
+        let d = e.clientX - x0.current;
+        if ((d > 0 && !i) || (d < 0 && last)) d /= 3; // a little give at the ends
+        setDx(d);
+      }}
       onPointerUp={(e) => {
         if (x0.current == null) return;
-        const dx = e.clientX - x0.current;
+        const d = e.clientX - x0.current;
         x0.current = null;
-        if (dx < -50 && !last) setI(i + 1);
-        else if (dx > 50 && i) setI(i - 1);
+        setDx(0);
+        if (d < -50 && !last) setI(i + 1);
+        else if (d > 50 && i) setI(i - 1);
       }}
+      onPointerCancel={() => ((x0.current = null), setDx(0))}
     >
       <button className="wl-skip" onClick={done}>
         Saltar
       </button>
-      <div className="wl-slide" key={i}>
-        <h1>
-          {s.title}
-          <br />
-          <em>{s.hi}</em>
-        </h1>
-        <p>{s.text}</p>
-        <div className="wl-art-wrap">{s.art}</div>
+      {/* the cards follow the finger while dragging (Rafa, 24 Dec 2026), then settle on the next one */}
+      <div className="wl-viewport">
+        <div className={`wl-track ${dx ? 'dragging' : ''}`} style={{ transform: `translateX(calc(${-i * 100}% + ${dx}px))` }}>
+          {slides.map((sl, k) => (
+            <div className="wl-slide" key={k} aria-hidden={k !== i}>
+              <h1>
+                {sl.title}
+                <br />
+                <em>{sl.hi}</em>
+              </h1>
+              <p>{sl.text}</p>
+              <div className="wl-art-wrap">{sl.art}</div>
+            </div>
+          ))}
+        </div>
       </div>
       <WelcomeLeo />
       <div className="wl-foot">
