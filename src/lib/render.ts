@@ -428,7 +428,7 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
       c.height = eh;
       c.getContext('2d')!.drawImage(drew, 0, 0);
       fxKept.set(src.image as object, { sig, w: ew, c, stale: false, redo: 0 });
-    }
+    } else if (!drew && kept && kept.sig === sig) image = kept.c; // the person / faces at the new size not there yet: the effect as it was, never the bare photo for a moment (it pulsed when the panel was pulled up, 24 Dec)
     }
   }
   // «Iluminación»: light on the faces analysed for this clip (lib/relight.ts)
