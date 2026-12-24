@@ -158,8 +158,8 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
     return !!b?.orig && b.orig !== b.mediaId;
   });
   const splitOn = split != null && hasBefore && !comparing;
-  // before / after: the two halves are ONE photo (Rafa, 24 Dec 2026) — moving, zooming and turning with two fingers act
-  // on both; no frame / turn handle shows while the divider is up
+  // before / after: the two halves are ONE photo (Rafa, 24 Dec 2026) — moving and zooming act on both; nothing turns
+  // it while the divider is up (his choice, 24 Dec 2026: no turning in the comparison) and no frame / turn handle shows
   const splitRef = useRef(false);
   splitRef.current = splitOn;
   useEffect(() => {
@@ -402,7 +402,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
         if (atRight) r = near;
         if (atRight && !snappedRot) buzz();
         snappedRot = atRight;
-        useEditor.getState().setTransform(cur.id, { scale: clamp(size, 0.05, MAX_CLIP_SCALE), rotation: Math.round(r * 10) / 10 }, false);
+        useEditor.getState().setTransform(cur.id, { scale: clamp(size, 0.05, MAX_CLIP_SCALE), rotation: splitRef.current ? rot0 : Math.round(r * 10) / 10 }, false);
       } else setSize(cur, size, false);
     };
     const end = (ev: PointerEvent) => {

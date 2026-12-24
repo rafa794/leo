@@ -384,14 +384,17 @@ export default function GalleryPicker({
             ) : (
               <img src={Capacitor.convertFileSrc(preview.uri)} alt="" />
             )}
-            <div className="gp-preview-bar">
-              <button className="btn" onClick={() => setPreview(null)}>
-                <X size={16} /> Cerrar
-              </button>
-              <button className="btn primary" onClick={() => (picked.includes(preview.uri) || toggle(preview.uri), setPreview(null))}>
-                <Check size={16} /> {picked.includes(preview.uri) ? 'Seleccionado' : 'Seleccionar'}
-              </button>
-            </div>
+            {/* Leo's look (Rafa, 24 Dec 2026): a round ✕ up top, the golden ✓ bottom right like «Añadir» */}
+            <button className="gp-pv-close" title="Cerrar" onClick={() => setPreview(null)}>
+              <X size={22} />
+            </button>
+            <button
+              className={`gp-done gp-pv-pick ${picked.includes(preview.uri) ? 'on' : ''}`}
+              title={picked.includes(preview.uri) ? 'Seleccionado' : 'Seleccionar'}
+              onClick={() => (picked.includes(preview.uri) || toggle(preview.uri), setPreview(null))}
+            >
+              <Check size={28} strokeWidth={2.6} />
+            </button>
           </div>
         </div>
       )}

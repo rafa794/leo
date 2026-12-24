@@ -689,3 +689,10 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 /* comparar / pantalla completa: the same solid look as the undo pill, so they read on any photo and theme (24 Dec) */
 .m-app .icon-btn.m-float-btn { width: 44px; height: 44px; opacity: 1; color: var(--text); background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .m-app .icon-btn.m-float-btn.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+/* gallery preview (long press): the picture full screen on a dark blur, ✕ top left, golden ✓ bottom right */
+.gp-preview { background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.gp-preview-box { position: relative; width: 100vw; height: 100vh; padding: calc(64px + env(safe-area-inset-top)) 12px calc(100px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.gp-preview-box video, .gp-preview-box img { background: none; border-radius: 18px; }
+.gp-pv-close { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 14px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--text); background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+.gp-pv-pick { position: absolute; }
+.gp-pv-pick.on { background: var(--text); color: var(--bg); }

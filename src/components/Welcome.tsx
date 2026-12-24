@@ -136,7 +136,8 @@ function WelcomeLeo() {
       // then plays with it, calmly: goes to it, sniffs, nudges it with his nose the way he faces
       for (let n = 0; !stop; n++) {
         const bAbs = B0 + bx;
-        const l = bAbs + BALL / 2 < x + 59; // the ball is behind him
+        const tossNow = n % 3 === 1 && bAbs > 130; // his toss: he goes round to face it from the left
+        const l = !tossNow && bAbs + BALL / 2 < x + 59; // the ball is behind him
         g.setMode('run', P);
         await move(l ? bAbs + BALL - 36 : bAbs - 84, 1100);
         if (stop) break;
@@ -145,7 +146,7 @@ function WelcomeLeo() {
         if (stop) break;
         // room ahead? else he turns and pushes it back the other way
         let dir = l ? -1 : 1;
-        if ((dir < 0 && bAbs < 70) || (dir > 0 && bAbs > W - 70)) {
+        if (!tossNow && ((dir < 0 && bAbs < 70) || (dir > 0 && bAbs > W - 70))) {
           // no room ahead: he hops over it to the other side and pushes it back
           g.setMode('run', P);
           g.jump();
@@ -157,7 +158,8 @@ function WelcomeLeo() {
           if (stop) break;
         }
         // now and then (like Rafa's dog): picks it up facing right, a jerk of the neck, and tosses it back over his head
-        if (n % 3 === 1 && dir > 0 && bAbs > 150) {
+        if (tossNow) {
+          face(false);
           lunge(false);
           await ball([inMouth(x, false)], 200, 'ease-out');
           g.setMode('stand', P);
