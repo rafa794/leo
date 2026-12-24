@@ -82,9 +82,16 @@ function duo(d: Uint8ClampedArray, lo: [number, number, number], hi: [number, nu
     d[i + 2] = lo[2] + (hi[2] - lo[2]) * v;
   }
 }
+/** brightness in n steps, the colour kept (per-channel steps made yellow / white blotches on skin) */
 function posterize(d: Uint8ClampedArray, n: number) {
   const s = 255 / (n - 1);
-  for (let i = 0; i < d.length; i += 4) for (let ch = 0; ch < 3; ch++) d[i + ch] = Math.round(d[i + ch] / s) * s;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = lum(d, i);
+    const f = l > 1 ? Math.min(2.5, (Math.round(l / s) * s + s * 0.15) / l) : 1;
+    d[i] *= f;
+    d[i + 1] *= f;
+    d[i + 2] *= f;
+  }
 }
 /** dark lines where the brightness changes (Sobel), mixed into the pixels */
 function lines(d: Uint8ClampedArray, pw: number, ph: number, strength: number, keep = true) {
@@ -103,8 +110,15 @@ function lines(d: Uint8ClampedArray, pw: number, ph: number, strength: number, k
     }
 }
 /** the person's pixels changed by `fn`, drawn over the frame (the background stays) */
-function artPerson(o: C2D, cut: CanvasImageSource, w: number, h: number, k: number, fn: (d: Uint8ClampedArray, pw: number, ph: number) => void) {
-  const p = pixels(cut, w, h, fn);
+function artPerson(o: C2D, cut: CanvasImageSource, w: number, h: number, k: number, fn: (d: Uint8ClampedArray, pw: number, ph: number) => void, src?: CanvasImageSource) {
+  // with `src`: the whole frame is changed and then cut by the person (no dark / odd seams from the cut's soft edge)
+  const p = pixels(src ?? cut, w, h, fn);
+  if (src) {
+    const g = p.getContext('2d')!;
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(cut, 0, 0, p.width, p.height);
+    g.globalCompositeOperation = 'source-over';
+  }
   o.globalAlpha = 0.35 + 0.65 * k;
   o.drawImage(p, 0, 0, w, h);
   o.globalAlpha = 1;
@@ -542,18 +556,18 @@ export function drawMoreFx(id: string, o: C2D, src: CanvasImageSource, cut: Canv
       const [cr, cg, cb] = rgb(color);
       switch (id) {
         case 'apencil':
-          artPerson(o, cut, w, h, k, (d, pw, ph) => lines(d, pw, ph, 2.5, false));
+          artPerson(o, cut, w, h, k, (d, pw, ph) => lines(d, pw, ph, 2.5, false), src);
           break;
         case 'aink':
           artPerson(o, cut, w, h, k, (d) => {
             for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = lum(d, i) > 115 ? 245 : 15;
-          });
+          }, src);
           break;
         case 'acomic':
-          artPerson(o, cut, w, h, k, (d, pw, ph) => (posterize(d, 4), lines(d, pw, ph, 2)));
+          artPerson(o, cut, w, h, k, (d, pw, ph) => (posterize(d, 5), lines(d, pw, ph, 0.8)), src);
           break;
         case 'aposter':
-          artPerson(o, cut, w, h, k, (d) => posterize(d, 3));
+          artPerson(o, cut, w, h, k, (d) => posterize(d, 5), src);
           break;
         case 'aduo':
           artPerson(o, cut, w, h, k, (d) => duo(d, [cr * 0.15, cg * 0.15, cb * 0.15 + 20], [cr, cg, cb].map((v) => 128 + v / 2) as [number, number, number]));
@@ -626,10 +640,9 @@ export function drawMoreFx(id: string, o: C2D, src: CanvasImageSource, cut: Canv
           const k2 = Math.min(1, ART / Math.max(w, h));
           const pw = Math.max(1, Math.round(w * k2)), ph = Math.max(1, Math.round(h * k2));
           const g = fit(b, pw, ph);
-          blurInto(g, cut, pw, ph, 3);
+          blurInto(g, src, pw, ph, 2.5);
           const img = g.getImageData(0, 0, pw, ph);
-          posterize(img.data, 6);
-          lines(img.data, pw, ph, 1.2);
+          posterize(img.data, 9);
           g.putImageData(img, 0, 0);
           g.globalCompositeOperation = 'destination-in';
           g.drawImage(cut, 0, 0, pw, ph);
