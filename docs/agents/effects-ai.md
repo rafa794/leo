@@ -40,6 +40,21 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   the native call (the redraw, `findInPhoto`'s copy + JPEG), not split yet. «Preparando la IA que encuentra a la
   persona…» (or the download %) shows only after 0.5 s of waiting. The «10 s first tile» of the 22 Dec perf pass is no
   longer there. Harness: `fotos-fluidas/ai.mjs` (WAIT= ms with the panel open before the tap; `window.__orionPeople`).
+- **Efectos IA › Cara / Adornos de cara (24 Dec 2026)**: 28 face effects (InShot-like behaviour, our own art drawn by
+  code): warps Cabeza grande, Ojos grandes, Boca grande, Cara mini / estirada / aplastada / ondulada; eyes (Ojos que
+  brillan, Láser, Rayos, Ojos glitch, de corazón, hipnóticos); face filters (pixelada, borrosa, invertida, Alien,
+  Térmica, Multicara); stickers on the head (Cuernos, Aureola, Corazones, Mareado, Enfadado, Confuso, Lágrimas, Risa,
+  Flores, Música). `lib/faceFx.ts` (drawing + per-frame faces) and `lib/faceFxGeom.ts` (pure maths, unit-tested:
+  `faceInfo`, `warpItems`, `warpSource` = the shader's maths). Same `clip.aiFx`, `isFaceFx(id)` tells them apart:
+  they skip the person segmenter (`needsPerson` false) and use the Retrato face landmarker (`detectLandmarks`: native
+  MediaPipe GPU on Android) on a ≤ 480 px copy. Photos: once per picture (WeakMap by source). Videos: one detection
+  at a time while playing, nearest / linear between samples (`lerpFaces`, ≤ 0.4 s away); export awaits
+  `facesReady` per frame (both web exporters) so it matches the preview. Warps: a tiny WebGL2 shader (≤ 10 items, 5
+  faces); stickers live in the head's frame (`onHead`: origin above the forehead, 1 unit = forehead→chin, tilted).
+  Glow = 3 strokes with `lighter` (no shadowBlur, slow on phones). Tiles use a code-drawn face (`faceScene`).
+  **Not native on Android yet**: `unsupported()` in nativeExport.ts sends a clip with a face effect to the web
+  exporter (slower; a native pass would need the landmarks per frame in Java — next step if Rafa finds it slow).
+  Not tried on the S22 yet; preview lag while playing = one detection per frame cycle.
 - **Texturas 0.1.11**: 69 textures, all drawn by code in `lib/textures.ts` (`makeMore` holds the 0.1.11 ones: light
   leaks, rainbow, neon, string lights, stars, fireworks, blind / leaf shadows, storm, drops, petals, smoke, film burn,
   sepia, folded photo, VHS, papers, canvas, patterns, wood, marble, concrete, brick).

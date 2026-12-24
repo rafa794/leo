@@ -33,7 +33,8 @@ import { EFFECTS, EFFECT_GROUPS, effectDef } from '../lib/effects';
 import { matchStats, matchTransfer, sampleClip } from '../lib/colorMatch';
 import { dropFrames, loadSharpBase, lookFrames, lookThumb, peekThumb } from '../lib/lookPreview';
 import AnimatedThumb from './AnimatedThumb';
-import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb, aiFxThumbReady } from '../lib/aiEffects';
+import { AI_FX, AI_FX_COLORS, AI_FX_GROUPS, aiFxDef, aiFxThumb, aiFxThumbReady, isFaceFx } from '../lib/aiEffects';
+import { faceFxState, lastFaceCount, onFacesChange, warmFaces } from '../lib/faceFx';
 import { player } from '../lib/player';
 import { clamp } from '../lib/util';
 import { isObjectCut, masksCover, masksLoading, masksOf, onObjectMasks } from '../lib/objectMask';
@@ -1745,6 +1746,15 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
     const id = setInterval(() => setPerson(lastPersonCoverage()), 600);
     return () => clearInterval(id);
   }, [clip.aiFx]);
+  // «Cara»: the face model's state and how many faces the last picture had
+  const [faceInfo, setFaceInfo] = useState({ st: faceFxState(), n: lastFaceCount() });
+  useEffect(() => {
+    const up = () => setFaceInfo({ st: faceFxState(), n: lastFaceCount() });
+    const off = onFacesChange(up);
+    const id = setInterval(up, 600);
+    return () => (off(), clearInterval(id));
+  }, []);
+  const faceFx = isFaceFx(clip.aiFx?.id);
   const fx = clip.aiFx;
   const def = aiFxDef(fx?.id);
   const group = AI_FX_GROUPS[Math.min(cat, AI_FX_GROUPS.length - 1)][0];
@@ -1766,7 +1776,8 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
   const choose = (id: string) => {
     if (!id) return store.updateClip(clip.id, { aiFx: undefined, keyframes: stripKeys(clip, ['aiFx.intensity']) });
     const d = aiFxDef(id)!;
-    ensurePeople(clip.type !== 'video').catch(() => {});
+    if (isFaceFx(id)) warmFaces();
+    else ensurePeople(clip.type !== 'video').catch(() => {});
     store.updateClip(clip.id, { aiFx: { id, intensity: fx?.id === id ? fx.intensity : d.intensity, color: d.color } });
   };
   return (
@@ -1789,7 +1800,7 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
             active={fx?.id === d.id}
             onClick={() => choose(d.id)}
             badge={
-              onDevice ? undefined : fx?.id === d.id && segState === 'loading' ? (
+              onDevice || isFaceFx(d.id) ? undefined : fx?.id === d.id && segState === 'loading' ? (
                 <span className="look-dl ring" style={{ ['--p' as string]: `${Math.round(segPct * 100)}%` }} title="Descargando…" />
               ) : (
                 <span className="look-dl" title="Se descarga una vez (gratis)">
@@ -1800,17 +1811,24 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
           />
         ))}
       </div>
-      {fx && slow && segState === 'loading' && (
+      {fx && faceFx && faceInfo.st === 'loading' && <p className="hint">Preparando la IA que encuentra las caras…</p>}
+      {fx && faceFx && faceInfo.st === 'ready' && faceInfo.n === 0 && (
+        <p className="ai-noperson" data-testid="aifx-noface">
+          No se ve ninguna cara: estos efectos siguen a las caras (de frente y bien visibles).
+        </p>
+      )}
+      {fx && faceFx && faceInfo.st === 'error' && <p className="hint text-danger">No se pudo cargar la IA de caras (¿sin conexión?).</p>}
+      {fx && !faceFx && slow && segState === 'loading' && (
         <p className="hint" data-testid="aifx-loading">
           {segPct > 0 && segPct < 1 ? `Descargando la IA que encuentra a la persona… ${Math.round(segPct * 100)} %` : 'Preparando la IA que encuentra a la persona…'}
         </p>
       )}
-      {fx && segState === 'ready' && person >= 0 && person < 0.004 && (
+      {fx && !faceFx && segState === 'ready' && person >= 0 && person < 0.004 && (
         <p className="ai-noperson" data-testid="aifx-noperson">
           No hay ninguna persona en la imagen: los efectos IA se dibujan alrededor de las personas.
         </p>
       )}
-      {fx && segState === 'error' && (
+      {fx && !faceFx && segState === 'error' && (
         <p className="hint text-danger">
           No se pudo cargar el modelo (¿sin conexión?).{' '}
           <button className="link" onClick={() => ensurePeople(clip.type !== 'video').catch(() => {})}>

@@ -16,6 +16,7 @@ import { setScrubbing } from './scrubCache';
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 import { dropStandIn, isPending, standInOf } from './draftPicture';
 import { onSegmenterChange } from '../ai/segmenter';
+import { onFacesChange } from './faceFx';
 import { onObjectMasks } from './objectMask';
 import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './timeline';
 import { getPreviewFx, onFxReady } from '../ai/voice';
@@ -1095,6 +1096,7 @@ useEditor.subscribe((s, prev) => {
 
 // Redraw once AI models / processed audio are ready
 onSegmenterChange(() => player.invalidate());
+onFacesChange(() => player.invalidate());
 onObjectMasks(() => player.invalidate());
 onFxReady(() => player.invalidate());
 // "Nitidez al ampliar" turned on / off in Configuración

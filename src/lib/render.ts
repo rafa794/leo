@@ -4,7 +4,8 @@ import type { Clip, MediaClip, ProjectSettings, Track } from '../types';
 import { drawText } from './textDraw';
 import { isMediaClip } from '../types';
 import { cutout, cutoutPicture } from '../ai/segmenter';
-import { drawAiFx } from './aiEffects';
+import { aiFxDef, drawAiFx, isFaceFx } from './aiEffects';
+import { drawFaceFx, facesFor } from './faceFx';
 import { drawFxOverlay } from './fxOverlay';
 import { effectDef } from './effects';
 import { frameEcho } from './frameEcho';
@@ -385,8 +386,14 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     const k = Math.min(1, fit * 1.25);
     const ew = Math.max(1, Math.round(src.width * k));
     const eh = Math.max(1, Math.round(src.height * k));
+    if (isFaceFx(clip.aiFx.id)) {
+      // «Cara»: follows the faces (lib/faceFx.ts); plain frame until they are found
+      const faces = facesFor(src.image, ew, eh, clip.type === 'video' ? clip.id : '', src.t ?? srcTime(clip, time)) ?? [];
+      image = drawFaceFx(clip.aiFx, clip.aiFx.color ?? aiFxDef(clip.aiFx.id)?.color ?? '#ffffff', src.image, faces, ew, eh, time - clip.start);
+    } else {
     const cut = isObjectCut(clip) ? objectCut(clip, src.image, ew, eh, src.t ?? srcTime(clip, time)) : cutout(src.image as TexImageSource, ew, eh, clip.type === 'video' ? clip.id : '');
     if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : (cutoutPicture() ?? src.image), cut, ew, eh, time - clip.start);
+    }
   }
   // «Iluminación»: light on the faces analysed for this clip (lib/relight.ts)
   if (clip.relight?.on && clip.relight.data) {

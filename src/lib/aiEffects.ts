@@ -1,5 +1,6 @@
 import type { ClipAiFx } from '../types';
 import { newCanvas } from './canvas';
+import { drawFaceFx, faceScene } from './faceFx';
 
 /**
  * "Efectos IA": effects that know where the PERSON is (like the "AI effects" of phone editors), made only with the
@@ -12,7 +13,7 @@ import { newCanvas } from './canvas';
  * the person on top is always drawn at full resolution.
  */
 
-type AiFxGroup = 'Contorno' | 'Clones' | 'Brillos' | 'Fondo';
+type AiFxGroup = 'Cara' | 'Adornos' | 'Contorno' | 'Clones' | 'Brillos' | 'Fondo';
 interface AiFxDef {
   id: string;
   name: string;
@@ -25,6 +26,36 @@ interface AiFxDef {
 }
 
 export const AI_FX: AiFxDef[] = [
+  // «Cara»: they follow the faces (lib/faceFx.ts), not the person's outline
+  { id: 'bighead', name: 'Cabeza grande', group: 'Cara', intensity: 60 },
+  { id: 'bigeyes', name: 'Ojos grandes', group: 'Cara', intensity: 60 },
+  { id: 'bigmouth', name: 'Boca grande', group: 'Cara', intensity: 60 },
+  { id: 'tinyface', name: 'Cara mini', group: 'Cara', intensity: 60 },
+  { id: 'stretch', name: 'Cara estirada', group: 'Cara', intensity: 60 },
+  { id: 'squash', name: 'Cara aplastada', group: 'Cara', intensity: 60 },
+  { id: 'wavy', name: 'Cara ondulada', group: 'Cara', intensity: 55, animated: true },
+  { id: 'eyeglow', name: 'Ojos que brillan', group: 'Cara', intensity: 55, color: '#3dffb4', animated: true },
+  { id: 'laser', name: 'Láser en los ojos', group: 'Cara', intensity: 55, color: '#ff2a3d', animated: true },
+  { id: 'lightning', name: 'Rayos', group: 'Cara', intensity: 55, color: '#7bdcff', animated: true },
+  { id: 'eyeglitch', name: 'Ojos glitch', group: 'Cara', intensity: 60, animated: true },
+  { id: 'hearteyes', name: 'Ojos de corazón', group: 'Cara', intensity: 55, color: '#ff4f7b', animated: true },
+  { id: 'spiral', name: 'Ojos hipnóticos', group: 'Cara', intensity: 55, animated: true },
+  { id: 'pixel', name: 'Cara pixelada', group: 'Cara', intensity: 55 },
+  { id: 'blurface', name: 'Cara borrosa', group: 'Cara', intensity: 60 },
+  { id: 'invert', name: 'Cara invertida', group: 'Cara', intensity: 100 },
+  { id: 'alien', name: 'Alien', group: 'Cara', intensity: 70, color: '#3dff6a' },
+  { id: 'thermal', name: 'Térmica', group: 'Cara', intensity: 75 },
+  { id: 'multiface', name: 'Multicara', group: 'Cara', intensity: 50, animated: true },
+  { id: 'horns', name: 'Cuernos', group: 'Adornos', intensity: 50 },
+  { id: 'halo', name: 'Aureola', group: 'Adornos', intensity: 50, color: '#ffd23f', animated: true },
+  { id: 'facehearts', name: 'Corazones', group: 'Adornos', intensity: 50, color: '#ff4f7b', animated: true },
+  { id: 'dizzy', name: 'Mareado', group: 'Adornos', intensity: 50, animated: true },
+  { id: 'angry', name: 'Enfadado', group: 'Adornos', intensity: 55, animated: true },
+  { id: 'confused', name: 'Confuso', group: 'Adornos', intensity: 50, animated: true },
+  { id: 'tears', name: 'Lágrimas', group: 'Adornos', intensity: 55, animated: true },
+  { id: 'laugh', name: 'Risa', group: 'Adornos', intensity: 50, animated: true },
+  { id: 'flowers', name: 'Flores', group: 'Adornos', intensity: 50, animated: true },
+  { id: 'music', name: 'Música', group: 'Adornos', intensity: 50, animated: true },
   // Contorno
   { id: 'line', name: 'Línea', group: 'Contorno', intensity: 45, color: '#ffffff' },
   { id: 'double', name: 'Doble línea', group: 'Contorno', intensity: 45, color: '#ff4fa3' },
@@ -63,12 +94,19 @@ export const AI_FX: AiFxDef[] = [
   { id: 'bgpop', name: 'Pop art', group: 'Fondo', intensity: 100, color: '#ff4f7b' },
 ];
 export const AI_FX_GROUPS: [AiFxGroup, string][] = [
+  ['Cara', 'Cara'],
+  ['Adornos', 'Adornos de cara'],
   ['Contorno', 'Contorno'],
   ['Clones', 'Clones'],
   ['Brillos', 'Brillos y adornos'],
   ['Fondo', 'Fondo'],
 ];
 export const aiFxDef = (id: string | undefined) => AI_FX.find((d) => d.id === id);
+/** a face effect (follows the faces, lib/faceFx.ts) rather than one drawn around the person */
+export const isFaceFx = (id: string | undefined) => {
+  const g = aiFxDef(id)?.group;
+  return g === 'Cara' || g === 'Adornos';
+};
 /** colour choices of the panel */
 export const AI_FX_COLORS = ['#ffffff', '#ffe27a', '#ffd23f', '#ff8a3d', '#ff4f7b', '#ff3df2', '#7b5cff', '#00c2ff', '#3dffb4', '#1b1b2f'];
 
@@ -709,8 +747,14 @@ export function aiFxThumb(id: string, color?: string): string {
   if (hit) return hit;
   const def = aiFxDef(id);
   if (!def) return '';
+  let c: HTMLCanvasElement;
+  if (isFaceFx(id)) {
+    const f = faceScene();
+    c = drawFaceFx({ id, intensity: def.intensity, color }, color ?? def.color ?? '#ffffff', f.src, [f.face], f.src.width, f.src.height, 0.4);
+  } else {
   const s = sampleScene();
-  const c = drawAiFx({ id, intensity: def.intensity, color }, s.src, s.cut, s.src.width, s.src.height, 0.4);
+  c = drawAiFx({ id, intensity: def.intensity, color }, s.src, s.cut, s.src.width, s.src.height, 0.4);
+  }
   const url = c.toDataURL('image/jpeg', 0.82);
   tiles.set(key, url);
   keepTiles();

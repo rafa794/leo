@@ -33,7 +33,7 @@ import { echoPlan } from './frameEcho';
 import { prefs } from '../store/prefs';
 import { objectFile, videoCutoutReady } from './nativeAi';
 import { isObjectCut, nativeMask, needsPerson, stageMasks } from './objectMask';
-import { aiFxDef } from './aiEffects';
+import { aiFxDef, isFaceFx } from './aiEffects';
 
 /** «Quitar fondo» on video clips can go native (RVM on the phone, RemoveBgPass.java): set by stageForNative */
 let videoCutout = false;
@@ -308,6 +308,8 @@ function unsupported(c: MediaClip, outer = false): string {
     (needsPerson(c) && !videoCutout) ||
     // (a photo would run the model on every output frame: the page finds its person once)
     (c.aiFx && c.type !== 'video') ||
+    // («Cara» effects follow the faces with the page's face model: drawn by the page)
+    (c.aiFx && isFaceFx(c.aiFx.id)) ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
     Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && p !== 'aiFx.intensity' && !audioKey(p)) ||

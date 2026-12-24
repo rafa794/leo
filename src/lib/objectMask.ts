@@ -6,6 +6,7 @@
  */
 import { cutWith } from '../ai/segmenter';
 import type { Clip, MediaClip } from '../types';
+import { isFaceFx } from './aiEffects';
 import { currentProject, getBlob, putBlob, saveNow } from './project';
 
 const L = 128;
@@ -23,7 +24,7 @@ type Saved = { rev: number; data: Uint8Array };
 /** this clip cuts out a tapped object (not the person) */
 export const isObjectCut = (c: Clip): boolean => c.type === 'video' && !!c.removeBg && !!c.cutObject && !c.cutObject.off;
 /** «Quitar fondo» or an «Efecto IA» of this clip needs the person model */
-export const needsPerson = (c: Clip) => c.type !== 'text' && 'removeBg' in c && !!(c.removeBg || c.aiFx) && !isObjectCut(c);
+export const needsPerson = (c: Clip) => c.type !== 'text' && 'removeBg' in c && !!(c.removeBg || (c.aiFx && !isFaceFx(c.aiFx.id))) && !isObjectCut(c);
 
 const store = new Map<string, ObjectMasks | 'loading' | 'none'>();
 const listeners = new Set<() => void>();

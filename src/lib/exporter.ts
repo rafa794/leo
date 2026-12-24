@@ -26,6 +26,13 @@ import type { Clip, MediaClip, MediaItem, ProjectSettings, Track } from '../type
 import { openInput } from './media';
 import { withTimeout } from './util';
 import { renderFrame, type FrameSource } from './render';
+import { isFaceFx } from './aiEffects';
+import { facesReady } from './faceFx';
+import { srcTime } from './keyframes';
+
+/** «Cara» effects: the faces of this exact frame are found before it is drawn (the preview shows the same). */
+const faceReady = (c: Clip, f: FrameSource | null | undefined, time: number) =>
+  f && 'aiFx' in c && c.aiFx && isFaceFx(c.aiFx.id) ? facesReady(f.image, f.width, f.height, c.type === 'video' ? c.id : '', f.t ?? srcTime(c as never, time)) : undefined;
 import { audibleLeaves, mixTimelineAudio } from './audioMix';
 import { flattenLeaves } from './timeline';
 import { MAIN_TRACK } from '../store/editor';
@@ -532,6 +539,7 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
       const f = await p.next();
       current.set(l.key, f);
       const c = l.clip;
+      await faceReady(c, f, time);
       if (f && (c.aiFx || c.removeBg)) await peopleReady(f.image as TexImageSource, f.width, f.height);
     }
     const canvas = newCanvas(width, height);
@@ -586,6 +594,7 @@ export async function renderFrames(
       if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
       for (const [key, { p, a, b }] of pullers) if (f >= a && f < b) current.set(key, await p.next());
       const t = f / fps;
+      for (const l of leaves) if (l.v0 <= t && t < l.v1) await faceReady(l.clip, current.get(l.key), t);
       renderFrame(ctx, width, height, { time: t, tracks, clips, settings: job.settings, getSource: (_c, key) => current.get(key) ?? null, pool });
       if ((await onFrame(canvas, t, f - f0, f1 - f0)) === false) break;
       if (performance.now() - lastYield > 12) {
