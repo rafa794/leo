@@ -715,3 +715,6 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-sheet.dock[data-sheet=aifx] .look-grid { margin-bottom: 0; }
 .m-sheet.dock[data-sheet=aifx] .m-sheet-head { padding-top: 4px; }
 .m-sheet.dock[data-sheet=aifx] .panel-body { padding-top: 2px; padding-bottom: 6px; }
+/* (status lines and the «Buscando a la persona» loader under the tiles: cut off at 40 % and the loader grew the
+   panel; the opening cover and each tile's download ring say it already) */
+.m-sheet.dock[data-sheet=aifx] .hint, .m-sheet.dock[data-sheet=aifx] .wk-loader { display: none; }
