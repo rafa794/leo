@@ -438,10 +438,12 @@ export default function FaceStudio({
     stage.current?.setAttribute('data-painting', ''); // the zone guides step aside while painting
     const q = padXY(e);
     hand.current = { x: q.x, y: q.y, tx: q.x, ty: q.y, t: e.timeStamp, f: 1 };
+    lastAt.current = q;
     live.current = { pts: [q], ws: [1] };
     drawn.current = 0;
     schedule();
   };
+  const lastAt = useRef<{ x: number; y: number } | null>(null);
   const move = (e: React.PointerEvent) => {
     const q = padXY(e);
     const r = ringEl.current;
@@ -452,6 +454,7 @@ export default function FaceStudio({
     }
     const h = hand.current;
     if (!h) return;
+    lastAt.current = q; // the size ring shows where the brush was last used
     const evs = (e.nativeEvent as PointerEvent).getCoalescedEvents?.() ?? [];
     const list = evs.length ? evs.map((ev) => ({ ...padXY(ev), t: ev.timeStamp })) : [{ ...q, t: e.timeStamp }];
     for (const pt of list) {
@@ -717,7 +720,7 @@ export default function FaceStudio({
                   </g>
                 ))}
               {toast?.d.map((d, i) => <path key={`f${i}`} d={d} className="fs-zone-flash" style={{ strokeWidth: zoneW * 1.4 }} />)}
-              {(sizing > 0 || sheet === 'set') && <circle cx={pad.w / 2} cy={pad.h / 2} r={radius()} className="fs-size-ring" style={{ fillOpacity: isFace(tool) ? 0.08 + load * 0.62 : 0.2 }} />}
+              {(sizing > 0 || sheet === 'set') && <circle cx={lastAt.current?.x ?? pad.w / 2} cy={lastAt.current?.y ?? pad.h / 2} r={radius()} className="fs-size-ring" style={{ fillOpacity: isFace(tool) ? 0.08 + load * 0.62 : 0.2 }} />}
               <circle ref={ringEl} cx={-99} cy={-99} r={radius()} className="mk-studio-ring" style={{ display: 'none' }} />
             </svg>
             {before && pad.orig && <div className="fs-before"><PadCanvas pic={pad.orig} /><span>Antes</span></div>}
