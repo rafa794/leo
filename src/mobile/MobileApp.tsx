@@ -1,3 +1,4 @@
+import { installPanelFit } from './panelFit';
 import { buzz } from '../components/Preview';
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
@@ -126,6 +127,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   // every panel (sheet) opens at the shared --sheet-h (about 40 % of the screen, Rafa 9 dic 2026) so the video stays
   // visible the same way; its grip still resizes it while it is open, and dragging it far down closes it.
   const sheetEl = useRef<HTMLDivElement>(null);
+  useEffect(installPanelFit, []); // every panel sized to its content (mobile/panelFit.ts)
   const [sheetH, setSheetH] = useState<number | null>(null);
   const sheetOpen = !!sheet;
   const [wasOpen, setWasOpen] = useState(sheetOpen);
