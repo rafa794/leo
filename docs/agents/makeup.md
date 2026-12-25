@@ -91,6 +91,11 @@ on phones keep the tools in a short strip (kinds, guides and colours as single s
 categories: the row alone first, a category opens under «✕ category ✓» with only its slider and options (+ «Más»);
 ✕ restores what was there when entered. Rostro's part names (Cabeza, Cara…) sit centred above the part's first tool
 (`.portrait-face-row`, every tile padded so the icons stay on one line).
+**«Maquillar a mano» on phones, v2 (25 Dec 2026)**: same two levels (`.fs-v2` / `.fs-dock` in `FaceStudio.tsx`, only
+when `useCompact()`; computers keep the old aside). Areas as `ToolTiles` (Base, Ojos, Cejas, Labios, Arte, Mezclar) +
+the helpers as small chips (no panel over the photo); an area opens «‹ area», chips Tamaño / Producto / Estabilizador
+over ONE slider, one row of colours, the area's tools. Tools named by what they do (Base, Contorno, Iluminador,
+Difuminar; the brush stays in the full name). The photo sits above the dock (flex), never under it. Painting engine untouched.
 **Painting loupe** (`lib/loupe.ts`, installed in `main.tsx`): a finger / pen painting on any element marked
 `data-loupe` shows a round ×2 view of what it covers in the opposite top corner (mouse: never). Mark new painting
 surfaces with `data-loupe` (a bare ink canvas draws its siblings too; `data-loupe="off"` disables it).

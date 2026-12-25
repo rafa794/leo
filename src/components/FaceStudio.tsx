@@ -19,6 +19,9 @@ import CustomColours from './ColourPicker';
 import { useBack } from '../lib/backButton';
 import { exportMakeupReport } from '../lib/makeupReport';
 import { useToolMemory } from '../lib/toolMemory';
+import { useCompact } from '../store/layout';
+import { ToolTiles } from './ToolHead';
+import { cloneElement, type ReactElement } from 'react';
 
 type Change = (fn: (o: RetouchParams) => RetouchParams, record?: boolean) => void;
 
@@ -46,11 +49,11 @@ export interface FacePad {
 type Group = [string, [StudioTool, string, string, React.ReactNode][]];
 /** [tool, short name, full name, icon] by area, in the order makeup is put on */
 const STUDIO_GROUPS: Group[] = [
-  ['Cara', [
-    ['sponge', 'Esponja', 'Esponja (base y corrector)', <Droplet size={18} />],
+  ['Base', [
+    ['sponge', 'Base', 'Esponja (base y corrector)', <Droplet size={18} />],
     ['blush', 'Colorete', 'Brocha de colorete (redonda)', <Circle size={18} />],
-    ['angled', 'Angular', 'Brocha angular (contorno)', <Triangle size={18} />],
-    ['fan', 'Abanico', 'Brocha abanico (iluminador)', <SunMedium size={18} />],
+    ['angled', 'Contorno', 'Brocha angular (contorno)', <Triangle size={18} />],
+    ['fan', 'Iluminador', 'Brocha abanico (iluminador)', <SunMedium size={18} />],
   ]],
   ['Ojos', [
     ['shadow', 'Sombras', 'Brocha de sombras (plana / de difuminar)', <Palette size={18} />],
@@ -74,7 +77,7 @@ const STUDIO_GROUPS: Group[] = [
     ['gems', 'Cristales', 'Cristales y brillos (también en el pelo)', <Gem size={18} />],
   ]],
   ['Mezclar', [
-    ['finger', 'Dedo', 'Dedo: difumina lo pintado', <Fingerprint size={18} />],
+    ['finger', 'Difuminar', 'Dedo: difumina lo pintado', <Fingerprint size={18} />],
     ['remover', 'Quitar', 'Desmaquillante: lo quita poco a poco', <Eraser size={18} />],
   ]],
 ];
@@ -612,10 +615,13 @@ export default function FaceStudio({
   );
   const labelPx = Math.max(9, fs.fw * 0.032);
   const info = TOOL_INFO.get(tool)!;
+  const compact = useCompact();
+  const [knob, setKnob] = useState<'size' | 'load' | 'steady'>('size');
+  const big = (n: React.ReactNode) => cloneElement(n as ReactElement<{ size?: number }>, { size: 22 });
   const fullName = (t: StudioTool) => TOOL_INFO.get(t)?.[2] ?? t;
 
   return createPortal(
-    <div className="mk-studio fs-studio" data-testid="face-studio">
+    <div className={`mk-studio fs-studio ${compact ? 'fs-v2' : ''}`} data-testid="face-studio">
       <header className="mk-studio-top">
         <button className="mk-studio-close" onClick={onClose} title="Cerrar (se guarda)">
           <X size={18} />
@@ -812,6 +818,80 @@ export default function FaceStudio({
           </div>
         )}
       </div>
+      {compact ? (
+      <aside className="mk-studio-tools fs-dock">
+        {!openGroup ? (
+          <>
+            <ToolTiles
+              items
+              tiles={STUDIO_GROUPS.map(([g, list]) => ({ id: g, label: g, icon: big((list.find((t) => t[0] === lastIn.current[g]) ?? list[0])[3]), on: list.some((t) => t[0] === tool) }))}
+              onPick={(g) => {
+                const list = STUDIO_GROUPS.find((x) => x[0] === g)![1];
+                setOpenGroup(g);
+                if (!list.some((t) => t[0] === tool)) pickTool((list.find((t) => t[0] === lastIn.current[g]) ?? list[0])[0]);
+              }}
+            />
+            <div className="mk-chips fs-help-chips">
+              {(
+                [
+                  ['skin', <Hand size={14} />, 'Solo piel', 'No se sale al pelo, los ojos ni el fondo'],
+                  ['mirror', <FlipHorizontal2 size={14} />, 'Espejo', 'Lo que pintas en un lado sale en el otro'],
+                  ['zones', <MapIcon size={14} />, 'Zonas', 'Marca dónde se suele usar cada herramienta'],
+                  ['loupe', <Search size={14} />, 'Lupa', 'Ves de cerca lo que hay bajo el dedo'],
+                ] as const
+              ).map(([k, icon, l, d]) => (
+                <button key={k} className={help[k] ? 'active' : ''} onClick={() => setHelper(k)} role="switch" aria-checked={help[k]} title={d}>
+                  {icon} {l}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="portrait-sechead">
+              <button className="icon-btn" title="Volver a las áreas" onClick={() => setOpenGroup(null)}>
+                <ChevronLeft size={22} />
+              </button>
+              <b>{openGroup}</b>
+              <span className="icon-btn" />
+            </div>
+            <div className="mk-chips fs-knobs">
+              {([['size', 'Tamaño'], ...(isFace(tool) ? [['load', tool === 'finger' || tool === 'remover' ? 'Fuerza' : 'Producto']] : []), ['steady', 'Estabilizador']] as [typeof knob, string][]).map(([k, l]) => (
+                <button key={k} className={knob === k || (k === 'size' && knob === 'load' && !isFace(tool)) ? 'active' : ''} onClick={() => setKnob(k)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <label className="portrait-slider">
+              {knob === 'steady' ? (
+                <Range min={0} max={90} value={Math.round(steady * 100)} onChange={(e) => setSteady(Number(e.target.value) / 100)} />
+              ) : knob === 'load' && isFace(tool) ? (
+                <Range min={5} max={100} value={Math.round(load * 100)} onChange={(e) => { setLoads({ ...loads, [tool]: Number(e.target.value) / 100 }); setSizing(Date.now()); }} />
+              ) : (
+                <Range min={40} max={460} value={Math.round(Math.sqrt(size) * 1000)} onChange={(e) => { setSizes({ ...sizes, [tool]: (Number(e.target.value) / 1000) ** 2 }); setSizing(Date.now()); }} />
+              )}
+            </label>
+            {tool !== 'finger' && tool !== 'remover' && (
+              <div className="retouch-colors fs-colour-row">
+                {palette.map((c, i) => (
+                  <button key={c + i} title={tool === 'sponge' && i === 0 ? 'Su tono de piel' : nameOf(c, tool)} className={`mk-swatch ${colour?.toLowerCase() === c.toLowerCase() ? 'active' : ''}`} onClick={() => setColours({ ...colours, [tool]: c })}>
+                    <span className="mk-chip" style={{ ['--c' as string]: chipBg(c) }} />
+                  </button>
+                ))}
+                <CustomColours store={`mk.studio.${tool}`} current={colour} onPick={(c) => setColours({ ...colours, [tool]: c })} cls="mk-swatch" swatch={(c) => <span className="mk-chip" style={{ ['--c' as string]: c }} />} />
+              </div>
+            )}
+            <ToolTiles
+              items
+              tiles={STUDIO_GROUPS.find((x) => x[0] === openGroup)![1].map(([id, l, full, icon]) => ({ id, label: l, title: full, icon: big(icon) }))}
+              active={tool}
+              onPick={(t) => pickTool(t)}
+              attr="data-tool"
+            />
+          </>
+        )}
+      </aside>
+      ) : (
       <aside className="mk-studio-tools fs-tools" data-open={openGroup ?? undefined}>
         {/* phones: the categories first (Cara, Ojos, Cejas…), their tools when one is open */}
         {!openGroup && (
@@ -933,6 +1013,7 @@ export default function FaceStudio({
         )}
         {!isFace(tool) && <span className="mk-hint fs-eye-hint">{EYE_KIND[tool] ? <><Eye size={13} /> {help.mirror ? 'Dibuja en un ojo: sale en los dos.' : 'Solo en el ojo donde dibujas.'}</> : 'Pinta sobre los labios: el color toma su relieve y su luz.'}</span>}
       </aside>
+      )}
     </div>,
     document.body,
   );
