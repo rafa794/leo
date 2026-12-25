@@ -745,19 +745,19 @@ export default function FaceStudio({
                     </clipPath>
                   )}
                   {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
-                    <path key={`u${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: zk < 1.6 ? 2.2 : 3.4 }} />
+                    <path key={`u${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 2.6 / zk }} />
                   ))}
                   {zonePathsD.map((d, i) => (
-                    <path key={`zu${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: zk < 1.6 ? 2.4 : 3.8, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
+                    <path key={`zu${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 3 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
                   ))}
                   {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
-                    <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms`, strokeWidth: zk < 1.6 ? 0.9 : 1.4 }} />
+                    <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms`, strokeWidth: 1.1 / zk }} />
                   ))}
                   {zonePathsD.map((d, i) => (
                     <path key={`a${tool}${step ? 1 : 0}${i}`} d={d} className="fs-zone-area" style={{ strokeWidth: zoneW }} />
                   ))}
                   {zonePathsD.map((d, i) => (
-                    <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} style={{ strokeWidth: zk < 1.6 ? 1.1 : 1.8, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
+                    <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} style={{ strokeWidth: 1.5 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
                   ))}
                   {zoneMarks.map((m) => (
                     <g key={m.z}>
