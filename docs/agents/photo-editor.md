@@ -261,3 +261,4 @@ it works best with simple backgrounds — LaMa continues textures, it doesn't in
 - **Pending (his choice, 23 Dec): in the project, undo stroke by stroke instead of one step per tool.** Not built:
   tools only make a full picture when closed, so each stroke would need its own rendered picture in the project
   history (memory on phones) or the tool's diffs replayed. Needs its own session.
+- Photo projects never load the native (Media3) preview: `nativePreview.enabled()` is false in photo mode; opening one no longer waits for a sound mix behind «Preparando foto» (25 Dec 2026).

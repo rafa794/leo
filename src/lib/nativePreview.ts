@@ -57,7 +57,9 @@ class NativePreviewState {
   }
 
   enabled() {
-    return ON_ANDROID && prefs().nativePreview;
+    // photo projects are drawn by the page's canvas: loading them in Media3 + mixing their (silent) sound only held
+    // «Preparando foto» up to ~6 s on every open (Rafa 25 Dec 2026)
+    return ON_ANDROID && prefs().nativePreview && useEditor.getState().settings.mode !== 'photo';
   }
 
   private key() {
