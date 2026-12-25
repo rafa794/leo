@@ -684,7 +684,7 @@ export default function FaceStudio({
                     <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms` }} />
                   ))}
                   {zonePathsD.map((d, i) => (
-                    <path key={`a${i}`} d={d} className="fs-zone-area" style={{ strokeWidth: zoneW }} />
+                    <path key={`a${tool}${step ? 1 : 0}${i}`} d={d} className="fs-zone-area" style={{ strokeWidth: zoneW }} />
                   ))}
                   {zonePathsD.map((d, i) => (
                     <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} />

@@ -1760,7 +1760,8 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .fs-bp { pointer-events: none; transition: opacity .25s; }
 .fs-bp-line { fill: none; stroke: rgba(170, 225, 255, .55); stroke-width: .8; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: fs-bp-draw .9s cubic-bezier(.4, 0, .2, 1) forwards; filter: drop-shadow(0 0 2px rgba(120, 200, 255, .45)); }
 @keyframes fs-bp-draw { to { stroke-dashoffset: 0; } }
-.fs-zone-area { fill: none; stroke: color-mix(in srgb, var(--accent) 70%, #fff); stroke-opacity: .22; stroke-linecap: round; stroke-linejoin: round; filter: blur(3px); mix-blend-mode: screen; animation: fs-bp-fade .6s ease-out both .2s; }
+.fs-zone-area { fill: none; stroke: color-mix(in srgb, var(--accent) 70%, #fff); stroke-opacity: .22; stroke-linecap: round; stroke-linejoin: round; filter: blur(3px); mix-blend-mode: screen; opacity: 0; animation: fs-area-hint 2.8s ease-out .2s; } /* only a hint: it stayed and washed out what was painted under it (Rafa 25 Dec) */
+@keyframes fs-area-hint { 0% { opacity: 0; } 15%, 60% { opacity: 1; } 100% { opacity: 0; } }
 .fs-zone-node { fill: #fff; stroke: color-mix(in srgb, var(--accent) 80%, #000); stroke-width: 1; vector-effect: non-scaling-stroke; animation: fs-bp-fade .4s ease-out both .45s; }
 .fs-zone-label { fill: #fff; text-anchor: middle; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; paint-order: stroke; stroke: rgba(0, 0, 0, .55); stroke-width: 3px; stroke-linejoin: round; animation: fs-bp-fade .5s ease-out both .55s; }
 @keyframes fs-bp-fade { from { opacity: 0; } }
