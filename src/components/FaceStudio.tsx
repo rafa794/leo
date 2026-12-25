@@ -283,20 +283,20 @@ export default function FaceStudio({
   // get, not a flat line that turns into makeup when the finger lifts
   const low = useRef<{ pic: HTMLCanvasElement; base: HTMLCanvasElement; work: HTMLCanvasElement; face: Face; k: number; memo: FaceArtMemo; cr: { x: number; y: number; w: number; h: number }; hint: SkinHint | null } | null>(null);
   const cost = useRef(0), lastT = useRef(0);
-  /** the live preview works on the part of the photo on screen (with the whole face, the skin test needs the cheeks),
+  /** the live preview works on the part of the photo on screen,
    *  at the same pixel budget as before: zoomed in, the stroke shows at (almost) full quality (Rafa 25 Dec, brows) */
   const crop = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const cropNow = () => {
     const v = svgEl.current, box = v?.closest('.mk-studio-stage')?.getBoundingClientRect();
-    const fb = pad.face.box, m = 0.06 * Math.max(fb.w, fb.h);
-    let x0 = fb.x - m, y0 = fb.y - m, x1 = fb.x + fb.w + m, y1 = fb.y + fb.h + m;
+    // only what is on screen (+ a margin for strokes that leave it): the skin test takes her skin tone from outside
+    let x0 = 0, y0 = 0, x1 = pad.w, y1 = pad.h;
     if (v && box) {
       const sv = v.getBoundingClientRect();
       const tx = (x: number) => ((x - sv.left) / sv.width) * pad.w, ty = (y: number) => ((y - sv.top) / sv.height) * pad.h;
-      x0 = Math.min(x0, tx(Math.max(box.left, sv.left)));
-      y0 = Math.min(y0, ty(Math.max(box.top, sv.top)));
-      x1 = Math.max(x1, tx(Math.min(box.right, sv.right)));
-      y1 = Math.max(y1, ty(Math.min(box.bottom, sv.bottom)));
+      x0 = tx(Math.max(box.left, sv.left)); y0 = ty(Math.max(box.top, sv.top));
+      x1 = tx(Math.min(box.right, sv.right)); y1 = ty(Math.min(box.bottom, sv.bottom));
+      const m = 0.12 * Math.max(x1 - x0, y1 - y0);
+      x0 -= m; y0 -= m; x1 += m; y1 += m;
     }
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
     x1 = Math.min(pad.w, Math.ceil(x1)); y1 = Math.min(pad.h, Math.ceil(y1));
@@ -311,7 +311,7 @@ export default function FaceStudio({
     // (another crop: everything is worked out again)
     const memo: FaceArtMemo = L && same ? { ...L.memo, d: undefined } : {};
     const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-    const side = coarse ? 540 : 800;
+    const side = coarse ? 540 : 800; // S22 at 800: 9 ms / ~47 renders a second vs 3–5 ms / 80+ at 540: fluidity first
     const k = Math.min(1, Math.sqrt((side * side * (pad.h / pad.w)) / (cr.w * cr.h)));
     const w = Math.max(2, Math.round(cr.w * k)), h = Math.max(2, Math.round(cr.h * k));
     const base = L?.base ?? document.createElement('canvas'), work = L?.work ?? document.createElement('canvas');
@@ -326,6 +326,7 @@ export default function FaceStudio({
     // the hair map: the crop's part of what the pad shows
     const hr = pad.hint?.rect ?? { x: 0, y: 0, w: 1, h: 1 };
     const hint: SkinHint | null = pad.hint ? { ...pad.hint, rect: { x: hr.x + (hr.w * cr.x) / pad.w, y: hr.y + (hr.h * cr.y) / pad.h, w: (hr.w * cr.w) / pad.w, h: (hr.h * cr.h) / pad.h } } : null;
+    (window as unknown as { __orionFsCrop?: unknown }).__orionFsCrop = { k, cr, w, h }; // perf probe
     return (low.current = { pic, base, work, face, k, memo, cr, hint });
   };
   // the maps made before the first touch, while nothing happens (≈0.4 s on a Galaxy S22, it was the first frame)
@@ -632,7 +633,7 @@ export default function FaceStudio({
   // the photo's zoom: guide lines keep the same width on screen at any zoom
   const [zk, setZk] = useState(1);
   const svgEl = useRef<SVGSVGElement>(null);
-  const measureZoom = () => (warmSoon(), requestAnimationFrame(() => { const v = svgEl.current; if (v && v.clientWidth) setZk(v.getBoundingClientRect().width / v.clientWidth); }));
+  const measureZoom = () => (warmSoon(), requestAnimationFrame(() => { const v = svgEl.current, b = v?.closest('.mk-studio-stage')?.getBoundingClientRect(); if (!v || !b?.width) return; const fit = Math.min(b.width, (b.height * pad.w) / pad.h); setZk(v.getBoundingClientRect().width / fit); }));
   useEffect(() => { measureZoom(); }, [pad.w]); // eslint-disable-line react-hooks/exhaustive-deps
   /** where the size ring shows: the last place painted if it is on screen now, else the middle of what is on screen */
   const ringAt = () => {
@@ -744,19 +745,19 @@ export default function FaceStudio({
                     </clipPath>
                   )}
                   {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
-                    <path key={`u${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 3.4 / zk }} />
+                    <path key={`u${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: zk < 1.6 ? 2.2 : 3.4 }} />
                   ))}
                   {zonePathsD.map((d, i) => (
-                    <path key={`zu${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 3.8 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
+                    <path key={`zu${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: zk < 1.6 ? 2.4 : 3.8, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
                   ))}
                   {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
-                    <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms`, strokeWidth: 1.4 / zk }} />
+                    <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms`, strokeWidth: zk < 1.6 ? 0.9 : 1.4 }} />
                   ))}
                   {zonePathsD.map((d, i) => (
                     <path key={`a${tool}${step ? 1 : 0}${i}`} d={d} className="fs-zone-area" style={{ strokeWidth: zoneW }} />
                   ))}
                   {zonePathsD.map((d, i) => (
-                    <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} style={{ strokeWidth: 1.8 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
+                    <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} style={{ strokeWidth: zk < 1.6 ? 1.1 : 1.8, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
                   ))}
                   {zoneMarks.map((m) => (
                     <g key={m.z}>
