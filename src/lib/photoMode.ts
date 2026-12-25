@@ -1,3 +1,4 @@
+import { openCoverSize } from './openCover';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { importFile } from './media';
 import { currentProject, newProject, openProject, renameProject, saveNow } from './project';
@@ -24,7 +25,7 @@ export async function newPhotoProject(file: File, opts: { from?: string; name?: 
   if (!file.type.startsWith('image/')) throw new Error('Elige una foto (JPG, PNG, WebP…)');
   // the empty photo project first, so the editor opens at once (with its cover) while the photo is read (Rafa, 25 Dec 2026)
   await newProject();
-  useEditor.setState((s) => ({ settings: { ...s.settings, mode: 'photo' } }));
+  useEditor.setState((s) => ({ settings: { ...s.settings, ...(openCoverSize ?? {}), mode: 'photo' } })); // the photo's shape (no 16:9 crop of its cover)
   opts.ready?.();
   const media = await importFile(file);
   if (media.kind !== 'image') throw new Error('Elige una foto (JPG, PNG, WebP…)');

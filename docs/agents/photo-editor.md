@@ -267,5 +267,7 @@ it works best with simple backgrounds — LaMa continues textures, it doesn't in
   copy (`Gallery.preview`) while still showing (`coverFromGallery` + `upgradeOpenCover`); tapping «Foto» also calls
   `colorPass.preheat()` (1×1 draw once the program compiles) so the first real WebGL pass doesn't freeze ~0.6 s. `newPhotoProject` makes the empty photo project FIRST and calls `opts.ready` (editor shown,
   gallery closed) before reading the photo, so the start screen never flashes. Measured 25 Dec 2026 (S22, CDP, tap on
-  «Añadir»): editor + cover 0.20 s, real photo 0.83 s.
+  «Añadir»): editor + cover 0.20 s, real photo 0.83 s. The empty project takes the cover's shape (`measureOpenCover` →
+  `openCoverSize`, from the upright thumbnail: MediaStore width / height ignore rotation), so a 9:16 photo is never
+  shown cropped to 16:9; the «add your videos» hint is hidden while a cover shows.
 - **Phone photo export = the video one** (25 Dec 2026): top-bar chip (size: 1080p / 2K / 4K / Original) → sheet `PhotoExportSettings` (Tamaño slider + Formato JPG / PNG, estimated MB); «Exportar» queues it (`enqueueExport(…, photo)` → `runPhoto` in exportQueue.ts) and `PhoneExportScreen` shows the progress and «Foto lista». Measured on the S22, 28 MP JPG: draw 0.3 s, encode 1.5 s (browser libjpeg-turbo; native would be the same library plus a 113 MB pixel copy, so it stays web), save 0.3 s.

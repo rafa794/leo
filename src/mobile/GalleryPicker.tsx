@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { measureOpenCover } from '../lib/openCover';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { ArrowUpDown, Check, ChevronDown, FolderOpen, X } from 'lucide-react';
 import { formatTime } from '../lib/util';
@@ -151,8 +152,8 @@ export async function relinkPicked(uris: string[], wait = 15000): Promise<number
  *  preview's cover at once, then a sharper 960 px copy if the real photo isn't drawn yet (lib/openCover.ts). */
 export function coverFromGallery(uri: string, set: (u: string) => void, upgrade: (u: string) => void) {
   const t = thumbCache.get(uri);
-  if (t) set(t);
-  Gallery.preview({ uri, size: 960 }).then((r) => (t ? upgrade : set)(Capacitor.convertFileSrc(r.path)), () => {});
+  if (t) (set(t), measureOpenCover(t));
+  Gallery.preview({ uri, size: 960 }).then((r) => (t ? upgrade : (u: string) => (set(u), measureOpenCover(u)))(Capacitor.convertFileSrc(r.path)), () => {});
 }
 
 // thumbnails stay for the whole session: opening the gallery again is instant

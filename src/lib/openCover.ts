@@ -10,6 +10,18 @@ let timer = 0;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 
+/** a new photo project's shape, from its cover (upright), so the empty project has the photo's format at once */
+export let openCoverSize: { width: number; height: number } | null = null;
+export function measureOpenCover(u: string) {
+  openCoverSize = null;
+  const i = new Image();
+  i.onload = () => {
+    const k = 1080 / Math.max(i.naturalWidth, i.naturalHeight);
+    openCoverSize = { width: Math.round(i.naturalWidth * k), height: Math.round(i.naturalHeight * k) };
+  };
+  i.src = u;
+}
+
 export function setOpenCover(u: string | null | undefined) {
   url = u || null;
   clearTimeout(timer);
@@ -23,6 +35,7 @@ export function upgradeOpenCover(u: string) {
 }
 
 export function clearOpenCover() {
+  openCoverSize = null; // used once (a later new photo from the system picker has none)
   if (!url) return;
   url = null;
   emit();
