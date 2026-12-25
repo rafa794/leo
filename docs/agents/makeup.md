@@ -275,3 +275,10 @@ Fixed colours there are on purpose (overlay on the photo).
   `brows: 0` in `shadeParams`). The Maquillaje › Cejas item and «Definir» use an eyebrow icon (`BrowIcon`, lucide has none).
 - The «Kardashian»-type look is «Glam esculpido» (neutral name on purpose).
 
+
+- **Retrato on phones (25 Dec 2026, his decision)**: two levels. First only the 5 sections (Retoque IA, Rostro, Luz,
+  Maquillaje, Remodelar) as icon tiles; tapping one shows «✕ name ✓» (`portrait-sechead`) and only that section's tools.
+  ✓ = back to the sections, ✕ = back and restore the state from when it was entered (one undo step). Rostro has no part
+  tabs: all parts in one row, a separator + small label per part (`data-part`); the part follows the picked tool. The
+  slider shows only once a tool is picked. Back button inside a section: undo, then back to the sections (`SectionBack`).
+  Opened for a given section (tab ≠ 'auto') it starts inside it. Computers unchanged.
