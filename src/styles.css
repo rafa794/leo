@@ -1756,7 +1756,6 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 /* the guide lines stay on top while painting (Rafa 25 Dec); they are thin, so what is painted shows under them */
 .fs-zone { fill: none; stroke: rgba(255, 255, 255, .9); stroke-width: 1.2; stroke-dasharray: 1 5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .55)); animation: fs-bp-fade .5s ease-out both .25s; }
 /* the zone guides as a blueprint over her face (overlay on the photo: fixed colours on purpose) */
-.mk-studio-pad[data-painting] .fs-bp { opacity: 0; transition: opacity .15s; }
 .fs-bp { pointer-events: none; transition: opacity .25s; }
 .fs-bp-line { fill: none; stroke: rgba(170, 225, 255, .55); stroke-width: .8; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: fs-bp-draw .9s cubic-bezier(.4, 0, .2, 1) forwards; filter: drop-shadow(0 0 2px rgba(120, 200, 255, .45)); }
 @keyframes fs-bp-draw { to { stroke-dashoffset: 0; } }
