@@ -259,11 +259,12 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     }
     if (mode === 'photo') {
       try {
-        await newPhotoProject(files[0]);
+        await newPhotoProject(files[0], { ready: () => (setHome(false), setGallery(null)) });
         setHome(false);
       } catch (e) {
         useEditor.getState().setStatus(e instanceof Error ? e.message : String(e));
       }
+      setGallery(null); // the gallery stays up until the editor is there (the start screen flashed in between)
       return;
     }
     if (mode === 'new') {
@@ -312,7 +313,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         await queuePicked(uris);
         keepOrder.current = true;
         pickedUris.current = uris;
-        setGallery(null);
+        if (pickMode.current !== 'photo') setGallery(null); // photo: closed once the new project is open (onFiles)
         pick(fileInput.current); // the input receives exactly the picked items (MainActivity), no system picker
       }}
     />

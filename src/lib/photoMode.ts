@@ -20,10 +20,14 @@ export const usePhotoMode = () => useEditor((s) => s.settings.mode === 'photo');
 const PHOTO_LEN = 10; // seconds: only so the renderer has something to draw; nobody sees time here
 
 /** A new photo project with this picture as its base. */
-export async function newPhotoProject(file: File, opts: { from?: string; name?: string } = {}) {
+export async function newPhotoProject(file: File, opts: { from?: string; name?: string; ready?: () => void } = {}) {
+  if (!file.type.startsWith('image/')) throw new Error('Elige una foto (JPG, PNG, WebP…)');
+  // the empty photo project first, so the editor opens at once (with its cover) while the photo is read (Rafa, 25 Dec 2026)
+  await newProject();
+  useEditor.setState((s) => ({ settings: { ...s.settings, mode: 'photo' } }));
+  opts.ready?.();
   const media = await importFile(file);
   if (media.kind !== 'image') throw new Error('Elige una foto (JPG, PNG, WebP…)');
-  await newProject();
   const st = useEditor.getState();
   useEditor.setState({
     settings: { width: media.width, height: media.height, fps: 30, background: '#000000', mode: 'photo', ...(opts.from ? { from: opts.from } : {}) },
