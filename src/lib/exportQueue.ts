@@ -1,7 +1,7 @@
 import { exportDoneChime } from './chime';
 import { create } from 'zustand';
 import { countExport } from './support';
-import { cleanupExportFiles, exportVideo, removeExportFile, type ExportJob, type ExportOptions } from './exporter';
+import { cleanupExportFiles, exportImage, exportVideo, removeExportFile, type ExportJob, type ExportOptions } from './exporter';
 import { saveFile } from './platform';
 import { pauseForExport } from './scrubCache';
 import { releaseScrub } from './scrub';
@@ -33,6 +33,8 @@ interface ExportTask {
   /** show the one-time coffee reminder under this export */
   nudge?: boolean;
   ctrl: AbortController;
+  /** a photo (photo editor): the picture at this moment, in this format */
+  photo?: { time: number; format: 'jpeg' | 'png' };
 }
 
 export const useExports = create<{ tasks: ExportTask[] }>(() => ({ tasks: [] }));
@@ -41,8 +43,8 @@ let nextId = 1;
 const patch = (id: number, p: Partial<ExportTask>) =>
   useExports.setState((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...p } : t)) }));
 
-export function enqueueExport(job: ExportJob, opts: ExportOptions, name: string, build?: () => ExportJob) {
-  const task: ExportTask = { id: nextId++, name: name || 'video', opts, job, build, state: 'queued', progress: 0, label: 'En cola…', ctrl: new AbortController() };
+export function enqueueExport(job: ExportJob, opts: ExportOptions, name: string, build?: () => ExportJob, photo?: ExportTask['photo']) {
+  const task: ExportTask = { id: nextId++, name: name || 'video', opts, job, build, photo, state: 'queued', progress: 0, label: 'En cola…', ctrl: new AbortController() };
   useExports.setState((s) => ({ tasks: [...s.tasks, task] }));
   void runNext();
   return task.id;
@@ -107,6 +109,7 @@ async function runNext() {
   pauseForExport(true);
   const t0 = performance.now();
   patch(task.id, { state: 'running', startedAt: Date.now(), label: 'Preparando…' });
+  if (task.photo) return void runPhoto(task, t0);
   try {
     let lastUi = 0;
     console.info(`[LeoNative] export task starts ${Math.round(performance.now() - t0)} ms after run`);
@@ -149,4 +152,44 @@ function fmt(s: number) {
   const m = Math.floor(s / 60);
   const r = Math.round(s % 60);
   return m ? `${m} min ${r.toString().padStart(2, '0')} s` : `${r} s`;
+}
+
+/**
+ * A photo on the same queue and screen as a video (Rafa 25 Dec 2026). Measured on the S22 for 28 MP: sources + draw
+ * ~0.3 s, JPEG encode ~1.5 s (the browser's libjpeg-turbo, which a native encode wouldn't beat: it is the same
+ * library, and the pixels would have to cross to Java), save ~0.3 s. The encode has no progress of its own: the bar
+ * moves on an estimate of it and waits at 90 % if it takes longer.
+ */
+async function runPhoto(task: ExportTask, t0: number) {
+  const { width, height } = task.opts;
+  const ext = task.photo!.format === 'png' ? 'png' : 'jpg';
+  let tick = 0;
+  try {
+    const blob = await exportImage(task.job, {
+      width,
+      height,
+      time: task.photo!.time,
+      format: task.photo!.format,
+      onStage: (st) => {
+        if (st === 'draw') return patch(task.id, { progress: 0.1, label: 'Renderizando' });
+        const est = width * height * (task.photo!.format === 'png' ? 1.6e-4 : 5.5e-5); // ms (S22)
+        const e0 = performance.now();
+        tick = window.setInterval(() => patch(task.id, { progress: 0.15 + 0.75 * Math.min(1, (performance.now() - e0) / est) }), 100);
+      },
+    });
+    clearInterval(tick);
+    if (task.ctrl.signal.aborted) throw Object.assign(new Error('cancelled'), { name: 'AbortError' });
+    patch(task.id, { state: 'saving', progress: 1, label: 'Guardando…' });
+    const saved = await saveFile(blob, `${task.name}.${ext}`);
+    exportDoneChime();
+    patch(task.id, { state: 'done', label: 'Listo', nudge: countExport(), result: { url: URL.createObjectURL(blob), size: blob.size, where: saved.where, uri: saved.uri, secs: (performance.now() - t0) / 1000 } });
+  } catch (e) {
+    clearInterval(tick);
+    if ((e as Error).name === 'AbortError' || task.ctrl.signal.aborted) patch(task.id, { state: 'cancelled', label: 'Cancelada' });
+    else patch(task.id, { state: 'error', error: e instanceof Error ? e.message : String(e), label: 'Error' });
+  } finally {
+    busy = false;
+    pauseForExport(false);
+    void runNext();
+  }
 }

@@ -171,6 +171,107 @@ export async function startPhoneExport() {
   enqueueExport(build(), { width: r.width, height: r.height, fps: r.fps, quality: 'high', bitrate: r.mbps * 1e6 }, name, blockingTasks().length ? build : undefined);
 }
 
+/* ---- photos (photo editor): same chip, sheet, queue and progress screen as a video (Rafa 25 Dec 2026) ---- */
+
+const PHOTO_SIDES = [1080, 1440, 2160, 0]; // short side; 0 = the photo's own size
+interface PhotoChoice {
+  side: number;
+  format: 'jpeg' | 'png';
+}
+const PKEY = 'orion.mobilePhotoExport';
+export const usePhotoChoice = create<PhotoChoice>(() => {
+  try {
+    return { side: 0, format: 'jpeg', ...JSON.parse(localStorage.getItem(PKEY) ?? '{}') };
+  } catch {
+    return { side: 0, format: 'jpeg' };
+  }
+});
+const setPhoto = (p: Partial<PhotoChoice>) => {
+  usePhotoChoice.setState(p);
+  localStorage.setItem(PKEY, JSON.stringify(usePhotoChoice.getState()));
+};
+/** sizes smaller than the photo, then «Original» */
+const photoSides = () => {
+  const s = useEditor.getState().settings;
+  return PHOTO_SIDES.filter((x) => x === 0 || x < Math.min(s.width, s.height));
+};
+const photoSize = (side: number) => {
+  const s = useEditor.getState().settings;
+  const k = side ? Math.min(1, side / Math.min(s.width, s.height)) : 1;
+  return { width: even(s.width * k), height: even(s.height * k) };
+};
+const photoLabel = (side: number) => (side ? SIDE_LABEL[side] : 'Original');
+const photoSide = (want: number) => (photoSides().includes(want) ? want : 0);
+
+export function PhotoExportChip({ onOpen }: { onOpen: () => void }) {
+  const side = usePhotoChoice((c) => c.side);
+  useEditor((s) => s.settings.width);
+  return (
+    <button className="m-chip" data-testid="export-settings" onClick={onOpen}>
+      {photoLabel(photoSide(side))} <ChevronDown size={14} />
+    </button>
+  );
+}
+
+export function PhotoExportSettings() {
+  const c = usePhotoChoice();
+  useEditor((s) => s.settings.width);
+  const list = photoSides();
+  const side = photoSide(c.side);
+  const { width, height } = photoSize(side);
+  const transparent = useEditor((s) => s.settings.bgStyle === 'transparent');
+  // rough size: JPEG ~0.1 bytes / pixel for a photo, PNG ~1.2
+  const mb = (width * height * (c.format === 'png' ? 1.2 : 0.1)) / 1048576;
+  return (
+    <div className="mx-settings">
+      <div className="mx-row">
+        <b>Tamaño</b>
+        <span className="hint">{`${width}×${height}`}</span>
+      </div>
+      {list.length > 1 && (
+        <>
+          <Range min={0} max={list.length - 1} step={1} value={list.indexOf(side)} onChange={(e) => setPhoto({ side: list[+e.target.value] })} />
+          <div className="mx-stops">
+            {list.map((x) => (
+              <span key={x} className={x === side ? 'on' : ''}>
+                {photoLabel(x)}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="mx-row">
+        <b>Formato</b>
+        <span className="hint">{c.format === 'png' ? (transparent ? 'con fondo transparente' : 'sin pérdida, más pesado') : 'el de las fotos del móvil'}</span>
+      </div>
+      <div className="mx-formats">
+        <button className={`chip ${c.format === 'jpeg' ? 'active' : ''}`} onClick={() => setPhoto({ format: 'jpeg' })}>
+          JPG
+        </button>
+        <button className={`chip ${c.format === 'png' ? 'active' : ''}`} onClick={() => setPhoto({ format: 'png' })}>
+          PNG
+        </button>
+      </div>
+      <p className="hint mx-size">{`Tamaño estimado: ${mb < 1 ? mb.toFixed(1) : Math.round(mb)} MB`}</p>
+    </div>
+  );
+}
+
+/** «Exportar» in the photo editor on phones: the picture at the playhead, with the chosen size and format. */
+export function startPhonePhotoExport() {
+  const st = useEditor.getState();
+  const c = usePhotoChoice.getState();
+  const { width, height } = photoSize(photoSide(c.side));
+  const build = () => {
+    const s = useEditor.getState();
+    return { media: s.media, settings: s.settings, ...getRootTimeline() };
+  };
+  const job = build();
+  const time = Math.min(st.time, Math.max(0, exportDuration(job.clips, job.tracks) - 0.001));
+  const name = (currentProject()?.name ?? 'foto').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'foto';
+  enqueueExport(job, { width, height, fps: 0, quality: 'high' }, name, blockingTasks().length ? build : undefined, { time, format: c.format });
+}
+
 /** cover of the project, else the first video's first thumbnail */
 function coverPicture() {
   const s = useEditor.getState();
@@ -281,19 +382,21 @@ export function PhoneExportScreen() {
   const tenth = Math.floor(p * 1000) % 10;
   const eta = /quedan ~(.+)$/.exec(t.label)?.[1];
   const phase = t.state === 'queued' ? 'En cola' : t.state === 'saving' ? 'Guardando' : /Mezclando/.test(t.label) ? 'Mezclando el audio' : p > 0 ? 'Renderizando' : 'Preparando';
-  const spec = `${Math.min(t.opts.width, t.opts.height)}p · ${t.opts.fps} fps${t.opts.bitrate ? ` · ${Math.round(t.opts.bitrate / 1e6)} Mbps` : ''}`;
+  const spec = t.photo
+    ? `${t.opts.width}×${t.opts.height} · ${t.photo.format === 'png' ? 'PNG' : 'JPG'}`
+    : `${Math.min(t.opts.width, t.opts.height)}p · ${t.opts.fps} fps${t.opts.bitrate ? ` · ${Math.round(t.opts.bitrate / 1e6)} Mbps` : ''}`;
   return (
     <div className={`mx-screen ${done ? 'done' : ''}`} role="status" data-testid="phone-export">
       <button className="icon-btn mx-close" title={done || failed ? 'Cerrar' : 'Cancelar'} onClick={() => (done || failed ? dismissExport(t.id) : cancelExport(t.id))}>
         <X size={22} />
       </button>
       <div className="mx-head">
-        <h2>{done ? 'Vídeo listo' : failed ? 'No se pudo exportar' : 'Exportando'}</h2>
-        <p>{done ? `${(t.result!.size / 1048576).toFixed(1)} MB · ${fmtSecs(t.result!.secs)} · en ${t.result!.where}` : failed ? t.error : spec}</p>
+        <h2>{done ? (t.photo ? 'Foto lista' : 'Vídeo listo') : failed ? 'No se pudo exportar' : 'Exportando'}</h2>
+        <p>{done ? `${(t.result!.size / 1048576).toFixed(1)} MB · ${t.photo ? `${t.opts.width}×${t.opts.height}` : fmtSecs(t.result!.secs)} · en ${t.result!.where}` : failed ? t.error : spec}</p>
       </div>
       <div className="mx-cover" style={{ aspectRatio: String(ratio), width: `min(66vw, ${(46 * ratio).toFixed(2)}vh)` }}>
         <div className="mx-pic">
-          {pic ? <img src={pic} alt="" /> : <div className="mx-blank" />}
+          {done && t.photo && t.result?.url ? <img src={t.result.url} alt="" /> : pic ? <img src={pic} alt="" /> : <div className="mx-blank" />}
           {/* the part still to export stays veiled; the finished part shows the picture */}
           <div className="mx-veil" style={{ height: `${(1 - p) * 100}%` }} />
         </div>

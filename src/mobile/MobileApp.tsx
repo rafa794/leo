@@ -4,7 +4,7 @@ import { buzz } from '../components/Preview';
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
 import { Tile, TileRow, ToolSlider } from './Tiles';
-import { ExportChip, ExportSettings, startPhoneExport } from './MobileExport';
+import { ExportChip, ExportSettings, PhotoExportChip, PhotoExportSettings, startPhoneExport, startPhonePhotoExport } from './MobileExport';
 import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import GiftBow from '../components/GiftBow';
 import { openSettings } from '../components/SettingsDialog';
@@ -664,14 +664,14 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           <Coffee size={20} />
         </button>
         {/* export settings (resolution, fps, bitrate) like the phone editors; «Formato» stays in the tools bar */}
-        {!photo && !settings.coverFor && <ExportChip onOpen={() => setSheet({ kind: 'export', title: 'Exportar' })} />}
+        {!settings.coverFor && (photo ? <PhotoExportChip onOpen={() => setSheet({ kind: 'export', title: 'Exportar' })} /> : <ExportChip onOpen={() => setSheet({ kind: 'export', title: 'Exportar' })} />)}
         {settings.coverFor ? (
           // the «Portada» of a video: «Hecho» saves it into the video and goes back to it
           <button className="btn primary m-export" data-testid="cover-done" onClick={() => (setSheet(null), void finishCover())}>
             <Check size={16} /> Hecho
           </button>
         ) : (
-          <button className="btn primary m-export" onClick={() => (photo ? st.requestExport({}) : void startPhoneExport())} disabled={!useEditor.getState().clips.length}>
+          <button className="btn primary m-export" onClick={() => (setSheet(null), photo ? startPhonePhotoExport() : void startPhoneExport())} disabled={!useEditor.getState().clips.length}>
             <Download size={16} /> Exportar
           </button>
         )}
@@ -813,7 +813,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             {sheet.kind === 'ptool' && (media ? <PhotoToolBody tool={sheet.tool} clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'upscale' && (media ? <EnhancePanel clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'rotate' && <RotateTools />}
-            {sheet.kind === 'export' && <ExportSettings />}
+            {sheet.kind === 'export' && (photo ? <PhotoExportSettings /> : <ExportSettings />)}
             {sheet.kind === 'integrate' && (media ? <IntegratePanel clip={media} /> : <p className="hint">Selecciona una foto.</p>)}
             {sheet.kind === 'record' && <RecordPanel />}
             {sheet.kind === 'reframe' && <ReframePanel />}

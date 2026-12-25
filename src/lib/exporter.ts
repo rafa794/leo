@@ -505,6 +505,8 @@ export async function exportVideo(
 }
 
 interface ImageExportOptions {
+  /** the phone's export screen: drawing / encoding started */
+  onStage?: (stage: 'draw' | 'encode') => void;
   width: number;
   height: number;
   /** timeline second to capture (the playhead) */
@@ -527,6 +529,7 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
   if (lost.length) throw new Error(`Faltan ${lost.length} vídeo(s): elige su carpeta en el aviso de arriba antes de exportar (${lost.map((m) => m.name).join(', ')})`);
   const current = new Map<string, FrameSource | null>();
   const pullers: FramePuller[] = [];
+  const t0 = performance.now(), lap = (n: string) => console.info(`[LeoPhoto] ${n} ${Math.round(performance.now() - t0)} ms`);
   await textAssetsReady(clips);
   await glAssetsReady(clips);
   try {
@@ -542,10 +545,15 @@ export async function exportImage(job: ExportJob, opts: ImageExportOptions): Pro
       await faceReady(c, f, time);
       if (f && (c.aiFx || c.removeBg)) await peopleReady(f.image as TexImageSource, f.width, f.height);
     }
+    lap('sources ready');
+    opts.onStage?.('draw');
     const canvas = newCanvas(width, height);
     const ctx = canvas.getContext('2d', { alpha: format === 'png' })!;
     renderFrame(ctx, width, height, { time, tracks, clips, settings: job.settings, getSource: (_c, key) => current.get(key) ?? null, pool: new Map() });
+    lap(`drawn ${width}x${height}`);
+    opts.onStage?.('encode');
     const blob = await canvasBlob(canvas, `image/${format}`, 0.92);
+    lap(`encoded ${blob ? Math.round(blob.size / 1024) : 0} KB`);
     if (!blob) throw new Error('No se pudo crear la imagen');
     return blob;
   } finally {

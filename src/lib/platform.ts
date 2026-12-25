@@ -34,6 +34,14 @@ export async function saveFile(blob: Blob, name: string): Promise<SavedFile> {
   }
   const { Filesystem, Directory } = await import('@capacitor/filesystem');
   const write = async (directory: (typeof Directory)[keyof typeof Directory], path: string) => {
+    const t0 = performance.now();
+    try {
+      return await writeChunks(directory, path);
+    } finally {
+      console.info(`[LeoPhoto] saved ${Math.round(blob.size / 1024)} KB in ${Math.round(performance.now() - t0)} ms`);
+    }
+  };
+  const writeChunks = async (directory: (typeof Directory)[keyof typeof Directory], path: string) => {
     const CHUNK = 3 * 1024 * 1024; // multiple of 3 → base64 pieces join cleanly
     for (let off = 0; off < Math.max(1, blob.size); off += CHUNK) {
       const data = await blobToBase64(blob.slice(off, off + CHUNK));
@@ -56,7 +64,7 @@ export async function saveFile(blob: Blob, name: string): Promise<SavedFile> {
 /** Android share sheet: TikTok, Instagram, YouTube, WhatsApp, Drive, Fotos… */
 export async function shareFile(uri: string, title: string) {
   const { Share } = await import('@capacitor/share');
-  await Share.share({ title, files: [uri], dialogTitle: 'Compartir vídeo' });
+  await Share.share({ title, files: [uri], dialogTitle: 'Compartir' });
 }
 
 /** Audio types by extension: a native download has no response headers to read it from. */
