@@ -2443,3 +2443,9 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .wl-track > .wl-slide { flex: 0 0 100%; max-width: none; padding: 48px 24px 0; box-sizing: border-box; animation: none; }
 .wl-track > .wl-slide > * { max-width: 440px; width: 100%; margin-left: auto; margin-right: auto; }
 .wl-skip { z-index: 3; } /* above the cards strip (the strip covered it: «Saltar» did nothing) */
+/* Retrato on phones: the sections alone, then «✕ name ✓» over the section's tools */
+.portrait-dock .portrait-secs { justify-content: space-around; }
+.portrait-sechead { display: flex; align-items: center; padding: 0 6px; flex: none; }
+.portrait-sechead b { flex: 1; text-align: center; font-size: 16px; }
+.portrait-dock .portrait-items button[data-part] { position: relative; }
+.portrait-dock .portrait-items button[data-part]::before { content: attr(data-part); position: absolute; top: -3px; left: 4px; font-size: 9.5px; color: var(--muted); }
