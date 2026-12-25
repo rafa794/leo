@@ -87,9 +87,13 @@ export function facesFor(source: CanvasImageSource, w: number, h: number, key: s
     found = stills.get(source as object) ?? null;
     if (!found && !stillBusy.has(source as object)) {
       stillBusy.add(source as object);
-      void detect(copyOf(source, w, h))
-        .then((f) => (stills.set(source as object, f), notify()))
-        .catch(() => stillBusy.delete(source as object));
+      // the photo is painted first: the first detection (~3 s on the S22's GPU, 80 ms after) held the opened photo
+      // black that long (Rafa 25 Dec 2026); the effect appears when the faces are found
+      setTimeout(() => {
+        void detect(copyOf(source, w, h))
+          .then((f) => (stills.set(source as object, f), notify()))
+          .catch(() => stillBusy.delete(source as object));
+      }, 500);
     }
   } else {
     found = nearest(key, t, 0.4);
