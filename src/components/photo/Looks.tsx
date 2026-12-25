@@ -1,6 +1,7 @@
 import { ColourButton } from '../ColourPicker';
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, Dice5, Undo2 } from 'lucide-react';
+import { Ban, Check, Dice5, X } from 'lucide-react';
+import { useBack } from '../../lib/backButton';
 import { useEditor } from '../../store/editor';
 import type { FrameSettings, TextureSettings } from '../../types';
 import { FRAMES, FRAME_SHAPES, enterInner, frameBack, frameDef, frameFront, innerPath, shapeFramePath } from '../../lib/frames';
@@ -172,35 +173,21 @@ export function TexturesPanel() {
     raf = requestAnimationFrame(next);
     return () => cancelAnimationFrame(raf);
   }, [thumb]);
+  // tapping a texture opens ONLY its settings (✓ keeps it, ✕ puts back what was there); the grid comes back after
+  const [open, setOpen] = useState<{ past: number } | null>(null);
   const choose = (id: string) => {
     if (!id) return st.setSettings({ texture: undefined });
     const d = textureDef(id)!;
+    setOpen({ past: useEditor.getState().past.length });
     st.setSettings({ texture: { id, amount: tex?.id === id ? tex.amount : d.amount, seed: tex?.seed ?? 1, angle: tex?.angle ?? 0 } });
   };
-  const live = (patch: Partial<TextureSettings>) => useEditor.setState((s) => ({ settings: { ...s.settings, texture: s.settings.texture ? { ...s.settings.texture, ...patch } : undefined } }));
-  const def = textureDef(tex?.id);
   const groups = [...new Set(TEXTURES.map((t) => t.group))];
+  if (open && tex) return <TextureDetail entryPast={open.past} onClose={() => setOpen(null)} />;
   return (
     <div className="tool-body" data-testid="textures-panel">
       <button className={`look ${!tex ? 'active' : ''}`} style={{ width: 'auto' }} onClick={() => choose('')}>
         <span className="ellipsis">Sin textura</span>
       </button>
-      {tex && def && (
-        <div className="group mt10">
-          <div className="group-head">
-            <b>{def.name}</b>
-            <span className="spacer" />
-            <button className="kb-nav" title="Otra variante (otra colocación al azar)" onClick={() => st.setSettings({ texture: { ...tex, seed: tex.seed + 1 } })}>
-              <Dice5 size={13} />
-            </button>
-            <button className="kb-nav" title="Quitar la textura" onClick={() => choose('')}>
-              <Undo2 size={13} />
-            </button>
-          </div>
-          <Slider label="Intensidad" value={tex.amount} min={0} max={100} onStart={st.checkpoint} onChange={(v) => live({ amount: v })} />
-          {def.angled && <Slider label="Dirección" value={tex.angle ?? 0} min={0} max={360} unit="°" onStart={st.checkpoint} onChange={(v) => live({ angle: v })} />}
-        </div>
-      )}
       {groups.map((g) => (
         <div key={g}>
           <div className="tool-label">{g}</div>
@@ -215,6 +202,39 @@ export function TexturesPanel() {
         </div>
       ))}
       <p className="hint">Hechas por código en tu equipo: sin descargas. «Otra variante» cambia la colocación.</p>
+    </div>
+  );
+}
+
+/** One texture's settings alone. ✓ keeps, ✕ undoes every step made since it was opened; back = undo the last step. */
+function TextureDetail({ entryPast, onClose }: { entryPast: number; onClose: () => void }) {
+  const tex = useEditor((s) => s.settings.texture);
+  const st = useEditor.getState();
+  const steps = () => useEditor.getState().past.length > entryPast;
+  const cancel = () => {
+    while (steps()) useEditor.getState().undo();
+    onClose();
+  };
+  useBack(() => (steps() ? useEditor.getState().undo() : onClose()), { can: steps, run: () => useEditor.getState().undo() });
+  const def = textureDef(tex?.id);
+  if (!tex || !def) return null;
+  const live = (patch: Partial<TextureSettings>) => useEditor.setState((s) => ({ settings: { ...s.settings, texture: s.settings.texture ? { ...s.settings.texture, ...patch } : undefined } }));
+  return (
+    <div className="tool-body" data-testid="texture-detail">
+      <div className="group-head">
+        <button className="kb-nav" title="Cancelar" onClick={cancel}>
+          <X size={16} />
+        </button>
+        <b className="spacer" style={{ textAlign: 'center' }}>{def.name}</b>
+        <button className="kb-nav" title="Otra variante (otra colocación al azar)" onClick={() => st.setSettings({ texture: { ...tex, seed: tex.seed + 1 } })}>
+          <Dice5 size={16} />
+        </button>
+        <button className="kb-nav" title="Hecho" onClick={onClose}>
+          <Check size={16} />
+        </button>
+      </div>
+      <Slider label="Intensidad" value={tex.amount} min={0} max={100} onStart={st.checkpoint} onChange={(v) => live({ amount: v })} />
+      {def.angled && <Slider label="Dirección" value={tex.angle ?? 0} min={0} max={360} unit="°" onStart={st.checkpoint} onChange={(v) => live({ angle: v })} />}
     </div>
   );
 }

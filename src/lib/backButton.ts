@@ -34,6 +34,9 @@ export function pressBack() {
   for (let i = stack.length - 1; i >= 0; i--) if (stack[i]()) return true;
   return !!fallback?.();
 }
+/** Android: MainActivity asks this first on every back press (history entries pushed without a tap can be skipped by
+ * the WebView, which then closed the app); true = handled, false = the system's back (leave the app). */
+if (typeof window !== 'undefined') (window as unknown as { __orionBack?: () => boolean }).__orionBack = () => (fallback || stack.length ? pressBack() : false);
 const rearm = () => {
   history.pushState({ leoBack: 1 }, '');
   armed = true;

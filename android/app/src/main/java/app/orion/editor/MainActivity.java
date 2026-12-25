@@ -73,8 +73,9 @@ public class MainActivity extends BridgeActivity {
                     }
                 }
             );
-        // The phone's back button goes to the page (Leo uses it as "undo", src/lib/backButton.ts): the WebView steps
-        // back in its history; with nothing left there (the start screen) the app closes as usual.
+        // The phone's back button asks the page (Leo uses it as "undo", src/lib/backButton.ts, window.__orionBack); when
+        // the page has nothing to do (the start screen) the app closes as usual. Not the WebView history: entries pushed
+        // without a tap can be skipped, which closed the app.
         getOnBackPressedDispatcher()
             .addCallback(
                 this,
@@ -82,12 +83,15 @@ public class MainActivity extends BridgeActivity {
                     @Override
                     public void handleOnBackPressed() {
                         WebView web = getBridge().getWebView();
-                        if (web.canGoBack()) web.goBack();
-                        else {
-                            setEnabled(false);
-                            getOnBackPressedDispatcher().onBackPressed();
-                            setEnabled(true);
-                        }
+                        web.evaluateJavascript(
+                            "(window.__orionBack && window.__orionBack()) ? 1 : 0",
+                            r -> {
+                                if ("1".equals(r)) return;
+                                setEnabled(false);
+                                getOnBackPressedDispatcher().onBackPressed();
+                                setEnabled(true);
+                            }
+                        );
                     }
                 }
             );
