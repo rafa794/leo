@@ -1,11 +1,11 @@
 import { installPanelFit } from './panelFit';
-import { setOpenCover } from '../lib/openCover';
+import { setOpenCover, upgradeOpenCover } from '../lib/openCover';
 import { buzz } from '../components/Preview';
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
 import { Tile, TileRow, ToolSlider } from './Tiles';
 import { ExportChip, ExportSettings, PhotoExportChip, PhotoExportSettings, startPhoneExport, startPhonePhotoExport } from './MobileExport';
-import GalleryPicker, { hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
+import GalleryPicker, { coverFromGallery, hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import GiftBow from '../components/GiftBow';
 import { openSettings } from '../components/SettingsDialog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -61,7 +61,7 @@ import { captionsDone } from '../components/CaptionsPanel';
 import TranslateVideo, { translateDone } from '../components/TranslateVideo';
 import { lookEntries, type SearchEntry } from '../lib/toolSearch';
 import { effectDef } from '../lib/effects';
-import { BUILTIN_LUTS, FILTER_GROUPS } from '../lib/gl';
+import { BUILTIN_LUTS, FILTER_GROUPS, colorPass } from '../lib/gl';
 import { openRetouch } from '../components/RetouchLazy';
 import { openCutout } from '../components/CutoutDialog';
 import { openLiquify } from '../components/LiquifyDialog';
@@ -293,6 +293,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
       fileInput.current.accept = sc ? sc.accept : (photo && mode !== 'new') || mode === 'photo' ? 'image/*' : 'video/*,image/*,audio/*';
       fileInput.current.multiple = sc ? !!sc.multiple : true;
     }
+    if (mode === 'photo') colorPass.preheat(); // the first draw of the new photo without the ~0.6 s GPU freeze
     if (hasGallery) setGallery(mode === 'photo' || sc ? 'new' : (mode as 'new' | 'end' | 'overlay')); // Android: Leo's own gallery
     else pick(fileInput.current);
   };
@@ -306,6 +307,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
         pick(fileInput.current);
       }}
       onPick={async (uris) => {
+        // a new photo project: the gallery's thumbnail covers the preview until the photo is drawn
+        if (pickMode.current === 'photo' && uris[0]) coverFromGallery(uris[0], setOpenCover, upgradeOpenCover);
         await queuePicked(uris);
         keepOrder.current = true;
         pickedUris.current = uris;

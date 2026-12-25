@@ -147,6 +147,14 @@ export async function relinkPicked(uris: string[], wait = 15000): Promise<number
   return files.length ? relinkFiles(files) : 0;
 }
 
+/** A new photo project from the gallery (Rafa, 25 Dec 2026): its thumbnail (already decoded in the grid) as the
+ *  preview's cover at once, then a sharper 960 px copy if the real photo isn't drawn yet (lib/openCover.ts). */
+export function coverFromGallery(uri: string, set: (u: string) => void, upgrade: (u: string) => void) {
+  const t = thumbCache.get(uri);
+  if (t) set(t);
+  Gallery.preview({ uri, size: 960 }).then((r) => (t ? upgrade : set)(Capacitor.convertFileSrc(r.path)), () => {});
+}
+
 // thumbnails stay for the whole session: opening the gallery again is instant
 const thumbCache = new Map<string, string>();
 const thumbWaiting = new Map<string, Promise<string>>();

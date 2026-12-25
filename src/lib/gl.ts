@@ -1386,6 +1386,25 @@ class ColorPass {
   /** Android: the video frame drawn on a 2D canvas first (see run) */
   private flat: HTMLCanvasElement | null = null;
 
+  /**
+   * Phones: the colour pass made ready before a new photo project opens (called while the gallery is up), so its first
+   * real draw doesn't freeze the page ~0.6 s (Galaxy S22, 25 Dec 2026): one 1×1 draw finishes the driver's work.
+   */
+  preheat() {
+    if (this.gl || this.failed || !VIA_2D) return;
+    const px = document.createElement('canvas');
+    px.width = px.height = 1;
+    const adjust = { temp: 0, tint: 0, saturation: 0, brightness: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, vibrance: 0, fade: 0, vignette: 0, sharpen: 0, blur: 0 };
+    const b = (this.begun ??= this.begin());
+    const ext = b?.gl.getExtension('KHR_parallel_shader_compile');
+    const go = () => {
+      if (this.gl || this.failed || !this.begun) return;
+      if (ext && !b!.gl.getProgramParameter(b!.prog, ext.COMPLETION_STATUS_KHR)) return void setTimeout(go, 50);
+      this.run({ adjust } as unknown as MediaClip, px, 1, 1, 1, 1);
+    };
+    setTimeout(go, 50);
+  }
+
   run(c: MediaClip, image: CanvasImageSource, srcW: number, srcH: number, outW: number, outH: number, t = 0): HTMLCanvasElement | null {
     if (this.gl?.isContextLost()) this.drop();
     try {

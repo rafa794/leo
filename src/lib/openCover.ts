@@ -17,6 +17,11 @@ export function setOpenCover(u: string | null | undefined) {
   emit();
 }
 
+/** a sharper cover, only while one is still showing (never brings a cleared cover back) */
+export function upgradeOpenCover(u: string) {
+  if (url) (url = u), emit();
+}
+
 export function clearOpenCover() {
   if (!url) return;
   url = null;
