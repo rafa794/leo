@@ -859,7 +859,10 @@ export default function FaceStudio({
               <button className="icon-btn" title="Volver a las áreas" onClick={() => setOpenGroup(null)}>
                 <ChevronLeft size={22} />
               </button>
-              <b>{openGroup}</b>
+              <b>
+                {openGroup}
+                {zones.length > 0 && <small className="fs-zone-names">{zones.map((z) => ZONE_LABEL[z]).join(' · ')}</small>}
+              </b>
               <span className="icon-btn" />
             </div>
             <div className="mk-chips fs-knobs">
