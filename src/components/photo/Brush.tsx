@@ -186,7 +186,9 @@ export function BrushPanel({ clip }: { clip: MediaClip }) {
 /** The picture with the brush, over the whole viewer. */
 export function BrushOverlay() {
   const st = useBrush();
-  if (!base || !mask) return <div className="photo-overlay" />;
+  // not ready (or the panel already closed): nothing over the photo — an empty opaque cover left the viewer black
+  // for good when the tool stayed «open» without its panel (many effects + undo on the phone, 25 Dec)
+  if (!base || !mask) return null;
   return (
     <MaskStage
       testId="brush-overlay"

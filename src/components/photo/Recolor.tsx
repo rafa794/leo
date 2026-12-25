@@ -275,7 +275,9 @@ export function RecolorPanel({ clip }: { clip: MediaClip }) {
 export function RecolorOverlay() {
   const st = useRecolor();
   const compact = useCompact();
-  if (!base || !mask) return <div className="photo-overlay" />;
+  // not ready (or the panel already closed): nothing over the photo — an empty opaque cover left the viewer black
+  // for good when the tool stayed «open» without its panel (many effects + undo on the phone, 25 Dec)
+  if (!base || !mask) return null;
   const from = st.from, to = st.to ? hexRgb(st.to) : null, amount = st.amount / 100;
   return (
     <MaskStage

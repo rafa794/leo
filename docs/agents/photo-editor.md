@@ -271,3 +271,13 @@ it works best with simple backgrounds — LaMa continues textures, it doesn't in
   `openCoverSize`, from the upright thumbnail: MediaStore width / height ignore rotation), so a 9:16 photo is never
   shown cropped to 16:9; the «add your videos» hint is hidden while a cover shows.
 - **Phone photo export = the video one** (25 Dec 2026): top-bar chip (size: 1080p / 2K / 4K / Original) → sheet `PhotoExportSettings` (Tamaño slider + Formato JPG / PNG, estimated MB); «Exportar» queues it (`enqueueExport(…, photo)` → `runPhoto` in exportQueue.ts) and `PhoneExportScreen` shows the progress and «Foto lista». Measured on the S22, 28 MP JPG: draw 0.3 s, encode 1.5 s (browser libjpeg-turbo; native would be the same library plus a 113 MB pixel copy, so it stays web), save 0.3 s.
+
+## Black viewer after effects + undo (25 Dec 2026)
+
+Cause (reproduced on the S22): `usePhotoUi.tool` stayed `brush` / `replace` after its phone sheet closed some other
+way (dragged down, undo, another sheet). `BrushOverlay` / `RecolorOverlay` then had no `base` and drew an empty,
+opaque `.photo-overlay` over the photo; the state is global, so other projects stayed black until Leo restarted.
+Fix: `MobileApp` closes a brush / replace tool whenever its sheet isn't open (keeping the work), and the overlays
+return `null` while not ready. Also `colorPass` (`gl.ts`) no longer switches itself off for good when the WebGL
+context is already lost, and returns `null` if it is lost while drawing. Checked on the emulator (drag sheet down;
+effects → Pincel → undo ×5); his hand try on the S22 pending.

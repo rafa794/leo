@@ -1183,6 +1183,10 @@ class ColorPass {
       return false;
     }
     const { canvas, gl, prog } = b;
+    // a context the GPU already dropped (too many effects / undo steps in a row) reports «not linked» too: that is not
+    // a broken shader, so try again on the next frame instead of switching the pass off for good (the preview stayed
+    // black until Leo was restarted, 25 Dec)
+    if (gl.isContextLost()) return false;
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(b.shaders.map((s) => gl.getShaderInfoLog(s)).join(' ') || gl.getProgramInfoLog(prog) || 'link');
     gl.useProgram(prog);
     const buf = gl.createBuffer();
@@ -1452,6 +1456,11 @@ class ColorPass {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // lost while drawing: its canvas is blank (black on screen); start again next frame and draw without it now
+    if (gl.isContextLost()) {
+      this.drop();
+      return null;
+    }
     return this.canvas;
   }
 }

@@ -341,6 +341,11 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   useEffect(() => {
     if (!photoTool) setSheet((sh) => (sh?.kind === 'ptool' ? null : sh));
   }, [photoTool]);
+  // …and the other way round: a Pincel / Recolorear sheet closed by anything else (another tool's sheet, undo, back)
+  // leaves the tool too, keeping its work — it stayed «open» with no panel and its overlay covered the photo
+  useEffect(() => {
+    if ((photoTool === 'brush' || photoTool === 'replace') && sheet?.kind !== 'ptool') void closePhotoTool();
+  }, [photoTool, sheet]);
   // leaving the photo editor closes a crop left open
   useEffect(() => () => void closePhotoTool(), []);
   const visual = media && media.type !== 'audio';
