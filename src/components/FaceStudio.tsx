@@ -660,8 +660,41 @@ export default function FaceStudio({
     [zones.join(), pad.face], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const zoneW = Math.max(3, size * fs.fw);
-  // the blueprint: a fine wireframe of her face, each zone as a soft band the brush's width, nodes and a small label
   const dOf = (path: { x: number; y: number }[], close = false) => path.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('') + (close ? 'Z' : '');
+  // phones: one side of the face for eyes / brows (the zoom goes there, the demo runs there)
+  const sidePaths = useMemo(() => {
+    const all = zones.flatMap((z) => zonePaths(pad.face, z)).filter((q) => q.length > 1);
+    const cx = pad.face.box.x + pad.face.box.w / 2;
+    const oneSide = groupOf === 'Ojos' || groupOf === 'Cejas';
+    const mean = (q: Vec[]) => q.reduce((a, p) => a + p.x, 0) / q.length;
+    const own = oneSide ? all.filter((q) => mean(q) > cx) : all;
+    return own.length ? own : all;
+  }, [zones.join(), pad.face, groupOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const demoD = sidePaths[0] ? dOf(sidePaths[0]) : null;
+  /** auto-zoom (phones): picking an area / tool brings its part of the face to the front, smoothly */
+  const focusBox = useMemo(() => {
+    if (!compact) return undefined;
+    if (!openGroup && !step) return null;
+    const g = step ? groupOf : openGroup;
+    if (g === 'Base' || g === 'Arte' || g === 'Mezclar' || !sidePaths.length) {
+      const b = pad.face.box;
+      return { x: b.x + b.w * 0.12, y: b.y + b.h * 0.05, w: b.w * 0.76, h: b.h * 0.8 }; // the face fills the stage
+    }
+    const pts = sidePaths.flat();
+    const x0 = Math.min(...pts.map((q) => q.x)), x1 = Math.max(...pts.map((q) => q.x));
+    const y0 = Math.min(...pts.map((q) => q.y)), y1 = Math.max(...pts.map((q) => q.y));
+    const m = Math.max(x1 - x0, y1 - y0) * 0.08 + zoneW * 0.5; // one eye / brow / the mouth fills the stage
+    return { x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m };
+  }, [compact, openGroup, step, groupOf, sidePaths]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [autoZoom, setAutoZoom] = useState(false);
+  useEffect(() => {
+    if (focusBox === undefined) return;
+    setAutoZoom(true);
+    const t = setTimeout(() => setAutoZoom(false), 600);
+    return () => clearTimeout(t);
+  }, [focusBox && Math.round(focusBox.x + focusBox.y * 7 + focusBox.w * 13), focusBox === null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the blueprint: a fine wireframe of her face, each zone as a soft band the brush's width, nodes and a small label
   const blueprint = useMemo(() => {
     const b = faceBlueprint(pad.face);
     return [...b.closed.map((q) => dOf(q, true)), ...b.open.map((q) => dOf(q))];
@@ -709,12 +742,13 @@ export default function FaceStudio({
           <Check size={17} /> <span className="cta-word">Listo</span>
         </button>
       </header>
-      <div className="mk-studio-stage">
+      <div className="mk-studio-stage" data-autozoom={autoZoom ? '' : undefined}>
         <ZoomStage
           anchor={typeof matchMedia === 'function' && matchMedia('(max-width: 820px)').matches ? 'bottom' : undefined}
           w={pad.w}
           h={pad.h}
           onZoom={measureZoom}
+          focus={focusBox}
           onPinchStart={() => {
             // the first finger of a pinch began a stroke: drop it
             if (!hand.current) return;
@@ -738,56 +772,26 @@ export default function FaceStudio({
             <canvas ref={liveCv} className="overlay-fill" />
             <svg ref={svgEl} viewBox={`0 0 ${pad.w} ${pad.h}`} className="overlay-fill">
               {zones.length > 0 && (
-                <g className="fs-bp" key={zones.join()} clipPath={pad.inside ? 'url(#fs-bp-clip)' : undefined}>
+                // where to paint: a soft filled band the brush's width with a fine edge (Rafa 25 Dec: no path lines, no words)
+                <g className="fs-zfill" key={zones.join()} clipPath={pad.inside ? 'url(#fs-bp-clip)' : undefined}>
                   {pad.inside && (
                     <clipPath id="fs-bp-clip">
                       <rect x={pad.inside.x} y={pad.inside.y} width={pad.inside.w} height={pad.inside.h} />
                     </clipPath>
                   )}
-                  {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
-                    <path key={`u${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 2.6 / zk }} />
-                  ))}
-                  {zonePathsD.map((d, i) => (
-                    <path key={`zu${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 3 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
-                  ))}
-                  {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
-                    <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms`, strokeWidth: 1.1 / zk }} />
-                  ))}
-                  {zonePathsD.map((d, i) => (
-                    <path key={`a${tool}${step ? 1 : 0}${i}`} d={d} className="fs-zone-area" style={{ strokeWidth: zoneW }} />
-                  ))}
-                  {zonePathsD.map((d, i) => (
-                    <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} style={{ strokeWidth: 1.5 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
-                  ))}
-                  {zoneMarks.map((m) => (
-                    <g key={m.z}>
-                      {m.ends.map((q, i) => (
-                        <circle key={i} cx={q.x} cy={q.y} r={labelPx * 0.22} className="fs-zone-node" />
-                      ))}
-                      {Number.isFinite(m.at.y) && (
-                        <text x={m.at.x} y={m.at.y - labelPx * 0.9} fontSize={labelPx} className="fs-zone-label">
-                          {ZONE_LABEL[m.z]}
-                        </text>
-                      )}
-                    </g>
-                  ))}
+                  <mask id="fs-zmask" maskUnits="userSpaceOnUse" x={0} y={0} width={pad.w} height={pad.h}>
+                    <rect x={0} y={0} width={pad.w} height={pad.h} fill="#fff" />
+                    {zonePathsD.map((d, i) => <path key={i} d={d} className="fs-zband" style={{ stroke: '#000', strokeWidth: zoneW }} />)}
+                  </mask>
+                  <g mask="url(#fs-zmask)">
+                    {zonePathsD.map((d, i) => <path key={`u${i}`} d={d} className="fs-zband" style={{ stroke: 'rgba(0,0,0,.35)', strokeWidth: zoneW + 4.6 / zk }} />)}
+                    {zonePathsD.map((d, i) => <path key={`e${i}`} d={d} className="fs-zband" style={{ stroke: '#fff', strokeWidth: zoneW + 2.4 / zk }} />)}
+                  </g>
+                  {zonePathsD.map((d, i) => <path key={`f${i}`} d={d} className="fs-zband fs-zband-fill" style={{ strokeWidth: zoneW }} />)}
                 </g>
               )}
-              {step &&
-                zonePathsD.map((d, i) => (
-                  <g key={`m${i}`}>
-                    <path d={d} className="fs-zone-line" />
-                    <circle r={Math.max(4, zoneW * 0.35)} className="fs-zone-dot">
-                      <animateMotion dur={`${2.2 + (i % 3) * 0.3}s`} repeatCount="indefinite" path={d} />
-                    </circle>
-                  </g>
-                ))}
-              {!step && zonePathsD.length > 0 && (
-                <g className="fs-demo" key={`demo${tool}${zones.join()}`}>
-                  {zonePathsD.map((d, i) => (
-                    <path key={i} d={d} pathLength={1} style={{ stroke: (colour || '#fff').split(',')[0], strokeWidth: zoneW, animationDelay: `${i * 90}ms` }} />
-                  ))}
-                </g>
+              {zones.length > 0 && demoD && (
+                <ToolDemo key={`demo${tool}${zones.join()}${step ? step.title : ''}`} d={demoD} size={30 / zk} icon={info[3]} delay={compact ? 550 : 150} />
               )}
               {toast?.d.map((d, i) => <path key={`f${i}`} d={d} className="fs-zone-flash" style={{ strokeWidth: zoneW * 1.4 }} />)}
               {(sizing > 0 || sheet === 'set') && <circle cx={ringAt().x} cy={ringAt().y} r={radius()} className="fs-size-ring" style={{ fillOpacity: isFace(tool) ? 0.08 + load * 0.62 : 0.2 }} />}
@@ -1096,6 +1100,25 @@ export default function FaceStudio({
       )}
     </div>,
     document.body,
+  );
+}
+
+/** how to paint: the tool's icon goes slowly along the zone, 3 passes, each fading in and out (Rafa 25 Dec) */
+function ToolDemo({ d, size, icon, delay }: { d: string; size: number; icon: React.ReactNode; delay: number }) {
+  const g = useRef<SVGGElement>(null);
+  useEffect(() => {
+    const t = setTimeout(() => g.current?.querySelectorAll('animateMotion, animate').forEach((a) => (a as SVGAnimationElement).beginElement()), delay);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <g ref={g} className="fs-tooldemo" opacity={0}>
+      <animateMotion begin="indefinite" dur="1.7s" repeatCount="3" path={d} calcMode="spline" keyTimes="0;1" keySplines=".45 0 .25 1" fill="freeze" />
+      <animate attributeName="opacity" begin="indefinite" dur="1.7s" repeatCount="3" values="0;1;1;0" keyTimes="0;.15;.8;1" fill="freeze" />
+      {/* the icon's tip (its lower left corner) on the path */}
+      <g transform={`translate(${-size * 0.12}, ${-size * 0.88})`}>
+        {cloneElement(icon as ReactElement<{ size?: number; strokeWidth?: number }>, { size, strokeWidth: 2 })}
+      </g>
+    </g>
   );
 }
 
