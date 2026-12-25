@@ -221,16 +221,16 @@ function TextureDetail({ entryPast, onClose }: { entryPast: number; onClose: () 
   const live = (patch: Partial<TextureSettings>) => useEditor.setState((s) => ({ settings: { ...s.settings, texture: s.settings.texture ? { ...s.settings.texture, ...patch } : undefined } }));
   return (
     <div className="tool-body" data-testid="texture-detail">
-      <div className="group-head">
-        <button className="kb-nav" title="Cancelar" onClick={cancel}>
-          <X size={16} />
+      <div className="texture-head">
+        <button className="icon-btn" title="Cancelar" onClick={cancel}>
+          <X size={22} />
         </button>
-        <b className="spacer" style={{ textAlign: 'center' }}>{def.name}</b>
-        <button className="kb-nav" title="Otra variante (otra colocación al azar)" onClick={() => st.setSettings({ texture: { ...tex, seed: tex.seed + 1 } })}>
-          <Dice5 size={16} />
+        <b>{def.name}</b>
+        <button className="icon-btn" title="Otra variante (otra colocación al azar)" onClick={() => st.setSettings({ texture: { ...tex, seed: tex.seed + 1 } })}>
+          <Dice5 size={20} />
         </button>
-        <button className="kb-nav" title="Hecho" onClick={onClose}>
-          <Check size={16} />
+        <button className="icon-btn" title="Hecho: volver a las texturas" onClick={onClose}>
+          <Check size={22} />
         </button>
       </div>
       <Slider label="Intensidad" value={tex.amount} min={0} max={100} onStart={st.checkpoint} onChange={(v) => live({ amount: v })} />
