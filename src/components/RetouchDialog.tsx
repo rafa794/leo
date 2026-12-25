@@ -414,7 +414,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const onlyMakeup = compact && tab0 === 'makeup';
   // phones: first the sections alone; a section opens with «✕ name ✓» and only its tools (Rafa 25 Dec 2026).
   // Opened for one section (Rostro, Luz…) it starts inside it. `entry` = the state when it was entered (✕ goes back to it)
-  const [entered, setEntered] = useState(tab0 !== 'auto');
+  const [entered, setEntered] = useState(tab0 !== 'auto' && !onlyMakeup); // Maquillaje: the categories alone first, too
   const [entry, setEntry] = useState<{ p: RetouchParams; auto: number; look: string | null; lookAmt: number } | null>({ p: {}, auto: 0, look: null, lookAmt: 0 });
   const [chosen, setChosen] = useState(false); // the slider shows once a tool is picked
   // computers: the makeup products are a grid; one opens into its own page (slider, styles, colours)
@@ -1593,9 +1593,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             setEntered(true);
           }}
         />
-      ) : compact && !onlyMakeup ? (
-        <div className="portrait-sechead">
-          <button className="icon-btn" title="Cancelar: quita lo hecho en esta sección" onClick={() => {
+      ) : compact && (!onlyMakeup || entered) ? (
+        <SectionHead
+          title={onlyMakeup ? items.find((x) => x[0] === ck)?.[1] ?? 'Maquillaje' : SECTIONS.find((x) => x[0] === sec)?.[1] ?? ''}
+          onCancel={() => {
             if (entry && (entry.p !== p || entry.auto !== auto || entry.look !== look || entry.lookAmt !== lookAmt)) {
               remember();
               setP(entry.p);
@@ -1604,15 +1605,11 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
               setLookAmt(entry.lookAmt);
             }
             setEntered(false);
-          }}>
-            <XIcon size={22} />
-          </button>
-          <b>{SECTIONS.find((x) => x[0] === sec)?.[1]}</b>
-          <button className="icon-btn" title="Hecho: volver a las secciones" onClick={() => setEntered(false)}>
-            <CheckIcon size={22} />
-          </button>
-          <SectionBack onBack={() => (hist.current.length ? undoStep() : setEntered(false))} undo={{ can: () => hist.current.length > 0, run: undoStep, canRedo: () => future.current.length > 0, redo: redoStep }} />
-        </div>
+          }}
+          onDone={() => setEntered(false)}
+          onBack={() => (hist.current.length ? undoStep() : setEntered(false))}
+          undo={{ can: () => hist.current.length > 0, run: undoStep, canRedo: () => future.current.length > 0, redo: redoStep }}
+        />
       ) : null}
       {!compact && (<>
       <div className="portrait-sections" hidden={onlyMakeup}>
@@ -1650,14 +1647,15 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       {compact && !onlyMakeup && !entered ? null : compact ? (
         <>
           {/* phones: one slider for the picked item, the items in a row, its options under them */}
-          <label className="portrait-slider" hidden={(sec === 'makeup' && val === 0 && ck !== 'look') || (sec !== 'makeup' && !chosen && !onlyMakeup)}>
+          <label className="portrait-slider" hidden={onlyMakeup ? !entered : (sec === 'makeup' && val === 0 && ck !== 'look') || (sec !== 'makeup' && !chosen)}>
             <b className="num">{val}</b>
             {sliderOf(ck, bi)}
           </label>
           {/* makeup: its options above the categories (the categories stay at the bottom, like the canvas) */}
-          {sec === 'makeup' && <div className="portrait-opts">{makeupOptions}</div>}
-          <ToolTiles
+          {sec === 'makeup' && (!onlyMakeup || entered) && <div className="portrait-opts">{makeupOptions}</div>}
+          {!(onlyMakeup && entered) && <ToolTiles
             items
+            className={sec === 'face' ? 'portrait-face-row' : undefined}
             tiles={
               sec === 'face'
                 ? PARTS.flatMap(([pt, plabel]) => FACE[pt].map(([k, label, , Icon], i) => ({ id: k, label, icon: <Icon size={24} />, on: valueOf(k) !== 0, sep: i === 0, data: i === 0 ? { 'data-part': plabel } : undefined })))
@@ -1673,10 +1671,12 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
               setPick((o) => ({ ...o, [kk]: k }));
               if (k === 'auto' && auto === 0) (remember(), setAutoAmt(100));
               if (k === 'faceArt') setStudio({});
+              // Maquillaje (phones): a category opens alone, under «✕ name ✓»
+              if (onlyMakeup && k !== 'faceArt') (setEntry({ p: { ...p }, auto, look, lookAmt }), setEntered(true));
             }}
             attr="data-item"
-          />
-          {sec === 'makeup' && (
+          />}
+          {sec === 'makeup' && (!onlyMakeup || entered) && (
             <>
               <button className="portrait-more" onClick={() => setMore(!more)} title={more ? 'Menos opciones' : 'Más opciones: estilos, colores, textura…'}>
                 {more ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {more ? 'Menos' : 'Más'}
@@ -1739,10 +1739,20 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   );
 }
 
-/** Phones, inside a Retrato section: back = undo the last step, then back to the sections (newest handler wins). */
-function SectionBack({ onBack, undo }: { onBack: () => void; undo: Parameters<typeof useBack>[1] }) {
+/** Phones, inside a Retrato section or a makeup category: «✕ title ✓»; back = undo the last step, then leave. */
+function SectionHead({ title, onCancel, onDone, onBack, undo }: { title: string; onCancel: () => void; onDone: () => void; onBack: () => void; undo: Parameters<typeof useBack>[1] }) {
   useBack(onBack, undo);
-  return null;
+  return (
+    <div className="portrait-sechead">
+      <button className="icon-btn" title="Cancelar: quita lo hecho aquí" onClick={onCancel}>
+        <XIcon size={22} />
+      </button>
+      <b>{title}</b>
+      <button className="icon-btn" title="Hecho: volver" onClick={onDone}>
+        <CheckIcon size={22} />
+      </button>
+    </div>
+  );
 }
 
 /** Phones: the controls in one floating dock over the photo («Más» opens the rest); computers: as they are. */

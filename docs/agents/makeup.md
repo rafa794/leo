@@ -86,6 +86,11 @@ the product's options) float on it; «Más» expands the dock to every option (`
 collapses it. `ZoomStage` gets `insets` (the head / dock heights, measured) so the picture fits and the face centres in
 the uncovered part; with one face, phones open zoomed on it (fill 0.85). Computers are unchanged. The drawing studios
 on phones keep the tools in a short strip (kinds, guides and colours as single scrolling rows).
+**Two levels on phones (25 Dec 2026)**: Retrato shows the sections alone; a section opens under «✕ name ✓»
+(`SectionHead` in `RetouchDialog.tsx`, back = undo, then leave). Maquillaje (only-makeup) does the same with its
+categories: the row alone first, a category opens under «✕ category ✓» with only its slider and options (+ «Más»);
+✕ restores what was there when entered. Rostro's part names (Cabeza, Cara…) sit centred above the part's first tool
+(`.portrait-face-row`, every tile padded so the icons stay on one line).
 **Painting loupe** (`lib/loupe.ts`, installed in `main.tsx`): a finger / pen painting on any element marked
 `data-loupe` shows a round ×2 view of what it covers in the opposite top corner (mouse: never). Mark new painting
 surfaces with `data-loupe` (a bare ink canvas draws its siblings too; `data-loupe="off"` disables it).
