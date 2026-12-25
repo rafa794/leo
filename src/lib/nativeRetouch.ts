@@ -494,6 +494,7 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
     const { bl, al, el } = await sendLayers(brows, arts, eyes);
     // a shape change: its displacement grid, sent when it changes (the exact frame's own, full precision)
     const wp = colour.warp;
+    const tw = performance.now();
     if (wp && wp !== sentWarp) {
       // only the nodes that move (and those that moved last time, back to 0): the rest of the grid is zero
       const { gw, gh, d } = wp;
@@ -511,6 +512,8 @@ export function nativeRetouchFrame(view: HTMLCanvasElement, src: HTMLCanvasEleme
       await Native!.field({ gw, gh, cell: wp.cell, x: i0, y: j0, w: bw, h: bh, d: b64(sub), fresh });
       warpBox = [i0, j0, i1, j1, gw, gh];
       sentWarp = wp;
+      const pt = (window as unknown as { __orionRetouchParts?: Record<string, number> }).__orionRetouchParts;
+      if (pt) (pt.warpSend = (pt.warpSend ?? 0) + performance.now() - tw), (pt.warpN = (pt.warpN ?? 0) + 1);
     }
     // Luz (last, over everything, as the page's paint): its maps when they change, then only the sliders and the faces
     let lu: Record<string, unknown> | null = null;

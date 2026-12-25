@@ -643,8 +643,13 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     const toNative = (src: HTMLCanvasElement, warm = false) => {
       if (!used.length || !nativeRetouchOn()) return false;
       // the skin pass runs natively too (step 1b): the page only works out the makeup's inputs (its maps come from `src`)
+      const pt = (window as unknown as { __orionRetouchParts?: Record<string, number> }).__orionRetouchParts;
+      const lap = (k: string, t: number) => (pt ? ((pt[k] = (pt[k] ?? 0) + performance.now() - t), performance.now()) : 0);
+      let t = performance.now();
       const colour = retouchNative(src, used, p);
+      t = lap('colourField', t);
       const mi = colour ? makeupInputs(src, used, p, src) : null;
+      t = lap('makeupInputs', t);
       if (!colour || !mi) return false;
       // every face: its brows (prepared covers, step 2), its face art / hand strokes (step 2b), its liner / lashes (2c)
       const fs = used.map((f) => scaleFace(f, src.width, src.height));
@@ -662,7 +667,10 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       const hairs = hairRef.current;
       const lux = hasLight(p) ? lightInputs(src.width, src.height, used, p, hairs?.small ?? null, hairs?.person ?? null, small) : null;
       if (hasLight(p) && !lux) return false;
+      t = lap('layers', t);
+      if (pt) pt.n = (pt.n ?? 0) + 1;
       if (!nativeRetouchFrame(view, src, colour, mi.inps, brows, arts, light0, eyes, warm, lux)) return false;
+      lap('send', t);
       if (!warm) {
         const p0 = p;
         setExactFrame(() => {

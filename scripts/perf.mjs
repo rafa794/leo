@@ -448,6 +448,15 @@ async function retrato() {
     const faces = await ev(`return !/ninguna cara/.test(document.querySelector('.retouch-status')?.innerText || '')`);
     if (!faces) throw new Error('la foto no tiene una cara');
     await tap('retrato.retouch.auto', item('auto'));
+    await guard('retrato.retouch.autoSlider', async () => {
+      await ev(`window.__orionRetouchParts = {}; const s = window.__orionNativeRetouch; if (s) (s.frames = 0, s.ms = 0, s.jobMs.length = 0); return 1`);
+      await sleep(400);
+      await swipe('retrato.retouch.autoSlider', slider, { fx0: 0.3, fx1: 0.95, ms: 5000 });
+      const parts = await ev(`return window.__orionRetouchParts`);
+      const nat = await ev(`const s = window.__orionNativeRetouch; if (!s) return null; const j = s.jobMs.filter((x) => x > 0); return { frames: s.frames, gpuAvg: s.frames ? Math.round(s.ms / s.frames) : 0, jobs: j.length, jobAvg: j.length ? Math.round(j.reduce((a, b) => a + b, 0) / j.length) : 0, err: s.err }`);
+      log('    nativo: ' + JSON.stringify(nat));
+      if (parts) log('    partes (ms totales / fotogramas): ' + JSON.stringify(parts));
+    });
     for (const k of ['smooth', 'eyebags']) {
       await guard(`retrato.retouch.${k}`, async () => {
         await ev(item(k));
@@ -577,6 +586,11 @@ const t0 = Date.now();
 if (only.includes('home')) await guard('home', home);
 else await connect();
 if (only.includes('photo')) await guard('photo', photo);
+if (only.includes('retrato')) {
+  await waitUntil(PHOTO_OPEN, 'Abre en el móvil un proyecto de FOTO con una cara. Espero…');
+  await guard('retrato', retrato);
+  await undoAll();
+}
 if (only.includes('video')) await guard('video', video);
 cdp?.ws.close();
 

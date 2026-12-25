@@ -1353,7 +1353,9 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
       skinL, finish: (p.lipFinish === 'matte' ? 1 : p.lipFinish === 'gloss' ? 2 : 0) as 0 | 1 | 2, cell, hash,
       col: { F, skinMean, ctR: ctRatio, HL, L, SH: darkSh, LP, LL, LN, LA, SM },
     };
-  const gpuOk = !makeupDebug.forceCPU && (rx1 - rx0) * (ry1 - ry0) > 40_000 && (mk > 1 || w * h <= 4_000_000);
+  // (the native picture takes any size: a small region — Automático's light lips / blush — went to the CPU loop on every
+  // frame, ~290 ms on the S22, and the whole frame fell back to the web)
+  const gpuOk = !makeupDebug.forceCPU && (collectPass ? rx1 > rx0 && ry1 > ry0 : (rx1 - rx0) * (ry1 - ry0) > 40_000) && (mk > 1 || w * h <= 4_000_000);
   let onGPU = false;
   if (gpuOk) {
     // native picture (nativeRetouch.ts): only the pass's inputs are wanted, native draws it

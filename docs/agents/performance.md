@@ -29,7 +29,7 @@ Speed fixes already made in Retrato / makeup are in `makeup.md` ("Speed on phone
 4. At the end of each part it presses «Deshacer» until it is disabled (undo history resets when a project opens,
    max 100 steps), so the project goes back to how it was opened. If Leo crashes mid-run, nothing is undone: tell
    the maintainer to check his photo (filters / effects may have been saved).
-5. Afterwards install a NORMAL build (step 1 without the flag). One app only: "Leo", never a separate dev app.
+5. Leave the DEBUGGABLE build installed on his phone (his rule, 25 Dec 2026: he keeps testing with it); only GitHub releases are normal builds. One app only: "Leo", never a separate dev app.
 
 Options: `--only home,photo,video`, `--skip photo.aifx,retrato` (id prefixes), `--export` (also times an export;
 the MP4 lands in DCIM/Leo on the phone, ask first), `--save file.json`, `--write-budgets` (budgets = value ×

@@ -282,3 +282,14 @@ Fixed colours there are on purpose (overlay on the photo).
   tabs: all parts in one row, a separator + small label per part (`data-part`); the part follows the picked tool. The
   slider shows only once a tool is picked. Back button inside a section: undo, then back to the sections (`SectionBack`).
   Opened for a given section (tab ≠ 'auto') it starts inside it. Computers unchanged.
+
+## Retrato «Automático» on the S22 (25 Dec 2026)
+
+- Slow drag (272 ms a frame, 0 native frames) was NOT the warp grid: Automático's light lips / blush cover a region
+  < 40 000 px, `makeupFacePixelsSteps` kept such regions on the CPU (~290 ms a frame) and `makeupInputs` returned null,
+  so the whole frame fell back to the web. Now, when the native picture collects the pass (`collectPass`), any
+  non-empty region goes to it. After: 9.6 ms avg / 20 ms p95, 68 native frames in 5 s, no long tasks.
+- Left per frame: `fieldFor` ~10.6 ms + warp grid send ~10.9 ms (the shape values change with the amount). Fine for
+  now; if it ever matters, build the grid once at 100 % and scale it on the GPU by the amount.
+- Measure: `node scripts/perf.mjs --serial <id> --only retrato --no-fail` (debuggable build); it prints the per-part
+  split (`window.__orionRetouchParts`) and native stats for the Automático drag.
