@@ -40,7 +40,7 @@ import { ChevronLeft, Check as CheckIcon, X as XIcon, Sparkles as SecRetouch, Sc
 import { useBack } from '../lib/backButton';
 import type { MediaClip } from '../types';
 import { encodePicture, openFrame, pictureSoon, sourceFrame } from '../lib/objectRemoval';
-import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, detectFacesOffPage, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
+import { scaleFace, hasGeometry, RETOUCH_PRESET_AUTO, addSmallChange, addSmallChangeAsync, bakeRetouchAsync, retouchLayers, renderRetouchAsync, detectFaces, detectFacesOffPage, refineFace, isFaceModelCached, renderRetouch, retouchNative, type Face, type RetouchParams } from '../lib/faceRetouch';
 import { composePhoto, nativePhotoSave, openPhoto, photoSaveFailed } from '../lib/nativePhotoSave';
 import { warmMakeupGL } from '../lib/makeupGL';
 import { warmGpuBlur } from '../lib/gpuBlur';
@@ -976,6 +976,8 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   /** the hair the selfie model found (so «Solo en la piel» stays off it), for a canvas showing `rect` of the photo */
   const skinHint = (rect?: SkinHint['rect']): SkinHint | null => (hairRef.current?.small ? { hair: hairRef.current.small, rect } : null);
   const padWanted = !!studio || eyeItem === 'faceArt';
+  const refined = useRef<{ key: string; face: Face } | null>(null);
+  const refining = useRef('');
   // her face big: painted on the real pixels as soon as the tool before has written them
   useEffect(() => {
     if (!padWanted || !sizeRef.current.draft || !clip || !media) return;
@@ -1003,8 +1005,23 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // only the small «Maquillar a mano» thumbnail needs it yet: cut it after the panel has opened
       return idleAfter(1200, () => ((padDue.current = key), setPadTick((n) => n + 1)));
     }
+    // the studio zooms to ~800 %: her points found again once on a sharp crop of her face (then the pad is cut again)
+    if (studio && fullRef.current && refined.current?.key !== key && refining.current !== key) {
+      refining.current = key;
+      const t0 = performance.now();
+      const f1 = scaleFace(f0, src.width, src.height);
+      void refineFace(src, f1).then((rf) => {
+        let d = 0;
+        for (let i = 0; i < 468 * 2; i += 2) d += Math.hypot(rf.points[i] - f1.points[i], rf.points[i + 1] - f1.points[i + 1]);
+        // probe: ms, and how far the points moved (mean, as a share of the face's width)
+        (window as unknown as { __orionFsRefine?: unknown }).__orionFsRefine = { ms: Math.round(performance.now() - t0), moved: +(d / 468 / f1.box.w).toFixed(4), same: rf === f1 };
+        refined.current = { key, face: rf };
+        padBase.current = null;
+        setPadTick((n) => n + 1);
+      }, () => void (refined.current = { key, face: scaleFace(f0, src.width, src.height) }));
+    }
     if (padBase.current?.key !== key) {
-      const f = scaleFace(f0, src.width, src.height);
+      const f = refined.current?.key === key ? refined.current.face : scaleFace(f0, src.width, src.height);
       const b = f.box;
       // the whole photo (Rafa 25 Dec: the face crop cut it), the face at the resolution it had in the old 4:5 face crop;
       // at most 2400 px a side (memory)
