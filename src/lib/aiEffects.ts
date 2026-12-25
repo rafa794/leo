@@ -1,6 +1,7 @@
 import type { ClipAiFx } from '../types';
 import { newCanvas } from './canvas';
 import { drawFaceFx, faceScene } from './faceFx';
+import { drawMoreFx, MORE_FX, MORE_GROUPS, type MoreGroup } from './aiEffectsMore';
 
 /**
  * "Efectos IA": effects that know where the PERSON is (like the "AI effects" of phone editors), made only with the
@@ -13,7 +14,7 @@ import { drawFaceFx, faceScene } from './faceFx';
  * the person on top is always drawn at full resolution.
  */
 
-type AiFxGroup = 'Cara' | 'Adornos' | 'Contorno' | 'Clones' | 'Brillos' | 'Fondo';
+type AiFxGroup = 'Cara' | 'Adornos' | 'Contorno' | 'Clones' | 'Brillos' | 'Fondo' | MoreGroup;
 interface AiFxDef {
   id: string;
   name: string;
@@ -92,6 +93,7 @@ export const AI_FX: AiFxDef[] = [
   { id: 'bgduo', name: 'Duotono', group: 'Fondo', intensity: 80, color: '#00c2ff' },
   { id: 'bgmosaic', name: 'Mosaico', group: 'Fondo', intensity: 55 },
   { id: 'bgpop', name: 'Pop art', group: 'Fondo', intensity: 100, color: '#ff4f7b' },
+  ...MORE_FX,
 ];
 export const AI_FX_GROUPS: [AiFxGroup, string][] = [
   ['Cara', 'Cara'],
@@ -100,6 +102,10 @@ export const AI_FX_GROUPS: [AiFxGroup, string][] = [
   ['Clones', 'Clones'],
   ['Brillos', 'Brillos y adornos'],
   ['Fondo', 'Fondo'],
+  ['Retrato', 'Fondo retrato'],
+  ['Movimiento', 'Movimiento'],
+  ['Luz', 'Luz y sombra'],
+  ['Arte', 'Arte en la persona'],
 ];
 export const aiFxDef = (id: string | undefined) => AI_FX.find((d) => d.id === id);
 /** a face effect (follows the faces, lib/faceFx.ts) rather than one drawn around the person */
@@ -273,6 +279,10 @@ export function drawAiFx(fx: ClipAiFx, src: CanvasImageSource, cut: CanvasImageS
   };
   const ring = (c: string, r: number, dx = 0, dy = 0) => dilate(L, silhouette(c), r, dx, dy);
 
+  if ((MORE_GROUPS as readonly string[]).includes(def.group)) {
+    drawMoreFx(def.id, o, src, cut, w, h, k, color, t);
+    return out;
+  }
   switch (def.group) {
     case 'Fondo':
       background(def.id, o, src, w, h, k, color, t);
@@ -759,4 +769,62 @@ export function aiFxThumb(id: string, color?: string): string {
   tiles.set(key, url);
   keepTiles();
   return url;
+}
+
+/* ---------- tiles with her own photo (photos only, like Maquillaje's): the same drawing on a small copy ---------- */
+
+const PHOTO_TILE = 420; // (the tile is a crop of it around the face)
+let photoTileSrc: { photo: object; small: HTMLCanvasElement; cut: HTMLCanvasElement | null } | null = null;
+/** the scaled copy of the photo the tiles are drawn on (one per photo, ~2 ms) */
+export function photoTileBase(photo: CanvasImageSource & object, w: number, h: number) {
+  if (photoTileSrc?.photo !== photo) {
+    const k = PHOTO_TILE / Math.max(w, h);
+    const small = newCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+    small.getContext('2d')!.drawImage(photo, 0, 0, small.width, small.height);
+    photoTileSrc = { photo, small, cut: null };
+  }
+  return photoTileSrc;
+}
+/** the person cut of the tile copy, from the photo's person map (or a cut already at this size) */
+export function setPhotoTileCut(base: { small: HTMLCanvasElement; cut: HTMLCanvasElement | null }, mask: CanvasImageSource) {
+  const cut = newCanvas(base.small.width, base.small.height);
+  const g = cut.getContext('2d')!;
+  g.drawImage(base.small, 0, 0);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(mask, 0, 0, cut.width, cut.height);
+  base.cut = cut;
+}
+/** tiles made on her photo, by `${photoKey}|${id}` (this session only: they depend on the photo) */
+export const photoTiles = new Map<string, string>();
+export const aiFxPhotoThumbReady = (photoKey: string, id: string) => photoTiles.get(`${photoKey}|${id}`) ?? '';
+const TILE_W = 128, TILE_H = 160;
+/**
+ * One tile drawn on her photo, framed on the face (centred, like Maquillaje's; the whole photo put the face low, his
+ * report 24 Dec) or on the middle of the photo when no face is known; null when what it needs isn't there yet.
+ */
+export function aiFxPhotoTile(id: string, base: { small: HTMLCanvasElement; cut: HTMLCanvasElement | null }, faces: import('./faceFxGeom').FaceInfo[] | null): HTMLCanvasElement | null {
+  const def = aiFxDef(id);
+  if (!def) return null;
+  const { small, cut } = base;
+  let c: HTMLCanvasElement;
+  if (isFaceFx(id)) {
+    if (!faces?.length) return null;
+    c = drawFaceFx({ id, intensity: def.intensity, color: def.color }, def.color ?? '#ffffff', small, faces, small.width, small.height, 0.4);
+  } else {
+    if (!cut) return null;
+    c = drawAiFx({ id, intensity: def.intensity, color: def.color }, small, cut, small.width, small.height, 0.4);
+  }
+  // the frame: ~2.3 face heights tall around the face (a bit more room above for hair, horns, halos)
+  const W = small.width, H = small.height;
+  const f = faces?.[0];
+  let h = f ? Math.min(H, f.size * 2.3) : H;
+  let w = (h * TILE_W) / TILE_H;
+  if (w > W) (w = W), (h = (w * TILE_H) / TILE_W);
+  const cx = f ? f.cx : W / 2, cy = f ? f.cy - f.size * 0.08 : H / 2;
+  const x = Math.max(0, Math.min(W - w, cx - w / 2)), y = Math.max(0, Math.min(H - h, cy - h / 2));
+  const t = newCanvas(TILE_W, TILE_H);
+  const g = t.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(c, x, y, w, h, 0, 0, TILE_W, TILE_H);
+  return t;
 }

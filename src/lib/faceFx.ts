@@ -42,7 +42,9 @@ async function detect(c: HTMLCanvasElement): Promise<Norm[]> {
   try {
     const { detectLandmarks } = await import('./faceRetouch');
     const l = await detectLandmarks(c);
+    const was = state;
     state = 'ready';
+    if (was !== 'ready') queueMicrotask(notify); // (the panel waits for the model to be ready)
     lastCount = l.length;
     return l.map((f) => {
       const o = new Float32Array(f.length * 2);
@@ -102,6 +104,12 @@ export function facesFor(source: CanvasImageSource, w: number, h: number, key: s
   }
   if (found) lastCount = found.length;
   return found && found.map((f) => faceInfo(f, w, h));
+}
+
+/** the faces of a photo if they are found already ([] = none, null = not yet; the Efectos IA tiles) */
+export function photoFaces(source: object, w: number, h: number): FaceInfo[] | null {
+  const f = stills.get(source);
+  return f ? f.map((x) => faceInfo(x, w, h)) : null;
 }
 
 /** Export: makes sure the faces of this exact frame are there (so the export draws what the preview showed). */

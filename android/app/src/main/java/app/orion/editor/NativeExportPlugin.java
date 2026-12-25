@@ -1311,6 +1311,14 @@ public class NativeExportPlugin extends Plugin {
             // src.image before the crop and the colour)
             // («Efectos IA» use the same matte, one model run for both)
             JSONObject aiFx = s.optJSONObject("aiFx");
+            if (aiFx != null && FaceFx.is(aiFx.optString("id"))) {
+                // «Efectos IA › Cara»: FaceFx finds the faces itself, no person matte
+                Log.i(TAG, "piece " + i + ": face effect " + aiFx.optString("id"));
+                FaceFx ff = new FaceFx(aiFx, s.optDouble("off", 0), preview);
+                ff.origin = origin;
+                video.add(ff);
+                aiFx = null;
+            }
             if (removeBg || aiFx != null) {
                 Log.i(TAG, "piece " + i + ":" + (removeBg ? " Quitar fondo" : "") + (aiFx != null ? " Efecto IA " + aiFx.optString("id") : "") + (s.has("obj") ? " (object masks)" : " (RVM, GPU)"));
                 // «Animal u objeto»: masks made before (ObjectTrack.java), of source times

@@ -97,6 +97,16 @@ function drawBlurredBackground(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
 }
 const blurCache = new WeakMap<object, { key: string; canvas: OffscreenCanvas | HTMLCanvasElement }>();
 
+/** Efectos IA on a photo, last drawn by the preview: reused while only the size changes (see drawMedia) */
+const fxKept = new WeakMap<object, { sig: string; w: number; c: HTMLCanvasElement; stale: boolean; redo: number }>();
+const fxStale = new Set<() => void>();
+/** the kept AI effect of a photo must be drawn again at its new size (the preview redraws) */
+export const onFxKeptStale = (f: () => void) => void fxStale.add(f);
+let previewPool: unknown = null;
+let inPreview = false;
+/** the preview's canvas pool: frames drawn with it are the preview's, not an export's */
+export const setPreviewPool = (p: unknown) => void (previewPool = p);
+
 /** Draws one frame of the composition. Used by both the preview and the exporter. */
 let visibleArea: { x: number; y: number; w: number; h: number } | null = null;
 let visibleCanvas: unknown = null;
@@ -114,6 +124,7 @@ export function renderFrame(
   path = '',
 ): HitBox[] {
   const { time, tracks, clips, settings, getSource, pool } = input;
+  inPreview = !!previewPool && pool === previewPool;
   let hits: HitBox[] = [];
   ctx.save();
   // "Marcos" (photos): the frame first, then everything else drawn smaller inside it
@@ -386,13 +397,38 @@ function drawMedia(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
     const k = Math.min(1, fit * 1.25);
     const ew = Math.max(1, Math.round(src.width * k));
     const eh = Math.max(1, Math.round(src.height * k));
+    // a photo whose picture only changed size (the panel dragged up / down, the editor resized): the effect drawn
+    // before, stretched, while the size settles; drawn again 250 ms after the last change (it was redrawn on the CPU at
+    // every pixel of a panel drag, 24 Dec). Never on export, never for videos.
+    const sig = `${clip.aiFx.id}|${clip.aiFx.intensity}|${clip.aiFx.color ?? ''}|${clip.removeBg ? 1 : 0}`;
+    const still = clip.type === 'image' && inPreview && !aiFxDef(clip.aiFx.id)?.animated; // (an animated one moves)
+    const kept = still ? fxKept.get(src.image as object) : undefined;
+    if (kept && kept.sig === sig && !kept.stale) {
+      image = kept.c;
+      if (kept.w !== ew) {
+        clearTimeout(kept.redo);
+        kept.redo = window.setTimeout(() => ((kept.stale = true), fxStale.forEach((f) => f())), 250);
+      }
+    } else {
+    let drew: CanvasImageSource | null = null;
     if (isFaceFx(clip.aiFx.id)) {
       // «Cara»: follows the faces (lib/faceFx.ts); plain frame until they are found
       const faces = facesFor(src.image, ew, eh, clip.type === 'video' ? clip.id : '', src.t ?? srcTime(clip, time)) ?? [];
       image = drawFaceFx(clip.aiFx, clip.aiFx.color ?? aiFxDef(clip.aiFx.id)?.color ?? '#ffffff', src.image, faces, ew, eh, time - clip.start);
+      if (faces.length) drew = image;
     } else {
     const cut = isObjectCut(clip) ? objectCut(clip, src.image, ew, eh, src.t ?? srcTime(clip, time)) : cutout(src.image as TexImageSource, ew, eh, clip.type === 'video' ? clip.id : '');
-    if (cut) image = drawAiFx(clip.aiFx, clip.removeBg ? cut : (cutoutPicture() ?? src.image), cut, ew, eh, time - clip.start);
+    if (cut) drew = image = drawAiFx(clip.aiFx, clip.removeBg ? cut : (cutoutPicture() ?? src.image), cut, ew, eh, time - clip.start);
+    }
+    if (drew && still) {
+      // a copy (the effect canvases are reused by the next draw)
+      const old = fxKept.get(src.image as object);
+      const c = old?.c ?? document.createElement('canvas');
+      c.width = ew;
+      c.height = eh;
+      c.getContext('2d')!.drawImage(drew, 0, 0);
+      fxKept.set(src.image as object, { sig, w: ew, c, stale: false, redo: 0 });
+    } else if (!drew && kept && kept.sig === sig) image = kept.c; // the person / faces at the new size not there yet: the effect as it was, never the bare photo for a moment (it pulsed when the panel was pulled up, 24 Dec)
     }
   }
   // «Iluminación»: light on the faces analysed for this clip (lib/relight.ts)

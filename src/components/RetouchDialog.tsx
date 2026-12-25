@@ -50,6 +50,7 @@ import { useToolMemory } from '../lib/toolMemory';
 import { onToolRelease, releaseToolMemorySoon } from '../lib/toolMemory';
 import { copyCanvas, newCanvas, stillPixels } from '../lib/canvas';
 import { sleep } from '../lib/util';
+import { jpegUrl, lastInput, renderTiles } from '../lib/tileMaker';
 
 /** ms per pixel of the last full-size save (Retrato / Maquillaje), to move the loader's percentage; ~0.3 µs/px on a Galaxy S22 */
 function saveRate(set?: number): number {
@@ -113,15 +114,11 @@ function keepFaces(id: string, f: Face[]) {
 }
 // the prefetch is ~2 s of main-thread work (face model, look tiles, makeup maps): it steps aside while the user is
 // tapping (it froze the first Filtros open on a Galaxy S22 by ~0.8 s) and goes on 2 s after the last touch
-let lastInput = 0;
-const noteInput = () => (lastInput = performance.now());
-// (touches too: sliding the look tiles pauses the background tiles; not `scroll`, which fires by itself)
-if (typeof window !== 'undefined') for (const t of ['pointerdown', 'click', 'keydown', 'touchstart', 'touchmove']) window.addEventListener(t, noteInput, { capture: true, passive: true });
 let wanted = false; // Retrato / Maquillaje is waiting for the faces: no more stepping aside
 const COVER_MAX = 1300; // ms the opening cover waits for the face + first 5 tiles (goal: ≤ 2 s on screen, 22 Dec)
 let dialogOpening = false; // the dialog is opening (its first 5 tiles, ≤ 3 s): the prefetch's warm-up waits
 // a tool sheet open (Filtros, Ajustar…) counts as busy too: its own tiles / redraws come first
-const quietUntil = () => (wanted ? 0 : document.querySelector('.m-sheet') ? performance.now() + 150 : lastInput + 2000);
+const quietUntil = () => (wanted ? 0 : document.querySelector('.m-sheet') ? performance.now() + 150 : lastInput() + 2000);
 const whenQuiet = async () => {
   while (performance.now() < quietUntil()) await sleep(150);
 };
@@ -139,7 +136,7 @@ export async function prefetchFaces(clipId: string) {
   // an edited photo: she is probably going on with another tool, and opening 28 MP + finding the face again stops the page ~0.5 s
   // on a Galaxy S22: only after a good while without touching (Retrato itself doesn't wait)
   if (madeNow(media.id)) {
-    while (performance.now() < lastInput + 8000 || document.querySelector('.m-sheet, .portrait, .modal')) {
+    while (performance.now() < lastInput() + 8000 || document.querySelector('.m-sheet, .portrait, .modal')) {
       await sleep(500);
       const c = useEditor.getState().clips.find((x) => x.id === clipId) as MediaClip | undefined;
       if (c?.mediaId !== media.id || facePrefetch.has(k)) return;
@@ -200,20 +197,10 @@ const oneFace = (f: Face) => {
   return l;
 };
 const tick = () => sleep(0);
-/**
- * Style / look tiles, one by one, without stealing frames from the finger (phones): it waits while the photo is being
- * edited (`busyUntil`), takes tiles already made for the same face from `cache`, and shows new ones in batches
- * (one re-render of the whole dialog every ~150 ms instead of one per tile).
- */
 /** Every product on: warms all the makeup's data at once. */
 const WARM_ALL: RetouchParams = { foundation: 0.5, concealer: 0.5, contour: 0.5, highlight: 0.5, shadow: 0.5, lips: 0.5, lipLiner: 0.5, lashes: 0.5 };
 /** Tiles made, across openings of Retrato (keys carry the photo). */
 const tileStore = new Map<string, string>();
-/** Tiles being made right now (by the prefetch or the dialog), by cache key: the other one waits for it. */
-const tileJobs = new Map<string, Promise<string>>();
-/** A tile as a JPEG blob URL, encoded off the main thread (toDataURL cost ~12 ms per tile on phones). */
-const jpegUrl = (c: HTMLCanvasElement, q: number) =>
-  new Promise<string>((res) => c.toBlob((b) => res(b ? URL.createObjectURL(b) : c.toDataURL('image/jpeg', q)), 'image/jpeg', q));
 
 /** The look tiles of one face: each look on a small crop of her own face (eyebrows to chin). */
 function lookJobs(small: HTMLCanvasElement, f0: Face, sig: string, sliced = false) {
@@ -290,61 +277,6 @@ async function nativeLookTiles(small: HTMLCanvasElement, faces: Face[], f0: Face
     show(part);
     await tick();
   }
-}
-
-async function renderTiles(jobs: { key: string; cache: string; make: () => string | Promise<string> }[], cache: Map<string, string>, alive: () => boolean, busyUntil: () => number, show: (part: Record<string, string>) => void, first?: { n: number; done: () => void; each?: (made: number) => void }) {
-  let part: Record<string, string> = {};
-  const todo = jobs.filter((j) => {
-    const hit = cache.get(j.cache);
-    if (hit) part[j.key] = hit;
-    return !hit;
-  });
-  // `first`: the first n tiles (the ones on screen) appear together, then `done()` (the loader can go); the rest follow
-  const need = first ? jobs.slice(0, first.n).map((j) => j.cache) : [];
-  let fired = !first;
-  const check = () => {
-    if (fired || !need.every((c) => cache.has(c))) return false;
-    fired = true;
-    first!.done();
-    return true;
-  };
-  if (Object.keys(part).length || !todo.length) show(part);
-  part = {};
-  check();
-  // let the panel paint its first frame, then make the tiles in one go and show them TOGETHER (no trickle); only a
-  // very slow device (> 700 ms) shows what is ready meanwhile
-  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-  let last = performance.now();
-  for (const j of todo) {
-    const tw = performance.now();
-    while (alive() && performance.now() < busyUntil()) await sleep(80);
-    if (!alive()) return;
-    if (cache.size > 600) (cache.forEach((u) => u.startsWith('blob:') && URL.revokeObjectURL(u)), cache.clear());
-    // the background prefetch and the dialog make the SAME tiles (same cache, same keys): one made meanwhile, or being
-    // made, is taken, not made twice (opening right after the photo did the work twice: ~320 ms a tile, 22 Dec)
-    let url = cache.get(j.cache);
-    const tm = performance.now();
-    let how = 'cache';
-    if (!url) {
-      let job = tileJobs.get(j.cache);
-      how = job ? 'shared' : 'made';
-      if (!job) {
-        job = Promise.resolve(j.make());
-        tileJobs.set(j.cache, job);
-        void job.finally(() => tileJobs.delete(j.cache));
-      }
-      url = await job;
-    }
-    if (first) nativeRetouchStats.tiles.push(`tile ${j.key} ${how} wait ${Math.round(tm - tw)} make ${Math.round(performance.now() - tm)}`);
-    if (!alive()) return;
-    cache.set(j.cache, url);
-    part[j.key] = url;
-    if (first?.each && !fired) first.each(need.filter((c) => cache.has(c)).length);
-    if (!fired && need.every((c) => cache.has(c))) (show(part), (part = {}), check(), (last = performance.now()));
-    else if (fired && performance.now() - last > 700) (show(part), (part = {}), (last = performance.now()));
-    await tick(); // never one long freeze: the finger and the screen keep their frames
-  }
-  if (alive() && Object.keys(part).length) show(part);
 }
 
 /** The settings that are amounts (sliders), not colours / styles / strokes. */
@@ -903,7 +835,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       // feels them. Native GPU for those when its picture already holds the photo, else the CPU.
       if (!alive) return;
       const jobs = lookJobs(small, f0, sig);
-      const quiet = () => Math.max(editUntil.current, lastInput + 700, fingers.current > 0 ? performance.now() + 150 : 0);
+      const quiet = () => Math.max(editUntil.current, lastInput() + 700, fingers.current > 0 ? performance.now() + 150 : 0);
       const cpu = (list: typeof jobs, busy: () => number) =>
         renderTiles(
           list,

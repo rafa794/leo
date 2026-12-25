@@ -182,6 +182,21 @@ export function warmNativeFaces(modelUrl: string) {
   void Native.warmFaces({ url: modelUrl }).catch(() => (warmed = false));
 }
 
+/**
+ * «Efectos IA › Cara» natively (FaceFx.java finds the faces inside the export): the face model downloaded and opened
+ * on the phone. false → the page draws those clips (web exporter).
+ */
+export async function nativeFacesReady(modelUrl: string): Promise<boolean> {
+  if (!Native || localStorage.getItem('orion.nativeVision') === '0') return false;
+  try {
+    await Native.warmFaces({ url: modelUrl });
+    return true;
+  } catch (e) {
+    noteEngine('ai:face-fx', 'web', `native face model failed: ${String(e)}`);
+    return false;
+  }
+}
+
 /** Lets go of the native models (photo tools closed). */
 export const releaseNativeVision = () => (Native ? Native.release().catch(() => {}) : Promise.resolve());
 

@@ -72,3 +72,7 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
 - WebGPU on the web: the ~28 MB ONNX WebGPU wasm is left out of the site (Cloudflare 25 MiB), so `ortSession.ts` loads
   it from jsDelivr at the exact installed version (`VITE_ORT_VERSION`) when running on the published site. Safari has
   WebGPU from iOS 26. Not tried on a real iPhone.
+- **Panel drag (24 Dec 2026)**: while the grip is dragged, `startSheetResize` moves the panel and `--dock-live` on the
+  page itself; React's `sheetH` is set only on release (a state per move re-rendered the whole editor on every pixel).
+  A photo's Efectos IA result is kept by `render.ts` (`fxKept`, preview only, not animated effects) and stretched while
+  only its size changes, drawn again 250 ms after the last change.

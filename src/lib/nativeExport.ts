@@ -37,6 +37,18 @@ import { aiFxDef, isFaceFx } from './aiEffects';
 
 /** «Quitar fondo» on video clips can go native (RVM on the phone, RemoveBgPass.java): set by stageForNative */
 let videoCutout = false;
+/**
+ * «Efectos IA › Cara»: FaceFx.java finds the faces of each frame inside the export / preview itself (the frame made
+ * small on the GPU, MediaPipe on NativeVisionPlugin's thread); here only the face model is made ready once.
+ */
+let facesNative = false;
+async function stageFaces(clips: Clip[]) {
+  const has = (cs: Clip[]): boolean => cs.some((c) => isMediaClip(c) && ((c.type === 'video' && !!c.aiFx && isFaceFx(c.aiFx.id)) || (!!c.compound && has(c.compound.clips))));
+  if (facesNative || !has(clips)) return;
+  const { nativeFacesReady } = await import('./nativeVision');
+  const { FACE_MODEL_URL } = await import('./faceRetouch');
+  facesNative = await nativeFacesReady(FACE_MODEL_URL);
+}
 
 /**
  * Native export on Android (AndroidX Media3, see android/.../NativeExportPlugin.java and docs/agents/native-engine.md).
@@ -235,6 +247,7 @@ export async function stageForNative(job: ExportJob, fps = 30, onProgress?: (p: 
   // «Quitar fondo» on a video: its model on the phone first (downloaded once), else the web exporter does it
   const cuts = (cs: Clip[]): boolean => cs.some((c) => isMediaClip(c) && (needsPerson(c) || (!!c.compound && cuts(c.compound.clips))));
   await stageMasks(job.clips, objectFile).catch((e) => console.warn('[LeoNative] object masks', e));
+  await stageFaces(job.clips).catch((e) => console.warn('[LeoNative] faces', e));
   if (cuts(job.clips)) videoCutout = await videoCutoutReady().catch(() => false);
   // (the preview has its own check, nativePreviewArgs: the export's — sound mix, texts… — doesn't apply to it, and it
   // kept videos made inside Leo, e.g. «Cámara lenta fluida» / combined clips, off the native preview)
@@ -309,7 +322,7 @@ function unsupported(c: MediaClip, outer = false): string {
     // (a photo would run the model on every output frame: the page finds its person once)
     (c.aiFx && c.type !== 'video') ||
     // («Cara» effects follow the faces with the page's face model: drawn by the page)
-    (c.aiFx && isFaceFx(c.aiFx.id)) ||
+    (c.aiFx && isFaceFx(c.aiFx.id) && !facesNative) ||
     // (a blend mode is baked into the colour cube, the key must see the colour before Leo's shader: neither goes with it)
     ((blended(c) || c.chroma?.on) && !perPixelColour(colourOnly(c))) ||
     Object.entries(c.keyframes ?? {}).some(([p, k]) => k?.length && !p.startsWith('transform.') && !p.startsWith('mask.') && !p.startsWith('chroma.') && p !== 'opacity' && p !== 'aiFx.intensity' && !audioKey(p)) ||
@@ -643,7 +656,7 @@ function pieceOf(k: Look, t0: number, t1: number, fps: number, W: number, H: num
     ? { startMs: 0, endMs: Math.round((t1 - t0) * 1000), speed: 1, muted: true, image: photoMime(m), srcW: m.width, srcH: m.height }
     : { startMs: Math.round(src0 * 1000), endMs: Math.round((src0 + (t1 - t0) * l.rate) * 1000), speed: l.rate, muted: l.muted || m.hasAudio === false };
   const seg: Seg = {
-    uri: m.sourceUri!, ...photo, removeBg: (c.removeBg && (!isObjectCut(c) || !!nativeMask(c))) || undefined, obj: nativeMask(c),
+    uri: m.sourceUri!, ...photo, removeBg: (c.removeBg && !(c.aiFx && isFaceFx(c.aiFx.id)) && (!isObjectCut(c) || !!nativeMask(c))) || undefined, obj: nativeMask(c),
     ...c.transform, ...sampleTransform(at, fps), crop: c.crop, flipX: c.flipX, flipY: c.flipY, opacity: c.opacity, lut: k.lut,
     shader: k.shader, fxT0: k.shader !== undefined ? (src0 - c.trimStart) / c.speed : undefined, blur: k.blur, bgBlur: k.bgBlur,
     ...maskKey(at, m, W, H, fps), ...sampleStab(at, fps), ...sampleAnimFx(at, fps, k.blur), ...echoOf(c), ...aiFxOf(at, m, W, H, fps), light: lightOf(at, fps), at: t0,

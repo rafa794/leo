@@ -76,9 +76,22 @@ Filters / effects / Efectos IA / textures, how AI models are downloaded and test
   `facesReady` per frame (both web exporters) so it matches the preview. Warps: a tiny WebGL2 shader (≤ 10 items, 5
   faces); stickers live in the head's frame (`onHead`: origin above the forehead, 1 unit = forehead→chin, tilted).
   Glow = 3 strokes with `lighter` (no shadowBlur, slow on phones). Tiles use a code-drawn face (`faceScene`).
-  **Not native on Android yet**: `unsupported()` in nativeExport.ts sends a clip with a face effect to the web
-  exporter (slower; a native pass would need the landmarks per frame in Java — next step if Rafa finds it slow).
-  Not tried on the S22 yet; preview lag while playing = one detection per frame cycle.
+  **Android video export / preview native (24 Dec)**: `FaceFx.java` (a GpuPass at the effect size ew × eh, put where
+  RemoveBgPass goes; web `removeBg` is ignored with a face effect, as render.ts does). Per frame: the frame drawn
+  small (≤ 480 px) on the GPU and read back (~6 ms at 720p), faces by its own MediaPipe landmarker in VIDEO mode on
+  its own thread (`NativeVisionPlugin.videoFaces`, never on Media3's GL thread: MediaPipe's GL context); `faceInfo` /
+  `warpItems` ported to Java. Warps = the FS in GLSL ES 1.0 with one uniform per item (`uA0…uA9`: Media3's GlProgram
+  re-binds array uniforms with zeros). Eyes / filters / stickers = full frame read back, drawn with android.graphics
+  (port of faceFx.ts, same Skia as the page; BlendMode for multiply / color / difference, API 29+), uploaded again;
+  frames without a face skip it. JS only makes the model ready (`stageFaces` → `nativeFacesReady` = warmFaces);
+  `unsupported()` sends face clips to the web exporter only if that failed. Preview: faces every other frame.
+  **Measured, S22, 5 s of a 720p clip with a face**: landmarker on the GPU delegate ~75 ms a frame (it waits for
+  Media3's GPU work; alone it is ~14 ms) → export 10–14 s; CPU delegate ~45–50 ms; so the faces are searched every
+  2nd frame in export (every 3rd in preview), the last ones held in between → **~29 ms a frame** on the S22 (search
+  ~45 ms + small read 4–6 ms). Emulator (`-gpu host`): 5 s exports 2.5–4.3 s, hearts / big head / big eyes / thermal /
+  horns / tears drawn right. Preview not measured; his hand test pending.
+  Tried first: faces found before the export with `faceTrack` → 6.4 s of decoding for 5 s (CPU-readable 1080p
+  frames ~33 ms each), dropped. **Web exporter found NO faces** in the test job (plain frames, 5.2–6.2 s): to check.
 - **Texturas 0.1.11**: 69 textures, all drawn by code in `lib/textures.ts` (`makeMore` holds the 0.1.11 ones: light
   leaks, rainbow, neon, string lights, stars, fireworks, blind / leaf shadows, storm, drops, petals, smoke, film burn,
   sepia, folded photo, VHS, papers, canvas, patterns, wood, marble, concrete, brick).
@@ -212,3 +225,21 @@ track at 0 s; «Bajar la voz original» sets the other video/audio clips' volume
 - UI: `ColorMatchGroup` in `MediaInspector.tsx` (top of «Ajustar»). Reference = module-level clip id; targets = the
   selection if the clip is in it. Frames come from `loadSharpBase` (5 per video, 1 per photo). «Pegar ajustes» copies
   `adjust` + `lut`.
+
+## Efectos IA: tiles with her photo, 4 more groups (24 Dec 2026)
+
+- Photos: `AiEffectsTab` draws each tile on a 160 px copy of the photo the preview shows (`player.shownPhoto`), with
+  the person map (`photoPersonMask`, else `cutout` at tile size once the segmenter is ready) and the faces
+  (`photoFaces`; `facesFor` starts it only when the face model is ready, never a download). Until they are there the
+  drawn sample tile shows (`aiFxThumb`); tiles are made one per frame and cached per photo for the session
+  (`aiFxPhotoThumb`). Seen on the S22 for Cara; the people model downloads on the first tap, so Contorno / Clones…
+  show the sample before that.
+- `src/lib/aiEffectsMore.ts`: Fondo retrato, Movimiento, Luz y sombra, Arte en la persona (44 effects, canvas 2D,
+  pixel passes at ≤ 640 px, no `ctx.filter`). Ideas from InShot's photo AI effects, behaviour only. Not native in
+  video export.
+- 24 Dec, later: the photo tiles use **Maquillaje's tile maker**, now shared in `src/lib/tileMaker.ts` (`renderTiles`,
+  `jpegUrl`, `lastInput`, `tileJobs`; RetouchDialog imports it): first 5 of the shown group together under the same
+  solid `progressCover` Maquillaje uses (≤ 1.3 s), the rest and the other groups only while nobody touches the screen
+  (the old per-tile re-render + a 1.5 s timer made the panel drag slowly). Tiles are a crop around the face
+  (`aiFxPhotoTile`, ~2.3 face heights, 128 × 160 from a 420 px copy): the whole photo put the face low. S22: the Cara
+  tiles were there, centred, 0.3 s after the tap.

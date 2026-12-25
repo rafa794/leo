@@ -703,3 +703,18 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-enhance { padding: 10px 16px 14px; }
 .m-enhance-btn { width: 100%; min-height: 52px; font-size: 16px; }
 .m-enhance-btn.ghost { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+/* Efectos IA (photos, 24 Dec): everything fits the 40 % panel when it opens, the tiles whole (they were cut): the
+   strength label on the slider's row, small colour dots, tighter rows */
+.m-sheet.dock[data-sheet=aifx] .look-cats { margin-bottom: 4px; }
+.m-sheet.dock[data-sheet=aifx] .prop { display: flex; align-items: center; gap: 10px; margin: 0; }
+.m-sheet.dock[data-sheet=aifx] .prop-head { margin: 0; min-height: 0; flex: none; gap: 8px; }
+.m-sheet.dock[data-sheet=aifx] .prop-body { flex: 1; min-width: 0; }
+.m-sheet.dock[data-sheet=aifx] .ai-colors { margin: 0 0 4px; padding: 2px 3px; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.m-sheet.dock[data-sheet=aifx] .ai-color { width: 22px; height: 22px; flex: none; }
+.m-sheet.dock[data-sheet=aifx] .look { flex: 0 0 60px; }
+.m-sheet.dock[data-sheet=aifx] .look-grid { margin-bottom: 0; }
+.m-sheet.dock[data-sheet=aifx] .m-sheet-head { padding-top: 4px; }
+.m-sheet.dock[data-sheet=aifx] .panel-body { padding-top: 2px; padding-bottom: 6px; }
+/* (status lines and the «Buscando a la persona» loader under the tiles: cut off at 40 % and the loader grew the
+   panel; the opening cover and each tile's download ring say it already) */
+.m-sheet.dock[data-sheet=aifx] .hint, .m-sheet.dock[data-sheet=aifx] .wk-loader { display: none; }
