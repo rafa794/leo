@@ -281,3 +281,8 @@ Fix: `MobileApp` closes a brush / replace tool whenever its sheet isn't open (ke
 return `null` while not ready. Also `colorPass` (`gl.ts`) no longer switches itself off for good when the WebGL
 context is already lost, and returns `null` if it is lost while drawing. Checked on the emulator (drag sheet down;
 effects → Pincel → undo ×5); his hand try on the S22 pending.
+
+- **Texturas (25 Dec 2026)**: tapping a texture shows ONLY its settings (`TextureDetail` in `Looks.tsx`): ✕ undoes every
+  step since it opened, ✓ keeps; both return to the grid. Phone back there = undo the last step, then back to the grid.
+- **Android back button**: `MainActivity` calls `window.__orionBack()` (`lib/backButton.ts`) instead of `WebView.goBack()`:
+  history entries pushed without a tap can be skipped by the WebView, which closed the app instead of undoing.
