@@ -76,3 +76,4 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
   page itself; React's `sheetH` is set only on release (a state per move re-rendered the whole editor on every pixel).
   A photo's Efectos IA result is kept by `render.ts` (`fxKept`, preview only, not animated effects) and stretched while
   only its size changes, drawn again 250 ms after the last change.
+- Photo panels are as tall as their content up to 60 % (then scroll); dragging a panel only CSS-scales the photo (html.sheet-drag, --live-scale in Preview.tsx), real resize + redraw once on release (25 Dec 2026).

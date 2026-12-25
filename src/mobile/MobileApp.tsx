@@ -152,6 +152,11 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     // the panel (and the photo following it) move on the page itself while dragging; React hears the height only on
     // release (a state per move re-rendered the whole editor + panel on every pixel, Efectos IA's ~100 tiles, 24 Dec)
     const app = el.closest<HTMLElement>('.m-app');
+    document.documentElement.classList.add('sheet-drag');
+    const endDrag = () => {
+      document.documentElement.classList.remove('sheet-drag');
+      requestAnimationFrame(() => window.dispatchEvent(new Event('sheet-drag-end')));
+    };
     const move = (ev: PointerEvent) => {
       const h = clamp(fits ? Math.min(h0, h0 + (y0 - ev.clientY)) : h0 + (y0 - ev.clientY));
       el.classList.add('up');
@@ -169,6 +174,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     };
     const up = (ev: PointerEvent) => {
       const raw = h0 + (y0 - ev.clientY);
+      endDrag();
       if (raw < Math.min(normal, h0) - 80) {
         // pulled well below its normal size: close it
         setSheet(null);

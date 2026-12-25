@@ -232,9 +232,25 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   // Fit the canvas inside the stage (never overlapping the controls or the timeline)
   useLayoutEffect(() => {
     const el = stageRef.current!;
-    const ro = new ResizeObserver(() => setStage({ w: el.clientWidth, h: el.clientHeight }));
+    // while a phone panel is dragged (html.sheet-drag) the canvas is only scaled by CSS: a new size per pixel made a
+    // new backing canvas + full redraw each frame (slow photo, Rafa 25 Dec 2026); the real size is set on release
+    let base = { w: el.clientWidth, h: el.clientHeight };
+    const measure = () => {
+      el.style.removeProperty('--live-scale');
+      base = { w: el.clientWidth, h: el.clientHeight };
+      setStage(base);
+    };
+    const ro = new ResizeObserver(() => {
+      if (!document.documentElement.classList.contains('sheet-drag')) return measure();
+      const s = Math.min(el.clientWidth / Math.max(1, base.w), el.clientHeight / Math.max(1, base.h));
+      el.style.setProperty('--live-scale', String(Math.min(1, s)));
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener('sheet-drag-end', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('sheet-drag-end', measure);
+    };
   }, []);
   const ar = settings.width / settings.height;
   const availW = Math.max(1, stage.w - STAGE_PAD * 2);

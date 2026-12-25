@@ -414,7 +414,10 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-sheet.dock .m-sheet-head { border-bottom: none; padding: 8px 6px 2px 50px; }
 /* photo panels (Rafa 23 dic 2026): as tall as their content, never more than --sheet-h (40 %); only a panel that
    scrolls can be pulled up (to 70 %, `sheetLimits`) */
-.m-app.photo .m-sheet.dock:not(.up) { height: auto; max-height: var(--sheet-h); }
+/* …but a panel whose content needs a bit more (Filtros + its strength slider) grows to show its tile names, up to 60 % (Rafa 25 dic 2026) */
+.m-app.photo .m-sheet.dock:not(.up) { height: auto; max-height: 60vh; }
+/* panel being dragged: the photo is only scaled (Preview.tsx), redrawn once on release */
+html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-app.photo .m-sheet.dock .m-sheet-head b { font-size: 15px; font-weight: 700; }
 .m-sheet.dock .m-sheet-head b { flex: 1; text-align: center; }
 .m-sheet.dock .m-sheet-head .spacer { display: none; }
