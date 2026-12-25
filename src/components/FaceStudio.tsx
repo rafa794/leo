@@ -593,6 +593,11 @@ export default function FaceStudio({
   };
 
   const compact = useCompact();
+  // the photo's zoom: guide lines keep the same width on screen at any zoom
+  const [zk, setZk] = useState(1);
+  const svgEl = useRef<SVGSVGElement>(null);
+  const measureZoom = () => requestAnimationFrame(() => { const v = svgEl.current; if (v && v.clientWidth) setZk(v.getBoundingClientRect().width / v.clientWidth); });
+  useEffect(() => { measureZoom(); }, [pad.w]); // eslint-disable-line react-hooks/exhaustive-deps
   // ── guides on her face: the zones of the tool (or of the tutorial's step), in pad px
   // phones: no lines on the areas screen, only once an area is open (Rafa 25 Dec)
   const zones: Zone[] = step ? step.zones : help.zones && (!compact || openGroup) ? TOOL_ZONES[tool] : [];
@@ -658,6 +663,7 @@ export default function FaceStudio({
           anchor={typeof matchMedia === 'function' && matchMedia('(max-width: 820px)').matches ? 'bottom' : undefined}
           w={pad.w}
           h={pad.h}
+          onZoom={measureZoom}
           onPinchStart={() => {
             // the first finger of a pinch began a stroke: drop it
             if (!hand.current) return;
@@ -679,7 +685,7 @@ export default function FaceStudio({
           >
             {pad.pic ? <PadCanvas pic={pad.pic} /> : pad.url && <img src={pad.url} alt="" draggable={false} />}
             <canvas ref={liveCv} className="overlay-fill" />
-            <svg viewBox={`0 0 ${pad.w} ${pad.h}`} className="overlay-fill">
+            <svg ref={svgEl} viewBox={`0 0 ${pad.w} ${pad.h}`} className="overlay-fill">
               {zones.length > 0 && (
                 <g className="fs-bp" key={zones.join()} clipPath={pad.inside ? 'url(#fs-bp-clip)' : undefined}>
                   {pad.inside && (
@@ -688,13 +694,19 @@ export default function FaceStudio({
                     </clipPath>
                   )}
                   {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
-                    <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms` }} />
+                    <path key={`u${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 3.4 / zk }} />
+                  ))}
+                  {zonePathsD.map((d, i) => (
+                    <path key={`zu${i}`} d={d} className="fs-guide-under" style={{ strokeWidth: 3.8 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
+                  ))}
+                  {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
+                    <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms`, strokeWidth: 1.4 / zk }} />
                   ))}
                   {zonePathsD.map((d, i) => (
                     <path key={`a${tool}${step ? 1 : 0}${i}`} d={d} className="fs-zone-area" style={{ strokeWidth: zoneW }} />
                   ))}
                   {zonePathsD.map((d, i) => (
-                    <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} />
+                    <path key={i} d={d} className={`fs-zone ${step ? 'coach' : ''}`} style={{ strokeWidth: 1.8 / zk, strokeDasharray: `${7 / zk} ${5 / zk}` }} />
                   ))}
                   {zoneMarks.map((m) => (
                     <g key={m.z}>
@@ -719,6 +731,13 @@ export default function FaceStudio({
                     </circle>
                   </g>
                 ))}
+              {!step && zonePathsD.length > 0 && (
+                <g className="fs-demo" key={`demo${tool}${zones.join()}`}>
+                  {zonePathsD.map((d, i) => (
+                    <path key={i} d={d} pathLength={1} style={{ stroke: (colour || '#fff').split(',')[0], strokeWidth: zoneW, animationDelay: `${i * 90}ms` }} />
+                  ))}
+                </g>
+              )}
               {toast?.d.map((d, i) => <path key={`f${i}`} d={d} className="fs-zone-flash" style={{ strokeWidth: zoneW * 1.4 }} />)}
               {(sizing > 0 || sheet === 'set') && <circle cx={lastAt.current?.x ?? pad.w / 2} cy={lastAt.current?.y ?? pad.h / 2} r={radius()} className="fs-size-ring" style={{ fillOpacity: isFace(tool) ? 0.08 + load * 0.62 : 0.2 }} />}
               <circle ref={ringEl} cx={-99} cy={-99} r={radius()} className="mk-studio-ring" style={{ display: 'none' }} />
@@ -861,7 +880,7 @@ export default function FaceStudio({
               </button>
               <b>
                 {openGroup}
-                {zones.length > 0 && <small className="fs-zone-names">{zones.map((z) => ZONE_LABEL[z]).join(' · ')}</small>}
+                {zones.some((z) => ZONE_LABEL[z] !== openGroup) && <small className="fs-zone-names">{zones.map((z) => ZONE_LABEL[z]).join(' · ')}</small>}
               </b>
               <span className="icon-btn" />
             </div>
