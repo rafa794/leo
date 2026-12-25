@@ -281,44 +281,78 @@ export default function FaceStudio({
   // ── the live preview of the face tools: the render's own product engine (light, relief, coverage) run on a smaller
   // copy of her face while the finger moves, only over the stroke's box — so what you see while painting is what you
   // get, not a flat line that turns into makeup when the finger lifts
-  const low = useRef<{ pic: HTMLCanvasElement; base: HTMLCanvasElement; work: HTMLCanvasElement; face: Face; k: number; memo: FaceArtMemo } | null>(null);
+  const low = useRef<{ pic: HTMLCanvasElement; base: HTMLCanvasElement; work: HTMLCanvasElement; face: Face; k: number; memo: FaceArtMemo; cr: { x: number; y: number; w: number; h: number }; hint: SkinHint | null } | null>(null);
   const cost = useRef(0), lastT = useRef(0);
+  /** the live preview works on the part of the photo on screen (with the whole face, the skin test needs the cheeks),
+   *  at the same pixel budget as before: zoomed in, the stroke shows at (almost) full quality (Rafa 25 Dec, brows) */
+  const crop = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const cropNow = () => {
+    const v = svgEl.current, box = v?.closest('.mk-studio-stage')?.getBoundingClientRect();
+    const fb = pad.face.box, m = 0.06 * Math.max(fb.w, fb.h);
+    let x0 = fb.x - m, y0 = fb.y - m, x1 = fb.x + fb.w + m, y1 = fb.y + fb.h + m;
+    if (v && box) {
+      const sv = v.getBoundingClientRect();
+      const tx = (x: number) => ((x - sv.left) / sv.width) * pad.w, ty = (y: number) => ((y - sv.top) / sv.height) * pad.h;
+      x0 = Math.min(x0, tx(Math.max(box.left, sv.left)));
+      y0 = Math.min(y0, ty(Math.max(box.top, sv.top)));
+      x1 = Math.max(x1, tx(Math.min(box.right, sv.right)));
+      y1 = Math.max(y1, ty(Math.min(box.bottom, sv.bottom)));
+    }
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+    x1 = Math.min(pad.w, Math.ceil(x1)); y1 = Math.min(pad.h, Math.ceil(y1));
+    return { x: x0, y: y0, w: Math.max(2, x1 - x0), h: Math.max(2, y1 - y0) };
+  };
   const lowOf = (pic: HTMLCanvasElement) => {
     const L = low.current;
-    if (L && L.pic === pic && L.base.width) return L;
+    const cr = crop.current ?? { x: 0, y: 0, w: pad.w, h: pad.h };
+    const same = !!L && L.cr.x === cr.x && L.cr.y === cr.y && L.cr.w === cr.w && L.cr.h === cr.h;
+    if (L && same && L.pic === pic && L.base.width) return L;
     // a new picture after a stroke: same photo, only its pixels change — the maps, masks and face light stay
-    const memo: FaceArtMemo = L ? { ...L.memo, d: undefined } : {};
+    // (another crop: everything is worked out again)
+    const memo: FaceArtMemo = L && same ? { ...L.memo, d: undefined } : {};
     const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-    const k = Math.min(1, (coarse ? 540 : 800) / pad.w);
-    const w = Math.max(2, Math.round(pad.w * k)), h = Math.max(2, Math.round(pad.h * k));
+    const side = coarse ? 540 : 800;
+    const k = Math.min(1, Math.sqrt((side * side * (pad.h / pad.w)) / (cr.w * cr.h)));
+    const w = Math.max(2, Math.round(cr.w * k)), h = Math.max(2, Math.round(cr.h * k));
     const base = L?.base ?? document.createElement('canvas'), work = L?.work ?? document.createElement('canvas');
     base.width = work.width = w;
     base.height = work.height = h;
     const bx = base.getContext('2d')!;
     bx.imageSmoothingQuality = 'high';
-    bx.drawImage(pic, 0, 0, w, h);
+    bx.drawImage(pic, cr.x, cr.y, cr.w, cr.h, 0, 0, w, h);
     const f = pad.face, pts = new Float32Array(f.points.length);
-    for (let i = 0; i < pts.length; i++) pts[i] = f.points[i] * k;
-    const face: Face = { points: pts, width: w, height: h, box: { x: f.box.x * k, y: f.box.y * k, w: f.box.w * k, h: f.box.h * k } };
-    return (low.current = { pic, base, work, face, k, memo });
+    for (let i = 0; i < pts.length; i++) pts[i] = (f.points[i] - (i % 2 ? cr.y : cr.x)) * k;
+    const face: Face = { points: pts, width: w, height: h, box: { x: (f.box.x - cr.x) * k, y: (f.box.y - cr.y) * k, w: f.box.w * k, h: f.box.h * k } };
+    // the hair map: the crop's part of what the pad shows
+    const hr = pad.hint?.rect ?? { x: 0, y: 0, w: 1, h: 1 };
+    const hint: SkinHint | null = pad.hint ? { ...pad.hint, rect: { x: hr.x + (hr.w * cr.x) / pad.w, y: hr.y + (hr.h * cr.y) / pad.h, w: (hr.w * cr.w) / pad.w, h: (hr.h * cr.h) / pad.h } } : null;
+    return (low.current = { pic, base, work, face, k, memo, cr, hint });
   };
   // the maps made before the first touch, while nothing happens (≈0.4 s on a Galaxy S22, it was the first frame)
-  useEffect(() => {
+  const warmLive = () => {
     const pic = pad.pic;
-    if (!pic?.width || low.current?.memo.ll) return;
-    const t = setTimeout(() => {
-      if (hand.current || !pic.width) return;
-      const L = lowOf(pic);
-      const hl = handLight();
-      const skin = hl?.skin ?? [0, 2, 4].map((i) => parseInt(pad.skinHex.slice(1 + i, 3 + i), 16) / 255);
-      const wx = L.work.getContext('2d', { willReadFrequently: true })!;
-      wx.drawImage(L.base, 0, 0);
-      // one invisible stroke over the whole face works out every map and the face model's light, once
-      const pts: number[] = [];
-      for (let b = -0.3; b <= 1.0001; b += 0.1) pts.push(0, b);
-      drawFaceArt(wx, L.face, { faceArt: 1, faceArtStrokes: [{ k: 'sponge', c: pad.skinHex, w: 1.4, o: 0.001, pts, s: help.skin ? 1 : undefined }] } as MakeupParams, hl?.light ?? [1, 1, 1], skin, pad.hint ?? null, L.memo);
-    }, 350);
-    return () => clearTimeout(t);
+    if (!pic?.width || hand.current) return;
+    crop.current = cropNow();
+    const L = lowOf(pic);
+    if (L.memo.ll) return;
+    const hl = handLight();
+    const skin = hl?.skin ?? [0, 2, 4].map((i) => parseInt(pad.skinHex.slice(1 + i, 3 + i), 16) / 255);
+    const wx = L.work.getContext('2d', { willReadFrequently: true })!;
+    wx.drawImage(L.base, 0, 0);
+    // one invisible stroke over the whole face works out every map and the face model's light, once
+    const pts: number[] = [];
+    for (let b = -0.3; b <= 1.0001; b += 0.1) pts.push(0, b);
+    drawFaceArt(wx, L.face, { faceArt: 1, faceArtStrokes: [{ k: 'sponge', c: pad.skinHex, w: 1.4, o: 0.001, pts, s: help.skin ? 1 : undefined }] } as MakeupParams, hl?.light ?? [1, 1, 1], skin, L.hint, L.memo);
+  };
+  const warmT = useRef(0);
+  /** after a zoom / pan settles: the live preview's crop follows what is on screen, its maps made while nothing happens */
+  const warmSoon = (ms = 400) => {
+    clearTimeout(warmT.current);
+    warmT.current = window.setTimeout(warmLive, ms);
+  };
+  useEffect(() => {
+    if (!low.current?.memo.ll) warmSoon(350);
+    return () => clearTimeout(warmT.current);
   }, [pad.pic]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => {
     const L = low.current;
@@ -337,7 +371,7 @@ export default function FaceStudio({
     wx.drawImage(L.base, 0, 0);
     const hl = handLight();
     const skin = hl?.skin ?? [0, 2, 4].map((i) => parseInt(pad.skinHex.slice(1 + i, 3 + i), 16) / 255);
-    drawFaceArt(wx, L.face, { faceArt: 1, faceArtStrokes: st.face } as MakeupParams, hl?.light ?? [1, 1, 1], skin, pad.hint ?? null, L.memo);
+    drawFaceArt(wx, L.face, { faceArt: 1, faceArtStrokes: st.face } as MakeupParams, hl?.light ?? [1, 1, 1], skin, L.hint, L.memo);
     // the stroke's box (its soft edge and blur too), mirrored side included
     const r = radius() * Math.max(1, ...s.ws) * 2.7 + 4;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -361,9 +395,11 @@ export default function FaceStudio({
     c.style.opacity = '1';
     c.style.filter = 'none';
     c.style.mixBlendMode = 'normal';
+    x0 = Math.max(x0, L.cr.x); y0 = Math.max(y0, L.cr.y);
+    x1 = Math.min(x1, L.cr.x + L.cr.w); y1 = Math.min(y1, L.cr.y + L.cr.h);
     if (x1 > x0 && y1 > y0) {
       x.imageSmoothingQuality = 'high';
-      x.drawImage(L.work, x0 * L.k, y0 * L.k, (x1 - x0) * L.k, (y1 - y0) * L.k, x0, y0, x1 - x0, y1 - y0);
+      x.drawImage(L.work, (x0 - L.cr.x) * L.k, (y0 - L.cr.y) * L.k, (x1 - x0) * L.k, (y1 - y0) * L.k, x0, y0, x1 - x0, y1 - y0);
     }
     drawn.current = 0;
     lastT.current = performance.now();
@@ -596,7 +632,7 @@ export default function FaceStudio({
   // the photo's zoom: guide lines keep the same width on screen at any zoom
   const [zk, setZk] = useState(1);
   const svgEl = useRef<SVGSVGElement>(null);
-  const measureZoom = () => requestAnimationFrame(() => { const v = svgEl.current; if (v && v.clientWidth) setZk(v.getBoundingClientRect().width / v.clientWidth); });
+  const measureZoom = () => (warmSoon(), requestAnimationFrame(() => { const v = svgEl.current; if (v && v.clientWidth) setZk(v.getBoundingClientRect().width / v.clientWidth); }));
   useEffect(() => { measureZoom(); }, [pad.w]); // eslint-disable-line react-hooks/exhaustive-deps
   /** where the size ring shows: the last place painted if it is on screen now, else the middle of what is on screen */
   const ringAt = () => {

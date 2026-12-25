@@ -96,6 +96,7 @@ when `useCompact()`; computers keep the old aside). Areas as `ToolTiles` (Base, 
 the helpers as small chips (no panel over the photo); an area opens «‹ area», chips Tamaño / Producto / Estabilizador
 over ONE slider, one row of colours, the area's tools. Tools named by what they do (Base, Contorno, Iluminador,
 Difuminar; the brush stays in the full name). The photo sits above the dock (flex), never under it. Painting engine untouched.
+Live stroke quality (25 Dec): the real-result live preview (`realLive`, CPU 2D, same engine as the final) works on a CROP = what is on screen ∪ the whole face (the skin test needs the cheeks), at the old pixel budget (540² on phones); zoomed in, brows / liner show at ~full quality. The crop follows zoom / pan and its maps are made 400 ms after it settles (`warmSoon`). Not native: a native / GPU port of the studio is still open (native-inventory I7).
 Guides (25 Dec): thin lines always on top, also while painting (no light band: it washed out the paint); on phones none on the areas screen, and only the outline of the picked tool's area (`BP_PARTS`).
 **Painting loupe** (`lib/loupe.ts`, installed in `main.tsx`): a finger / pen painting on any element marked
 `data-loupe` shows a round ×2 view of what it covers in the opposite top corner (mouse: never). Mark new painting
