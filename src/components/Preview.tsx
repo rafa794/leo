@@ -803,7 +803,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
             </button>
           </div>
         )}
-        {empty && (
+        {empty && !openCover && ( /* a new photo project opening: its cover, not the «add your videos» hint */
           <div className="empty-hint">
             <div>
               <div style={{ fontSize: 15, color: 'var(--text)', marginBottom: 6 }}>{touch ? 'Toca + para añadir tus vídeos' : 'Arrastra tus vídeos aquí para empezar'}</div>
