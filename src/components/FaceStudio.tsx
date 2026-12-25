@@ -598,6 +598,20 @@ export default function FaceStudio({
   const svgEl = useRef<SVGSVGElement>(null);
   const measureZoom = () => requestAnimationFrame(() => { const v = svgEl.current; if (v && v.clientWidth) setZk(v.getBoundingClientRect().width / v.clientWidth); });
   useEffect(() => { measureZoom(); }, [pad.w]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** where the size ring shows: the last place painted if it is on screen now, else the middle of what is on screen */
+  const ringAt = () => {
+    const v = svgEl.current;
+    const box = v?.closest('.mk-studio-stage')?.getBoundingClientRect();
+    if (!v || !box) return lastAt.current ?? { x: pad.w / 2, y: pad.h / 2 };
+    const sv = v.getBoundingClientRect();
+    const toPad = (x: number, y: number) => ({ x: ((x - sv.left) / sv.width) * pad.w, y: ((y - sv.top) / sv.height) * pad.h });
+    // what is visible of the photo, in pad px
+    const a = toPad(Math.max(box.left, sv.left), Math.max(box.top, sv.top));
+    const b = toPad(Math.min(box.right, sv.right), Math.min(box.bottom, sv.bottom));
+    const q = lastAt.current;
+    if (q && q.x >= a.x && q.x <= b.x && q.y >= a.y && q.y <= b.y) return q;
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   // ── guides on her face: the zones of the tool (or of the tutorial's step), in pad px
   // phones: no lines on the areas screen, only once an area is open (Rafa 25 Dec)
   const zones: Zone[] = step ? step.zones : help.zones && (!compact || openGroup) ? TOOL_ZONES[tool] : [];
@@ -739,7 +753,7 @@ export default function FaceStudio({
                 </g>
               )}
               {toast?.d.map((d, i) => <path key={`f${i}`} d={d} className="fs-zone-flash" style={{ strokeWidth: zoneW * 1.4 }} />)}
-              {(sizing > 0 || sheet === 'set') && <circle cx={lastAt.current?.x ?? pad.w / 2} cy={lastAt.current?.y ?? pad.h / 2} r={radius()} className="fs-size-ring" style={{ fillOpacity: isFace(tool) ? 0.08 + load * 0.62 : 0.2 }} />}
+              {(sizing > 0 || sheet === 'set') && <circle cx={ringAt().x} cy={ringAt().y} r={radius()} className="fs-size-ring" style={{ fillOpacity: isFace(tool) ? 0.08 + load * 0.62 : 0.2 }} />}
               <circle ref={ringEl} cx={-99} cy={-99} r={radius()} className="mk-studio-ring" style={{ display: 'none' }} />
             </svg>
             {before && pad.orig && <div className="fs-before"><PadCanvas pic={pad.orig} /><span>Antes</span></div>}
