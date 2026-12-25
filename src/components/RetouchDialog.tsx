@@ -1006,10 +1006,12 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     if (padBase.current?.key !== key) {
       const f = scaleFace(f0, src.width, src.height);
       const b = f.box;
-      // forehead to chin with room round it, 4:5 (whole face big; zoom in for detail)
-      const cw = Math.max(b.w * 1.45, b.h * 1.3 * 0.8), ch = cw * 1.25;
-      const x0 = b.x + b.w / 2 - cw / 2, y0 = b.y + b.h * 0.47 - ch / 2;
-      const TW = Math.round(Math.min(1100, Math.max(560, cw))), TH = Math.round(TW * 1.25), k = TW / cw;
+      // the whole photo (Rafa 25 Dec: the face crop cut it), the face at the resolution it had in the old 4:5 face crop;
+      // at most 2400 px a side (memory)
+      const fw = Math.max(b.w * 1.45, b.h * 1.3 * 0.8), kFace = Math.min(1100, Math.max(560, fw)) / fw;
+      const cw = src.width, ch = src.height, x0 = 0, y0 = 0;
+      const k = Math.min(kFace, 2400 / Math.max(cw, ch));
+      const TW = Math.max(2, Math.round(cw * k)), TH = Math.max(2, Math.round(ch * k));
       const crop = newCanvas(TW, TH);
       const cctx = crop.getContext('2d', { willReadFrequently: true })!;
       cctx.imageSmoothingQuality = 'high';
