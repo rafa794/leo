@@ -262,3 +262,4 @@ it works best with simple backgrounds — LaMa continues textures, it doesn't in
   tools only make a full picture when closed, so each stroke would need its own rendered picture in the project
   history (memory on phones) or the tool's diffs replayed. Needs its own session.
 - Photo projects never load the native (Media3) preview: `nativePreview.enabled()` is false in photo mode; opening one no longer waits for a sound mix behind «Preparando foto» (25 Dec 2026).
+- Opening a photo project (phone): its cover (640 px) shows at once in the preview (`lib/openCover.ts`) until the player draws the real photo (was ~1.5 s black on the S22: read + decode + first WebGL pass); face effects use the screen-size copy, faces are looked for 0.5 s after the first draw (first GPU detection ~3 s). Measured 25 Dec 2026: photo on screen 0.15 s after the tap, the face effect ~6 s later the first time.

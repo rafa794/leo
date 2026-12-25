@@ -1,4 +1,5 @@
 import { installPanelFit } from './panelFit';
+import { setOpenCover } from '../lib/openCover';
 import { buzz } from '../components/Preview';
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
@@ -616,7 +617,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
           onCollage={() => startCollage(() => setHome(false))}
           onBatch={() => startBatch(() => setHome(false))}
           onShortcut={(id) => add(`sc:${id}`)}
-          onOpen={async (id) => {
+          onOpen={async (id, p) => {
+            if (p?.photo) setOpenCover(p.cover); // shown at once in the preview (lib/openCover.ts)
             await openProject(id);
             setHome(false);
             // big videos (not copied inside the project) come back from the gallery, still within this tap (quietly:

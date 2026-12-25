@@ -22,7 +22,7 @@ export default function MobileHome({
 }: {
   onNew: () => void;
   onNewPhoto: () => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, p?: ProjectSummary) => void;
   onCollage: () => void;
   onBatch: () => void;
   onShortcut: (id: ShortcutId) => void;
@@ -166,7 +166,7 @@ export default function MobileHome({
           <b>{inside === 'photo' ? 'Nueva foto' : 'Nuevo vídeo'}</b>
         </button>
         {shown.map((p) => (
-          <div key={p.id} className={`m-pcell ${ms.sel?.has(p.id) ? 'picked' : ''}`} {...ms.bind(p.id, () => onOpen(p.id))}>
+          <div key={p.id} className={`m-pcell ${ms.sel?.has(p.id) ? 'picked' : ''}`} {...ms.bind(p.id, () => onOpen(p.id, p))}>
             <div className="cover">
               {p.cover ? <img src={p.cover} alt="" draggable={false} /> : null}
               {ms.active && <span className="pick-dot">{ms.sel?.has(p.id) && <Check size={14} />}</span>}

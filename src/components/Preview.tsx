@@ -1,3 +1,4 @@
+import { useOpenCover } from '../lib/openCover';
 import TimeReadout from './TimeReadout';
 import { prefs, usePrefs } from '../store/prefs';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -138,6 +139,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
   const duration = useEditor((s) => projectDuration(s.clips));
   const empty = useEditor((s) => s.clips.length === 0);
   const [stage, setStage] = useState({ w: 0, h: 0 });
+  const openCover = useOpenCover(); // a photo project opening: its cover until the photo is drawn (lib/openCover.ts)
   const [cursor, setCursor] = useState('default');
   const layout = useLayout();
   const focus = !layout.leftOpen && !layout.rightOpen;
@@ -761,6 +763,7 @@ export default function Preview({ bare = false }: { bare?: boolean }) {
             onPointerLeave={() => setCursor('default')}
             style={{ width: cssW, height: cssH, cursor }}
           />
+          {openCover && <img className="open-cover" src={openCover} alt="" draggable={false} />}
           {/* the original inside the zoomed box: held «Comparar» and the divider show it with the same zoom and pan */}
           {(comparing || splitOn) && origUrl && (
             <div className="compare-box" style={splitOn ? { clipPath: `inset(0 ${Math.max(0, cssW - splitGeo.lx)}px 0 0)` } : undefined}>

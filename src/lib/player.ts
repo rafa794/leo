@@ -17,6 +17,8 @@ const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse
 import { dropStandIn, isPending, standInOf } from './draftPicture';
 import { onSegmenterChange } from '../ai/segmenter';
 import { onFacesChange } from './faceFx';
+import { isFaceFx } from './aiEffects';
+import { photoFrameDrawn } from './openCover';
 import { onObjectMasks } from './objectMask';
 import { assignSlots, flattenLeaves, leafGain, slotOwners, type Leaf } from './timeline';
 import { getPreviewFx, onFxReady } from '../ai/voice';
@@ -809,8 +811,10 @@ class PreviewEngine {
         const f = animFrame(m.url, this.desiredSrc(key, true));
         if (f) return { image: f, width: img.naturalWidth, height: img.naturalHeight };
       }
-      // (the AI cut-outs and the relight work on the photo itself)
-      const cp = clip.removeBg || clip.aiFx || clip.relight?.on ? undefined : this.copies.get(img);
+      // (the AI cut-outs and the relight work on the photo itself; the face effects don't: the faces are kept as
+      // fractions and the effect is drawn at screen size, and the 12 MP original cost ~1 s frozen on opening, S22)
+      const cp = clip.removeBg || (clip.aiFx && !isFaceFx(clip.aiFx.id)) || clip.relight?.on ? undefined : this.copies.get(img);
+      photoFrameDrawn();
       return { image: cp ?? img, width: img.naturalWidth, height: img.naturalHeight, full: cp ? img : undefined };
     }
     const el = this.elementOf(key) as HTMLVideoElement | undefined;
