@@ -1956,19 +1956,9 @@ export function AiEffectsTab({ clip }: { clip: MediaClip }) {
         ))}
       </div>
       {fx && faceFx && faceInfo.st === 'loading' && <p className="hint">Preparando la IA que encuentra las caras…</p>}
-      {fx && faceFx && faceInfo.st === 'ready' && faceInfo.n === 0 && (
-        <p className="ai-noperson" data-testid="aifx-noface">
-          No se ve ninguna cara: estos efectos siguen a las caras (de frente y bien visibles).
-        </p>
-      )}
       {fx && faceFx && faceInfo.st === 'error' && <p className="hint text-danger">No se pudo cargar la IA de caras (¿sin conexión?).</p>}
       {fx && !faceFx && slow && segState === 'loading' && (
         <WorkLoader label={segPct > 0 && segPct < 1 ? 'Preparando la IA que encuentra a la persona…' : 'Buscando a la persona…'} progress={segPct > 0 && segPct < 1 ? segPct : undefined} onCancel={() => choose('')} />
-      )}
-      {fx && !faceFx && segState === 'ready' && person >= 0 && person < 0.004 && (
-        <p className="ai-noperson" data-testid="aifx-noperson">
-          No hay ninguna persona en la imagen: los efectos IA se dibujan alrededor de las personas.
-        </p>
       )}
       {fx && !faceFx && segState === 'error' && (
         <p className="hint text-danger">

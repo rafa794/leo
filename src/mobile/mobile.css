@@ -720,4 +720,4 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-sheet.dock[data-sheet=aifx] .panel-body { padding-top: 2px; padding-bottom: 6px; }
 /* (status lines and the «Buscando a la persona» loader under the tiles: cut off at 40 % and the loader grew the
    panel; the opening cover and each tile's download ring say it already) */
-.m-sheet.dock[data-sheet=aifx] .hint, .m-sheet.dock[data-sheet=aifx] .wk-loader, .m-sheet.dock[data-sheet=aifx] .ai-noperson { display: none; }
+.m-sheet.dock[data-sheet=aifx] .hint, .m-sheet.dock[data-sheet=aifx] .wk-loader { display: none; }
