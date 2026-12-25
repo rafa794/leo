@@ -589,8 +589,13 @@ export default function FaceStudio({
     apply(all);
   };
 
+  const compact = useCompact();
   // ── guides on her face: the zones of the tool (or of the tutorial's step), in pad px
-  const zones: Zone[] = step ? step.zones : help.zones ? TOOL_ZONES[tool] : [];
+  // phones: no lines on the areas screen, only once an area is open (Rafa 25 Dec)
+  const zones: Zone[] = step ? step.zones : help.zones && (!compact || openGroup) ? TOOL_ZONES[tool] : [];
+  // only the outline of what is being made up: blueprint parts = [face, right eye, left eye, lips, brow, brow, nose ×2, centre ×2]
+  const groupOf = STUDIO_GROUPS.find(([, l]) => l.some((t) => t[0] === (step ? step.tool : tool)))?.[0];
+  const BP_PARTS: Record<string, number[]> = { Base: [0, 6, 7, 8, 9], Ojos: [1, 2], Cejas: [4, 5], Labios: [3], Arte: [0], Mezclar: [0] };
   const zonePathsD = useMemo(
     () => zones.flatMap((z) => zonePaths(pad.face, z)).map((path) => path.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('')),
     [zones.join(), pad.face], // eslint-disable-line react-hooks/exhaustive-deps
@@ -615,7 +620,6 @@ export default function FaceStudio({
   );
   const labelPx = Math.max(9, fs.fw * 0.032);
   const info = TOOL_INFO.get(tool)!;
-  const compact = useCompact();
   const [knob, setKnob] = useState<'size' | 'load' | 'steady'>('size');
   const big = (n: React.ReactNode) => cloneElement(n as ReactElement<{ size?: number }>, { size: 22 });
   const fullName = (t: StudioTool) => TOOL_INFO.get(t)?.[2] ?? t;
@@ -680,7 +684,7 @@ export default function FaceStudio({
                       <rect x={pad.inside.x} y={pad.inside.y} width={pad.inside.w} height={pad.inside.h} />
                     </clipPath>
                   )}
-                  {blueprint.map((d, i) => (
+                  {blueprint.filter((_, i) => !groupOf || (BP_PARTS[groupOf] ?? []).includes(i)).map((d, i) => (
                     <path key={`b${i}`} d={d} pathLength={1} className="fs-bp-line" style={{ animationDelay: `${i * 40}ms` }} />
                   ))}
                   {zonePathsD.map((d, i) => (
