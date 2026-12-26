@@ -616,7 +616,8 @@ export default function FaceStudio({
     return () => clearTimeout(t);
   }, [toast]);
   useEffect(() => setMore(false), [tut?.i, tut?.title]);
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  // a product's «A mano» (startTool) is a shortcut: its category opens at once, not the list of categories (Rafa 26 dic 2026)
+  const [openGroup, setOpenGroup] = useState<string | null>(() => (startTool ? STUDIO_GROUPS.find(([, l]) => l.some((x) => x[0] === startTool))?.[0] ?? null : null));
   /** the last tool used in each category (opening it again picks that one) */
   const lastIn = useRef<Record<string, StudioTool>>({});
   const pickTool = (t: StudioTool) => {
