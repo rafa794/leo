@@ -27,3 +27,6 @@ Still specific (reported, not decided yet — ask him):
 
 Decisions:
 - 26 Dec 2026: every phone photo panel = «one row → drill in» + tile style D (phone-and-donations.md).
+- 26 Dec 2026: Girar «90°» and «Voltear» share one quick on-screen animation (`quickTurn` in MobileApp.tsx: CSS turn /
+  mirror of the preview canvas at once, taps add up, one bake 0.6 s after the last tap: flip first, then turn). Ángulo
+  and Ampliar are sliders: no animation (his decision).

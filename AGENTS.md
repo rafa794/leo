@@ -55,6 +55,8 @@ short index: one table row per area file; add a row only for a new area file.
   … ¿cambio la clase padre?»). If you find one that uses its **own specific class / code** instead of the shared one,
   say so, say whether the shared one would fit, and let him decide. **Write every decision** (shared / kept specific
   and why) in `docs/agents/shared-components.md`, which he relies on because he won't remember them all.
+  The same for **behaviour**: when he asks for something on one control (e.g. an animation on Girar «90°»), **suggest it
+  for its homologous controls** where it makes sense (Voltear) and say where it doesn't (Ángulo / Ampliar are sliders).
 - Before a big feature, ask a few **multiple-choice questions** (scope, options, trade-offs), then build ALL of it.
 - While developing: typecheck + now and then a unit test for the newest feature; the full suites only before a release.
 - He tests on his phone and in the Mac app; **publish (push, tag, GitHub Release) only when he asks**.

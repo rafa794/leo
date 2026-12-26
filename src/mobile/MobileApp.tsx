@@ -887,31 +887,38 @@ const cover = (deg: number, W: number, H: number) => {
 };
 // «90°» (Rafa 26 dic 2026): the photo turns on screen at once (a quick CSS turn of the preview), taps in a row add up,
 // and the picture is baked once 0.6 s after they stop
+// «Voltear» the same way (Rafa 26 dic 2026: homologous buttons get the same animation)
 let turnQ = 0;
+let flipQ = false;
 let turnT = 0;
 let turnBusy = false;
-function quickTurn(id: string) {
-  turnQ -= 1;
+function quickTurn(id: string, flip = false) {
+  if (flip) flipQ = !flipQ;
+  else turnQ -= 1;
   const cv = document.querySelector<HTMLCanvasElement>('.preview .canvas-wrap canvas');
   if (cv) {
     const odd = Math.abs(turnQ) % 2 === 1;
     const k = odd ? Math.min(cv.clientWidth / cv.clientHeight, cv.clientHeight / cv.clientWidth) : 1;
     cv.style.transition = 'transform .18s cubic-bezier(.2,.7,.3,1)';
-    cv.style.transform = `rotate(${turnQ * 90}deg) scale(${k})`;
+    cv.style.transform = `rotate(${turnQ * 90}deg) scale(${flipQ ? -k : k}, ${k})`;
   }
   clearTimeout(turnT);
   turnT = window.setTimeout(async function bake() {
     if (turnBusy) return void (turnT = window.setTimeout(bake, 120));
     const n = turnQ;
+    const f = flipQ;
     turnQ = 0;
+    flipQ = false;
     turnBusy = true;
     try {
+      // the flip was seen BEFORE the turn on screen (scale inside rotate): mirror first, then turn
+      if (f) await flipPhoto(id, 'x');
       await turnPhoto(id, n);
     } finally {
       turnBusy = false;
       requestAnimationFrame(() => {
         const c = document.querySelector<HTMLCanvasElement>('.preview .canvas-wrap canvas');
-        if (c && !turnQ) (c.style.transition = 'none'), (c.style.transform = '');
+        if (c && !turnQ && !flipQ) (c.style.transition = 'none'), (c.style.transform = '');
       });
     }
   }, 600);
@@ -955,7 +962,7 @@ export function RotateTools() {
     <div>
       <TileRow>
         {/* this lucide glyph shows the left / right mirror */}
-        <Tile icon={<FlipVertical2 />} label="Voltear" onClick={run((id) => flipPhoto(id, 'x'))} />
+        <Tile icon={<FlipVertical2 />} label="Voltear" onClick={() => base && quickTurn(base.id, true)} />
         <Tile icon={<RotateCcw />} label="90°" onClick={() => base && quickTurn(base.id)} />
         <Tile icon={<TriangleRight />} label="Ángulo" onClick={() => setMode('angle')} />
         <Tile icon={<MoveDiagonal />} label="Ampliar" onClick={() => setMode('zoom')} />
