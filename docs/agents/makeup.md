@@ -333,3 +333,4 @@ Fixed colours there are on purpose (overlay on the photo).
   «Ninguno» vs a strong style per product (crop of the face) was quicker and more reliable than diff numbers.
 - Retrato/Maquillaje picture: `window.__orionNativeRetouch` (frames, err) and `__orionRetouchCompare()` (native vs
   web, max 0 = identical) tell native bugs from shared ones; `localStorage['orion.nativeRetouch']='0'` forces web.
+- Every product's «A mano» is a shortcut (his rule, 26 Dec 2026): `FaceStudio` opens with `openGroup` = the category of `startTool` (tool picked), never the list of categories. «Maquillar a mano» itself (no tool) still opens the list. Purpurina's «A mano» = «Cristales y brillos» (`gems`).
