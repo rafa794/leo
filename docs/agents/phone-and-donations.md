@@ -69,7 +69,11 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
   ONE row of tiles and nothing else, so the photo stays big. Tapping a tile opens its own panel («✕ name ✓»,
   `LayerHead` in `mobile/Tiles.tsx`, or `ToolHead`'s `layer` prop in full-screen tools) with its sliders; if it has more
   tiles, that is another level, and so on until a slider. ✕ / ✓ go one level back. Done: Ajustar (Retoques / each value /
-  HSL → colour → 3 sliders), Remodelar, Borrar, Pincel. Every other photo panel must follow it.
+  HSL → colour → 3 sliders), Remodelar, Borrar, Pincel, Girar, Perspectiva, Lienzo («Foto» tile), Marco, Texturas,
+  Quitar fondo, Retrato (a tool → only its slider). Rows that apply a look start with «Ninguno» (Ø). Tile names break
+  only at spaces (a long word widens its tile). **Pending: Maquillaje** — inside a category the «Más / Menos» button
+  unfolds every option group (Estilo, Textura, Colores, Forma…); Rafa dislikes it: those groups should become one row
+  of tiles, each opening its own panel. Mejorar stays one button (his 24 Dec decision).
 - **Section tabs (Rafa, 9 dic 2026; phones AND computers)**: every row that switches sections / categories inside a
   panel is plain words with the open one in the accent colour and an **accent underline — never a box or a pill**.
   One rule, "Section tabs" at the end of `styles.css`, covers `.main-tabs` (1st level, thin baseline) and the 2nd level
