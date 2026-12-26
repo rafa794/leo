@@ -338,26 +338,41 @@ function MakeupCustom({
     <div className="retouch-colors" data-testid="mk-colors">
       {/* nothing at all: the product off (its amount back to 0) */}
       <button
-        className={`mk-swatch ${!(p[item as keyof RetouchParams] as number) ? 'active' : ''}`}
+        className={`${item === 'lenses' ? 'mk-tile' : 'mk-swatch'} ${!(p[item as keyof RetouchParams] as number) ? 'active' : ''}`}
         data-color="none"
         title="Sin maquillaje aquí"
         onClick={() => change((o) => ({ ...o, [item]: 0 }))}
       >
-        <span className="mk-chip mk-chip-none">
-          <Ban size={22} />
-        </span>
+        {item === 'lenses' ? (
+          <>
+            <span className="mk-tile-ph mk-tile-none"><Ban size={22} /></span>
+            <span>Ninguno</span>
+          </>
+        ) : (
+          <span className="mk-chip mk-chip-none">
+            <Ban size={22} />
+          </span>
+        )}
       </button>
       {colours[1].map((c) => {
         const cur = (p[colours[0]] as string | undefined) ?? colours[2];
         return (
           <button
             key={c || 'auto'}
-            className={`mk-swatch ${cur === c && (p[item as keyof RetouchParams] as number) > 0 ? 'active' : ''}`}
+            className={`${item === 'lenses' ? 'mk-tile' : 'mk-swatch'} ${cur === c && (p[item as keyof RetouchParams] as number) > 0 ? 'active' : ''}`}
             data-color={c || 'auto'}
             title={c ? colorName(c) : item === 'lipLiner' ? 'El tono del labial, más intenso' : item === 'browMakeup' ? 'Su propio color de cejas' : 'Tu tono (iguala la piel)'}
             onClick={() => change((o) => start({ ...o, [colours[0]]: c }))}
           >
-            <ProductSwatch item={item} color={c} thumb={eyeThumbs[`lens:${c}`]} finish={p.lipFinish} auto={item === 'lipLiner' ? darker(p.lipsColor ?? '#c25563') : undefined} />
+            {item === 'lenses' ? (
+              // Lentillas: its only row, so each colour is a style tile (the eye + its name), like every product's styles
+              <>
+                {eyeThumbs[`lens:${c}`] ? <img src={eyeThumbs[`lens:${c}`]} alt="" /> : <span className="mk-tile-ph" />}
+                <span>{colorName(c)}</span>
+              </>
+            ) : (
+              <ProductSwatch item={item} color={c} thumb={eyeThumbs[`lens:${c}`]} finish={p.lipFinish} auto={item === 'lipLiner' ? darker(p.lipsColor ?? '#c25563') : undefined} />
+            )}
           </button>
         );
       })}
