@@ -1077,6 +1077,7 @@ input[type=color] { width: 100%; height: 30px; border: 1px solid var(--border); 
 .retouch-row .num { width: 34px; text-align: right; font-weight: 500; font-size: 12px; color: var(--text); }
 .retouch-colors { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
 .retouch-colors span { min-width: 120px; }
+.retouch-colors .mk-tile span { min-width: 0; } /* style tiles in a colour row (Lentillas): same width as every tile */
 .retouch-status { background: rgba(0,0,0,.45); color: #fff; padding: 20px; text-align: center; pointer-events: none; } /* a hint over the picture must never eat the taps (it hid every «Tocar» tap on phones) */
 
 /* ---------- photo editor on computers (components/photo): tools column, layers panel, modes on the viewer ---------- */
