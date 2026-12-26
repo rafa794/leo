@@ -406,7 +406,7 @@ body:has(.m-app) .export-jobs { bottom: calc(80px + env(safe-area-inset-bottom))
 .m-canvas-bg { padding: 12px 4px 4px; display: grid; gap: 8px; }
 
 /* "Recortar" in the photo editor: the grid is on the viewer, this bar replaces the tools */
-.m-crop-bar { grid-row: 4 / 6; justify-content: flex-end; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--panel); }
+.m-crop-bar { grid-row: 4 / 6; justify-content: flex-end; display: flex; flex-direction: column; gap: 6px; padding: 8px 0 calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--panel); }
 .m-crop-row { display: flex; align-items: center; gap: 6px; }
 
 /* photo editor: tool panels docked under the picture (it shrinks but stays visible), title in the middle + ✓ */
@@ -445,10 +445,8 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-sheet.dock .ai-colors::-webkit-scrollbar { display: none; }
 .m-sheet.dock .ai-color { flex: none; }
 .m-sheet.dock .spectrum-sv { height: 120px; }
-.m-crop-tiles { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.m-crop-tiles { scrollbar-width: none; }
 .m-crop-tiles::-webkit-scrollbar { display: none; }
-.m-crop-tiles button { flex: none; width: 64px; height: 64px; border-radius: 10px; border: none; background: var(--panel-2); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 12px; cursor: pointer; }
-.m-crop-tiles button.active { background: var(--text); color: var(--bg); font-weight: 600; }
 /* Máscara (phones): one row of shapes, then feather / invert */
 .m-mask { display: flex; flex-direction: column; gap: 10px; padding: 4px 4px 8px; }
 .m-mask-shapes { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; justify-content: space-between; }
@@ -730,3 +728,20 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-sheet:has([data-testid='texture-detail']) .m-sheet-head { display: none; }
 .texture-head { display: flex; align-items: center; gap: 6px; }
 .texture-head b { flex: 1; text-align: center; font-size: 17px; }
+
+/* ── One panel for every photo tool on phones (Rafa 26 dic 2026): the design canvas «Leo · Propuesta de diseño móvil
+   (foto)» (Lienzo, Girar, Herramienta a pantalla completa). Head = tool buttons · centred title · ✓, ↶ ↷ float over the
+   photo, full-width `ToolSlider`s, `m-tile` buttons; a one-row panel stays low. ToolHead / ToolTiles render this. ── */
+.tool-bar.m-dock-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; padding: 2px 6px 0; }
+.m-dock-head .tdh-side { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.m-dock-head .tdh-side.end { justify-content: flex-end; }
+.m-dock-head .tdh-title { font-size: 15px; font-weight: 700; text-align: center; white-space: nowrap; }
+.m-dock-head .icon-btn { color: var(--text); }
+.tool-undo-float { position: absolute; left: 10px; bottom: calc(100% + 14px); z-index: 6; }
+.portrait-float > .m-dock-head .tool-undo-float { bottom: auto; top: calc(100% + 4px); }
+.doodle-panel:has(> .m-dock-head) { position: relative; gap: 6px; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--border); }
+.doodle-panel:has(> .m-dock-head) > :not(.m-dock-head):not(.m-tiles):not(.m-tslider) { margin-left: 12px; margin-right: 12px; }
+.doodle-panel .m-tiles, .portrait-float .m-tiles { padding-bottom: 6px; }
+.m-tile.dot .bx { position: relative; }
+.m-tile.dot .bx::after { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.m-tiles { scrollbar-width: none; } .m-tiles::-webkit-scrollbar { display: none; }

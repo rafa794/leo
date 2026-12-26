@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, type Ref } from 'react';
-import { Eye, X } from 'lucide-react';
+import { Check, Eye, X } from 'lucide-react';
+import { useCompact } from '../store/layout';
 import { UndoPill } from './UndoPill';
 import { useEditor } from '../store/editor';
 import { buzz } from './Preview';
@@ -49,6 +50,26 @@ export function ToolHead({
   const uRedo = canRedo || !onClose || closeDisabled ? onRedo : () => outer('redo');
   const okUndo = canUndo || (!!onClose && !closeDisabled && projBack);
   const okRedo = !!canRedo || (!!onClose && !closeDisabled && projFwd);
+  const compact = useCompact();
+  if (compact)
+    // phones (Rafa 26 dic 2026): the design canvas' panel head, like «Lienzo» — the tool's own buttons · centred title ·
+    // ✓ (leaving keeps the work); ↶ ↷ float over the photo, just above the panel
+    return (
+      <div className="tool-bar m-dock-head" ref={ref}>
+        <div className="tool-undo-float">
+          <UndoPill onUndo={uUndo} onRedo={uRedo ?? (onClose ? () => outer('redo') : undefined)} back={back ?? 0} fwd={fwd ?? 0} canUndo={okUndo} canRedo={okRedo} />
+        </div>
+        <span className="tdh-side">{children}</span>
+        <b className="tdh-title">{title}</b>
+        <span className="tdh-side end">
+          {onClose && (
+            <button className="icon-btn" title="Hecho (se guarda)" data-testid={closeId} onClick={() => (buzz(6), onClose())} disabled={closeDisabled}>
+              <Check size={22} />
+            </button>
+          )}
+        </span>
+      </div>
+    );
   return (
     <div className="tool-bar" ref={ref}>
       {onClose && (
@@ -105,6 +126,28 @@ export function ToolTiles<K extends string>({
   items?: boolean;
 }) {
   const row = items ? 'portrait-items' : 'tool-tiles';
+  const compact = useCompact();
+  if (compact)
+    // phones (Rafa 26 dic 2026): the design canvas' tiles (`mobile/Tiles.tsx` look) in every photo tool
+    return (
+      <div className={`m-tiles ${tiles.length > 5 ? 'start' : ''} ${className ?? ''}`}>
+        {tiles.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={['m-tile', t.id === active && 'on active', t.on && 'dot'].filter(Boolean).join(' ')}
+            title={t.title ?? t.label}
+            aria-pressed={t.id === active}
+            {...(attr ? { [attr]: t.id } : null)}
+            {...t.data}
+            onClick={() => (buzz(6), onPick(t.id))}
+          >
+            <span className="bx">{t.icon}</span>
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </div>
+    );
   return (
     <div className={className ? `${row} ${className}` : row}>
       {tiles.map((t) => (

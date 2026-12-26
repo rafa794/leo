@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { ToolSlider } from '../mobile/Tiles';
+import { useCompact } from '../store/layout';
 import { useLeaveTool } from '../lib/leaveTool';
 import { lassoSnap, type LassoSnap } from '../lib/lassoSnap';
 import { inMask, lassoMasks, lassoPick, maskPick, tapPick, type Crop, type Pick } from '../lib/eraseSelect';
@@ -36,6 +38,7 @@ import { PHONE_GPU_MAX_SECONDS, PHONE_MAX_SECONDS, videoEraseAllowed } from '../
 
 /** What the dialog does: AI erase, or (photos) clone stamp / mosaic / blur painted by hand. */
 type EraseMode = "erase" | "clone" | "mosaic" | "blur";
+const MODE_TITLE: Record<EraseMode, string> = { erase: "Borrar", clone: "Clonar", mosaic: "Mosaico", blur: "Desenfoque" };
 
 let openFn: ((clipId: string, mode: EraseMode) => void) | null = null;
 /** Opens "Borrar objetos" (or, for photos, Clonar / Mosaico / Desenfoque) for a photo or video clip. */
@@ -233,6 +236,7 @@ function EraseEditor({
   mode0: EraseMode;
   onClose: () => void;
 }) {
+  const compact = useCompact();
   useToolMemory();
   useEffect(() => void import('../ai/magicTouch').then((m) => m.warmMagicTouch()), []);
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as
@@ -1115,7 +1119,7 @@ function EraseEditor({
 
       {phase === "pick" ? (
         <div className="doodle-panel">
-          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} onRedo={redo} canRedo={!busy && redoStack.current.length > 0} back={history.current.length} fwd={redoStack.current.length} title="Eliminar">
+          <ToolHead onClose={() => void save()} closeId="erase-apply" closeDisabled={!!busy} onUndo={undo} canUndo={edited && !busy} onRedo={redo} canRedo={!busy && redoStack.current.length > 0} back={history.current.length} fwd={redoStack.current.length} title="Borrar">
             <span className="icon-btn-space" />
           </ToolHead>
           <ToolTiles className="erase-picks" tiles={PICKS} onPick={(id) => (id === "high" ? open("erase", id) : open(id as EraseMode))} />
@@ -1123,7 +1127,7 @@ function EraseEditor({
         </div>
       ) : (
         <div className="doodle-panel">
-          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)} back={history.current.length} fwd={redoStack.current.length}>
+          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)} back={history.current.length} fwd={redoStack.current.length} title={MODE_TITLE[mode] ?? "Borrar"}>
             {handMode ? (
               <span className="spacer" />
             ) : (
@@ -1147,7 +1151,12 @@ function EraseEditor({
               <X size={22} />
             </button>
           </ToolHead>
-          <div
+          {compact ? (
+            <>
+              <ToolSlider label="Tamaño" value={size} min={8} max={160} onChange={setSize} />
+              {(mode === "mosaic" || mode === "blur") && <ToolSlider label={mode === "mosaic" ? "Cuadros" : "Intensidad"} value={amount} min={0} max={100} onChange={setAmount} />}
+            </>
+          ) : <div
             className={`doodle-sliders ${mode === "mosaic" || mode === "blur" ? "" : "single"}`}
           >
             <label title="Tamaño">
@@ -1177,7 +1186,7 @@ function EraseEditor({
                 />
               </label>
             )}
-          </div>
+          </div>}
           {hint && <p className="erase-hint">{hint}</p>}
           {!handMode && (
             <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={(t) => (t !== "rub" || painted) && setTool(t)} attr="data-erase" />

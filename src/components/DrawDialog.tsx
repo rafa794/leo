@@ -1,4 +1,6 @@
 import BrushSizePreview from './BrushSizePreview';
+import { ToolSlider } from '../mobile/Tiles';
+import { useCompact } from '../store/layout';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useToolSteps } from '../lib/leaveTool';
 import { Eraser, RotateCcw, Type } from 'lucide-react';
@@ -268,6 +270,7 @@ export default function DrawDialog() {
 }
 
 function DrawEditor({ onClose }: { onClose: () => void }) {
+  const compact = useCompact();
   useToolMemory();
   const settings = useEditor((s) => s.settings);
   const W = settings.width;
@@ -527,12 +530,17 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="doodle-panel">
-        <ToolHead onClose={() => void finish()} closeId="draw-apply" closeDisabled={busy} onUndo={undo} canUndo={strokes.length > 0} onRedo={redoOne} canRedo={redo.length > 0} back={strokes.length} fwd={redo.length}>
+        <ToolHead onClose={() => void finish()} closeId="draw-apply" closeDisabled={busy} onUndo={undo} canUndo={strokes.length > 0} onRedo={redoOne} canRedo={redo.length > 0} back={strokes.length} fwd={redo.length} title="Pincel">
           <button className="icon-btn" title="Borrar todo lo dibujado" onClick={clear} disabled={!drawn}>
             <RotateCcw size={20} />
           </button>
         </ToolHead>
-        <div className="doodle-sliders">
+        {compact ? (
+          <>
+            <ToolSlider label="Tamaño" value={size} min={2} max={60} onChange={setSize} />
+            <ToolSlider label="Opacidad" value={alpha} shown={`${Math.round(alpha)} %`} min={10} max={100} disabled={brush === 'eraser'} onChange={setAlpha} />
+          </>
+        ) : <div className="doodle-sliders">
           <label title="Tamaño">
             <span className="doodle-ico size" style={{ ['--d' as string]: `${6 + size / 4}px` }} />
             <Range min={2} max={60} value={size} onChange={(e) => setSize(Number(e.target.value))} />
@@ -541,7 +549,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
             <span className="doodle-ico checker" />
             <Range min={10} max={100} value={alpha} disabled={brush === 'eraser'} onChange={(e) => setAlpha(Number(e.target.value))} />
           </label>
-        </div>
+        </div>}
         {brush === 'stamp' ? (
           <div className="draw-stamps">
             {STAMPS.map((s) => (

@@ -56,6 +56,15 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
   picked tile (Girar, Perspectiva, Ajustar). No small chips for tools, no stepper arrows or desktop wording («clic»,
   «⌘Z», «ratón») on phones (`.desk-only`, `.m-app .num-step`). Design source: the canvas «Leo · Propuesta de diseño
   móvil (foto)» (claude.ai artifact 1YputHRxqJsau8d61LWYCV).
+- **Every photo tool panel follows the design canvas (Rafa, 26 dic 2026)** — «Leo · Propuesta de diseño móvil (foto)»
+  (claude.ai artifact 1YputHRxqJsau8d61LWYCV, files `project/*.dc.html`). **Recortar was NOT the standard.** Head =
+  tool buttons · centred title · ✓ (leaving keeps the work); ↶ ↷ float over the photo; full-width `ToolSlider`
+  (name + value); `m-tile` buttons. Three panel kinds, pick one: (1) **one layer** (Lienzo, Girar): one slider + one
+  tile row, panel low; (2) **many values, one layer** (Ajustar): tiles + ONE slider for the picked tile; (3) **several
+  layers** («Panel largo», Ampliar con IA): small labelled blocks («Forma», «Espacio», «Ajuste fino»…), the panel grows
+  and scrolls; Retrato / Maquillaje = sections first, then «✕ sección ✓». On phones `ToolHead` and `ToolTiles`
+  (`components/ToolHead.tsx`) render this head / these tiles for every full-screen tool (Borrar, Remodelar, Pincel,
+  Quitar fondo, Retrato), and `MobileCropBar` uses the same head (`.m-dock-head` in mobile.css).
 - **Section tabs (Rafa, 9 dic 2026; phones AND computers)**: every row that switches sections / categories inside a
   panel is plain words with the open one in the accent colour and an **accent underline — never a box or a pill**.
   One rule, "Section tabs" at the end of `styles.css`, covers `.main-tabs` (1st level, thin baseline) and the 2nd level

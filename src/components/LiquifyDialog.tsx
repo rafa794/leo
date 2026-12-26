@@ -1,4 +1,6 @@
 import { Steps } from '../lib/steps';
+import { ToolSlider } from '../mobile/Tiles';
+import { useCompact } from '../store/layout';
 import { useEffect, useRef, useState } from 'react';
 import { useToolSteps } from '../lib/leaveTool';
 import { Hand, Minimize2, Maximize2, RotateCcw, RotateCw, Eraser } from 'lucide-react';
@@ -43,6 +45,7 @@ export default function LiquifyDialog() {
 }
 
 function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => void }) {
+  const compact = useCompact();
   useToolMemory();
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
@@ -238,10 +241,15 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       })()}
       {ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
       <div className="doodle-panel">
-        <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={steps.fwd > 0} back={steps.back} fwd={steps.fwd}>
+        <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={steps.fwd > 0} back={steps.back} fwd={steps.fwd} title="Remodelar">
           <HoldCompare on={compare} set={setCompare} />
         </ToolHead>
-        <div className="doodle-sliders">
+        {compact ? (
+          <>
+            <ToolSlider label="Tamaño" value={size} min={5} max={100} onChange={setSize} />
+            <ToolSlider label="Intensidad" value={strength} min={5} max={100} onChange={setStrength} />
+          </>
+        ) : <div className="doodle-sliders">
           <label title="Tamaño">
             <span className="doodle-ico size" style={{ ['--d' as string]: `${4 + size / 8}px` }} />
             <Range min={5} max={100} value={size} onChange={(e) => setSize(Number(e.target.value))} />
@@ -250,7 +258,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
             <Hand size={18} />
             <Range min={5} max={100} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />
           </label>
-        </div>
+        </div>}
         <ToolTiles tiles={TOOLS} active={tool} onPick={setTool} attr="data-liquify" />
       </div>
     </div>

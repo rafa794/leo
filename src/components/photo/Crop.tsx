@@ -203,21 +203,25 @@ export function MobileCropBar({ clip }: { clip: MediaClip }) {
   useBack(leave);
   return (
     <div className="m-crop-bar" data-testid="m-crop-bar">
-      <div className="m-crop-row">
-        <button className="icon-btn" title="Listo (se guarda)" data-testid="m-crop-cancel" onClick={leave} disabled={busy}>
-          <Check size={22} />
-        </button>
-        <button className="icon-btn" title="Volver a la foto entera, sin girar" onClick={reset}>
-          <RotateCcw size={20} />
-        </button>
-        <span className="spacer" />
+      <div className="tool-bar m-dock-head">
+        <span className="tdh-side">
+          <button className="icon-btn" title="Volver a la foto entera, sin girar" onClick={reset}>
+            <RotateCcw size={20} />
+          </button>
+        </span>
+        <b className="tdh-title">Recortar</b>
+        <span className="tdh-side end">
+          <button className="icon-btn" title="Listo (se guarda)" data-testid="m-crop-cancel" onClick={leave} disabled={busy}>
+            <Check size={22} />
+          </button>
+        </span>
       </div>
-      <div className="m-crop-tiles">
+      <div className="m-tiles start m-crop-tiles">
         {PHONE_RATIOS.map((id) => {
           const [, label, v] = RATIOS.find((r) => r[0] === id)!;
           return (
-            <button key={id} className={st.ratio === id ? 'active' : ''} data-ratio={id} onClick={() => chooseRatio(id, v)}>
-              <RatioGlyph id={id} />
+            <button key={id} type="button" className={`m-tile ${st.ratio === id ? 'on active' : ''}`} data-ratio={id} onClick={() => chooseRatio(id, v)}>
+              <span className="bx"><RatioGlyph id={id} /></span>
               <span>{label}</span>
             </button>
           );
