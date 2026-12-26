@@ -34,3 +34,8 @@ Decisions:
   unchanged. Looks: Ninguno + categories → looks.
 - 26 Dec 2026: `DockGrip` (mobile/Tiles.tsx) = the `.m-sheet` grip for full-screen tools (in `ToolHead` on phones and
   in Retrato / Maquillaje's dock): drag from the panel's own height up to 70 % of the screen.
+- 26 Dec 2026, his criterion: **keep the shared style, but if it makes something less intuitive, make an exception and
+  write it here.** Example: Retrato / Maquillaje's ↶ ↷ hung under the top bar over the face picker; now they float
+  just above the panel like every tool (`.portrait-float … .tool-undo-float`, uses `--dock`).
+- 26 Dec 2026: panel grips only where they do something (`useGripNeeded`), top = min(70 %, content), and a shorter
+  level goes back to its own height (parent rule, in `DockGrip` and the `.m-sheet`).
