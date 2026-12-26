@@ -7,7 +7,8 @@ import {
   ChevronLeft, Gem, SprayCan, PaintRoller,
 } from 'lucide-react';
 import { ART_ALPHA, ART_BLUR, ART_WIDTH, LOOK_CATEGORIES, MAKEUP_LOOKS, eyeGeo, eyeSpace, mouthGeo, type ArtKind, type EyeStroke, type FaceStroke, type LipArtKind, type LipStroke, type FaceTool, type LookCategory } from '../lib/makeup';
-import { drawNewHandArt, handLight, type MakeupParams } from '../lib/makeup';
+import { drawNewHandArt, handLight, handLipLayer, type MakeupParams } from '../lib/makeup';
+import { lipLiveGL } from '../lib/lipLiveGL';
 import { browColourOf, drawFaceArt, type FaceArtMemo, type SkinHint } from '../lib/faceArt';
 import { ART_STYLES, FACE_TOOL_LOOK, TOOL_SIZE, TOOL_ZONES, ZONE_LABEL, artPartStrokes, faceBlueprint, faceSpace, lidMiddle, lookSteps, zoneAreas, zonePaths, ZONE_LINE_W, type StudioTool, type TutorialStep, type Zone } from '../lib/faceArt';
 import type { RetouchParams } from '../lib/faceRetouch';
@@ -259,6 +260,7 @@ export default function FaceStudio({
   const hand = useRef<{ x: number; y: number; tx: number; ty: number; t: number; f: number } | null>(null);
   const live = useRef<{ pts: Vec[]; ws: number[] } | null>(null);
   const liveCv = useRef<HTMLCanvasElement>(null);
+  const lipCv = useRef<HTMLCanvasElement>(null);
   const raf = useRef(0);
   const drawn = useRef(0);
   const waiting = useRef(false);
@@ -421,11 +423,21 @@ export default function FaceStudio({
     c.style.filter = 'none';
     c.style.mixBlendMode = 'normal';
     const st = toStep(s.pts, s.ws, tool, colour, size, load, help.mirror);
+    // the GPU first (WebGL2, the same lipstick maths as the native lift): ~1 ms a frame instead of ~85 ms in JS
+    const g = lipCv.current, l = hl && st.lip.length ? handLipLayer(pad.face, st.lip, hl.light) : null;
+    if (g && l && lipLiveGL(g, pad.pic!, pad.w, pad.h, l, 1)) {
+      g.style.display = '';
+      c.style.opacity = '0';
+      return probe(t0);
+    }
     const b = pad.face.box, m = b.w * 0.15;
     const bx = Math.max(0, Math.floor(b.x - m)), by = Math.max(0, Math.floor(b.y + b.h * 0.45)), bw = Math.min(pad.w - bx, Math.ceil(b.w + 2 * m)), bh = Math.min(pad.h - by, Math.ceil(b.h * 0.7));
     x.clearRect(0, 0, c.width, c.height);
     x.drawImage(pad.pic!, bx, by, bw, bh, bx, by, bw, bh);
     if (hl) drawNewHandArt(x, pad.face, { lipArt: 1 } as MakeupParams, [], st.lip, hl.light);
+    probe(t0);
+  };
+  const probe = (t0: number) => {
     drawn.current = 0;
     lastT.current = performance.now();
     cost.current = lastT.current - t0;
@@ -442,6 +454,7 @@ export default function FaceStudio({
     if (s && LIP_KIND[tool] && pad.pic?.width) return lipLive(c, s);
     if (c.width !== pad.w) (c.width = pad.w), (c.height = pad.h);
     const x = c.getContext('2d')!;
+    if (lipCv.current) lipCv.current.style.display = 'none';
     if (!s) {
       x.clearRect(0, 0, c.width, c.height);
       drawn.current = 0;
@@ -835,6 +848,7 @@ export default function FaceStudio({
           >
             {pad.pic ? <PadCanvas pic={pad.pic} /> : pad.url && <img src={pad.url} alt="" draggable={false} />}
             <canvas ref={liveCv} className="overlay-fill" />
+            <canvas ref={lipCv} className="fs-lipgl" style={{ display: 'none' }} />
             <svg ref={svgEl} viewBox={`0 0 ${pad.w} ${pad.h}`} className="overlay-fill">
               {zones.length > 0 && guideOn && (
                 // where to paint: a soft filled band the brush's width with a fine edge (Rafa 25 Dec: no path lines, no words)

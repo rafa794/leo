@@ -2839,3 +2839,10 @@ export function lookParams(look: MakeupLook, amt: number): MakeupParams {
   for (const [k, v] of Object.entries(look.p)) o[k] = typeof v === 'number' ? v * amt : v;
   return o as MakeupParams;
 }
+
+/** The hand-drawn lips' layer for the live GPU pass (lipLiveGL.ts): the same layer, finish and relief radius as on lifting. */
+export function handLipLayer(f: Face, lip: LipStroke[], light: [number, number, number]) {
+  const g = mouthGeo(f);
+  const l = eyeArtLayer(g, lip as EyeStroke[], (c) => litCss(c, light));
+  return l && { ...l, finish: handLipFinish(lip), r: lipLowR(g) };
+}
