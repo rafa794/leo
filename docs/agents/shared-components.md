@@ -17,8 +17,6 @@ Who uses them (26 Dec 2026): Ajustar, Girar, Perspectiva, Lienzo, Marco, Textura
 
 Still specific (reported, not decided yet — ask him):
 - Pincel's brush row (`DrawDialog.tsx` `.doodle-brushes`): brush pictures, own buttons, not `Tile`.
-- Maquillaje's option groups (`MakeupOptions.tsx`: `.mk-tiles`, `.mk-looks`, `.mk-chips`, colour swatches) and the
-  «Más» button: own markup; pending task to turn them into `Tile` rows + `LayerHead`.
 - Retrato / Maquillaje section head (`SectionHead` in `RetouchDialog.tsx`): same look as `LayerHead` but its own
   component (it also handles undo of the section). Could become `LayerHead` + an undo option.
 - Mejorar (`PhotoTools.tsx` `m-enhance`): one big button — **kept on purpose** (his decision, 24 Dec 2026).
@@ -30,3 +28,9 @@ Decisions:
 - 26 Dec 2026: Girar «90°» and «Voltear» share one quick on-screen animation (`quickTurn` in MobileApp.tsx: CSS turn /
   mirror of the preview canvas at once, taps add up, one bake 0.6 s after the last tap: flip first, then turn). Ángulo
   and Ampliar are sliders: no animation (his decision).
+- 26 Dec 2026: Maquillaje (phones) — «Más / Menos» and «Estilos / Personalizar» removed. Shared `Drill` in
+  MakeupOptions.tsx (every product): row 1 = A mano · Ninguno · styles (+ the product's extra settings as tiles that
+  open one «✕ name ✓» panel), row 2 = colours. **Exception he allowed: Maquillaje may show two rows.** Desktop
+  unchanged. Looks: Ninguno + categories → looks.
+- 26 Dec 2026: `DockGrip` (mobile/Tiles.tsx) = the `.m-sheet` grip for full-screen tools (in `ToolHead` on phones and
+  in Retrato / Maquillaje's dock): drag from the panel's own height up to 70 % of the screen.
