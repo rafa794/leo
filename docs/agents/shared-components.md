@@ -32,6 +32,9 @@ Decisions:
   MakeupOptions.tsx (every product): row 1 = A mano · Ninguno · styles (+ the product's extra settings as tiles that
   open one «✕ name ✓» panel), row 2 = colours. **Exception he allowed: Maquillaje may show two rows.** Desktop
   unchanged. Looks: Ninguno + categories → looks.
+  One «Ninguno» per product: when row 1 has the styles (with their «Ninguno»), `Drill` puts `mk-row-onenone` on the
+  colour row and CSS hides its `[data-color="none"]`. `Drill oneRow` (Lentillas only, his call 26 Dec): the styles are
+  the colours, so no colour row on phones. Purpurina is the same case (styles = colours): not changed, ask him.
 - 26 Dec 2026: `DockGrip` (mobile/Tiles.tsx) = the `.m-sheet` grip for full-screen tools (in `ToolHead` on phones and
   in Retrato / Maquillaje's dock): drag from the panel's own height up to 70 % of the screen.
 - 26 Dec 2026, his criterion: **keep the shared style, but if it makes something less intuitive, make an exception and

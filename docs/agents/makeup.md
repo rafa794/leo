@@ -322,3 +322,14 @@ Fixed colours there are on purpose (overlay on the photo).
   now; if it ever matters, build the grid once at 100 % and scale it on the GPU by the amount.
 - Measure: `node scripts/perf.mjs --serial <id> --only retrato --no-fail` (debuggable build); it prints the per-part
   split (`window.__orionRetouchParts`) and native stats for the Automático drag.
+
+## Purpurina and checking products on the phone (26 Dec 2026)
+- Purpurina = sparkles on the shadow / highlight / gloss masks (`P.sm` in makeup.ts, the same code in `MAKEUP_FS`,
+  which the native picture uses too). It is a slider / style product: no painting needed. With no Sombras it goes on
+  the lids (the `lid` band) and the highlight zones. It was drawn but invisible on the S22 (94 px changed at 90 %):
+  cell 0.007 fw, 7 % of cells, 3.5 % sheen. Now cell 0.011 fw (min 4 px), 16 % of cells, dots ×1.2 bigger, 16 % sheen.
+- Checking a product by pixel diff on the phone: tap «Ninguno» first and wait (the project autosaves, so the photo
+  may already carry it), and wait ~7 s after a tap; the picture also re-frames when a panel opens. A contact sheet of
+  «Ninguno» vs a strong style per product (crop of the face) was quicker and more reliable than diff numbers.
+- Retrato/Maquillaje picture: `window.__orionNativeRetouch` (frames, err) and `__orionRetouchCompare()` (native vs
+  web, max 0 = identical) tell native bugs from shared ones; `localStorage['orion.nativeRetouch']='0'` forces web.

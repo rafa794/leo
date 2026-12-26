@@ -643,7 +643,8 @@ function MakeupCustom({
         </div>
       );
     default:
-      return swatches ? <Drill groups={[['color', 'Color', <Palette />, swatches]]} /> : null;
+      // Lentillas: its styles ARE the lens colours, so phones show one row only (Rafa 26 dic 2026)
+      return swatches ? <Drill groups={[['color', 'Color', <Palette />, swatches]]} oneRow={item === 'lenses'} /> : null;
   }
 }
 
@@ -659,7 +660,7 @@ const HandCtx = createContext<(() => void) | null>(null);
 /** a product's ready-made styles (Ninguno first), shown in row 1 on phones */
 const PresetCtx = createContext<ReactNode>(null);
 
-function Drill({ groups }: { groups: [string, string, ReactNode, ReactNode][] }) {
+function Drill({ groups, oneRow = false }: { groups: [string, string, ReactNode, ReactNode][]; oneRow?: boolean }) {
   const compact = useCompact();
   const hand = useContext(HandCtx);
   const [open, setOpen] = useState<string | null>(null);
@@ -675,7 +676,8 @@ function Drill({ groups }: { groups: [string, string, ReactNode, ReactNode][] })
     );
   // phones (Rafa 26 dic 2026): at most two rows — row 1 = A mano · (Ninguno + styles) · extra settings as tiles,
   // row 2 = colours; a product with no styles: A mano starts the colour row
-  const colour = groups.find((x) => x[0] === 'color');
+  // oneRow: the styles already are the colours (Lentillas): no colour row when row 1 has the styles
+  const colour = oneRow && preset ? undefined : groups.find((x) => x[0] === 'color');
   const main = preset ?? (groups[0] && groups[0][0] !== 'color' ? groups[0][3] : null);
   const extras = groups.filter((x) => x !== colour && (preset || x !== groups[0]));
   const handTile = hand && (
