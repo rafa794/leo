@@ -1723,9 +1723,6 @@ canvas.mk-paint { cursor: none; touch-action: none; }
 .portrait-opts { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; padding: 0 6px; scrollbar-width: none; }
 .portrait-opts::-webkit-scrollbar { display: none; }
 /* collapsed: only the first row of options (styles, looks, colours or the drawing pad) */
-.portrait-dock:not(.more) .portrait-opts > * { display: none !important; }
-.portrait-dock:not(.more) .portrait-opts > :is(.mk-tiles, .mk-looks, .retouch-colors, .mk-art) { display: flex !important; }
-.portrait-dock:not(.more) .portrait-opts > :is(.mk-tiles, .mk-looks, .retouch-colors, .mk-art) ~ * { display: none !important; }
 .portrait-dock .portrait-opts :is(.mk-tiles, .mk-looks) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .portrait-dock .mk-art { flex-direction: row; align-items: center; gap: 10px; }
 .portrait-more { align-self: center; flex: none; display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; padding: 2px 14px; border: none; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
@@ -2502,3 +2499,5 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .fs-ghost .s { fill: none; stroke-width: 1; }
 /* Retrato / Maquillaje dock: solid like every other tool panel, no see-through over the photo (Rafa 26 dic 2026) */
 .portrait-dock { background: var(--panel); border-radius: 0; border-top: 1px solid var(--border); box-shadow: none; }
+.mk-lvl:has(.mk-drill-open) > .m-layer-head { display: none; } /* one «✕ name ✓» at a time */
+.mk-drill-open, .mk-lvl { display: contents; }

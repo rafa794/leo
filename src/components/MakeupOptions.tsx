@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import GiftBow from './GiftBow';
-import { Ban, Brush, Eraser, GraduationCap, Hand, Trash2, Undo2 } from 'lucide-react';
+import { Ban, Brush, Droplets, Eraser, GraduationCap, Hand, MoveHorizontal, Palette, Shapes, SlidersHorizontal, SunMedium, Trash2, Undo2 } from 'lucide-react';
 import type { FacePad } from './FaceStudio';
 import type { StudioTool } from '../lib/faceArt';
 import CustomColours from './ColourPicker';
@@ -206,6 +206,9 @@ type Props = Parameters<typeof MakeupCustom>[0];
 export function MakeupOptions(props: Props) {
   const { item, p, change, eyeThumbs = {} } = props;
   const [tabs, setTabs] = useState<Partial<Record<MakeupItem, 'styles' | 'custom'>>>({});
+  const compact = useCompact();
+  const [lvl, setLvl] = useState<'styles' | 'custom' | null>(null);
+  useEffect(() => setLvl(null), [item]); // another product: back to its first row
   const set = PRODUCT_STYLES[item];
   // the by-hand way of every product: the full-face studio with its tool in hand
   const tool = ITEM_TOOL[item];
@@ -214,12 +217,31 @@ export function MakeupOptions(props: Props) {
       <Hand size={15} /> Pintar a mano
     <GiftBow id="byhand" /></button>
   );
-  if (!set) return <>{byHand}<MakeupCustom {...props} /></>;
+  const openHand = tool && props.pad && props.openStudio ? () => props.openStudio!(tool) : null;
+  if (!set) return compact ? <HandCtx.Provider value={openHand}><MakeupCustom {...props} /></HandCtx.Provider> : <>{byHand}<MakeupCustom {...props} /></>;
   const tab = tabs[item] ?? 'styles';
+  if (compact) {
+    // phones (Rafa 26 dic 2026): one row — Estilos · Personalizar · A mano; each opens its own panel («Más» is gone)
+    if (!lvl)
+      return (
+        <TileRow>
+          <Tile icon={<Shapes />} label="Estilos" onClick={() => setLvl('styles')} />
+          <Tile icon={<SlidersHorizontal />} label="Personalizar" onClick={() => setLvl('custom')} />
+          {openHand && <Tile icon={<Hand />} label="A mano" onClick={openHand} />}
+        </TileRow>
+      );
+    if (lvl === 'custom')
+      return (
+        <div className="mk-lvl">
+          <LayerHead title="Personalizar" onBack={() => setLvl(null)} />
+          <MakeupCustom {...props} />
+        </div>
+      );
+  }
   return (
     <>
-      {byHand}
-      <div className="mk-seg">
+      {compact ? <LayerHead title="Estilos" onBack={() => setLvl(null)} /> : byHand}
+      <div className="mk-seg" hidden={compact}>
         <button className={tab === 'styles' ? 'active' : ''} onClick={() => setTabs({ ...tabs, [item]: 'styles' })}>
           Estilos
         </button>
@@ -227,7 +249,7 @@ export function MakeupOptions(props: Props) {
           Personalizar
         </button>
       </div>
-      {tab === 'styles' ? (
+      {tab === 'styles' || compact ? (
         <div className={`mk-tiles mk-lip-styles mk-styles-${item}`} data-testid={`mk-styles-${item}`}>
           {/* nothing at all: the product off */}
           <button className={`mk-tile ${!(Number(p[set.amount as keyof RetouchParams]) > 0) ? 'active' : ''}`} title="Sin maquillaje aquí" onClick={() => change((o) => ({ ...o, [set.amount]: 0 }))}>
@@ -399,44 +421,50 @@ function MakeupCustom({
       );
     case 'shadow':
       return (
-        <>
-          <div className="mk-tiles">
+        <Drill groups={[
+            ['style', 'Estilo', <Shapes />, (<><div className="mk-tiles">
             {none('shadow')}
             {SHADOW_STYLES.map(([id, label]) => (
               <StyleTile key={id} thumb={eyeThumbs[`shadow:${id}`]} make={{ shadowOnly: id }} label={label} active={Number(p.shadow) > 0 && (p.shadowStyle ?? 'lid') === id} onClick={() => change((o) => start({ ...o, shadowStyle: id }))} />
             ))}
           </div>
-          {swatches}
-        </>
+          </>)],
+            ['color', 'Color', <Palette />, (<>{swatches}
+        </>)]
+          ]} />
       );
     case 'liner':
       return (
-        <>
-          <div className="mk-tiles" data-testid="mk-liner-styles">
+        <Drill groups={[
+            ['style', 'Estilo', <Shapes />, (<><div className="mk-tiles" data-testid="mk-liner-styles">
             {none('liner')}
             {LINER_STYLES.map(([id, label]) => (
               <StyleTile key={id} thumb={eyeThumbs[`liner:${id}`]} make={{ liner: 1, linerStyle: id }} label={label} active={Number(p.liner) > 0 && (p.linerStyle ?? 'classic') === id} onClick={() => change((o) => start({ ...o, linerStyle: id }))} />
             ))}
           </div>
-          {swatches}
-        </>
+          </>)],
+            ['color', 'Color', <Palette />, (<>{swatches}
+        </>)]
+          ]} />
       );
     case 'lashes':
       return (
-        <>
-          <div className="mk-tiles">
+        <Drill groups={[
+            ['style', 'Estilo', <Shapes />, (<><div className="mk-tiles">
             {none('lashes')}
             {LASH_STYLES.map(([id, label]) => (
               <StyleTile key={id} thumb={eyeThumbs[`lashes:${id}`]} make={{ lashes: 1, lashStyle: id }} label={label} active={Number(p.lashes) > 0 && (p.lashStyle ?? 'natural') === id} onClick={() => change((o) => start({ ...o, lashStyle: id }))} />
             ))}
           </div>
-          {swatches}
-        </>
+          </>)],
+            ['color', 'Color', <Palette />, (<>{swatches}
+        </>)]
+          ]} />
       );
     case 'lipLiner':
       return (
-        <>
-          <div className="mk-tiles" data-testid="mk-lipliner-styles">
+        <Drill groups={[
+            ['style', 'Estilo', <Shapes />, (<><div className="mk-tiles" data-testid="mk-lipliner-styles">
             {none('lipLiner')}
             {LIP_LINER_STYLES.map(([id, label]) => (
               <button key={id} className={`mk-tile ${Number(p.lipLiner) > 0 && (p.lipLinerStyle ?? 'defined') === id ? 'active' : ''}`} onClick={() => change((o) => ({ ...o, lipLinerStyle: id, lipLiner: o.lipLiner || 0.7 }))} title={label}>
@@ -445,7 +473,8 @@ function MakeupCustom({
               </button>
             ))}
           </div>
-          <label className="mk-spread">
+          </>)],
+            ['width', 'Ancho', <MoveHorizontal />, (<><label className="mk-spread">
             <span>Grosor</span>
             <small>Fino</small>
             <Range
@@ -458,15 +487,18 @@ function MakeupCustom({
             />
             <small>Ancho</small>
           </label>
-          {swatches}
-        </>
+          </>)],
+            ['color', 'Color', <Palette />, (<>{swatches}
+        </>)]
+          ]} />
       );
     case 'lips':
       return (
-          <>
-          <div className="mk-label">Textura</div>
+          <Drill groups={[
+            ['finish', 'Textura', <Droplets />, (<><div className="mk-label">Textura</div>
           {chips(FINISHES, 'lipFinish', p.lipFinish ?? 'satin')}
-          <div className="mk-label">Colores</div>
+          </>)],
+            ['color', 'Color', <Palette />, (<><div className="mk-label">Colores</div>
           <div className="mk-chips mk-cats mk-fams">
             {[['all', 'Todos'] as [string, string], ...LIP_FAMILIES.map(([id, label]) => [id, label] as [string, string])].map(([id, label]) => (
               <button key={id} className={lipFam === id ? 'active' : ''} onClick={() => setLipFam(id)}>
@@ -474,7 +506,9 @@ function MakeupCustom({
               </button>
             ))}
           </div>
-          {/* «Borde»: a little inside the lip line ↔ a little over it (overlined, fuller lips) */}
+          {swatches}
+          </>)],
+            ['edge', 'Borde', <MoveHorizontal />, (<>{/* «Borde»: a little inside the lip line ↔ a little over it (overlined, fuller lips) */}
           <label className="mk-spread" title="Doble clic: justo en el borde">
             <span>Borde</span>
             <small>Dentro</small>
@@ -491,8 +525,8 @@ function MakeupCustom({
             />
             <small>Fuera</small>
           </label>
-          {swatches}
-          </>
+          </>)]
+          ]} />
       );
     case 'faceArt': {
       const n = (p.faceArtStrokes?.length ?? 0) + (p.eyeArtStrokes?.length ?? 0) + (p.lipArtStrokes?.length ?? 0);
@@ -525,8 +559,8 @@ function MakeupCustom({
     }
     case 'browMakeup':
       return (
-        <>
-          <div className="mk-label">Forma</div>
+        <Drill groups={[
+            ['shape', 'Forma', <Shapes />, (<><div className="mk-label">Forma</div>
           <div className="mk-chips" data-testid="mk-brow-styles">
             {BROW_STYLES.map(([id, label]) => (
               <button key={id} className={(p.browStyle ?? 'natural') === id && (p.browMakeup ?? 0) > 0 ? 'active' : ''} onClick={() => change((o) => start({ ...o, browStyle: id }))}>
@@ -534,8 +568,10 @@ function MakeupCustom({
               </button>
             ))}
           </div>
-          {swatches}
-          {!p.browColor && (
+          </>)],
+            ['color', 'Color', <Palette />, (<>{swatches}
+          </>)],
+            ['tone', 'Tono', <SunMedium />, (<>{!p.browColor && (
             <label className="mk-spread">
               <span>Tono</span>
               <small>Más oscura</small>
@@ -550,7 +586,8 @@ function MakeupCustom({
               <small>Más clara</small>
             </label>
           )}
-        </>
+        </>)]
+          ]} />
       );
     case 'paint':
       return (
@@ -585,8 +622,39 @@ function MakeupCustom({
         </div>
       );
     default:
-      return swatches || null;
+      return swatches ? <Drill groups={[['color', 'Color', <Palette />, swatches]]} /> : null;
   }
 }
 
 export { lookParams };
+
+/**
+ * A product's option groups (Estilo, Color, Borde…). Phones (Rafa 26 dic 2026, replaces «Más / Menos»): ONE row of
+ * tiles, one per group; a tile opens its own «✕ name ✓» panel with that group alone. Computers: every group, as before.
+ * Shared by every Maquillaje category (docs/agents/shared-components.md).
+ */
+/** «A mano» for products without ready-made styles: Drill adds it as the row's last tile */
+const HandCtx = createContext<(() => void) | null>(null);
+
+function Drill({ groups }: { groups: [string, string, ReactNode, ReactNode][] }) {
+  const compact = useCompact();
+  const hand = useContext(HandCtx);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!compact) return <>{groups.map(([id, , , node]) => <Fragment key={id}>{node}</Fragment>)}</>;
+  const g = groups.find((x) => x[0] === open);
+  if (g)
+    return (
+      <div className="mk-drill-open">
+        <LayerHead title={g[1]} onBack={() => setOpen(null)} />
+        {g[3]}
+      </div>
+    );
+  return (
+    <TileRow>
+      {groups.map(([id, label, icon]) => (
+        <Tile key={id} icon={icon} label={label} onClick={() => setOpen(id)} />
+      ))}
+      {hand && <Tile icon={<Hand />} label="A mano" onClick={hand} />}
+    </TileRow>
+  );
+}

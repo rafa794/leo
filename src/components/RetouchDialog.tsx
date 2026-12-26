@@ -1703,13 +1703,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             }}
             attr="data-item"
           />}
-          {sec === 'makeup' && (!onlyMakeup || entered) && ck !== 'look' && (
-            <>
-              <button className="portrait-more" onClick={() => setMore(!more)} title={more ? 'Menos opciones' : 'Más opciones: estilos, colores, textura…'}>
-                {more ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {more ? 'Menos' : 'Más'}
-              </button>
-            </>
-          )}
+          {/* «Más / Menos» removed (Rafa 26 dic 2026): each product's groups are one row of tiles (`Drill`) */}
         </>
       ) : sec !== 'makeup' ? (
         // computers: every setting is a row with its own slider
