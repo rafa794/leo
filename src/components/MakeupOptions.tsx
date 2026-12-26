@@ -39,7 +39,7 @@ export type MakeupItem =
 /** The studio tool each product is painted with by hand («A mano» on its page). */
 const ITEM_TOOL: Partial<Record<MakeupItem, StudioTool>> = {
   foundation: 'sponge', concealer: 'sponge', contour: 'angled', highlight: 'fan', blush: 'blush', shadow: 'shadow', liner: 'liquid',
-  browMakeup: 'browPencil', lips: 'lipstick', lipLiner: 'lipLiner',
+  browMakeup: 'browPencil', lips: 'lipstick', lipLiner: 'lipLiner', shimmer: 'gems', // Purpurina by hand = «Cristales y brillos» (Rafa 26 dic 2026)
 };
 
 export interface Brush {
