@@ -1,14 +1,14 @@
 import { MAKEUP_FS } from './makeupGL';
-import type { LipFinish } from './makeup';
+import { lipLow, type LipFinish } from './makeup';
 
 /**
  * «Maquillar a mano» lips while the finger moves, on the GPU (Rafa 26 Dec: the JS pass ran at ~12 fps): the photo box under
  * the mouth is uploaded once, the stroke layer every frame, and one shader puts it on as lipstick — the same maths as
- * RetouchView's EYE kind 5 (relief = lightness / its mean on a ring of radius r), so live = lifted.
+ * the lift's lipstickLayer (relief = lightness / its box-blurred lightness, made once per stroke box), so live = lifted.
  */
 const FS = `#version 300 es
 precision highp float;
-uniform sampler2D uPic, uT;
+uniform sampler2D uPic, uT, uLow;
 uniform float uAmt, uR;
 uniform int uFin;
 out vec4 o;
@@ -26,21 +26,22 @@ void main() {
   ivec2 q = ivec2(gl_FragCoord.xy);
   vec4 t = texelFetch(uT, q, 0);
   float a = clamp(uAmt * t.a, 0.0, 1.0);
-  if (a < 0.004) { o = vec4(0.0); return; }
+  if (a < 0.002) { o = vec4(0.0); return; }
   vec3 col = texelFetch(uPic, q, 0).rgb, C = t.rgb; // straight (not premultiplied) colour, like getImageData
-  ivec2 hi = textureSize(uPic, 0) - 1; float lo = lum(col), n = 1.0;
-  for (int i = 0; i < 12; i++) { float an = float(i) * 0.5236; for (int j = 1; j <= 2; j++) {
-    ivec2 qq = clamp(q + ivec2(vec2(cos(an), sin(an)) * uR * float(j) * 0.5), ivec2(0), hi); lo += lum(texelFetch(uPic, qq, 0).rgb); n += 1.0; } }
-  o = vec4(clamp(lipK(col, lum(col) / max(0.03, lo / n), C, a, uFin), 0.0, 1.0), 1.0);
+  float lo = texelFetch(uLow, q, 0).r;
+  if (lo < 0.0) { o = vec4(0.0); return; } // outside the photo: the lift draws nothing there
+  // shown only as much as it covers (premultiplied): where the lipstick is faint the photo under it shows, no rim
+  float w = clamp(a * 4.0, 0.0, 1.0);
+  o = vec4(clamp(lipK(col, lum(col) / max(0.03, lo), C, a, uFin), 0.0, 1.0) * w, w);
 }`;
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
 
-let S: { cv: HTMLCanvasElement; gl: WebGL2RenderingContext; prog: WebGLProgram; tPic: WebGLTexture; tT: WebGLTexture; u: Record<string, WebGLUniformLocation | null>; key: string; pic: unknown } | null = null;
+let S: { cv: HTMLCanvasElement; gl: WebGL2RenderingContext; prog: WebGLProgram; tPic: WebGLTexture; tT: WebGLTexture; tLow: WebGLTexture; u: Record<string, WebGLUniformLocation | null>; key: string; pic: unknown } | null = null;
 
 function setup(cv: HTMLCanvasElement) {
   if (S?.cv === cv) return S;
-  const gl = cv.getContext('webgl2', { premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: false });
+  const gl = cv.getContext('webgl2', { premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
   if (!gl) return null;
   const sh = (type: number, src: string) => {
     const s = gl.createShader(type)!;
@@ -68,12 +69,13 @@ function setup(cv: HTMLCanvasElement) {
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     return t;
   };
-  const tPic = tex(0), tT = tex(1);
-  const u = Object.fromEntries(['uPic', 'uT', 'uAmt', 'uR', 'uFin'].map((n) => [n, gl.getUniformLocation(prog, n)]));
+  const tPic = tex(0), tT = tex(1), tLow = tex(2);
+  const u = Object.fromEntries(['uPic', 'uT', 'uLow', 'uAmt', 'uFin'].map((n) => [n, gl.getUniformLocation(prog, n)]));
   gl.uniform1i(u.uPic, 0);
   gl.uniform1i(u.uT, 1);
+  gl.uniform1i(u.uLow, 2);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); // row 0 = the bottom, like gl_FragCoord
-  S = { cv, gl, prog, tPic, tT, u, key: '', pic: null };
+  S = { cv, gl, prog, tPic, tT, tLow, u, key: '', pic: null };
   return S;
 }
 
@@ -105,6 +107,17 @@ export function lipLiveGL(cv: HTMLCanvasElement, pic: HTMLCanvasElement, padW: n
     box.height = H;
     box.getContext('2d')!.drawImage(pic, -x, -y);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, box);
+    // the relief's low light over the part inside the photo, exactly as lipstickLayer does it on lifting; -1 = outside
+    const cx = Math.max(0, -x), cy = Math.max(0, -y), cw = Math.min(W, pic.width - x) - cx, ch = Math.min(H, pic.height - y) - cy;
+    const low = new Float32Array(W * H).fill(-1);
+    if (cw > 0 && ch > 0) {
+      const a = lipLow(box.getContext('2d')!.getImageData(cx, cy, cw, ch).data, cw, ch, l.r);
+      for (let r = 0; r < ch; r++) low.set(a.subarray(r * cw, (r + 1) * cw), (H - 1 - (cy + r)) * W + cx); // rows bottom-up
+    }
+    gl.activeTexture(gl.TEXTURE2);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, W, H, 0, gl.RED, gl.FLOAT, low);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     s.key = key;
     s.pic = pic;
   }
@@ -112,7 +125,6 @@ export function lipLiveGL(cv: HTMLCanvasElement, pic: HTMLCanvasElement, padW: n
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, l.layer);
   gl.viewport(0, 0, W, H);
   gl.uniform1f(u.uAmt, amt);
-  gl.uniform1f(u.uR, l.r);
   gl.uniform1i(u.uFin, ['satin', 'matte', 'gloss'].indexOf(l.finish));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   return true;

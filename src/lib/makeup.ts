@@ -1924,14 +1924,8 @@ const handLipFinish = (lip: LipStroke[]): LipFinish => {
 /** how far round a lip pixel its «own light» is averaged (the relief = its lightness / that), px */
 const lipLowR = (g: EyeGeo) => Math.max(2, g.ew * 0.05);
 
-/** The drawn lips' layer put on as LIPSTICK (Rafa 26 Dec: flat paint looked like paper): the layer gives the colour and
- *  how much, each pixel goes through `lipstick()` with the lips' relief (lightness / its blurred lightness) and finish. */
-function lipstickLayer(ctx: Ctx, l: { layer: HTMLCanvasElement; x0: number; y0: number }, art: number, finish: LipFinish, r: number) {
-  const x = Math.max(0, Math.round(l.x0)), y = Math.max(0, Math.round(l.y0));
-  const w = Math.min(ctx.canvas.width - x, l.layer.width - (x - Math.round(l.x0))), h = Math.min(ctx.canvas.height - y, l.layer.height - (y - Math.round(l.y0)));
-  if (w <= 0 || h <= 0) return;
-  const lay = l.layer.getContext('2d', { willReadFrequently: true })!.getImageData(x - Math.round(l.x0), y - Math.round(l.y0), w, h).data;
-  const img = ctx.getImageData(x, y, w, h), pic = img.data;
+/** the lips' own light for lipstick(): lightness box-blurred twice each way (radius r), edges clamped (live GPU pass too) */
+export function lipLow(pic: Uint8ClampedArray, w: number, h: number, r: number) {
   // the lips' own light: their lightness box-blurred twice each way (radius r), edges clamped
   const R = Math.max(1, Math.round(r)), n = w * h;
   let a = new Float32Array(n), b = new Float32Array(n);
@@ -1949,7 +1943,17 @@ function lipstickLayer(ctx: Ctx, l: { layer: HTMLCanvasElement; x0: number; y0: 
     }
     [a, b] = [b, a];
   }
-  const low = a;
+  return a;
+}
+/** The drawn lips' layer put on as LIPSTICK (Rafa 26 Dec: flat paint looked like paper): the layer gives the colour and
+ *  how much, each pixel goes through `lipstick()` with the lips' relief (lightness / its blurred lightness) and finish. */
+function lipstickLayer(ctx: Ctx, l: { layer: HTMLCanvasElement; x0: number; y0: number }, art: number, finish: LipFinish, r: number) {
+  const x = Math.max(0, Math.round(l.x0)), y = Math.max(0, Math.round(l.y0));
+  const w = Math.min(ctx.canvas.width - x, l.layer.width - (x - Math.round(l.x0))), h = Math.min(ctx.canvas.height - y, l.layer.height - (y - Math.round(l.y0)));
+  if (w <= 0 || h <= 0) return;
+  const lay = l.layer.getContext('2d', { willReadFrequently: true })!.getImageData(x - Math.round(l.x0), y - Math.round(l.y0), w, h).data;
+  const img = ctx.getImageData(x, y, w, h), pic = img.data;
+  const low = lipLow(pic, w, h, r);
   const col = [0, 0, 0], C = [0, 0, 0];
   for (let i = 0; i < pic.length; i += 4) {
     const a = (art * lay[i + 3]) / 255;
