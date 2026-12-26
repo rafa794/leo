@@ -2508,3 +2508,5 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .mk-row > .mk-label { display: none; }
 .mk-row > .mk-tile, .mk-row .mk-tile { flex: none; }
 .mk-tile.mk-hand .mk-tile-ph, .mk-tile.mk-extra .mk-tile-ph { display: grid; place-items: center; color: var(--text); }
+.mk-dot { display: block; border-radius: 50%; background: currentColor; }
+.m-app .mk-hint, .portrait-float .mk-hint { display: none; } /* phones: no help texts in Maquillaje (Rafa 26 dic 2026) */

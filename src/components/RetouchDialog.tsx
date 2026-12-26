@@ -1675,7 +1675,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
       {compact && !onlyMakeup && !entered ? null : compact ? (
         <>
           {/* phones: one slider for the picked item, the items in a row, its options under them */}
-          <label className="portrait-slider" hidden={ck === 'look' && !look ? true : onlyMakeup ? !entered : (sec === 'makeup' && val === 0 && ck !== 'look') || (sec !== 'makeup' && !chosen)}>
+          <label className="portrait-slider" hidden={(ck === 'look' && !look) || ck === 'paint' ? true : onlyMakeup ? !entered : (sec === 'makeup' && val === 0 && ck !== 'look') || (sec !== 'makeup' && !chosen)}>
             <b className="num">{val}</b>
             {sliderOf(ck, bi)}
           </label>

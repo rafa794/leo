@@ -304,6 +304,7 @@ function MakeupCustom({
   /** opens the full-face studio (with a tool, or on the tutorial picker) */
   openStudio?: (tool?: StudioTool, tutorial?: boolean) => void;
 }) {
+  const phone = useCompact();
   const [lookCat, setLookCat] = useState<LookCategory | 'all'>('all');
   const compact = useCompact();
   const [catIn, setCatIn] = useState(false); // phones: the categories first, one opens its looks (Rafa 26 dic 2026)
@@ -590,11 +591,32 @@ function MakeupCustom({
           ]} />
       );
     case 'paint':
+      if (phone)
+        // phones (Rafa 26 dic 2026): two rows like every product — the brush tools, then the colours; no help text
+        return (
+          <>
+            <TileRow start>
+              <Tile icon={<Brush />} label="Pincel" on={!brush.erase} onClick={() => setBrush({ ...brush, erase: false })} />
+              <Tile icon={<Eraser />} label="Borrador" on={!!brush.erase} onClick={() => setBrush({ ...brush, erase: true })} />
+              {(['Fino', 'Medio', 'Grueso'] as const).map((l, i) => (
+                <Tile key={l} icon={<i className="mk-dot" style={{ width: 6 + i * 6, height: 6 + i * 6 }} />} label={l} on={brush.size === i} onClick={() => setBrush({ ...brush, size: i as 0 | 1 | 2 })} />
+              ))}
+              <Tile icon={<Trash2 />} label="Borrar todo" disabled={!p.paintStrokes?.length} onClick={() => change((o) => ({ ...o, paintStrokes: [] }))} />
+            </TileRow>
+            {!brush.erase && (
+              <div className="mk-row">
+                <div className="retouch-colors">
+                  {PAINT.map((c) => (
+                    <button key={c} className={`te-swatch sm ${brush.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => setBrush({ ...brush, color: c })} />
+                  ))}
+                  <CustomColours store="mk.paint" current={brush.color} onPick={(c) => setBrush({ ...brush, color: c })} cls="te-swatch sm" swatch={(c) => <i className="cp-fill" style={{ background: c }} />} />
+                </div>
+              </div>
+            )}
+          </>
+        );
       return (
         <div className="mk-art">
-          <span className="mk-hint">
-            {brush.erase ? 'Pasa el borrador por donde sobre maquillaje.' : 'Pinta sobre la foto: el color toma la luz y la textura de la piel.'}
-          </span>
           <div className="mk-chips">
             <button className={!brush.erase ? 'active' : ''} onClick={() => setBrush({ ...brush, erase: false })}>
               <Brush size={15} /> Pincel
