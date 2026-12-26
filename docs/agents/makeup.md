@@ -149,6 +149,19 @@ change while the studio / page is open.
   (`scripts/promo-makeup.mjs`) still drives the old eye studio and must be rewritten for this one.
 
 
+**«Maquillar a mano» — precision pass (26 Dec 2026)**
+- Rule: what you see while painting = what stays on lift. Hand-drawn lips use the same lipstick engine as the
+  automatic one (web + native kind 5). Live lips run in WebGL2 (`lib/lipLiveGL.ts`, 1–2 ms a frame on the S22):
+  the same GLSL, the relief from the shared box-blurred `lipLow` (makeup.ts), premultiplied soft edge (no rim),
+  `preserveDrawingBuffer` so the loupe shows the paint. The 2D path stays as the fallback.
+- Strokes: a new stroke merges into the layer with max-alpha (`eyeArtLayer`, scratch canvas, within the stroke box),
+  so painting over earlier paint never darkens it (glitter excluded). Not yet checked on the S22.
+- Zones: the lid shadow runs up to the brow (not checked on the S22).
+- Guide demo: a «glass ghost» of each tool (`DEMO_TOOL` in FaceStudio: sponge, lipstick, brush, pencil, liner, gloss
+  wand, finger; shape set 1, look B, his choice). Pace comes from the path length (~0.55 face widths/s), and the size
+  stays ~90 css px on screen at any zoom (measured from the real scale every 150 ms). The lips guide may hide early (seen once).
+- UI: phone «Exportar» is icon-only; loaders close only when really ready (15 s safety, AGENTS.md §4).
+
 **«Maquillar a mano» — phone layout, light and live preview (Dec 2026)**
 - Phone (≤ 820 px): the photo fills the screen above a short strip (tools in one row + «Brocha · Color ·
   Ayudas» tabs); each tab opens ONE translucent blurred panel over the photo's lower edge (max ~⅓ of the screen).
