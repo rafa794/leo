@@ -2485,7 +2485,7 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .fs-zband-fill { stroke: #fff; stroke-opacity: .16; }
 .fs-zarea { fill: #fff; fill-opacity: .34; stroke: #fff; stroke-opacity: .9; stroke-linejoin: round; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .55)); }
 .fs-zfill { animation: fs-bp-fade .35s ease-out both; }
-.fs-tooldemo { position: absolute; left: 0; top: 0; z-index: 2; will-change: transform; color: #fff; pointer-events: none; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); }
+.fs-tooldemo { position: absolute; left: 0; top: 0; z-index: 2; will-change: transform; color: #fff; pointer-events: none; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
 .mk-studio-pad[data-painting] .fs-tooldemo { display: none; }
 .mk-studio-stage[data-autozoom] .zoom-inner { transition: transform .45s cubic-bezier(.3, 0, .2, 1); }
 
@@ -2497,3 +2497,6 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 /* phones: the background-jobs pill floats under the bar instead of pushing Ajustes / café / Exportar aside (Rafa 26 Dec) */
 @media (max-width: 760px) { .topbar { position: relative; } .topbar .jobs-pill-box { position: absolute; top: calc(100% + 6px); right: 12px; z-index: 30; } }
 .fs-lipgl { position: absolute; pointer-events: none; }
+/* the demo's tool: a glass ghost (Rafa 26 Dec: shapes set 1, look B) */
+.fs-ghost :is(path, rect, ellipse) { fill: rgba(255, 255, 255, .4); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.fs-ghost .s { fill: none; stroke-width: 1; }

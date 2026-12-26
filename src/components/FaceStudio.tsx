@@ -1229,14 +1229,14 @@ const demoKind = (t: string): DemoKind =>
   t === 'sponge' ? 'sponge' : t === 'lipstick' ? 'lipstick' : t === 'gloss' ? 'wand' : t === 'finger' ? 'finger' : /kohl|Pencil|lipLiner/.test(t) ? 'pencil' : t === 'liquid' || t === 'gelLiner' ? 'liner' : 'brush';
 /** each tool drawn as the real thing (Rafa 26 Dec: not one palette icon), its tip at (0,0) pointing down-left, about its
  *  real size against the face (k = box ÷ face width) */
-const DEMO_TOOL: Record<DemoKind, { k: number; draw: (c: string) => React.ReactNode }> = {
-  sponge: { k: 0, draw: (c) => <><path d="M0 0C6-16 50-27 64 0C50 27 6 16 0 0Z" fill="currentColor" /><path d="M0 0C6-16 50-27 64 0C50 10 12 8 0 0Z" fill="currentColor" /><path d="M0 0C3-3 8-4 12-3C9 2 4 3 0 0Z" fill="currentColor" opacity=".55" /></> },
-  lipstick: { k: 0, draw: (c) => <><path d="M0-7L18-9L18 9L5 9Z" fill="currentColor" opacity=".6" /><rect x="18" y="-10" width="12" height="20" rx="1.5" fill="currentColor" /><rect x="30" y="-12" width="62" height="24" rx="3" fill="currentColor" /><rect x="34" y="-9" width="54" height="5" rx="2" fill="currentColor" /></> },
-  brush: { k: 0, draw: (c) => <><path d="M0 0C4-10 18-11 28-6L28 6C18 11 4 10 0 0Z" fill="currentColor" /><path d="M0 0C3-5 8-6 12-5L12 5C8 6 3 5 0 0Z" fill="currentColor" opacity=".6" /><rect x="28" y="-6.5" width="16" height="13" rx="1.5" fill="currentColor" /><path d="M44-5L108-3L108 3L44 5Z" fill="currentColor" /></> },
-  pencil: { k: 0, draw: (c) => <><path d="M0 0L8-2.6L8 2.6Z" fill="currentColor" opacity=".6" /><path d="M8-2.6L22-6L22 6L8 2.6Z" fill="currentColor" /><rect x="22" y="-6" width="80" height="12" fill="currentColor" opacity=".6" /><rect x="22" y="-6" width="80" height="4" fill="currentColor" opacity=".18" /></> },
-  liner: { k: 0, draw: (c) => <><path d="M0 0L12-2L12 2Z" fill="currentColor" opacity=".6" /><rect x="12" y="-5" width="18" height="10" rx="2" fill="currentColor" /><rect x="30" y="-6" width="72" height="12" rx="3" fill="currentColor" /></> },
-  wand: { k: 0, draw: (c) => <><path d="M0 0C2-6 12-7 16-3L16 3C12 7 2 6 0 0Z" fill="currentColor" opacity=".6" /><rect x="16" y="-1.5" width="34" height="3" fill="currentColor" /><rect x="50" y="-8" width="52" height="16" rx="4" fill="currentColor" /></> },
-  finger: { k: 0, draw: () => <path d="M0 0C0-9 9-11 20-11L70-11L70 11L20 11C9 11 0 9 0 0Z" fill="currentColor" /> },
+const DEMO_TOOL: Record<DemoKind, string> = {
+  sponge: '<path d="M0 0C2-12 16-22 34-22C54-22 66-12 66 0C66 12 54 22 34 22C16 22 2 12 0 0Z"/><path class="s" d="M10-4C18-14 30-16 40-15"/>',
+  lipstick: '<path d="M0-6L16-12V8L5 8Z"/><rect x="16" y="-12" width="10" height="20" rx="1"/><path class="s" d="M19-12v20M22-12v20"/><rect x="26" y="-14" width="66" height="24" rx="4"/>',
+  brush: '<path d="M0 0C-2-12 10-20 26-14L34-6V6L26 14C10 20-2 12 0 0Z"/><path class="s" d="M6-6C12-10 18-11 24-9M6 6C12 10 18 11 24 9"/><rect x="34" y="-6" width="16" height="12" rx="2"/><path d="M50-5C70-4 92-3 104-2Q108 0 104 2C92 3 70 4 50 5Z"/>',
+  pencil: '<path d="M0 0L6-2L6 2Z"/><path d="M6-2L20-6V6L6 2Z"/><path d="M20-6H98Q102-6 102 0Q102 6 98 6H20Z"/><path class="s" d="M20 0H100"/>',
+  liner: '<path d="M0 0L10-1.5V1.5Z"/><rect x="10" y="-3.5" width="16" height="7" rx="1.5"/><rect x="26" y="-5" width="76" height="10" rx="3"/>',
+  wand: '<ellipse cx="9" cy="0" rx="9" ry="5"/><rect x="18" y="-1.5" width="30" height="3" rx="1.5"/><rect x="48" y="-9" width="54" height="18" rx="6"/><path class="s" d="M54-5H96"/>',
+  finger: '<path d="M0 0C0-9 9-11 20-11H70V11H20C9 11 0 9 0 0Z"/><path class="s" d="M6-5C9-8 14-8 18-7"/>',
 };
 function ToolDemo({ pts, padW, size, kind, colour, dur, n, delay }: { pts: Vec[]; padW: number; size: number; kind: DemoKind; colour: string; dur: number; n: number; delay: number }) {
   // an HTML element moved by a transform animation: the compositor runs it, so it stays smooth while the page works (the
@@ -1264,8 +1264,8 @@ function ToolDemo({ pts, padW, size, kind, colour, dur, n, delay }: { pts: Vec[]
       {/* the tool's tip (the box's lower left corner) on the path */}
       <div style={{ opacity: 0, transform: `translate(${-px * 0.12}px, ${-px * 0.88}px)` }}>
         {px > 0 && (
-          <svg width={px} height={px} viewBox="0 0 100 100" opacity={0.85}>
-            <g transform="translate(12 88) rotate(-45)">{DEMO_TOOL[kind].draw(colour)}</g>
+          <svg width={px} height={px} viewBox="0 0 100 100">
+            <g className="fs-ghost" transform="translate(16 84) rotate(-45) scale(.85)" dangerouslySetInnerHTML={{ __html: DEMO_TOOL[kind] }} />
           </svg>
         )}
       </div>
