@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react';
 import { buzz } from '../components/Preview';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Range from '../components/Range';
 
 /**
@@ -143,8 +143,9 @@ export function DockGrip() {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  const need = useGripNeeded(() => ref.current?.closest<HTMLElement>('.doodle-panel, .portrait-dock'));
   return (
-    <div ref={ref} className="m-sheet-grip m-dock-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={down}>
+    <div ref={ref} hidden={!need} className="m-sheet-grip m-dock-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={down}>
       <span />
     </div>
   );
@@ -169,4 +170,27 @@ export function fitDock(el: HTMLElement) {
   const content = el.getBoundingClientRect().height;
   [el.style.height, el.style.maxHeight] = keep;
   if (content < h - 2) resetDock(el);
+}
+
+/**
+ * Whether a panel's grip has something to do (Rafa 26 dic 2026): content hidden below (it scrolls) or a height the grip
+ * already set. Watches the panel's content and size. `scroller` = the element that scrolls (default: the panel).
+ */
+export function useGripNeeded(panel: () => HTMLElement | null | undefined, scroller?: string) {
+  const [need, setNeed] = useState(false);
+  useEffect(() => {
+    const el = panel();
+    if (!el) return;
+    const check = () => {
+      const sc = (scroller ? el.querySelector<HTMLElement>(scroller) : el) ?? el;
+      setNeed(!!el.style.height || sc.scrollHeight > sc.clientHeight + 2);
+    };
+    check();
+    const mo = new MutationObserver(check);
+    mo.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => (mo.disconnect(), ro.disconnect());
+  });
+  return need;
 }

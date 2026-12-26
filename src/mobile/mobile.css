@@ -766,3 +766,4 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-dock-head > .m-dock-grip { position: absolute; left: 50%; top: -8px; width: 90px; margin-left: -45px; height: 22px; }
 .portrait-float > .m-dock-head > .m-dock-grip { display: none; }
 .portrait-dock > .m-dock-grip { height: 18px; margin-top: -4px; }
+.m-app .m-sheet .m-sheet-grip[hidden] + .m-sheet-head { padding-top: 10px; } /* no grip: the head keeps some room above */

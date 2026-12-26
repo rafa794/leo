@@ -3,7 +3,7 @@ import { setOpenCover, upgradeOpenCover } from '../lib/openCover';
 import { buzz } from '../components/Preview';
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
-import { LayerHead, Tile, TileRow, ToolSlider } from './Tiles';
+import { LayerHead, Tile, TileRow, ToolSlider, useGripNeeded } from './Tiles';
 import { ExportChip, ExportSettings, PhotoExportChip, PhotoExportSettings, startPhoneExport, startPhonePhotoExport } from './MobileExport';
 import GalleryPicker, { coverFromGallery, hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import GiftBow from '../components/GiftBow';
@@ -130,6 +130,8 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   const sheetEl = useRef<HTMLDivElement>(null);
   useEffect(installPanelFit, []); // every panel sized to its content (mobile/panelFit.ts)
   const [sheetH, setSheetH] = useState<number | null>(null);
+  // the grip only where it does something: content hidden below, or a height it set (Rafa 26 dic 2026)
+  const gripNeeded = useGripNeeded(() => sheetEl.current, '.m-sheet-body');
   const sheetOpen = !!sheet;
   const [wasOpen, setWasOpen] = useState(sheetOpen);
   if (sheetOpen !== wasOpen) {
@@ -822,7 +824,7 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             return { height: `${Math.max(min, Math.min(max, h))}px`, maxHeight: 'none' };
           })()}
         >
-          <div className="m-sheet-grip" ref={tapTarget} title="Arrastra para cambiar el tamaño del panel" onPointerDown={(e) => startSheetResize(e, dock)}>
+          <div className="m-sheet-grip" hidden={photo && !gripNeeded} ref={tapTarget} title="Arrastra para cambiar el tamaño del panel" onPointerDown={(e) => startSheetResize(e, dock)}>
             <span />
           </div>
           <div className="m-sheet-head" hidden={sheet.kind === 'text' && sel?.type === 'text' && !sel.style.shape}>
