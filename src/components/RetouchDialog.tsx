@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { DockGrip } from '../mobile/Tiles';
 import { useToolSteps } from '../lib/leaveTool';
 import {
   ArrowUpDown, ChevronDown, ChevronUp, ChevronsUp, Circle, CircleDot, Diamond, Droplet, Expand, Eye, Lightbulb, Maximize2, Minimize2, MoveHorizontal, MoveVertical,
@@ -1781,6 +1782,7 @@ function DockOrNot({ dock, dockRef, more, children }: { dock: boolean; dockRef: 
   if (!dock) return <>{children}</>;
   return (
     <div className={`portrait-dock ${more ? 'more' : ''}`} ref={dockRef}>
+      <DockGrip />
       {children}
     </div>
   );

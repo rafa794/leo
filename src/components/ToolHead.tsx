@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, type Ref } from 'react';
 import { Check, Eye, X } from 'lucide-react';
 import { useCompact } from '../store/layout';
+import { DockGrip } from '../mobile/Tiles';
 import { UndoPill } from './UndoPill';
 import { useEditor } from '../store/editor';
 import { buzz } from './Preview';
@@ -59,6 +60,7 @@ export function ToolHead({
     // ✓ (leaving keeps the work); ↶ ↷ float over the photo, just above the panel
     return (
       <div className="tool-bar m-dock-head" ref={ref}>
+        <DockGrip />
         <div className="tool-undo-float">
           <UndoPill onUndo={uUndo} onRedo={uRedo ?? (onClose ? () => outer('redo') : undefined)} back={back ?? 0} fwd={fwd ?? 0} canUndo={okUndo} canRedo={okRedo} />
         </div>

@@ -207,8 +207,6 @@ export function MakeupOptions(props: Props) {
   const { item, p, change, eyeThumbs = {} } = props;
   const [tabs, setTabs] = useState<Partial<Record<MakeupItem, 'styles' | 'custom'>>>({});
   const compact = useCompact();
-  const [lvl, setLvl] = useState<'styles' | 'custom' | null>(null);
-  useEffect(() => setLvl(null), [item]); // another product: back to its first row
   const set = PRODUCT_STYLES[item];
   // the by-hand way of every product: the full-face studio with its tool in hand
   const tool = ITEM_TOOL[item];
@@ -221,27 +219,29 @@ export function MakeupOptions(props: Props) {
   if (!set) return compact ? <HandCtx.Provider value={openHand}><MakeupCustom {...props} /></HandCtx.Provider> : <>{byHand}<MakeupCustom {...props} /></>;
   const tab = tabs[item] ?? 'styles';
   if (compact) {
-    // phones (Rafa 26 dic 2026): one row — Estilos · Personalizar · A mano; each opens its own panel («Más» is gone)
-    if (!lvl)
-      return (
-        <TileRow>
-          <Tile icon={<Shapes />} label="Estilos" onClick={() => setLvl('styles')} />
-          <Tile icon={<SlidersHorizontal />} label="Personalizar" onClick={() => setLvl('custom')} />
-          {openHand && <Tile icon={<Hand />} label="A mano" onClick={openHand} />}
-        </TileRow>
-      );
-    if (lvl === 'custom')
-      return (
-        <div className="mk-lvl">
-          <LayerHead title="Personalizar" onBack={() => setLvl(null)} />
-          <MakeupCustom {...props} />
-        </div>
-      );
+    // phones (Rafa 26 dic 2026): no «Estilos / Personalizar»: row 1 = A mano · Ninguno · its ready-made styles (+ the
+    // product's extra settings as tiles), row 2 = colours
+    const presets = (
+      <>
+        <button className={`mk-tile ${!(Number(p[set.amount as keyof RetouchParams]) > 0) ? 'active' : ''}`} title="Sin maquillaje aquí" onClick={() => change((o) => ({ ...o, [set.amount]: 0 }))}>
+          <span className="mk-tile-ph mk-tile-none"><Ban size={22} /></span>
+          <span>Ninguno</span>
+        </button>
+        {set.styles.map((st) => (
+          <button key={st.id} className={`mk-tile ${productStyleOn(item, st, p) ? 'active' : ''}`} data-style={st.id} title={st.label}
+            onClick={() => change((o) => { const n: Record<string, unknown> = { ...o }; for (const k of set.keys) n[k] = undefined; return { ...n, ...st.p } as RetouchParams; })}>
+            {eyeThumbs[`ps:${item}:${st.id}`] ? <img src={eyeThumbs[`ps:${item}:${st.id}`]} alt="" draggable={false} /> : <span className="mk-tile-ph" />}
+            <span>{st.label}</span>
+          </button>
+        ))}
+      </>
+    );
+    return <HandCtx.Provider value={openHand}><PresetCtx.Provider value={presets}><MakeupCustom {...props} /></PresetCtx.Provider></HandCtx.Provider>;
   }
   return (
     <>
-      {compact ? <LayerHead title="Estilos" onBack={() => setLvl(null)} /> : byHand}
-      <div className="mk-seg" hidden={compact}>
+      {byHand}
+      <div className="mk-seg">
         <button className={tab === 'styles' ? 'active' : ''} onClick={() => setTabs({ ...tabs, [item]: 'styles' })}>
           Estilos
         </button>
@@ -249,7 +249,7 @@ export function MakeupOptions(props: Props) {
           Personalizar
         </button>
       </div>
-      {tab === 'styles' || compact ? (
+      {tab === 'styles' ? (
         <div className={`mk-tiles mk-lip-styles mk-styles-${item}`} data-testid={`mk-styles-${item}`}>
           {/* nothing at all: the product off */}
           <button className={`mk-tile ${!(Number(p[set.amount as keyof RetouchParams]) > 0) ? 'active' : ''}`} title="Sin maquillaje aquí" onClick={() => change((o) => ({ ...o, [set.amount]: 0 }))}>
@@ -635,12 +635,15 @@ export { lookParams };
  */
 /** «A mano» for products without ready-made styles: Drill adds it as the row's last tile */
 const HandCtx = createContext<(() => void) | null>(null);
+/** a product's ready-made styles (Ninguno first), shown in row 1 on phones */
+const PresetCtx = createContext<ReactNode>(null);
 
 function Drill({ groups }: { groups: [string, string, ReactNode, ReactNode][] }) {
   const compact = useCompact();
   const hand = useContext(HandCtx);
   const [open, setOpen] = useState<string | null>(null);
   if (!compact) return <>{groups.map(([id, , , node]) => <Fragment key={id}>{node}</Fragment>)}</>;
+  const preset = useContext(PresetCtx);
   const g = groups.find((x) => x[0] === open);
   if (g)
     return (
@@ -649,12 +652,27 @@ function Drill({ groups }: { groups: [string, string, ReactNode, ReactNode][] })
         {g[3]}
       </div>
     );
+  // phones (Rafa 26 dic 2026): at most two rows — row 1 = A mano · (Ninguno + styles) · extra settings as tiles,
+  // row 2 = colours; a product with no styles: A mano starts the colour row
+  const colour = groups.find((x) => x[0] === 'color');
+  const main = preset ?? (groups[0] && groups[0][0] !== 'color' ? groups[0][3] : null);
+  const extras = groups.filter((x) => x !== colour && (preset || x !== groups[0]));
+  const handTile = hand && (
+    <button className="mk-tile mk-hand" data-testid="mk-byhand" onClick={hand} title="Pinta este producto a mano">
+      <span className="mk-tile-ph"><Hand size={22} /></span>
+      <span>A mano</span>
+    </button>
+  );
+  const extraTiles = extras.map(([id, label, icon]) => (
+    <button key={id} className="mk-tile mk-extra" onClick={() => setOpen(id)} title={label}>
+      <span className="mk-tile-ph">{icon}</span>
+      <span>{label}</span>
+    </button>
+  ));
   return (
-    <TileRow>
-      {groups.map(([id, label, icon]) => (
-        <Tile key={id} icon={icon} label={label} onClick={() => setOpen(id)} />
-      ))}
-      {hand && <Tile icon={<Hand />} label="A mano" onClick={hand} />}
-    </TileRow>
+    <>
+      {(main || extraTiles.length > 0) && <div className="mk-row">{handTile}{main}{extraTiles}</div>}
+      {colour && <div className="mk-row">{!main && !extraTiles.length && handTile}{colour[3]}</div>}
+    </>
   );
 }

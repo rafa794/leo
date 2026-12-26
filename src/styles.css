@@ -2501,3 +2501,10 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .portrait-dock { background: var(--panel); border-radius: 0; border-top: 1px solid var(--border); box-shadow: none; }
 .mk-lvl:has(.mk-drill-open) > .m-layer-head { display: none; } /* one «✕ name ✓» at a time */
 .mk-drill-open, .mk-lvl { display: contents; }
+/* Maquillaje rows on phones: one sliding row each; the groups inside it flow into it */
+.mk-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 8px; align-items: flex-start; }
+.mk-row::-webkit-scrollbar { display: none; }
+.mk-row > :is(.mk-tiles, .retouch-colors, .mk-chips) { display: contents; }
+.mk-row > .mk-label { display: none; }
+.mk-row > .mk-tile, .mk-row .mk-tile { flex: none; }
+.mk-tile.mk-hand .mk-tile-ph, .mk-tile.mk-extra .mk-tile-ph { display: grid; place-items: center; color: var(--text); }

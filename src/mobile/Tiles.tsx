@@ -96,3 +96,34 @@ export function LayerHead({ title, onBack }: { title: string; onBack: () => void
     </div>
   );
 }
+
+/**
+ * The panel grip of full-screen tools (Retrato, Maquillaje, Borrar, Remodelar, Pincel, Quitar fondo), like `.m-sheet`'s
+ * (Rafa 26 dic 2026): drag it to grow the panel from its own height up to 70 % of the screen; the panel then scrolls.
+ */
+export function DockGrip() {
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = e.currentTarget.closest<HTMLElement>('.doodle-panel, .portrait-dock');
+    if (!el) return;
+    e.preventDefault();
+    const min = Number(el.dataset.minH) || el.getBoundingClientRect().height;
+    el.dataset.minH = String(min);
+    const h0 = el.getBoundingClientRect().height;
+    const y0 = e.clientY;
+    const max = Math.max(min, window.innerHeight * 0.7);
+    const move = (ev: PointerEvent) => {
+      const h = Math.max(min, Math.min(max, h0 + (y0 - ev.clientY)));
+      el.style.height = `${h}px`;
+      el.style.maxHeight = 'none';
+      el.style.overflowY = h > min + 2 ? 'auto' : '';
+    };
+    const up = () => (window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up));
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div className="m-sheet-grip m-dock-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={down}>
+      <span />
+    </div>
+  );
+}
