@@ -1310,7 +1310,8 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
   yield;
   const SM = rgbOf(p.shimmerColor, MAKEUP_DEFAULTS.shimmerColor);
   const skinL = lum(skinMean);
-  const cell = Math.max(3, 0.007 * fw);
+  // glitter grid: big / dense enough to read on a phone (0.007 fw, 7 % cells was invisible on the S22, 26 dic 2026)
+  const cell = Math.max(4, 0.011 * fw);
   const col = [0, 0, 0], low = [0, 0, 0];
   // each mask resampled to this region's pixels once (masks are cached objects): plain array reads in the loop
   const rk = `${img.x},${img.y},${w},${h},${mk}`;
@@ -1429,13 +1430,13 @@ function* makeupFacePixelsSteps(img: Img, face: Face, p: MakeupParams, light?: [
         if (m > 0) {
           const cx = Math.floor(X / cell), cy = Math.floor(Y / cell);
           const hv = hash(cx, cy);
-          if (hv < 0.07) {
+          if (hv < 0.16) {
             const ox = (hash(cx + 7, cy) - 0.5) * 0.5 + 0.5, oy = (hash(cx, cy + 7) - 0.5) * 0.5 + 0.5;
             const dd = Math.hypot(X / cell - cx - ox, Y / cell - cy - oy);
-            const k = Math.max(0, 1 - dd * 2.2) * P.sm * m * (0.6 + hv * 3);
+            const k = Math.max(0, 1 - dd * 1.8) * P.sm * m * (0.9 + hv * 2);
             for (let c = 0; c < 3; c++) col[c] += (SM[c] - col[c]) * Math.min(1, k);
           }
-          for (let c = 0; c < 3; c++) col[c] += (SM[c] - col[c]) * 0.035 * P.sm * m * smoothstep(0.8, 1.2, shade);
+          for (let c = 0; c < 3; c++) col[c] += (SM[c] - col[c]) * 0.16 * P.sm * m * (0.5 + 0.5 * smoothstep(0.6, 1.2, shade));
         }
       }
       d[q * 4] = clamp01(col[0]) * 255;

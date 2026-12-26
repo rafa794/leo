@@ -2504,6 +2504,8 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 /* Maquillaje rows on phones: one sliding row each; the groups inside it flow into it */
 .mk-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 8px; align-items: flex-start; }
 .mk-row::-webkit-scrollbar { display: none; }
+/* Drill: row 1 has the product's «Ninguno», so the colour row hides its own (one «Ninguno» per product) */
+.mk-row-onenone [data-color="none"] { display: none; }
 .mk-row > :is(.mk-tiles, .retouch-colors, .mk-chips) { display: contents; }
 .mk-row > .mk-label { display: none; }
 .mk-row > .mk-tile, .mk-row .mk-tile { flex: none; }

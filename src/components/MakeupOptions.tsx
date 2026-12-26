@@ -693,7 +693,8 @@ function Drill({ groups }: { groups: [string, string, ReactNode, ReactNode][] })
   return (
     <>
       {(main || extraTiles.length > 0) && <div className="mk-row">{handTile}{main}{extraTiles}</div>}
-      {colour && <div className="mk-row">{!main && !extraTiles.length && handTile}{colour[3]}</div>}
+      {/* row 1 already has its «Ninguno»: the colour row doesn't repeat it (Rafa 26 dic 2026) */}
+      {colour && <div className={`mk-row${main ? ' mk-row-onenone' : ''}`}>{!main && !extraTiles.length && handTile}{colour[3]}</div>}
     </>
   );
 }

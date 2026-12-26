@@ -144,12 +144,12 @@ void main() {
       vec2 X = (uImg + vec2(q) + 0.5) / uCell;
       vec2 c = floor(X);
       vec3 hh = texelFetch(uHash, clamp(ivec2(c) - uCell0, ivec2(0), uHashN - 1), 0).xyz;
-      if (hh.x < 0.07) {
+      if (hh.x < 0.16) {
         vec2 off = (hh.yz - 0.5) * 0.5 + 0.5;
-        float k = max(0.0, 1.0 - length(X - c - off) * 2.2) * uC.x * m * (0.6 + hh.x * 3.0);
+        float k = max(0.0, 1.0 - length(X - c - off) * 1.8) * uC.x * m * (0.9 + hh.x * 2.0);
         col += (uSM - col) * min(1.0, k);
       }
-      col += (uSM - col) * 0.035 * uC.x * m * ss(0.8, 1.2, shade);
+      col += (uSM - col) * 0.16 * uC.x * m * (0.5 + 0.5 * ss(0.6, 1.2, shade));
     }
   }
   o = vec4(clamp(col, 0.0, 1.0), px.a);
