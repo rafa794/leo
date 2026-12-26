@@ -1,6 +1,7 @@
 import { ColourButton } from '../ColourPicker';
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, Dice5, X } from 'lucide-react';
+import { Ban, Check, Dice5, Frame, Palette, Shapes, X } from 'lucide-react';
+import { LayerHead, Tile, TileRow } from '../../mobile/Tiles';
 import { useBack } from '../../lib/backButton';
 import { useEditor } from '../../store/editor';
 import type { FrameSettings, TextureSettings } from '../../types';
@@ -70,6 +71,7 @@ export function FramesPanel() {
   const shape = useEditor((s) => s.settings.frameShape);
   const thumb = useBaseThumb();
   const compact = useCompact();
+  const [level, setLevel] = useState<'shapes' | 'frames' | 'opts' | null>(null);
   const st = useEditor.getState();
   const tiles = useMemo(() => {
     if (!thumb) return new Map<string, string>();
@@ -103,8 +105,7 @@ export function FramesPanel() {
       {!compact && <span className="ellipsis">{f.name}</span>}
     </button>
   );
-  return (
-    <div className="tool-body frames-panel" data-testid="frames-panel">
+  const shapesRow = (
       <div className={`frame-shapes ${compact ? "" : "wrap"}`}>
         <button className={`none ${!shape && !frame ? 'active' : ''}`} title="Sin marco" onClick={() => st.setSettings({ frameShape: undefined, frame: undefined })}>
           <Ban size={30} />
@@ -120,6 +121,37 @@ export function FramesPanel() {
           </button>
         ))}
       </div>
+  );
+  const opts = frame && (
+        <div className="frame-opts">
+          <Slider label="Grosor" value={frame.size} min={0} max={100} onStart={st.checkpoint} onChange={(v) => live({ size: v })} />
+          <div className="canvas-bg-swatches">
+            {SWATCHES.map((c) => (
+              <button key={c} className={`te-swatch ${frame.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => st.setSettings({ frame: { ...frame, color: c } })} />
+            ))}
+            <ColourButton className="te-swatch canvas-bg-pick" value={frame.color} onStart={st.checkpoint} onChange={(c) => live({ color: c })} />
+          </div>
+        </div>
+  );
+  if (compact) {
+    // phones (Rafa 26 dic 2026): one row (Ninguno · Formas · Marcos · Grosor y color); each opens its own panel
+    if (level === 'shapes') return <div className="tool-body frames-panel" data-testid="frames-panel"><LayerHead title="Formas" onBack={() => setLevel(null)} />{shapesRow}</div>;
+    if (level === 'frames') return <div className="tool-body frames-panel" data-testid="frames-panel"><LayerHead title="Marcos" onBack={() => setLevel(null)} /><div className="frame-row">{FRAMES.map(frameTile)}</div></div>;
+    if (level === 'opts' && frame) return <div className="tool-body frames-panel" data-testid="frames-panel"><LayerHead title="Grosor y color" onBack={() => setLevel(null)} />{opts}</div>;
+    return (
+      <div className="frames-panel" data-testid="frames-panel">
+        <TileRow>
+          <Tile icon={<Ban />} label="Ninguno" on={!shape && !frame} onClick={() => st.setSettings({ frameShape: undefined, frame: undefined })} />
+          <Tile icon={<Shapes />} label="Formas" on={!!shape} onClick={() => setLevel('shapes')} />
+          <Tile icon={<Frame />} label="Marcos" on={!!frame} onClick={() => setLevel('frames')} />
+          <Tile icon={<Palette />} label="Grosor y color" disabled={!frame} onClick={() => setLevel('opts')} />
+        </TileRow>
+      </div>
+    );
+  }
+  return (
+    <div className="tool-body frames-panel" data-testid="frames-panel">
+      {shapesRow}
       {compact ? (
         <div className="frame-row">{FRAMES.map(frameTile)}</div>
       ) : (
@@ -130,17 +162,7 @@ export function FramesPanel() {
           </div>
         ))
       )}
-      {frame && (
-        <div className="frame-opts">
-          <Slider label="Grosor" value={frame.size} min={0} max={100} onStart={st.checkpoint} onChange={(v) => live({ size: v })} />
-          <div className="canvas-bg-swatches">
-            {SWATCHES.map((c) => (
-              <button key={c} className={`te-swatch ${frame.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => st.setSettings({ frame: { ...frame, color: c } })} />
-            ))}
-            <ColourButton className="te-swatch canvas-bg-pick" value={frame.color} onStart={st.checkpoint} onChange={(c) => live({ color: c })} />
-          </div>
-        </div>
-      )}
+      {opts}
     </div>
   );
 }
@@ -149,6 +171,8 @@ export function FramesPanel() {
 
 export function TexturesPanel() {
   const tex = useEditor((s) => s.settings.texture);
+  const compact = useCompact();
+  const [group, setGroup] = useState<string | null>(null);
   const thumb = useBaseThumb();
   const st = useEditor.getState();
   // tiles made one per frame (all at once froze the opening ~0.4 s on the S22); the panel shows at once
@@ -183,6 +207,34 @@ export function TexturesPanel() {
   };
   const groups = [...new Set(TEXTURES.map((t) => t.group))];
   if (open && tex) return <TextureDetail entryPast={open.past} onClose={() => setOpen(null)} />;
+  const texTile = (t: (typeof TEXTURES)[number]) => (
+    <button key={t.id} className={`look ${tex?.id === t.id ? 'active' : ''}`} data-texture={t.id} onClick={() => choose(t.id)} title={t.name}>
+      <span className="look-img">{tiles.get(t.id) ? <img className="fit-cover" src={tiles.get(t.id)} alt="" draggable={false} /> : null}</span>
+      <span className="ellipsis">{t.name}</span>
+    </button>
+  );
+  if (compact) {
+    // phones (Rafa 26 dic 2026): one row — Ninguno + one tile per group; a group opens its textures, a texture its settings
+    if (group)
+      return (
+        <div className="tool-body" data-testid="textures-panel">
+          <LayerHead title={group} onBack={() => setGroup(null)} />
+          <div className="frame-row">{TEXTURES.filter((t) => t.group === group).map(texTile)}</div>
+        </div>
+      );
+    return (
+      <div data-testid="textures-panel">
+        <TileRow start>
+          <Tile icon={<Ban />} label="Ninguno" on={!tex} onClick={() => choose('')} />
+          {groups.map((g) => {
+            const first = TEXTURES.find((t) => t.group === g)!;
+            const img = tiles.get(first.id);
+            return <Tile key={g} icon={img ? <img className="fit-cover m-tile-img" src={img} alt="" draggable={false} /> : null} label={g} on={!!tex && textureDef(tex.id)?.group === g} onClick={() => setGroup(g)} />;
+          })}
+        </TileRow>
+      </div>
+    );
+  }
   return (
     <div className="tool-body" data-testid="textures-panel">
       <button className={`look ${!tex ? 'active' : ''}`} style={{ width: 'auto' }} onClick={() => choose('')}>

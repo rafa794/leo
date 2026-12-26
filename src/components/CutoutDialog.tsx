@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as RPE } from 'react';
+import { LayerHead } from '../mobile/Tiles';
+import { useCompact } from '../store/layout';
 import { useToolSteps } from '../lib/leaveTool';
 import { Ban, Blend, Check, CloudDownload, Eye, EyeOff, Eraser, LassoSelect, Move, ImagePlus, Paintbrush, Pointer, ScanFace, Sparkles, SquareDashed, UserRound, X, type LucideIcon } from 'lucide-react';
 import Modal from './Modal';
@@ -67,6 +69,9 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
   const maskRef = useRef<HTMLCanvasElement | null>(null); // alpha = kept, work size
   const viewRef = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>(tool0 ?? 'none');
+  const compact = useCompact();
+  const [inside, setInside] = useState(false); // phones: Borrador / Contorno / Fondo open their own panel (Rafa 26 dic 2026)
+  const sub = !compact || inside || tool0 === "eraser";
   const [ready, setReady] = useState<Record<CutoutModel, boolean>>({ modnet: false, isnet: false });
   const [job, setJob] = useState<{ model: CutoutModel; p: number; running: boolean } | null>(null);
   const [status, setStatus] = useState('');
@@ -758,8 +763,9 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
         {!job && busy && <QuickLoader key="apply" label="Aplicando…" />}
         {!job && !busy && status && <div className="erase-loading retouch-status">{status}</div>}
       </div>
-      {tool === 'eraser' && (
+      {sub && tool === 'eraser' && (
         <div className="cutout-sub">
+          {compact && inside && <LayerHead title="Borrador" onBack={() => setInside(false)} />}
           <div className="seg">
             <button className={erase === 'erase' ? 'active' : ''} onClick={() => setErase('erase')}>
               <Eraser size={15} /> Borrar
@@ -802,8 +808,9 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
           {backRef.current && <p className="cutout-tip">{erase === 'move' ? 'Arrastra para mover. Rueda: tamaño · ⇧ + rueda: girar.' : 'Dos dedos o «Mover»: mover, girar y cambiar el tamaño de la foto de arriba.'}</p>}
         </div>
       )}
-      {tool === 'outline' && (
+      {sub && tool === 'outline' && (
         <div className="cutout-sub">
+          {compact && inside && <LayerHead title="Contorno" onBack={() => setInside(false)} />}
           <div className="cbg-row">
             <button className={`cbg-circle ${outline.width === 0 ? 'active' : ''}`} title="Sin contorno" onClick={() => setOutline((o) => ({ ...o, width: 0 }))}>
               <Ban size={18} />
@@ -818,8 +825,9 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
           <Range min={0} max={100} value={Math.round(outline.width * 100)} onChange={(e) => setOutline((o) => ({ ...o, width: Number(e.target.value) / 100 }))} title="Grosor del contorno" />
         </div>
       )}
-      {tool === 'bg' && (
+      {sub && tool === 'bg' && (
         <div className="cutout-sub">
+          {compact && inside && <LayerHead title="Fondo" onBack={() => setInside(false)} />}
           <div className="cbg-row">
             <button className={`cbg-tool checker ${bg.kind === 'none' ? 'active' : ''}`} title="Transparente" onClick={() => setBg({ kind: 'none' })} />
             <button className={`cbg-tool ${bg.kind === 'blur' ? 'active' : ''}`} title="Tu foto desenfocada" onClick={() => setBg({ kind: 'blur' })}>
@@ -855,12 +863,12 @@ function CutoutEditor({ clipId, tool0, onClose }: { clipId: string; tool0?: 'era
           />
         </div>
       )}
-      {!eraserOnly && (
+      {!eraserOnly && !(compact && inside) && (
         <ToolTiles
           items
           tiles={TOOLS.map(([id, label, Icon], i) => ({ id, label, sep: i === 4, icon: <span className="cutout-ico"><Icon size={24} />{badge(id)}</span> }))}
           active={tool}
-          onPick={pick}
+          onPick={(t) => (pick(t), (t === 'eraser' || t === 'outline' || t === 'bg') && setInside(true))}
           attr="data-tool"
         />
       )}
