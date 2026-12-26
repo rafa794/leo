@@ -37,6 +37,8 @@ Decisions:
   styles were only colours, so phones show ONE row = Ninguno + every colour (LENS holds the old styles' colours; eye
   thumbs per colour); intensity = the slider. A product with styles and no colours (Corrector) = `<Drill groups={[]}>`:
   the common row 1 (A mano · Ninguno · styles).
+  Lentillas' colours (and its Ninguno) are drawn as `mk-tile` (eye thumb + `colorName`) inside the colour row, like
+  every product's style tiles; `.retouch-colors .mk-tile span { min-width: 0 }` undoes the row's 120 px label width.
 - 26 Dec 2026: `DockGrip` (mobile/Tiles.tsx) = the `.m-sheet` grip for full-screen tools (in `ToolHead` on phones and
   in Retrato / Maquillaje's dock): drag from the panel's own height up to 70 % of the screen.
 - 26 Dec 2026, his criterion: **keep the shared style, but if it makes something less intuitive, make an exception and

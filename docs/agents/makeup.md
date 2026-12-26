@@ -334,3 +334,4 @@ Fixed colours there are on purpose (overlay on the photo).
 - Retrato/Maquillaje picture: `window.__orionNativeRetouch` (frames, err) and `__orionRetouchCompare()` (native vs
   web, max 0 = identical) tell native bugs from shared ones; `localStorage['orion.nativeRetouch']='0'` forces web.
 - Every product's «A mano» is a shortcut (his rule, 26 Dec 2026): `FaceStudio` opens with `openGroup` = the category of `startTool` (tool picked), never the list of categories. «Maquillar a mano» itself (no tool) still opens the list. Purpurina's «A mano» = «Cristales y brillos» (`gems`).
+- Before judging a phone check, confirm the installed APK is yours: another session may install over it (26 Dec 2026: an old build replaced ours). `adb shell dumpsys package app.orion.editor | grep lastUpdateTime`, or pull base.apk and compare `public/assets/index-*.js` with dist/.
