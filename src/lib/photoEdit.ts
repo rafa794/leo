@@ -117,7 +117,7 @@ export function cropStart(clip: MediaClip): { media: MediaItem; geo: Geo } | nul
  * Bakes crop / straighten / turn / mirror / perspective into a new picture (one undo step). For the base photo the
  * canvas takes the new shape, and the layers above keep their place on the picture.
  */
-export async function applyGeometry(clipId: string, geo: Geo) {
+export async function applyGeometry(clipId: string, geo: Geo, done = 'Foto recortada') {
   const s0 = useEditor.getState();
   const clip = s0.clips.find((c) => c.id === clipId) as MediaClip | undefined;
   const start = clip && cropStart(clip);
@@ -143,7 +143,7 @@ export async function applyGeometry(clipId: string, geo: Geo) {
   const patch: Partial<MediaClip> = { cropFrom: { mediaId: src.id, geo: structuredClone(geo) }, crop: undefined };
   if (isBase) Object.assign(patch, { transform: { x: 0, y: 0, scale: 1, rotation: 0 }, flipX: false, flipY: false, keyframes: undefined });
   const before = useEditor.getState().clips;
-  const made = await pictureSoon(clipId, cur, shown, out.width, out.height, type, 'recortada', 'Foto recortada', make, patch);
+  const made = await pictureSoon(clipId, cur, shown, out.width, out.height, type, 'recortada', done, make, patch);
   shapeChanged(made.id);
   if (!isBase) return;
   const NW = Math.max(16, Math.round(out.width * k));
@@ -191,7 +191,7 @@ export async function turnPhoto(clipId: string, dir: number) {
     g.rot90 = (g.rot90 + 1) % 4;
     g.rect = { cx: -r.cy, cy: r.cx, w: r.h, h: r.w };
   }
-  await applyGeometry(clipId, g);
+  await applyGeometry(clipId, g, 'Foto girada');
 }
 
 /** Mirror (the base photo bakes it, so the crop and the comparison stay right; layers just flip). */
@@ -210,7 +210,7 @@ export async function flipPhoto(clipId: string, axis: 'x' | 'y') {
   if (axis === 'x') g.rect.cx = -g.rect.cx;
   else g.rect.cy = -g.rect.cy;
   g.angle = -g.angle;
-  await applyGeometry(clipId, g);
+  await applyGeometry(clipId, g, 'Foto volteada');
 }
 
 /* ---------- Cambiar tamaño ---------- */

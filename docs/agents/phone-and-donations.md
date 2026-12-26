@@ -77,7 +77,7 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
   **Tile style D (Rafa 26 dic 2026)**: icon + name, no box; picked = white with an accent underline that grows from the
   centre in 0.15 s; every tile 74 px wide (equal gaps), names 11.5 px, broken only at spaces; thumbnail tiles keep a
   52 px picture with a white ring when picked. Looks in Maquillaje: Ninguno + categories first. Girar «90°»: a CSS turn
-  of the preview canvas at once, taps add up, `turnPhoto(id, quarters)` bakes once 350 ms after the last tap.
+  of the preview canvas at once, taps add up, `turnPhoto(id, quarters)` bakes once 600 ms after the last tap (toast «Foto girada»).
 - **Section tabs (Rafa, 9 dic 2026; phones AND computers)**: every row that switches sections / categories inside a
   panel is plain words with the open one in the accent colour and an **accent underline — never a box or a pill**.
   One rule, "Section tabs" at the end of `styles.css`, covers `.main-tabs` (1st level, thin baseline) and the 2nd level

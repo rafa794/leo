@@ -1,0 +1,29 @@
+# Shared components and homologous groups
+
+His rule (26 Dec 2026, AGENTS.md «Reuse first»): change the shared parent so every homologous component gets it; ask
+first listing them when unsure; report any component with its own specific code and let him decide. **Every decision
+goes here** (date, what, why).
+
+## Phone photo panels (all photo tools, phones)
+
+Shared parents:
+- `components/ToolHead.tsx` → `ToolHead` (head of full-screen tools: tool buttons · centred title · ✓, floating ↶ ↷;
+  `layer` prop = «✕ name ✓» one level in) and `ToolTiles` (tile row → `m-tile` on phones).
+- `mobile/Tiles.tsx` → `Tile`, `TileRow`, `ToolSlider`, `LayerHead` («✕ name ✓» inside a sheet; hides the sheet head).
+- `mobile/mobile.css` → `.m-tile` (style D), `.m-dock-head`, `.m-tiles`.
+
+Who uses them (26 Dec 2026): Ajustar, Girar, Perspectiva, Lienzo, Marco, Texturas, Recortar, Remodelar, Borrar, Pincel
+(head + sliders), Quitar fondo, Retrato, Maquillaje (categories + Looks).
+
+Still specific (reported, not decided yet — ask him):
+- Pincel's brush row (`DrawDialog.tsx` `.doodle-brushes`): brush pictures, own buttons, not `Tile`.
+- Maquillaje's option groups (`MakeupOptions.tsx`: `.mk-tiles`, `.mk-looks`, `.mk-chips`, colour swatches) and the
+  «Más» button: own markup; pending task to turn them into `Tile` rows + `LayerHead`.
+- Retrato / Maquillaje section head (`SectionHead` in `RetouchDialog.tsx`): same look as `LayerHead` but its own
+  component (it also handles undo of the section). Could become `LayerHead` + an undo option.
+- Mejorar (`PhotoTools.tsx` `m-enhance`): one big button — **kept on purpose** (his decision, 24 Dec 2026).
+- Desktop panels (`.tool-tiles`, `.portrait-items`, `.doodle-sliders`): the computer layout, not touched by the phone
+  rules.
+
+Decisions:
+- 26 Dec 2026: every phone photo panel = «one row → drill in» + tile style D (phone-and-donations.md).

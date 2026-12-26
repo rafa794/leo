@@ -886,7 +886,7 @@ const cover = (deg: number, W: number, H: number) => {
   return Math.cos(a) + Math.sin(a) * Math.max(W / H, H / W);
 };
 // «90°» (Rafa 26 dic 2026): the photo turns on screen at once (a quick CSS turn of the preview), taps in a row add up,
-// and the picture is baked once when they stop
+// and the picture is baked once 0.6 s after they stop
 let turnQ = 0;
 let turnT = 0;
 let turnBusy = false;
@@ -914,7 +914,7 @@ function quickTurn(id: string) {
         if (c && !turnQ) (c.style.transition = 'none'), (c.style.transform = '');
       });
     }
-  }, 350);
+  }, 600);
 }
 
 export function RotateTools() {

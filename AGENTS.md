@@ -17,6 +17,7 @@ hygiene, traps). The rest is split by area in `docs/agents/` — **read only the
 | phone speed: measuring every feature, `npm run perf`, baseline numbers | `docs/agents/performance.md` |
 | adding or fixing end-to-end tests | `docs/agents/e2e.md` |
 | the code refactor (shared styles, buttons, dialogs, helpers; Dec 2026) | `docs/agents/refactor.md` |
+| which components are shared / homologous, and his decisions to keep one specific | `docs/agents/shared-components.md` |
 | native Android video engine (Media3: export, preview, background; decided 12 Dec 2026) | `docs/agents/native-engine.md` |
 | making the whole Android app native: inventory, silent fallbacks, architecture, phases (15 Dec 2026) | `docs/agents/native-inventory.md` |
 
@@ -47,6 +48,13 @@ short index: one table row per area file; add a row only for a new area file.
   library, a newer / beta version, another component) instead of settling. Lesson: the two-clock preview (page
   `<audio>` + native picture) took days of tuning; the official answer (one player, the audio is the clock) was in
   the Media3 docs.
+- **Reuse first: change the parent, not one copy (his rule, 26 Dec 2026).** When he asks to change one thing (e.g.
+  Retrato's panel), first find every homologous component (the other panels / tools / rows built the same way) and
+  change the **shared parent** (component, CSS class, helper) so all of them get it. If it is not obvious, **ask before
+  coding, listing every homologous component** that could reuse the same template («como Retrato hay estos N paneles:
+  … ¿cambio la clase padre?»). If you find one that uses its **own specific class / code** instead of the shared one,
+  say so, say whether the shared one would fit, and let him decide. **Write every decision** (shared / kept specific
+  and why) in `docs/agents/shared-components.md`, which he relies on because he won't remember them all.
 - Before a big feature, ask a few **multiple-choice questions** (scope, options, trade-offs), then build ALL of it.
 - While developing: typecheck + now and then a unit test for the newest feature; the full suites only before a release.
 - He tests on his phone and in the Mac app; **publish (push, tag, GitHub Release) only when he asks**.
