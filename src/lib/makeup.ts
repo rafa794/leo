@@ -1656,7 +1656,7 @@ function keepLashLog(key: string, lg: Float32Array) {
 }
 
 /** One eye layer of a slider frame for the native picture (step 2c): liner coverage (one shape per channel) or lash logs. */
-export interface EyeLayer { key: string; kind: 0 | 1 | 2 | 3 | 4; x: number; y: number; w: number; h: number; amt: number; C: number[]; ks: number[]; dense: () => Float32Array }
+export interface EyeLayer { key: string; kind: 0 | 1 | 2 | 3 | 4 | 5; x: number; y: number; w: number; h: number; amt: number; C: number[]; ks: number[]; dense: () => Float32Array }
 const linerCov = new Map<string, Float32Array>();
 /**
  * The liner and lashes of both eyes for the native picture: what drawEyeVectors draws, prepared once (liner: each shape's
@@ -1726,8 +1726,10 @@ export function eyeLayers(f: Face, p: MakeupParams, L: [number, number, number])
   // «Dibujar labios» strokes drawn with the liner engine (after the eyes, as applyMakeupSteps)
   const lipNew = lipArtOn(p) ? p.lipArtStrokes!.filter(isLipArt) : [];
   if (lipNew.length) {
-    const l = artLayer('lips', mouthGeo(f), lipNew as EyeStroke[], (c) => litCss(c, L), L);
-    if (l) out.push({ ...l, amt: num(p.lipArt ?? 1) });
+    const mg = mouthGeo(f);
+    const l = artLayer('lips', mg, lipNew as EyeStroke[], (c) => litCss(c, L), L);
+    // kind 5: put on as lipstick over the lips' own relief (RetouchView EYE shader), like the web's drawEyeArt
+    if (l) out.push({ ...l, kind: 5, ks: [lipLowR(mg), ['satin', 'matte', 'gloss'].indexOf(handLipFinish(lipNew))], amt: num(p.lipArt ?? 1) });
   }
   return out;
 }
@@ -1911,14 +1913,60 @@ export function mouthGeo(f: Face): EyeGeo {
 /** New hand-drawn eye / lip strokes over an already rendered face, the way `applyMakeup` draws them (they are its last things). */
 export function drawNewHandArt(ctx: Ctx, f: Face, p: MakeupParams, eye: EyeStroke[], lip: LipStroke[], light: [number, number, number]) {
   if (eye.length) for (const side of ['right', 'left'] as const) drawEyeArt(ctx, eyeGeo(f, side), eye, num(p.eyeArt ?? 1), (c) => litCss(c, light));
-  if (lip.length) drawEyeArt(ctx, mouthGeo(f), lip as EyeStroke[], num(p.lipArt ?? 1), (c) => litCss(c, light));
+  if (lip.length) drawEyeArt(ctx, mouthGeo(f), lip as EyeStroke[], num(p.lipArt ?? 1), (c) => litCss(c, light), handLipFinish(lip));
+}
+/** the finish of the lips drawn by hand: the last product used (Mate / Gloss), satin for the rest */
+const handLipFinish = (lip: LipStroke[]): LipFinish => {
+  const k = [...lip].reverse().find((s) => s.k !== 'erase' && s.k !== 'smudge')?.k;
+  return k === 'matte' || k === 'liner' ? 'matte' : k === 'gloss' ? 'gloss' : 'satin';
+};
+/** how far round a lip pixel its «own light» is averaged (the relief = its lightness / that), px */
+const lipLowR = (g: EyeGeo) => Math.max(2, g.ew * 0.05);
+
+/** The drawn lips' layer put on as LIPSTICK (Rafa 26 Dec: flat paint looked like paper): the layer gives the colour and
+ *  how much, each pixel goes through `lipstick()` with the lips' relief (lightness / its blurred lightness) and finish. */
+function lipstickLayer(ctx: Ctx, l: { layer: HTMLCanvasElement; x0: number; y0: number }, art: number, finish: LipFinish, r: number) {
+  const x = Math.max(0, Math.round(l.x0)), y = Math.max(0, Math.round(l.y0));
+  const w = Math.min(ctx.canvas.width - x, l.layer.width - (x - Math.round(l.x0))), h = Math.min(ctx.canvas.height - y, l.layer.height - (y - Math.round(l.y0)));
+  if (w <= 0 || h <= 0) return;
+  const lay = l.layer.getContext('2d', { willReadFrequently: true })!.getImageData(x - Math.round(l.x0), y - Math.round(l.y0), w, h).data;
+  const img = ctx.getImageData(x, y, w, h), pic = img.data;
+  // the lips' own light: their lightness box-blurred twice each way (radius r), edges clamped
+  const R = Math.max(1, Math.round(r)), n = w * h;
+  let a = new Float32Array(n), b = new Float32Array(n);
+  for (let i = 0; i < n; i++) a[i] = (0.3 * pic[i * 4] + 0.59 * pic[i * 4 + 1] + 0.11 * pic[i * 4 + 2]) / 255;
+  for (let pass = 0; pass < 4; pass++) {
+    const hor = pass % 2 === 0, len = hor ? w : h, lines = hor ? h : w;
+    for (let L = 0; L < lines; L++) {
+      const at = (k: number) => (hor ? L * w + k : k * w + L);
+      let sum = 0;
+      for (let k = -R; k <= R; k++) sum += a[at(Math.min(len - 1, Math.max(0, k)))];
+      for (let k = 0; k < len; k++) {
+        b[at(k)] = sum / (2 * R + 1);
+        sum += a[at(Math.min(len - 1, k + R + 1))] - a[at(Math.max(0, k - R))];
+      }
+    }
+    [a, b] = [b, a];
+  }
+  const low = a;
+  const col = [0, 0, 0], C = [0, 0, 0];
+  for (let i = 0; i < pic.length; i += 4) {
+    const a = (art * lay[i + 3]) / 255;
+    if (a < 0.004) continue;
+    for (let c = 0; c < 3; c++) (col[c] = pic[i + c] / 255), (C[c] = lay[i + c] / 255);
+    const shade = lum(col) / Math.max(0.03, low[i >> 2]);
+    lipstick(col, shade, C, Math.min(1, a), finish);
+    for (let c = 0; c < 3; c++) pic[i + c] = Math.round(clamp01(col[c]) * 255);
+  }
+  ctx.putImageData(img, x, y);
 }
 
 /** Draws the user's liner strokes on a layer round the eye (smudge / erase work on what was drawn before them), then
  *  puts the layer on the picture, never inside the open eye. */
-function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colour: (hex: string) => string) {
+function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colour: (hex: string) => string, lips?: LipFinish) {
   const l = eyeArtLayer(g, strokes, colour);
   if (!l) return;
+  if (lips) return lipstickLayer(ctx, l, art, lips, lipLowR(g));
   ctx.save();
   // drawn wherever the hand goes (the maintainer's call: no clip — the eye outline cut real lid areas)
   ctx.globalAlpha = art;

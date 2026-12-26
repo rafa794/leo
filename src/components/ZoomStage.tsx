@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { GripVertical, Maximize, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { GripVertical, Maximize, Minimize2, Shrink, ZoomIn, ZoomOut } from 'lucide-react';
 import { followPointer } from '../lib/pointer';
 
 /**
@@ -65,8 +65,16 @@ export default function ZoomStage({
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       setFull(false);
     } else {
+      // the photo is hidden while the screen changes size, then shown fitted (it showed at the bottom for a moment first)
+      el.setAttribute('data-entering', '');
+      const done = () => {
+        set(1, 0, 0);
+        requestAnimationFrame(() => requestAnimationFrame(() => el.removeAttribute('data-entering')));
+      };
       setFull(true);
-      el.requestFullscreen?.().catch(() => {}); // phones / WebViews without it: the CSS full screen alone
+      if (el.requestFullscreen) el.requestFullscreen().then(() => setTimeout(done, 120), done);
+      else done(); // phones / WebViews without it: the CSS full screen alone
+      return;
     }
     set(1, 0, 0);
   };
@@ -319,7 +327,8 @@ export default function ZoomStage({
         </button>
         <i className="zoom-sep" />
         <button className="zoom-fit" title="Ver la foto entera" disabled={view.z <= 1} onClick={() => set(1, 0, 0)}>
-          <Scan size={16} />
+          {/* arrows in: not the same look as the full-screen corners (Rafa 26 Dec: «two full-screen buttons?») */}
+          <Shrink size={16} />
         </button>
         {extra}
         <button className="zoom-full" title={full ? 'Salir de pantalla completa (Esc)' : 'Pantalla completa'} onClick={toggleFull}>
