@@ -753,3 +753,12 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-tiles { align-items: flex-start; }
 .m-tile .bx .m-tile-img { width: 100%; height: 100%; border-radius: inherit; }
 .m-tile .bx:has(.m-tile-img) { overflow: hidden; }
+/* Tile style D (Rafa 26 dic 2026): icon + name, no box; the picked one white with a quick accent underline */
+.m-tile { gap: 6px; padding-bottom: 6px; position: relative; }
+.m-tile .bx { width: 40px; height: 32px; background: none; box-shadow: none; color: var(--muted); border-radius: 0; }
+.m-tile.on .bx { background: none; box-shadow: none; color: var(--text); }
+.m-tile::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 24px; height: 2px; margin-left: -12px; border-radius: 1px; background: var(--accent); transform: scaleX(0); transition: transform .15s ease-out; }
+.m-tile.on::after { transform: scaleX(1); }
+.m-tile:active .bx { transform: scale(.88); transition: transform .08s; }
+.m-tile .bx:has(.m-tile-img) { width: 52px; height: 52px; border-radius: 12px; }
+.m-tile.on .bx:has(.m-tile-img) { box-shadow: inset 0 0 0 2px var(--text); }
