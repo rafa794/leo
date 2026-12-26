@@ -419,6 +419,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const [entered, setEntered] = useState(tab0 !== 'auto' && !onlyMakeup); // Maquillaje: the categories alone first, too
   const [entry, setEntry] = useState<{ p: RetouchParams; auto: number; look: string | null; lookAmt: number } | null>({ p: {}, auto: 0, look: null, lookAmt: 0 });
   const [chosen, setChosen] = useState(false); // the slider shows once a tool is picked
+  // phones, Retrato (Rafa 26 dic 2026): one row of tools; a tool opens its own panel («✕ tool ✓») with only its slider
+  const drilled = chosen && !onlyMakeup && entered && compact && sec !== 'makeup';
+  const itemLabel = (k: string) => (sec === "face" ? PARTS.flatMap(([pt]) => FACE[pt]) : items).find((x) => x[0] === k)?.[1] ?? "";
   // computers: the makeup products are a grid; one opens into its own page (slider, styles, colours)
   const [openItem, setOpenItem] = useState<Key | null>(null);
   const [brush, setBrush] = useState<MkBrush>({ color: '#c25563', size: 1, erase: false });
@@ -1618,8 +1621,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         />
       ) : compact && (!onlyMakeup || entered) ? (
         <SectionHead
-          title={onlyMakeup ? items.find((x) => x[0] === ck)?.[1] ?? 'Maquillaje' : SECTIONS.find((x) => x[0] === sec)?.[1] ?? ''}
+          title={onlyMakeup ? items.find((x) => x[0] === ck)?.[1] ?? 'Maquillaje' : drilled ? itemLabel(ck) : SECTIONS.find((x) => x[0] === sec)?.[1] ?? ''}
           onCancel={() => {
+            if (drilled) return setChosen(false); // one level back: the section's tools
             if (entry && (entry.p !== p || entry.auto !== auto || entry.look !== look || entry.lookAmt !== lookAmt)) {
               remember();
               setP(entry.p);
@@ -1629,7 +1633,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
             }
             setEntered(false);
           }}
-          onDone={() => setEntered(false)}
+          onDone={() => (drilled ? setChosen(false) : setEntered(false))}
           onBack={() => (hist.current.length ? undoStep() : setEntered(false))}
           undo={{ can: () => hist.current.length > 0, run: undoStep, canRedo: () => future.current.length > 0, redo: redoStep }}
         />
@@ -1676,7 +1680,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
           </label>
           {/* makeup: its options above the categories (the categories stay at the bottom, like the canvas) */}
           {sec === 'makeup' && (!onlyMakeup || entered) && <div className="portrait-opts">{makeupOptions}</div>}
-          {!(onlyMakeup && entered) && <ToolTiles
+          {!(onlyMakeup && entered) && !drilled && <ToolTiles
             items
             className={sec === 'face' ? 'portrait-face-row' : undefined}
             tiles={
