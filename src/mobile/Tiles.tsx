@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react';
 import { buzz } from '../components/Preview';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import Range from '../components/Range';
 
 /**
@@ -102,6 +102,16 @@ export function LayerHead({ title, onBack }: { title: string; onBack: () => void
  * (Rafa 26 dic 2026): drag it to grow the panel from its own height up to 70 % of the screen or its whole content, whichever is smaller.
  */
 export function DockGrip() {
+  // the parent rule (Rafa 26 dic 2026): whatever tool uses it, when its content changes (another level / product) and
+  // is shorter than the height the grip left, the panel goes back to its own height — no blank space
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current?.closest<HTMLElement>('.doodle-panel, .portrait-dock');
+    if (!el) return;
+    const mo = new MutationObserver(() => fitDock(el));
+    mo.observe(el, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = e.currentTarget.closest<HTMLElement>('.doodle-panel, .portrait-dock');
     if (!el) return;
@@ -123,13 +133,40 @@ export function DockGrip() {
       el.style.maxHeight = 'none';
       el.style.overflowY = h > min + 2 ? 'auto' : '';
     };
-    const up = () => (window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      // at its own size (or the whole content): no fixed height, so a shorter level never leaves blank space
+      const h = el.getBoundingClientRect().height;
+      if (h <= min + 2 || h >= content - 2) resetDock(el);
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
   return (
-    <div className="m-sheet-grip m-dock-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={down}>
+    <div ref={ref} className="m-sheet-grip m-dock-grip" title="Arrastra para cambiar el tamaño del panel" onPointerDown={down}>
       <span />
     </div>
   );
+}
+
+/** Back to the panel's own height (after a level change, or when the grip leaves it at its natural size). */
+export function resetDock(el: HTMLElement | null | undefined) {
+  if (!el) return;
+  el.style.height = '';
+  el.style.maxHeight = '';
+  el.style.overflowY = '';
+  delete el.dataset.minH;
+}
+
+/** A panel with a height left by its grip: back to its own height when its content no longer fills it. */
+export function fitDock(el: HTMLElement) {
+  if (!el.style.height) return;
+  const h = el.getBoundingClientRect().height;
+  const keep = [el.style.height, el.style.maxHeight];
+  el.style.height = 'auto';
+  el.style.maxHeight = 'none';
+  const content = el.getBoundingClientRect().height;
+  [el.style.height, el.style.maxHeight] = keep;
+  if (content < h - 2) resetDock(el);
 }

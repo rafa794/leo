@@ -147,6 +147,21 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
     if (el && body) max = Math.min(max, Math.ceil(el.getBoundingClientRect().height - body.clientHeight + body.scrollHeight));
     return { min: Math.min(140, max), max };
   };
+  // same parent rule as DockGrip: a level with less content than the height the grip left → the panel's own height
+  useEffect(() => {
+    const el = sheetEl.current;
+    if (!el || !sheetH) return;
+    const mo = new MutationObserver(() => {
+      const body = el.querySelector<HTMLElement>('.m-sheet-body');
+      if (!body) return;
+      // (scrollHeight never drops under the box: measure where the content really ends)
+      const top = body.getBoundingClientRect().top;
+      const end = Array.from(body.children).reduce((m, c) => Math.max(m, c.getBoundingClientRect().bottom - top), 0);
+      if (end < body.clientHeight - 2) setSheetH(null);
+    });
+    mo.observe(el, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, [sheetH]);
   const startSheetResize = (e: React.PointerEvent, _docked: boolean) => {
     const el = sheetEl.current;
     if (!el) return;
