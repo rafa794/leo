@@ -1,3 +1,4 @@
+import { Check, X } from 'lucide-react';
 import { buzz } from '../components/Preview';
 import type { ReactNode } from 'react';
 import Range from '../components/Range';
@@ -69,6 +70,29 @@ export function ToolSlider({
         onChange={(e) => onChange(Number(e.currentTarget.value))}
         onDoubleClick={() => onChange(home)}
       />
+    </div>
+  );
+}
+
+/**
+ * Phones (Rafa 26 dic 2026): ONE row of tiles; a tile opens its own panel («✕ name ✓», this head) with its sliders or a
+ * deeper row of tiles, level by level until a slider. Inside a `.m-sheet` it hides the sheet's own head (mobile.css).
+ * ✕ and ✓ both go one level back (the work is kept, like everywhere).
+ */
+export function LayerHead({ title, onBack }: { title: string; onBack: () => void }) {
+  return (
+    <div className="tool-bar m-dock-head m-layer-head">
+      <span className="tdh-side">
+        <button type="button" className="icon-btn" title="Volver" onClick={() => (buzz(6), onBack())}>
+          <X size={22} />
+        </button>
+      </span>
+      <b className="tdh-title">{title}</b>
+      <span className="tdh-side end">
+        <button type="button" className="icon-btn" title="Hecho" onClick={() => (buzz(6), onBack())}>
+          <Check size={22} />
+        </button>
+      </span>
     </div>
   );
 }

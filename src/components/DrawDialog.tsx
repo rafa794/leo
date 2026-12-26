@@ -271,6 +271,8 @@ export default function DrawDialog() {
 
 function DrawEditor({ onClose }: { onClose: () => void }) {
   const compact = useCompact();
+  const [inside, setInside] = useState(false); // phones: a brush is open, its sliders / colour shown (Rafa 26 dic 2026)
+  const layers = !compact || inside;
   useToolMemory();
   const settings = useEditor((s) => s.settings);
   const W = settings.width;
@@ -530,13 +532,13 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="doodle-panel">
-        <ToolHead onClose={() => void finish()} closeId="draw-apply" closeDisabled={busy} onUndo={undo} canUndo={strokes.length > 0} onRedo={redoOne} canRedo={redo.length > 0} back={strokes.length} fwd={redo.length} title="Pincel">
+        <ToolHead onClose={() => void finish()} closeId="draw-apply" closeDisabled={busy} onUndo={undo} canUndo={strokes.length > 0} onRedo={redoOne} canRedo={redo.length > 0} back={strokes.length} fwd={redo.length} title="Pincel" layer={compact && inside ? { title: brush === 'eraser' ? 'Goma' : (BRUSHES.find((b) => b.id === brush)?.label ?? 'Pincel'), onBack: () => setInside(false) } : undefined}>
           <button className="icon-btn" title="Borrar todo lo dibujado" onClick={clear} disabled={!drawn}>
             <RotateCcw size={20} />
           </button>
         </ToolHead>
         {compact ? (
-          <>
+          inside && <>
             <ToolSlider label="Tamaño" value={size} min={2} max={60} onChange={setSize} />
             <ToolSlider label="Opacidad" value={alpha} shown={`${Math.round(alpha)} %`} min={10} max={100} disabled={brush === 'eraser'} onChange={setAlpha} />
           </>
@@ -550,7 +552,7 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
             <Range min={10} max={100} value={alpha} disabled={brush === 'eraser'} onChange={(e) => setAlpha(Number(e.target.value))} />
           </label>
         </div>}
-        {brush === 'stamp' ? (
+        {layers && (brush === 'stamp' ? (
           <div className="draw-stamps">
             {STAMPS.map((s) => (
               <button key={s} className={stamp === s ? 'on' : ''} onClick={() => setStamp(s)}>
@@ -562,18 +564,18 @@ function DrawEditor({ onClose }: { onClose: () => void }) {
           <div className="doodle-bar" data-testid="draw-color" onPointerDown={(e) => pickBar(e.currentTarget, e)}>
             <span className="doodle-knob" style={{ left: `${hue * 100}%`, background: color }} />
           </div>
-        )}
-        {brush === 'text' && <input className="draw-text" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} placeholder="Escribe el texto del trazo" translate="no" />}
-        <div className="doodle-brushes">
-          <button className={`eraser ${brush === 'eraser' ? 'active' : ''}`} data-brush="eraser" title="Goma" onClick={() => setBrush('eraser')}>
+        ))}
+        {layers && brush === 'text' && <input className="draw-text" value={text} maxLength={40} onChange={(e) => setText(e.target.value)} placeholder="Escribe el texto del trazo" translate="no" />}
+        {!(compact && inside) && <div className="doodle-brushes">
+          <button className={`eraser ${brush === 'eraser' ? 'active' : ''}`} data-brush="eraser" title="Goma" onClick={() => (setBrush('eraser'), setInside(true))}>
             <Eraser size={26} />
           </button>
           {BRUSHES.map((b) => (
-            <button key={b.id} className={brush === b.id ? 'active' : ''} data-brush={b.id} title={b.label} onClick={() => chooseBrush(b.id)}>
+            <button key={b.id} className={brush === b.id ? 'active' : ''} data-brush={b.id} title={b.label} onClick={() => (chooseBrush(b.id), setInside(true))}>
               {b.id === 'text' ? <Type size={26} /> : <img src={tiles.get(b.id)} alt="" draggable={false} />}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
     </div>
   );

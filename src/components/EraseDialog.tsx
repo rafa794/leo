@@ -237,6 +237,7 @@ function EraseEditor({
   onClose: () => void;
 }) {
   const compact = useCompact();
+  const [inside, setInside] = useState(false); // phones: a tile is open, its sliders shown (Rafa 26 dic 2026)
   useToolMemory();
   useEffect(() => void import('../ai/magicTouch').then((m) => m.warmMagicTouch()), []);
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as
@@ -1127,7 +1128,7 @@ function EraseEditor({
         </div>
       ) : (
         <div className="doodle-panel">
-          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)} back={history.current.length} fwd={redoStack.current.length} title={MODE_TITLE[mode] ?? "Borrar"}>
+          <ToolHead onUndo={undo} canUndo={!busy && !job && (history.current.length > 0 || (!handMode && pictures.current.length > 0))} onRedo={redo} canRedo={!busy && !job && (redoStack.current.length > 0 || undonePics.current.length > 0)} back={history.current.length} fwd={redoStack.current.length} title={MODE_TITLE[mode] ?? "Borrar"} layer={compact && inside && !handMode ? { title: TOOLS.find((t) => t.id === tool)?.label ?? "", onBack: () => setInside(false) } : undefined}>
             {handMode ? (
               <span className="spacer" />
             ) : (
@@ -1152,7 +1153,7 @@ function EraseEditor({
             </button>
           </ToolHead>
           {compact ? (
-            <>
+            (inside || handMode) && <>
               <ToolSlider label="Tamaño" value={size} min={8} max={160} onChange={setSize} />
               {(mode === "mosaic" || mode === "blur") && <ToolSlider label={mode === "mosaic" ? "Cuadros" : "Intensidad"} value={amount} min={0} max={100} onChange={setAmount} />}
             </>
@@ -1188,8 +1189,8 @@ function EraseEditor({
             )}
           </div>}
           {hint && <p className="erase-hint">{hint}</p>}
-          {!handMode && (
-            <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={(t) => (t !== "rub" || painted) && setTool(t)} attr="data-erase" />
+          {!handMode && !(compact && inside) && (
+            <ToolTiles className="erase-tools-row" tiles={TOOLS} active={tool} onPick={(t) => (t !== "rub" || painted) && (setTool(t), setInside(true))} attr="data-erase" />
           )}
           {mode === "clone" && cloneFrom && (
             <button

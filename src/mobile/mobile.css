@@ -745,3 +745,5 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-tile.dot .bx { position: relative; }
 .m-tile.dot .bx::after { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .m-tiles { scrollbar-width: none; } .m-tiles::-webkit-scrollbar { display: none; }
+.m-sheet:has(.m-layer-head) > .m-sheet-head { display: none; }
+.m-layer-head { padding: 0 6px 4px; }

@@ -46,6 +46,7 @@ export default function LiquifyDialog() {
 
 function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => void }) {
   const compact = useCompact();
+  const [inside, setInside] = useState(false); // phones: a tile is open, its sliders shown (Rafa 26 dic 2026)
   useToolMemory();
   const clip = useEditor((s) => s.clips.find((c) => c.id === clipId)) as MediaClip | undefined;
   const media = useEditor((s) => s.media.find((m) => m.id === clip?.mediaId));
@@ -241,11 +242,11 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
       })()}
       {ring && <span className="brush-ring cutout-ring" style={{ position: 'fixed', left: ring.x, top: ring.y, width: ring.d, height: ring.d }} />}
       <div className="doodle-panel">
-        <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={steps.fwd > 0} back={steps.back} fwd={steps.fwd} title="Remodelar">
+        <ToolHead onClose={() => void finish()} closeId="liquify-apply" closeDisabled={busy} onUndo={undo} canUndo={changed} onRedo={redo} canRedo={steps.fwd > 0} back={steps.back} fwd={steps.fwd} title="Remodelar" layer={compact && inside ? { title: TOOLS.find((t) => t.id === tool)!.label, onBack: () => setInside(false) } : undefined}>
           <HoldCompare on={compare} set={setCompare} />
         </ToolHead>
         {compact ? (
-          <>
+          inside && <>
             <ToolSlider label="Tamaño" value={size} min={5} max={100} onChange={setSize} />
             <ToolSlider label="Intensidad" value={strength} min={5} max={100} onChange={setStrength} />
           </>
@@ -259,7 +260,7 @@ function LiquifyEditor({ clipId, onClose }: { clipId: string; onClose: () => voi
             <Range min={5} max={100} value={strength} onChange={(e) => setStrength(Number(e.target.value))} />
           </label>
         </div>}
-        <ToolTiles tiles={TOOLS} active={tool} onPick={setTool} attr="data-liquify" />
+        {!(compact && inside) && <ToolTiles tiles={TOOLS} active={tool} onPick={(t) => (setTool(t), setInside(true))} attr="data-liquify" />}
       </div>
     </div>
   );

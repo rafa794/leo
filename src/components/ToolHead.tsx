@@ -23,6 +23,7 @@ export function ToolHead({
   fwd,
   title,
   children,
+  layer,
 }: {
   ref?: Ref<HTMLDivElement>;
   onClose?: () => void;
@@ -37,6 +38,8 @@ export function ToolHead({
   fwd?: number;
   title?: ReactNode;
   children?: ReactNode;
+  /** phones: a tile is open («✕ name ✓», its sliders below); both buttons go back to the tile row */
+  layer?: { title: string; onBack: () => void };
 }) {
   // ONE undo for the whole photo (Rafa, 23 Dec 2026): once the tool has no steps of its own left, ↶ / ↷ leave the
   // tool (nothing of it to keep) and go on through the photo's history, as outside the tool
@@ -59,10 +62,22 @@ export function ToolHead({
         <div className="tool-undo-float">
           <UndoPill onUndo={uUndo} onRedo={uRedo ?? (onClose ? () => outer('redo') : undefined)} back={back ?? 0} fwd={fwd ?? 0} canUndo={okUndo} canRedo={okRedo} />
         </div>
-        <span className="tdh-side">{children}</span>
-        <b className="tdh-title">{title}</b>
+        <span className="tdh-side">
+          {layer ? (
+            <button className="icon-btn" title="Volver" onClick={() => (buzz(6), layer.onBack())}>
+              <X size={22} />
+            </button>
+          ) : (
+            children
+          )}
+        </span>
+        <b className="tdh-title">{layer ? layer.title : title}</b>
         <span className="tdh-side end">
-          {onClose && (
+          {layer ? (
+            <button className="icon-btn" title="Hecho" onClick={() => (buzz(6), layer.onBack())}>
+              <Check size={22} />
+            </button>
+          ) : onClose && (
             <button className="icon-btn" title="Hecho (se guarda)" data-testid={closeId} onClick={() => (buzz(6), onClose())} disabled={closeDisabled}>
               <Check size={22} />
             </button>

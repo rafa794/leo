@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { openPhotoTool } from '../lib/photoEdit';
 import { useCompact } from '../store/layout';
-import { Tile, TileRow } from '../mobile/Tiles';
+import { LayerHead, Tile, TileRow } from '../mobile/Tiles';
 import { BeatsPanel, CameraFollowPanel, CurvePanel, SilencePanel, VoiceEnhancePanel, TranscriptPanel, VoicePanel } from './VideoTools';
 import { useEditor, MIN_CLIP, MAIN_TRACK, defaultAdjust } from '../store/editor';
 import type { AnimName, BlendMode, ClipAnimation, ClipEffect, KeyClip, Lut, Mask, MaskShape, MediaClip, Stabilization } from '../types';
@@ -1295,7 +1295,8 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
   const hslBand = HSL_COLORS[band];
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
   const compact = useCompact();
-  const [pick, setPick] = useState<string>('quick');
+  const [pick, setPick] = useState<string | null>(null);
+  const [hslIn, setHslIn] = useState(false);
   // each quick look its own icon (they all had ✨: Rafa, 23 Dec 2026)
   const QUICK_ICONS: Record<string, ReactNode> = { auto: <Wand2 />, enhance: <Sparkles />, color: <Palette />, dehaze: <CloudFog />, flash: <Zap />, hdr: <SunDim /> };
   const quickTiles = (
@@ -1333,19 +1334,46 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
     // phones: one tile per adjustment and ONE slider above for the picked one; «Auto» = the quick looks, «HSL» = per colour
     const adj = ADJ.find(([k]) => k === pick);
     const changed = (k: string) => !!(clip.adjust as unknown as Record<string, number | undefined>)[k];
+    // one row of tiles; a tile opens its panel (Rafa 26 dic 2026): Retoques → its looks, a value → its slider,
+    // HSL → the colours → that colour's three sliders
+    if (pick === 'hsl') {
+      if (hslIn)
+        return (
+          <div className="m-adjust">
+            <LayerHead title={hslBand[1]} onBack={() => setHslIn(false)} />
+            <Prop key={`${hslBand[0]}H`} clip={clip} path={`adjust.hsl.${hslBand[0]}H`} label="Tono" min={-100} max={100} />
+            <Prop key={`${hslBand[0]}S`} clip={clip} path={`adjust.hsl.${hslBand[0]}S`} label="Saturación" min={-100} max={100} />
+            <Prop key={`${hslBand[0]}L`} clip={clip} path={`adjust.hsl.${hslBand[0]}L`} label="Luminosidad" min={-100} max={100} />
+          </div>
+        );
+      return (
+        <div className="m-adjust">
+          <LayerHead title="HSL" onBack={() => setPick(null)} />
+          <div className="hsl-bands">
+            {HSL_COLORS.map(([id, name, col], i) => (
+              <button key={id} className={`hsl-dot ${i === band ? 'on' : ''}`} style={{ background: col }} title={name} data-band={id} onClick={() => (setBand(i), setHslIn(true))} />
+            ))}
+          </div>
+        </div>
+      );
+    }
+    if (pick)
+      return (
+        <div className="m-adjust">
+          <LayerHead title={pick === 'quick' ? 'Retoques' : (adj?.[1] ?? '')} onBack={() => setPick(null)} />
+          {pick === 'quick' ? quickTiles : adj && <Prop key={adj[0]} clip={clip} path={`adjust.${adj[0]}`} label={adj[1]} min={adj[2]} max={adj[3]} />}
+        </div>
+      );
     return (
       <div className="m-adjust">
-        <div className="m-adjust-top">
-          {pick === 'quick' ? quickTiles : pick === 'hsl' ? hslBody : adj && <Prop key={adj[0]} clip={clip} path={`adjust.${adj[0]}`} label={adj[1]} min={adj[2]} max={adj[3]} />}
-        </div>
         <TileRow start>
-          <Tile icon={<Wand2 />} label="Retoques" on={pick === 'quick'} onClick={() => setPick('quick')} />
+          <Tile icon={<Wand2 />} label="Retoques" on={!!lastQuick} onClick={() => setPick('quick')} />
           {ADJ.map(([k, label]) => (
             <span key={k} className={`m-tile-wrap ${changed(k) ? 'changed' : ''}`}>
-              <Tile icon={ADJ_ICONS[k]} label={label} on={pick === k} onClick={() => setPick(k)} />
+              <Tile icon={ADJ_ICONS[k]} label={label} onClick={() => setPick(k)} />
             </span>
           ))}
-          <Tile icon={<Rainbow />} label="HSL" on={pick === 'hsl'} onClick={() => setPick('hsl')} />
+          <Tile icon={<Rainbow />} label="HSL" onClick={() => setPick('hsl')} />
         </TileRow>
       </div>
     );

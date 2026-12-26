@@ -65,6 +65,11 @@ bows' colour scale. Own animated SVG drawings, swipe / dots / «Saltar». Existi
   and scrolls; Retrato / Maquillaje = sections first, then «✕ sección ✓». On phones `ToolHead` and `ToolTiles`
   (`components/ToolHead.tsx`) render this head / these tiles for every full-screen tool (Borrar, Remodelar, Pincel,
   Quitar fondo, Retrato), and `MobileCropBar` uses the same head (`.m-dock-head` in mobile.css).
+  **One row, then drill in (Rafa 26 dic 2026, overrides the «tiles + slider always shown» kinds above):** a panel shows
+  ONE row of tiles and nothing else, so the photo stays big. Tapping a tile opens its own panel («✕ name ✓»,
+  `LayerHead` in `mobile/Tiles.tsx`, or `ToolHead`'s `layer` prop in full-screen tools) with its sliders; if it has more
+  tiles, that is another level, and so on until a slider. ✕ / ✓ go one level back. Done: Ajustar (Retoques / each value /
+  HSL → colour → 3 sliders), Remodelar, Borrar, Pincel. Every other photo panel must follow it.
 - **Section tabs (Rafa, 9 dic 2026; phones AND computers)**: every row that switches sections / categories inside a
   panel is plain words with the open one in the accent colour and an **accent underline — never a box or a pill**.
   One rule, "Section tabs" at the end of `styles.css`, covers `.main-tabs` (1st level, thin baseline) and the 2nd level
