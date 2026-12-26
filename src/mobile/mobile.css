@@ -738,7 +738,7 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-dock-head .tdh-title { font-size: 15px; font-weight: 700; text-align: center; white-space: nowrap; }
 .m-dock-head .icon-btn { color: var(--text); }
 .tool-undo-float { position: absolute; left: 10px; bottom: calc(100% + 14px); z-index: 6; }
-.portrait-float > .m-dock-head .tool-undo-float { bottom: auto; top: calc(100% + 4px); }
+.portrait-float > .m-dock-head .tool-undo-float { position: fixed; top: auto; left: 10px; bottom: calc(var(--dock, 160px) + 12px); } /* like every tool: over the photo, just above the panel (not over the face picker) */
 .doodle-panel:has(> .m-dock-head) { position: relative; gap: 6px; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--border); }
 .doodle-panel:has(> .m-dock-head) > :not(.m-dock-head):not(.m-tiles):not(.m-tslider) { margin-left: 12px; margin-right: 12px; }
 .doodle-panel .m-tiles, .portrait-float .m-tiles { padding-bottom: 6px; }
