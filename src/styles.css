@@ -1316,7 +1316,7 @@ html.native-hole .modal-back:has(.retouch-modal),
 html.native-hole .retouch-modal,
 html.native-hole .retouch-modal .zoom-stage { background: transparent !important; }
 html.native-hole .m-app > :not(.modal-back:has(.retouch-modal)) { visibility: hidden; }
-html.native-hole .retouch-modal .zoom-inner > canvas { visibility: hidden; }
+html.native-hole .retouch-modal .zoom-inner > canvas { opacity: 0; } /* see-through but still TOUCHABLE: visibility:hidden ate every Pincel stroke (Rafa 26 dic 2026) */
 .zoom-inner { position: absolute; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--line); will-change: transform; }
 .zoom-inner > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* photo/MaskStage (Pincel de ajustes, Cambiar color): the photo zooms; the painted mask = a tint shown while painting */
