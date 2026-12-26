@@ -1724,8 +1724,8 @@ const UPPER_LID = { right: [133, 173, 157, 158, 159, 160, 161, 246, 33], left: [
 export function lidArea(f: Face, side: 'right' | 'left'): Vec[] {
   const lid = UPPER_LID[side].map((i) => pt(f, i));
   const brow = resample(BROW_EDGES[side].lo.map((i) => pt(f, i)), lid.length);
-  // the brow's underside, a touch lower (not on the hairs)
-  const top = brow.map((q, k) => lerp(q, lid[k], 0.08));
+  // right up to the brow's underside (Rafa 26 Dec: the whole skin under the brow), a touch into its lower hairs
+  const top = brow.map((q, k) => lerp(q, lid[k], -0.04));
   return [...lid, ...top.reverse()];
 }
 /** The middle of the lid's area, inner → outer (where the demo brush goes). */

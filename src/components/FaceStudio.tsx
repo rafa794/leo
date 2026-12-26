@@ -7,7 +7,7 @@ import {
   ChevronLeft, Gem, SprayCan, PaintRoller,
 } from 'lucide-react';
 import { ART_ALPHA, ART_BLUR, ART_WIDTH, LOOK_CATEGORIES, MAKEUP_LOOKS, eyeGeo, eyeSpace, mouthGeo, type ArtKind, type EyeStroke, type FaceStroke, type LipArtKind, type LipStroke, type FaceTool, type LookCategory } from '../lib/makeup';
-import { handLight, type MakeupParams } from '../lib/makeup';
+import { drawNewHandArt, handLight, type MakeupParams } from '../lib/makeup';
 import { browColourOf, drawFaceArt, type FaceArtMemo, type SkinHint } from '../lib/faceArt';
 import { ART_STYLES, FACE_TOOL_LOOK, TOOL_SIZE, TOOL_ZONES, ZONE_LABEL, artPartStrokes, faceBlueprint, faceSpace, lidMiddle, lookSteps, zoneAreas, zonePaths, ZONE_LINE_W, type StudioTool, type TutorialStep, type Zone } from '../lib/faceArt';
 import type { RetouchParams } from '../lib/faceRetouch';
@@ -410,12 +410,36 @@ export default function FaceStudio({
     (w.__orionFsLive ??= []).push(Math.round(cost.current));
     if (w.__orionFsLive.length > 400) w.__orionFsLive.splice(0, 200);
   };
+  // lips: while drawing, the same lipstick engine as on lifting (relief, shine, finish), not flat paint — what she sees
+  // while painting is what stays (Rafa 26 Dec, the editor's rule)
+  const lipLive = (c: HTMLCanvasElement, s: { pts: Vec[]; ws: number[] }) => {
+    const t0 = performance.now();
+    const hl = handLight();
+    if (c.width !== pad.w) (c.width = pad.w), (c.height = pad.h);
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    c.style.opacity = '1';
+    c.style.filter = 'none';
+    c.style.mixBlendMode = 'normal';
+    const st = toStep(s.pts, s.ws, tool, colour, size, load, help.mirror);
+    const b = pad.face.box, m = b.w * 0.15;
+    const bx = Math.max(0, Math.floor(b.x - m)), by = Math.max(0, Math.floor(b.y + b.h * 0.45)), bw = Math.min(pad.w - bx, Math.ceil(b.w + 2 * m)), bh = Math.min(pad.h - by, Math.ceil(b.h * 0.7));
+    x.clearRect(0, 0, c.width, c.height);
+    x.drawImage(pad.pic!, bx, by, bw, bh, bx, by, bw, bh);
+    if (hl) drawNewHandArt(x, pad.face, { lipArt: 1 } as MakeupParams, [], st.lip, hl.light);
+    drawn.current = 0;
+    lastT.current = performance.now();
+    cost.current = lastT.current - t0;
+    const w = window as unknown as { __orionFsLive?: number[] };
+    (w.__orionFsLive ??= []).push(Math.round(cost.current));
+    if (w.__orionFsLive.length > 400) w.__orionFsLive.splice(0, 200);
+  };
   const realOk = () => isFace(tool) && tool !== 'finger' && tool !== 'remover' && !!pad.pic?.width;
   const paintLive = (force?: unknown) => {
     raf.current = 0;
     const c = liveCv.current, s = live.current;
     if (!c) return;
     if (s && realOk()) return realLive(c, s, force === true);
+    if (s && LIP_KIND[tool] && pad.pic?.width) return lipLive(c, s);
     if (c.width !== pad.w) (c.width = pad.w), (c.height = pad.h);
     const x = c.getContext('2d')!;
     if (!s) {

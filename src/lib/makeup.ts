@@ -211,7 +211,8 @@ const pixelOn = (p: MakeupParams) => PIXEL_KEYS.some((k) => num(p[k]) > 0);
 export const hasMakeup = (p: MakeupParams) => pixelOn(p) || num(p.liner) > 0 || num(p.lashes) > 0 || paintOn(p) || artOn(p) || lipArtOn(p) || faceArtOn(p);
 
 export function rgbOf(hex: string | undefined, fallback: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '') ?? /^#?([0-9a-f]{6})$/i.exec(fallback)!;
+  // a product's tones come as «#a,#b»: its first colour (the drawn lips fell back to the liner's dark grey, 26 Dec)
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? '').split(',')[0].trim()) ?? /^#?([0-9a-f]{6})$/i.exec(fallback)!;
   const n = parseInt(m[1], 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
