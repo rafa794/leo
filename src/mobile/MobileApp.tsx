@@ -885,6 +885,38 @@ const cover = (deg: number, W: number, H: number) => {
   const a = (Math.abs(deg) * Math.PI) / 180;
   return Math.cos(a) + Math.sin(a) * Math.max(W / H, H / W);
 };
+// «90°» (Rafa 26 dic 2026): the photo turns on screen at once (a quick CSS turn of the preview), taps in a row add up,
+// and the picture is baked once when they stop
+let turnQ = 0;
+let turnT = 0;
+let turnBusy = false;
+function quickTurn(id: string) {
+  turnQ -= 1;
+  const cv = document.querySelector<HTMLCanvasElement>('.preview .canvas-wrap canvas');
+  if (cv) {
+    const odd = Math.abs(turnQ) % 2 === 1;
+    const k = odd ? Math.min(cv.clientWidth / cv.clientHeight, cv.clientHeight / cv.clientWidth) : 1;
+    cv.style.transition = 'transform .18s cubic-bezier(.2,.7,.3,1)';
+    cv.style.transform = `rotate(${turnQ * 90}deg) scale(${k})`;
+  }
+  clearTimeout(turnT);
+  turnT = window.setTimeout(async function bake() {
+    if (turnBusy) return void (turnT = window.setTimeout(bake, 120));
+    const n = turnQ;
+    turnQ = 0;
+    turnBusy = true;
+    try {
+      await turnPhoto(id, n);
+    } finally {
+      turnBusy = false;
+      requestAnimationFrame(() => {
+        const c = document.querySelector<HTMLCanvasElement>('.preview .canvas-wrap canvas');
+        if (c && !turnQ) (c.style.transition = 'none'), (c.style.transform = '');
+      });
+    }
+  }, 350);
+}
+
 export function RotateTools() {
   const [mode, setMode] = useState<'angle' | 'zoom' | null>(null);
   const base = useEditor((s) => s.clips.find((c) => c.trackId === MAIN_TRACK && c.type === 'image') as MediaClip | undefined);
@@ -924,7 +956,7 @@ export function RotateTools() {
       <TileRow>
         {/* this lucide glyph shows the left / right mirror */}
         <Tile icon={<FlipVertical2 />} label="Voltear" onClick={run((id) => flipPhoto(id, 'x'))} />
-        <Tile icon={<RotateCcw />} label="90°" onClick={run((id) => turnPhoto(id, -1))} />
+        <Tile icon={<RotateCcw />} label="90°" onClick={() => base && quickTurn(base.id)} />
         <Tile icon={<TriangleRight />} label="Ángulo" onClick={() => setMode('angle')} />
         <Tile icon={<MoveDiagonal />} label="Ampliar" onClick={() => setMode('zoom')} />
       </TileRow>

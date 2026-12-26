@@ -177,16 +177,20 @@ export async function applyGeometry(clipId: string, geo: Geo) {
 }
 
 /** Quick turn by 90° (photo base: the canvas turns too). */
-export async function turnPhoto(clipId: string, dir: 1 | -1) {
+export async function turnPhoto(clipId: string, dir: number) {
+  // `dir` = quarter turns (+ clockwise); several quick taps are added up and baked ONCE (Rafa 26 dic 2026: it was slow)
+  const n = ((Math.round(dir) % 4) + 4) % 4;
+  if (!n) return;
   const clip = useEditor.getState().clips.find((c) => c.id === clipId) as MediaClip | undefined;
   const start = clip && cropStart(clip);
   if (!clip || !start) return;
   const g = start.geo;
   // turning the whole result: the crop rectangle turns with it around the picture's centre
-  const r = g.rect;
-  g.rot90 = (((g.rot90 + dir) % 4) + 4) % 4;
-  g.angle = g.angle; // the straighten angle stays relative to the turned picture
-  g.rect = dir === 1 ? { cx: -r.cy, cy: r.cx, w: r.h, h: r.w } : { cx: r.cy, cy: -r.cx, w: r.h, h: r.w };
+  for (let i = 0; i < n; i++) {
+    const r = g.rect;
+    g.rot90 = (g.rot90 + 1) % 4;
+    g.rect = { cx: -r.cy, cy: r.cx, w: r.h, h: r.w };
+  }
   await applyGeometry(clipId, g);
 }
 
