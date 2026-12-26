@@ -1289,8 +1289,18 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
     const stats = c ? pictureStats(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data) : null;
     store.checkpoint();
     const cur = (useEditor.getState().clips.find((x) => x.id === clip.id) as MediaClip | undefined) ?? clip;
+    if (!lastQuick) beforeQuick.current = { ...cur.adjust };
     store.updateClip(clip.id, { adjust: { ...cur.adjust, ...quickAdjust(id, stats) } }, false);
     setLastQuick(id);
+  };
+  // «Ninguno» (Rafa 26 dic 2026): back to the values before the first quick look
+  const beforeQuick = useRef<MediaClip['adjust'] | null>(null);
+  const noQuick = () => {
+    if (!lastQuick || !beforeQuick.current) return;
+    store.checkpoint();
+    store.updateClip(clip.id, { adjust: { ...beforeQuick.current } }, false);
+    beforeQuick.current = null;
+    setLastQuick(null);
   };
   const hslBand = HSL_COLORS[band];
   const photoMode = useEditor((s) => s.settings.mode === 'photo');
@@ -1301,6 +1311,7 @@ export function AdjustTab({ clip, extra }: { clip: MediaClip; extra?: ReactNode 
   const QUICK_ICONS: Record<string, ReactNode> = { auto: <Wand2 />, enhance: <Sparkles />, color: <Palette />, dehaze: <CloudFog />, flash: <Zap />, hdr: <SunDim /> };
   const quickTiles = (
     <TileRow start>
+      <Tile icon={<Ban />} label="Ninguno" on={!lastQuick} onClick={noQuick} />
       {QUICK_ADJUSTS.map((q) => (
         <span key={q.id} data-quick={q.id}>
           <Tile icon={QUICK_ICONS[q.id]} label={q.label} on={lastQuick === q.id} onClick={() => quick(q.id)} />

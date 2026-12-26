@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
-import { AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Expand, Shrink, Smartphone } from 'lucide-react';
-import { Tile, TileRow, ToolSlider } from './Tiles';
+import { useState, type ReactNode } from 'react';
+import { AlignEndHorizontal, Move, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Expand, Shrink, Smartphone } from 'lucide-react';
+import { LayerHead, Tile, TileRow, ToolSlider } from './Tiles';
 import { MAIN_TRACK, useEditor } from '../store/editor';
 import { markFormatChosen, originalSize } from '../lib/autoFormat';
 import type { MediaClip } from '../types';
@@ -54,6 +54,7 @@ function sizeFor(rw: number, rh: number) {
 
 export default function CanvasPanel() {
   const settings = useEditor((s) => s.settings);
+  const [inPhoto, setInPhoto] = useState(false); // one row; «Foto» opens size / fit / align (Rafa 26 dic 2026)
   const base = useEditor((s) => s.clips.find((c) => c.trackId === MAIN_TRACK && c.type !== 'text' && c.type !== 'audio')) as MediaClip | undefined;
   const media = useEditor((s) => (base ? s.media.find((m) => m.id === base.mediaId) : undefined));
   const st = useEditor.getState();
@@ -96,8 +97,10 @@ export default function CanvasPanel() {
     const k = 22 / Math.max(rw, rh);
     return <i className="m-ratio" style={{ width: Math.max(10, rw * k), height: Math.max(10, rh * k), borderStyle: dashed ? 'dashed' : 'solid' }} />;
   };
-  return (
+  if (inPhoto)
+    return (
     <div className="m-canvas">
+      <LayerHead title="Foto" onBack={() => setInPhoto(false)} />
       <div className="m-canvas-row">
         <button className="icon-btn m-ib" title={vertical ? 'Arriba' : 'Izquierda'} disabled={!base} onClick={() => align(-1)}>
           {vertical ? <AlignStartHorizontal size={22} /> : <AlignStartVertical size={22} />}
@@ -123,7 +126,12 @@ export default function CanvasPanel() {
           {filled ? <Shrink size={22} /> : <Expand size={22} />}
         </button>
       </div>
+    </div>
+    );
+  return (
+    <div className="m-canvas">
       <TileRow start>
+        <Tile icon={<Move />} label="Foto" title="Tamaño y posición de la foto en el lienzo" disabled={!base} onClick={() => setInPhoto(true)} />
         {orig && <Tile icon={glyph(orig.width, orig.height, true)} label="Original" title="El tamaño de tu foto" on={active === 'orig'} onClick={() => setShape(orig.width, orig.height)} />}
         {SHAPES.map((s) => (
           <Tile key={s.id} icon={glyph(s.rw, s.rh)} label={s.label} title={s.hint} on={active === s.id} onClick={() => setShape(sizeFor(s.rw, s.rh).width, sizeFor(s.rw, s.rh).height)} />

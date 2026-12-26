@@ -10,7 +10,7 @@ import Range from '../Range';
 import { useBack } from '../../lib/backButton';
 import { ToolFooter } from './PhotoRail';
 import { useCompact } from '../../store/layout';
-import { Tile, TileRow, ToolSlider } from '../../mobile/Tiles';
+import { LayerHead, Tile, TileRow, ToolSlider } from '../../mobile/Tiles';
 
 /**
  * "Recortar" (photos): the whole picture on the viewer with a crop grid — drag a corner to resize diagonally, a side
@@ -249,12 +249,14 @@ export function StraightenPanel({ clip }: { clip: MediaClip }) {
   const { busy, apply } = useApply(clip);
   const g = st.geo;
   const compact = useCompact();
-  const [pick, setPick] = useState<'angle' | 'pv' | 'ph'>('angle');
+  const [pick, setPick] = useState<'angle' | 'pv' | 'ph' | null>(null);
   if (compact)
     // phones (Rafa 23 dic 2026): three tiles and ONE slider for the picked one, like «Girar»
     return (
       <div data-testid="straighten-panel">
-        {pick === 'angle' ? (
+        {/* one row; a tile opens its own panel with the slider (Rafa 26 dic 2026) */}
+        {pick && <LayerHead title={PERSPECTIVE.find((p) => p.id === pick)!.label} onBack={() => setPick(null)} />}
+        {!pick ? null : pick === 'angle' ? (
           <ToolSlider label="Enderezar" value={g.angle} shown={`${g.angle.toFixed(1)}°`} min={-45} max={45} step={0.1} onChange={(v) => setGeo({ angle: v })} />
         ) : (
           <ToolSlider
@@ -265,12 +267,12 @@ export function StraightenPanel({ clip }: { clip: MediaClip }) {
             onChange={(v) => setGeo(pick === 'pv' ? { pv: v / 100 } : { ph: v / 100 }, true)}
           />
         )}
-        <TileRow>
+        {!pick && <TileRow>
           {PERSPECTIVE.map((p) => (
-            <Tile key={p.id} icon={p.icon} label={p.label} on={pick === p.id} onClick={() => setPick(p.id)} />
+            <Tile key={p.id} icon={p.icon} label={p.label} onClick={() => setPick(p.id)} />
           ))}
           <Tile icon={<RotateCcw />} label="Restablecer" disabled={!g.angle && !g.pv && !g.ph} onClick={() => setGeo({ angle: 0, pv: 0, ph: 0 })} />
-        </TileRow>
+        </TileRow>}
         <ToolFooter busy={busy} onApply={() => (cropChanged() ? apply() : undefined)} />
       </div>
     );

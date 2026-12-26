@@ -3,7 +3,7 @@ import { setOpenCover, upgradeOpenCover } from '../lib/openCover';
 import { buzz } from '../components/Preview';
 import SpeedSheet, { type SpeedTabId } from './SpeedSheet';
 import JobsPill from '../components/JobsPill';
-import { Tile, TileRow, ToolSlider } from './Tiles';
+import { LayerHead, Tile, TileRow, ToolSlider } from './Tiles';
 import { ExportChip, ExportSettings, PhotoExportChip, PhotoExportSettings, startPhoneExport, startPhonePhotoExport } from './MobileExport';
 import GalleryPicker, { coverFromGallery, hasGallery, queuePicked, relinkFromGallery, tagPicked } from './GalleryPicker';
 import GiftBow from '../components/GiftBow';
@@ -900,9 +900,11 @@ export function RotateTools() {
     if (!base) return;
     useEditor.getState().updateClip(base.id, { transform: { ...base.transform, rotation: angle, scale: (1 + (z / 100) * 2) * cover(angle, settings.width, settings.height) } }, false);
   };
-  return (
-    <div>
-      {mode && (
+  // one row; Ángulo / Ampliar open their own panel with the slider (Rafa 26 dic 2026)
+  if (mode)
+    return (
+      <div>
+        <LayerHead title={mode === 'angle' ? 'Ángulo' : 'Ampliar'} onBack={() => setMode(null)} />
         <ToolSlider
           label={mode === 'angle' ? 'Ángulo' : 'Ampliar'}
           value={mode === 'angle' ? Math.round(rot) : zoom}
@@ -915,13 +917,16 @@ export function RotateTools() {
             else set(rot, v);
           }}
         />
-      )}
+      </div>
+    );
+  return (
+    <div>
       <TileRow>
         {/* this lucide glyph shows the left / right mirror */}
         <Tile icon={<FlipVertical2 />} label="Voltear" onClick={run((id) => flipPhoto(id, 'x'))} />
         <Tile icon={<RotateCcw />} label="90°" onClick={run((id) => turnPhoto(id, -1))} />
-        <Tile icon={<TriangleRight />} label="Ángulo" on={mode === 'angle'} onClick={() => setMode(mode === 'angle' ? null : 'angle')} />
-        <Tile icon={<MoveDiagonal />} label="Ampliar" on={mode === 'zoom'} onClick={() => setMode(mode === 'zoom' ? null : 'zoom')} />
+        <Tile icon={<TriangleRight />} label="Ángulo" onClick={() => setMode('angle')} />
+        <Tile icon={<MoveDiagonal />} label="Ampliar" onClick={() => setMode('zoom')} />
       </TileRow>
     </div>
   );

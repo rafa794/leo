@@ -747,3 +747,6 @@ html.sheet-drag .stage > .canvas-wrap { scale: var(--live-scale, 1); }
 .m-tiles { scrollbar-width: none; } .m-tiles::-webkit-scrollbar { display: none; }
 .m-sheet:has(.m-layer-head) > .m-sheet-head { display: none; }
 .m-layer-head { padding: 0 6px 4px; }
+/* long tile names wrap to two centred lines inside their own 70 px, never over the next tile (Rafa 26 dic 2026) */
+.m-tile > span:last-child { width: 100%; white-space: normal; text-align: center; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.m-tiles { align-items: flex-start; }
