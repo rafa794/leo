@@ -762,10 +762,18 @@ export default function FaceStudio({
     return { x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m };
   }, [compact, openGroup, step, groupOf, sidePaths, guide]); // eslint-disable-line react-hooks/exhaustive-deps
   const guideKey = `${zones.join()}|${step ? step.title : ''}`;
+  // the demo at a calm, real hand's pace (~0.55 face widths a second; Rafa 26 Dec: the base flew round the face)
+  const demo = useMemo(() => {
+    const p = sidePaths[0] ?? [];
+    let L = 0;
+    for (let i = 1; i < p.length; i++) L += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+    const dur = Math.round(Math.min(5200, Math.max(1600, (L / fs.fw / 0.55) * 1000)));
+    return { dur, n: dur > 3000 ? 2 : 3 };
+  }, [sidePaths, fs.fw]);
   const showGuide = (on: boolean) => {
     clearTimeout(guideT.current);
     setGuideOn(on);
-    if (on) guideT.current = window.setTimeout(() => setGuideOn(false), (compact ? 550 : 150) + 3 * 1700 + 400);
+    if (on) guideT.current = window.setTimeout(() => setGuideOn(false), (compact ? 550 : 150) + demo.n * demo.dur + 400);
   };
   useEffect(() => (zones.length ? showGuide(true) : clearTimeout(guideT.current), () => clearTimeout(guideT.current)), [guideKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [autoZoom, setAutoZoom] = useState(false);
@@ -873,7 +881,7 @@ export default function FaceStudio({
                   {guide.reveal.length > 0 && (
                     <mask id="fs-paint" maskUnits="userSpaceOnUse" x={0} y={0} width={pad.w} height={pad.h}>
                       {guide.reveal.map((d, i) => (
-                        <path key={i} d={d} pathLength={1} className="fs-paint-reveal" style={{ strokeWidth: fs.fw * 0.3, animationDelay: `${compact ? 550 : 150}ms` }} />
+                        <path key={i} d={d} pathLength={1} className="fs-paint-reveal" style={{ strokeWidth: fs.fw * 0.3, animationDelay: `${compact ? 550 : 150}ms`, animationDuration: `${demo.dur}ms` }} />
                       ))}
                     </mask>
                   )}
@@ -900,7 +908,7 @@ export default function FaceStudio({
               <circle ref={ringEl} cx={-99} cy={-99} r={radius()} className="mk-studio-ring" style={{ display: 'none' }} />
             </svg>
             {zones.length > 0 && guideOn && sidePaths[0] && (
-              <ToolDemo key={`demo${tool}${zones.join()}${step ? step.title : ''}`} pts={sidePaths[0]} padW={pad.w} size={30 / zk} icon={info[3]} delay={compact ? 550 : 150} />
+              <ToolDemo key={`demo${tool}${zones.join()}${step ? step.title : ''}`} pts={sidePaths[0]} padW={pad.w} size={44 / zk} kind={demoKind(tool)} colour={colour.split(',')[0]} dur={demo.dur} n={demo.n} delay={compact ? 550 : 150} />
             )}
             {before && pad.orig && <div className="fs-before"><PadCanvas pic={pad.orig} /><span>Antes</span></div>}
           </div>
@@ -1216,7 +1224,21 @@ export default function FaceStudio({
 }
 
 /** how to paint: the tool's icon goes slowly along the zone, 3 passes, each fading in and out (Rafa 25 Dec) */
-function ToolDemo({ pts, padW, size, icon, delay }: { pts: Vec[]; padW: number; size: number; icon: React.ReactNode; delay: number }) {
+type DemoKind = 'sponge' | 'lipstick' | 'brush' | 'pencil' | 'liner' | 'wand' | 'finger';
+const demoKind = (t: string): DemoKind =>
+  t === 'sponge' ? 'sponge' : t === 'lipstick' ? 'lipstick' : t === 'gloss' ? 'wand' : t === 'finger' ? 'finger' : /kohl|Pencil|lipLiner/.test(t) ? 'pencil' : t === 'liquid' || t === 'gelLiner' ? 'liner' : 'brush';
+/** each tool drawn as the real thing (Rafa 26 Dec: not one palette icon), its tip at (0,0) pointing down-left, about its
+ *  real size against the face (k = box ÷ face width) */
+const DEMO_TOOL: Record<DemoKind, { k: number; draw: (c: string) => React.ReactNode }> = {
+  sponge: { k: 0, draw: (c) => <><path d="M0 0C6-16 50-27 64 0C50 27 6 16 0 0Z" fill="currentColor" /><path d="M0 0C6-16 50-27 64 0C50 10 12 8 0 0Z" fill="currentColor" /><path d="M0 0C3-3 8-4 12-3C9 2 4 3 0 0Z" fill="currentColor" opacity=".55" /></> },
+  lipstick: { k: 0, draw: (c) => <><path d="M0-7L18-9L18 9L5 9Z" fill="currentColor" opacity=".6" /><rect x="18" y="-10" width="12" height="20" rx="1.5" fill="currentColor" /><rect x="30" y="-12" width="62" height="24" rx="3" fill="currentColor" /><rect x="34" y="-9" width="54" height="5" rx="2" fill="currentColor" /></> },
+  brush: { k: 0, draw: (c) => <><path d="M0 0C4-10 18-11 28-6L28 6C18 11 4 10 0 0Z" fill="currentColor" /><path d="M0 0C3-5 8-6 12-5L12 5C8 6 3 5 0 0Z" fill="currentColor" opacity=".6" /><rect x="28" y="-6.5" width="16" height="13" rx="1.5" fill="currentColor" /><path d="M44-5L108-3L108 3L44 5Z" fill="currentColor" /></> },
+  pencil: { k: 0, draw: (c) => <><path d="M0 0L8-2.6L8 2.6Z" fill="currentColor" opacity=".6" /><path d="M8-2.6L22-6L22 6L8 2.6Z" fill="currentColor" /><rect x="22" y="-6" width="80" height="12" fill="currentColor" opacity=".6" /><rect x="22" y="-6" width="80" height="4" fill="currentColor" opacity=".18" /></> },
+  liner: { k: 0, draw: (c) => <><path d="M0 0L12-2L12 2Z" fill="currentColor" opacity=".6" /><rect x="12" y="-5" width="18" height="10" rx="2" fill="currentColor" /><rect x="30" y="-6" width="72" height="12" rx="3" fill="currentColor" /></> },
+  wand: { k: 0, draw: (c) => <><path d="M0 0C2-6 12-7 16-3L16 3C12 7 2 6 0 0Z" fill="currentColor" opacity=".6" /><rect x="16" y="-1.5" width="34" height="3" fill="currentColor" /><rect x="50" y="-8" width="52" height="16" rx="4" fill="currentColor" /></> },
+  finger: { k: 0, draw: () => <path d="M0 0C0-9 9-11 20-11L70-11L70 11L20 11C9 11 0 9 0 0Z" fill="currentColor" /> },
+};
+function ToolDemo({ pts, padW, size, kind, colour, dur, n, delay }: { pts: Vec[]; padW: number; size: number; kind: DemoKind; colour: string; dur: number; n: number; delay: number }) {
   // an HTML element moved by a transform animation: the compositor runs it, so it stays smooth while the page works (the
   // SVG animateMotion it replaces jumped on the first pass, Rafa 26 Dec)
   const el = useRef<HTMLDivElement>(null);
@@ -1232,16 +1254,20 @@ function ToolDemo({ pts, padW, size, icon, delay }: { pts: Vec[]; padW: number; 
       for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
       const L = at[at.length - 1] || 1;
       const frames = pts.map((q, i) => ({ offset: at[i] / L, transform: `translate(${q.x * k}px, ${q.y * k}px)` }));
-      anim = d.animate(frames, { duration: 1700, iterations: 3, easing: 'cubic-bezier(.45, 0, .25, 1)', fill: 'forwards' });
-      d.firstElementChild?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 1700, iterations: 3, fill: 'forwards' });
+      anim = d.animate(frames, { duration: dur, iterations: n, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'forwards' });
+      d.firstElementChild?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.88 }, { opacity: 0 }], { duration: dur, iterations: n, fill: 'forwards' });
     }, delay);
     return () => (clearTimeout(t), anim?.cancel());
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={el} className="fs-tooldemo">
-      {/* the icon's tip (its lower left corner) on the path */}
+      {/* the tool's tip (the box's lower left corner) on the path */}
       <div style={{ opacity: 0, transform: `translate(${-px * 0.12}px, ${-px * 0.88}px)` }}>
-        {px > 0 && cloneElement(icon as ReactElement<{ size?: number; strokeWidth?: number }>, { size: px, strokeWidth: 2 })}
+        {px > 0 && (
+          <svg width={px} height={px} viewBox="0 0 100 100" opacity={0.85}>
+            <g transform="translate(12 88) rotate(-45)">{DEMO_TOOL[kind].draw(colour)}</g>
+          </svg>
+        )}
       </div>
     </div>
   );

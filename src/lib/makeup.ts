@@ -1980,6 +1980,12 @@ function drawEyeArt(ctx: Ctx, g: EyeGeo, strokes: EyeStroke[], art: number, colo
   ctx.restore();
 }
 /** The drawn strokes round one eye (or the mouth) on their own layer at full strength; null = none on this side. */
+/** one reused scratch canvas for a stroke before it joins its layer */
+let strokeCv: HTMLCanvasElement | null = null;
+function stroke2(w: number, h: number) {
+  if (!strokeCv || strokeCv.width < w || strokeCv.height < h) strokeCv = newCanvas(Math.max(w, strokeCv?.width ?? 0), Math.max(h, strokeCv?.height ?? 0));
+  return strokeCv.getContext('2d', { willReadFrequently: true })!;
+}
 function eyeArtLayer(g: EyeGeo, strokes: EyeStroke[], colour: (hex: string) => string): { layer: HTMLCanvasElement; x0: number; y0: number } | null {
   const list = strokes.filter((s) => !(s.side && g.side && s.side !== g.side) && s.pts.length >= 2);
   if (!list.length) return null;
@@ -2052,11 +2058,40 @@ function eyeArtLayer(g: EyeGeo, strokes: EyeStroke[], colour: (hex: string) => s
       ox.fillRect(0, 0, W, H);
       ox.globalCompositeOperation = 'source-over';
     }
-    lx.save();
-    lx.globalAlpha = ART_ALPHA[kind];
-    lx.filter = `blur(${Math.max(0.3, g.ew * ART_BLUR[kind])}px)`;
-    lx.drawImage(one, 0, 0);
-    lx.restore();
+    const blurPx = Math.max(0.3, g.ew * ART_BLUR[kind]);
+    if (kind === 'glitter') {
+      lx.save();
+      lx.globalAlpha = ART_ALPHA[kind];
+      lx.filter = `blur(${blurPx}px)`;
+      lx.drawImage(one, 0, 0);
+      lx.restore();
+    } else {
+      // a pass over paint already there never makes it darker than the product (Rafa 26 Dec: the 2nd stroke doubled it):
+      // the coverage is the larger of the two, and the new colour covers the old as much as it covers
+      const sx = stroke2(W, H);
+      sx.clearRect(0, 0, W, H);
+      sx.save();
+      sx.globalAlpha = ART_ALPHA[kind];
+      sx.filter = `blur(${blurPx}px)`;
+      sx.drawImage(one, 0, 0);
+      sx.restore();
+      const m = Math.max(...r) + blurPx * 3 + 2;
+      const bx0 = Math.max(0, Math.floor(Math.min(...pts.map((q) => q.x)) - m)), by0 = Math.max(0, Math.floor(Math.min(...pts.map((q) => q.y)) - m));
+      const bw = Math.min(W, Math.ceil(Math.max(...pts.map((q) => q.x)) + m)) - bx0, bh = Math.min(H, Math.ceil(Math.max(...pts.map((q) => q.y)) + m)) - by0;
+      if (bw > 0 && bh > 0) {
+        const S = sx.getImageData(bx0, by0, bw, bh).data, Li = lx.getImageData(bx0, by0, bw, bh), D = Li.data;
+        for (let i = 0; i < D.length; i += 4) {
+          const sa = S[i + 3];
+          if (!sa) continue;
+          const la = D[i + 3], A = Math.max(la, sa);
+          // colour: the new one over the old one (ordinary «over»), alpha: the max
+          const fs = sa / 255, fl = (la / 255) * (1 - fs), t = fs + fl || 1;
+          for (let c = 0; c < 3; c++) D[i + c] = (S[i + c] * fs + D[i + c] * fl) / t;
+          D[i + 3] = A;
+        }
+        lx.putImageData(Li, bx0, by0);
+      }
+    }
     if (ART_SHINE[kind]) {
       // a wet line catches the light: a thin, lighter streak along its upper side
       soft(lx, artShineColour(kind, c), pts.map((q) => ({ x: q.x + g.upDir.x * base * 0.35, y: q.y + g.upDir.y * base * 0.35 })), r.map((v) => v * 0.28), Math.max(0.4, base * 0.25), 'source-over', ART_SHINE[kind]);

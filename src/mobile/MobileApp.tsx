@@ -680,8 +680,9 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
             <Check size={16} /> Hecho
           </button>
         ) : (
-          <button className="btn primary m-export" onClick={() => (setSheet(null), photo ? startPhonePhotoExport() : void startPhoneExport())} disabled={!useEditor.getState().clips.length}>
-            <Download size={16} /> Exportar
+          <button className="btn primary m-export" onClick={() => (setSheet(null), photo ? startPhonePhotoExport() : void startPhoneExport())} disabled={!useEditor.getState().clips.length} title="Exportar" aria-label="Exportar">
+            {/* icon only: the word was cut off next to a long resolution like «Original» (Rafa 26 Dec) */}
+            <Download size={18} />
           </button>
         )}
       </header>
