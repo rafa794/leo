@@ -139,7 +139,14 @@ export default function MobileApp({ dialogs }: { dialogs: ReactNode }) {
   }
   // two sizes (Rafa 16 dic 2026): normal (--sheet-h) and pulled up over the preview, leaving a quarter of the screen
   // for it; the preview is covered, never shrunk. Dragging far below the normal size closes the panel.
-  const sheetLimits = (_docked?: boolean) => ({ min: 140, max: Math.round(window.innerHeight * (photo ? 0.7 : 0.75)) });
+  // the top: 70 % of the screen OR the panel's whole content, whichever is smaller — never blank space (Rafa 26 dic 2026)
+  const sheetLimits = (_docked?: boolean) => {
+    let max = Math.round(window.innerHeight * (photo ? 0.7 : 0.75));
+    const el = sheetEl.current;
+    const body = el?.querySelector<HTMLElement>('.m-sheet-body');
+    if (el && body) max = Math.min(max, Math.ceil(el.getBoundingClientRect().height - body.clientHeight + body.scrollHeight));
+    return { min: Math.min(140, max), max };
+  };
   const startSheetResize = (e: React.PointerEvent, _docked: boolean) => {
     const el = sheetEl.current;
     if (!el) return;

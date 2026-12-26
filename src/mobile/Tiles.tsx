@@ -99,7 +99,7 @@ export function LayerHead({ title, onBack }: { title: string; onBack: () => void
 
 /**
  * The panel grip of full-screen tools (Retrato, Maquillaje, Borrar, Remodelar, Pincel, Quitar fondo), like `.m-sheet`'s
- * (Rafa 26 dic 2026): drag it to grow the panel from its own height up to 70 % of the screen; the panel then scrolls.
+ * (Rafa 26 dic 2026): drag it to grow the panel from its own height up to 70 % of the screen or its whole content, whichever is smaller.
  */
 export function DockGrip() {
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -110,7 +110,13 @@ export function DockGrip() {
     el.dataset.minH = String(min);
     const h0 = el.getBoundingClientRect().height;
     const y0 = e.clientY;
-    const max = Math.max(min, window.innerHeight * 0.7);
+    // the top: 70 % of the screen or the panel's whole content, whichever is smaller (no blank space)
+    const keep = [el.style.height, el.style.maxHeight];
+    el.style.height = 'auto';
+    el.style.maxHeight = 'none';
+    const content = el.getBoundingClientRect().height;
+    [el.style.height, el.style.maxHeight] = keep;
+    const max = Math.max(min, Math.min(window.innerHeight * 0.7, content));
     const move = (ev: PointerEvent) => {
       const h = Math.max(min, Math.min(max, h0 + (y0 - ev.clientY)));
       el.style.height = `${h}px`;
