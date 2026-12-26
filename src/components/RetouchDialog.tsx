@@ -425,7 +425,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const itemLabel = (k: string) => (sec === "face" ? PARTS.flatMap(([pt]) => FACE[pt]) : items).find((x) => x[0] === k)?.[1] ?? "";
   // computers: the makeup products are a grid; one opens into its own page (slider, styles, colours)
   const [openItem, setOpenItem] = useState<Key | null>(null);
-  const [brush, setBrush] = useState<MkBrush>({ color: '#c25563', size: 1, erase: false });
+  const [brush, setBrush] = useState<MkBrush>({ color: '#c25563', size: 45, erase: false });
   const [look, setLookId] = useState<string | null>(null);
   const [lookAmt, setLookAmt] = useState(0);
   const painting = useRef<number | null>(null); // pointer drawing a Pincel stroke
@@ -1333,7 +1333,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
   const brushR = () => {
     const f = used?.[0];
     const rel = f ? f.box.w / f.width : 0.3;
-    return [0.018, 0.035, 0.07][brush.size] * rel;
+    return (0.01 + (brush.size / 100) * 0.07) * rel; // size 0…100 (45 ≈ the old «M»)
   };
   const paintAt = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

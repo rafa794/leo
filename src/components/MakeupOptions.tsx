@@ -27,7 +27,7 @@ import {
 import type { RetouchParams } from '../lib/faceRetouch';
 import Range from './Range';
 import { useCompact } from '../store/layout';
-import { LayerHead, Tile, TileRow } from '../mobile/Tiles';
+import { LayerHead, Tile, TileRow, ToolSlider } from '../mobile/Tiles';
 import { colorName } from '../lib/colorNames';
 import { newCanvas } from '../lib/canvas';
 
@@ -44,7 +44,8 @@ const ITEM_TOOL: Partial<Record<MakeupItem, StudioTool>> = {
 
 export interface Brush {
   color: string;
-  size: 0 | 1 | 2;
+  /** 0…100, like every brush size slider (was S / M / L) */
+  size: number;
   erase: boolean;
 }
 
@@ -598,13 +599,11 @@ function MakeupCustom({
             <TileRow start>
               <Tile icon={<Brush />} label="Pincel" on={!brush.erase} onClick={() => setBrush({ ...brush, erase: false })} />
               <Tile icon={<Eraser />} label="Borrador" on={!!brush.erase} onClick={() => setBrush({ ...brush, erase: true })} />
-              {(['Fino', 'Medio', 'Grueso'] as const).map((l, i) => (
-                <Tile key={l} icon={<i className="mk-dot" style={{ width: 6 + i * 6, height: 6 + i * 6 }} />} label={l} on={brush.size === i} onClick={() => setBrush({ ...brush, size: i as 0 | 1 | 2 })} />
-              ))}
               <Tile icon={<Trash2 />} label="Borrar todo" disabled={!p.paintStrokes?.length} onClick={() => change((o) => ({ ...o, paintStrokes: [] }))} />
             </TileRow>
+            <ToolSlider label="Tamaño" value={brush.size} min={5} max={100} onChange={(v) => setBrush({ ...brush, size: v })} />
             {!brush.erase && (
-              <div className="mk-row">
+              <div className="mk-row mk-paint-colours">
                 <div className="retouch-colors">
                   {PAINT.map((c) => (
                     <button key={c} className={`te-swatch sm ${brush.color === c ? 'active' : ''}`} style={{ background: c }} onClick={() => setBrush({ ...brush, color: c })} />
@@ -625,7 +624,7 @@ function MakeupCustom({
               <Eraser size={15} /> Borrador
             </button>
             {['S', 'M', 'L'].map((l, i) => (
-              <button key={l} className={brush.size === i ? 'active' : ''} onClick={() => setBrush({ ...brush, size: i as 0 | 1 | 2 })} title="Tamaño">
+              <button key={l} className={Math.abs(brush.size - [20, 45, 85][i]) < 13 ? 'active' : ''} onClick={() => setBrush({ ...brush, size: [20, 45, 85][i] })} title="Tamaño">
                 {l}
               </button>
             ))}
