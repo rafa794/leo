@@ -2513,3 +2513,5 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 .mk-paint-colours .te-swatch.sm { width: 38px; height: 38px; flex: none; } /* phones: real-size colours (Rafa 26 dic 2026) */
 .mk-paint-colours .retouch-colors { gap: 10px; }
 .portrait-opts > * { flex: none; } /* rows never shrink (the colour row was cut, Rafa 26 dic 2026) */
+/* room for the picked ring (drawn outside the swatch) inside sliding rows: it was cut (Rafa 26 dic 2026) */
+.mk-row, .portrait .retouch-colors { padding: 6px 10px; }
