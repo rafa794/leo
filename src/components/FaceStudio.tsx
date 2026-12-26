@@ -908,7 +908,7 @@ export default function FaceStudio({
               <circle ref={ringEl} cx={-99} cy={-99} r={radius()} className="mk-studio-ring" style={{ display: 'none' }} />
             </svg>
             {zones.length > 0 && guideOn && sidePaths[0] && (
-              <ToolDemo key={`demo${tool}${zones.join()}${step ? step.title : ''}`} pts={sidePaths[0]} padW={pad.w} size={90 / Math.max(0.01, zk)} kind={demoKind(tool)} colour={colour.split(',')[0]} dur={demo.dur} n={demo.n} delay={compact ? 550 : 150} />
+              <ToolDemo key={`demo${tool}${zones.join()}${step ? step.title : ''}`} pts={sidePaths[0]} padW={pad.w} size={90} kind={demoKind(tool)} colour={colour.split(',')[0]} dur={demo.dur} n={demo.n} delay={compact ? 550 : 150} />
             )}
             {before && pad.orig && <div className="fs-before"><PadCanvas pic={pad.orig} /><span>Antes</span></div>}
           </div>
@@ -1245,11 +1245,15 @@ function ToolDemo({ pts, padW, size, kind, colour, dur, n, delay }: { pts: Vec[]
   const [px, setPx] = useState(0);
   useEffect(() => {
     let anim: Animation | undefined;
+    let watch = 0;
     const t = setTimeout(() => {
       const d = el.current, host = d?.parentElement;
       if (!d || !host || pts.length < 2) return;
       const k = host.offsetWidth / padW; // pad px → the pad's own CSS px (before the zoom's transform)
-      setPx(size); // css px before the zoom's transform: ~90 px on screen at any zoom
+      // the same size on screen at any zoom (Rafa 26 Dec): px = target ÷ the zoom's real scale, followed while it moves
+      const fit = () => setPx(size / Math.max(0.05, host.getBoundingClientRect().width / (host.offsetWidth || 1)));
+      fit();
+      watch = window.setInterval(fit, 150);
       const at = [0];
       for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
       const L = at[at.length - 1] || 1;
@@ -1257,7 +1261,7 @@ function ToolDemo({ pts, padW, size, kind, colour, dur, n, delay }: { pts: Vec[]
       anim = d.animate(frames, { duration: dur, iterations: n, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'forwards' });
       d.firstElementChild?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.88 }, { opacity: 0 }], { duration: dur, iterations: n, fill: 'forwards' });
     }, delay);
-    return () => (clearTimeout(t), anim?.cancel());
+    return () => (clearTimeout(t), clearInterval(watch), anim?.cancel());
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={el} className="fs-tooldemo">
