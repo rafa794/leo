@@ -76,7 +76,8 @@ const LIP_FAMILIES: [string, string, string[]][] = [
 const LIPS = LIP_FAMILIES.flatMap(([, , c]) => c);
 const LIP_LINER = ['', '#111111', '#2a1a1f', '#8b4a3c', '#6b2f2a', '#a0522d', '#5c1a1b', '#7a3b4a', '#9c5a5a', '#c27c6b', '#4a1c24', '#b0485a', '#d08a7a', '#3b1a14'];
 export const LIP_LINER_STYLES: [LipLinerStyle, string][] = [['defined', 'Perfilado'], ['overline', 'Por fuera'], ['ombre', 'Degradado'], ['korean', 'Coreano'], ['soft', 'Difuminado']];
-export const LENS = ['#4f86c6', '#6fa8dc', '#3d8b6d', '#7fb069', '#8a6a4a', '#b08850', '#9b7fc8', '#9aa5b1', '#c25b5b'];
+// Lentillas: on phones this palette is the only row, so it holds the old styles' colours too (Avellana, Miel, Verde…)
+export const LENS = ['#8e6b3e', '#b8860b', '#4d8c57', '#3d8b6d', '#7fb069', '#4f86c6', '#6fa8dc', '#2aa6a6', '#8a9aa8', '#9aa5b1', '#7c6bc4', '#9b7fc8', '#8a6a4a', '#b08850', '#3b2416', '#c25b5b'];
 const SHIMMER = ['#fff4d6', '#ffd27a', '#e5e7eb', '#ffd1e8', '#e9d5ff', '#bfdbfe'];
 // brows: blonde, light / dark brown, black, grey, taupe, auburn
 const BROW = ['#b8925a', '#8a6240', '#4a3020', '#1c1714', '#8a8580', '#6b5a4c', '#7a3b22'];
@@ -643,8 +644,9 @@ function MakeupCustom({
         </div>
       );
     default:
-      // Lentillas: its styles ARE the lens colours, so phones show one row only (Rafa 26 dic 2026)
-      return swatches ? <Drill groups={[['color', 'Color', <Palette />, swatches]]} oneRow={item === 'lenses'} /> : null;
+      // Lentillas / Purpurina: their styles were only colours, so phones show one row: Ninguno + every colour (Rafa 26 dic 2026).
+      // A product with styles and no colours (Corrector): the common row 1 (A mano · Ninguno · styles)
+      return swatches ? <Drill groups={[['color', 'Color', <Palette />, swatches]]} oneRow={item === 'lenses' || item === 'shimmer'} /> : <Drill groups={[]} />;
   }
 }
 
@@ -665,7 +667,9 @@ function Drill({ groups, oneRow = false }: { groups: [string, string, ReactNode,
   const hand = useContext(HandCtx);
   const [open, setOpen] = useState<string | null>(null);
   if (!compact) return <>{groups.map(([id, , , node]) => <Fragment key={id}>{node}</Fragment>)}</>;
-  const preset = useContext(PresetCtx);
+  // oneRow: the styles were only colours (Lentillas, Purpurina): no styles row, the colour row (with its Ninguno) alone
+  const presetCtx = useContext(PresetCtx);
+  const preset = oneRow ? null : presetCtx;
   const g = groups.find((x) => x[0] === open);
   if (g)
     return (
@@ -676,8 +680,7 @@ function Drill({ groups, oneRow = false }: { groups: [string, string, ReactNode,
     );
   // phones (Rafa 26 dic 2026): at most two rows — row 1 = A mano · (Ninguno + styles) · extra settings as tiles,
   // row 2 = colours; a product with no styles: A mano starts the colour row
-  // oneRow: the styles already are the colours (Lentillas): no colour row when row 1 has the styles
-  const colour = oneRow && preset ? undefined : groups.find((x) => x[0] === 'color');
+  const colour = groups.find((x) => x[0] === 'color');
   const main = preset ?? (groups[0] && groups[0][0] !== 'color' ? groups[0][3] : null);
   const extras = groups.filter((x) => x !== colour && (preset || x !== groups[0]));
   const handTile = hand && (
