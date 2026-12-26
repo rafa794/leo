@@ -126,13 +126,32 @@ public class RetouchView extends Plugin {
     private int pEye;
     // kind 0 liner: each shape's coverage (one per channel) laid over in its colour at strength uAmt·uK; kind 1 lashes: the
     // picture × the white-and-hairs layer at strength uAmt (its logarithms × uAmt)
-    private static final String EYE = "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uT;\nuniform ivec2 uBox;\nuniform int uKind;\nuniform float uAmt;\nuniform vec3 uC;\nuniform vec4 uK;\nout vec4 o;\n"
+    // kind 5 (makeup.ts lipstickLayer): the drawn lips as lipstick over their own relief, finish uK.y (0 satin, 1 matte, 2 gloss),
+    // the relief = lightness / its mean within uK.x px
+    private static String eyeShader(String fs) {
+        return EYE_HEAD + fns(fs)
+        + "vec3 lipK(vec3 col, float shade, vec3 C, float amt, int fin) {\n"
+        + "  vec3 orig = col; float dark = 1.0 - ss(0.04, 0.2, lum(C));\n"
+        + "  float s = clamp(1.0 + (shade - 1.0) * (1.0 - 0.7 * dark), 0.35, 1.9);\n"
+        + "  col = pigment(col, s, C, amt * (0.94 + 0.05 * dark), fin == 1 ? 0.55 : fin == 2 ? 0.95 : 0.8);\n"
+        + "  if (fin == 0) col += (orig - col) * (0.4 * ss(1.12, 1.6, s) * amt);\n"
+        + "  else if (fin == 2) col += (1.0 - col) * (0.75 * ss(1.04, 1.4, s) * amt);\n"
+        + "  else { float l = lum(col), k = 0.5 * ss(1.1, 1.5, s) * amt; col += (l * 0.97 - col) * k * 0.3; }\n"
+        + "  return col;\n}\n" + EYE_MAIN;
+    }
+    private static final String EYE_HEAD = "#version 300 es\nprecision highp float;\nuniform sampler2D uPic, uT;\nuniform ivec2 uBox;\nuniform int uKind;\nuniform float uAmt;\nuniform vec3 uC;\nuniform vec4 uK;\nout vec4 o;\n";
+    private static final String EYE_MAIN = ""
         + "void main() {\n"
         + "  ivec2 q = ivec2(gl_FragCoord.xy);\n"
         + "  vec4 px = texelFetch(uPic, q, 0), t = texelFetch(uT, q - uBox, 0);\n"
         + "  vec3 col = px.rgb;\n"
         + "  if (uKind == 1) col *= exp(t.rgb * uAmt);\n"
         + "  else if (uKind == 2) col = mix(col, t.rgb, clamp(uAmt * t.a, 0.0, 1.0));\n"
+        + "  else if (uKind == 5) { float a = clamp(uAmt * t.a, 0.0, 1.0); if (a > 0.004) {\n"
+        + "    ivec2 hi = textureSize(uPic, 0) - 1; float lo = lum(col), n = 1.0;\n"
+        + "    for (int i = 0; i < 12; i++) { float an = float(i) * 0.5236; for (int j = 1; j <= 2; j++) {\n"
+        + "      ivec2 qq = clamp(q + ivec2(vec2(cos(an), sin(an)) * uK.x * float(j) * 0.5), ivec2(0), hi); lo += lum(texelFetch(uPic, qq, 0).rgb); n += 1.0; } }\n"
+        + "    col = lipK(col, lum(col) / max(0.03, lo / n), t.rgb, a, int(uK.y + 0.5)); } }\n"
         + "  else { col = mix(col, uC, clamp(uAmt * uK.x * t.r, 0.0, 1.0)); col = mix(col, uC, clamp(uAmt * uK.y * t.g, 0.0, 1.0));\n"
         + "    col = mix(col, uC, clamp(uAmt * uK.z * t.b, 0.0, 1.0)); col = mix(col, uC, clamp(uAmt * uK.w * t.a, 0.0, 1.0)); }\n"
         + "  o = vec4(clamp(col, 0.0, 1.0), px.a);\n"
@@ -275,7 +294,7 @@ public class RetouchView extends Plugin {
         pShow = program(VS, SHOW);
         pBrow = program(PLAIN_VS, browShader(fs));
         pArt = program(PLAIN_VS, artShader(fs));
-        pEye = program(PLAIN_VS, EYE);
+        pEye = program(PLAIN_VS, eyeShader(fs));
         pMove = program(PLAIN_VS, MOVE);
         pLumH = program(PLAIN_VS, LUM);
         pLumV = pLumH;

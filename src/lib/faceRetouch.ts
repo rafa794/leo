@@ -215,6 +215,19 @@ export async function detectFaces(img: Img, onProgress?: Progress): Promise<Face
 }
 
 /**
+ * The same face found again on a square crop around it at `side` px (the landmarker needs the whole face, so the crop is
+ * the box × 1.8): sharper points for a zoomed-in studio. Falls back to `f` when the crop finds nothing near it.
+ */
+export async function refineFace(img: Img, f: Face, side = 1024): Promise<Face> {
+  const [w, h] = sourceSize(img);
+  const b = f.box, s = Math.min(Math.max(b.w, b.h) * 1.8, Math.max(w, h));
+  const x = b.x + b.w / 2 - s / 2, y = b.y + b.h / 2 - s / 2;
+  const lms = (await runDetect(crop(img, x, y, s, s, side, side))).filter((l) => l.length >= 468);
+  const all = lms.map((l) => faceFromNormalized(l.map((p) => ({ x: (x + p.x * s) / w, y: (y + p.y * s) / h })), w, h));
+  return all.find((o) => sameFace(o.box, b)) ?? f;
+}
+
+/**
  * The faces of a w × h photo from its file, off the page (MediaPipe native on Android, `nativeFaceLandmarksOf`): for work
  * nobody waits for. Null = not here, or none found (the caller runs `detectFaces`, which also tries tiles).
  */

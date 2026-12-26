@@ -2,14 +2,15 @@ import { UndoPill } from './UndoPill';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Brush, Check, Columns2, SlidersHorizontal, LifeBuoy, ClipboardCopy, ChevronRight, Circle, Droplet, Droplets, Eraser, Eye, FlipHorizontal2, Fingerprint, GraduationCap, Hand, Map as MapIcon,
+  Brush, Check, Columns2, SlidersHorizontal, LifeBuoy, ClipboardCopy, ChevronRight, Circle, Droplet, Droplets, Eraser, Eye, EyeOff, FlipHorizontal2, Fingerprint, GraduationCap, Hand, Map as MapIcon,
   Paintbrush, Palette, PenLine, PenTool, Pencil, Redo2, Search, SkipForward, SunMedium, Trash2, Triangle, Undo2, WandSparkles, X,
   ChevronLeft, Gem, SprayCan, PaintRoller,
 } from 'lucide-react';
 import { ART_ALPHA, ART_BLUR, ART_WIDTH, LOOK_CATEGORIES, MAKEUP_LOOKS, eyeGeo, eyeSpace, mouthGeo, type ArtKind, type EyeStroke, type FaceStroke, type LipArtKind, type LipStroke, type FaceTool, type LookCategory } from '../lib/makeup';
-import { handLight, type MakeupParams } from '../lib/makeup';
+import { drawNewHandArt, handLight, handLipLayer, type MakeupParams } from '../lib/makeup';
+import { lipLiveGL } from '../lib/lipLiveGL';
 import { browColourOf, drawFaceArt, type FaceArtMemo, type SkinHint } from '../lib/faceArt';
-import { ART_STYLES, FACE_TOOL_LOOK, TOOL_SIZE, TOOL_ZONES, ZONE_LABEL, artPartStrokes, faceBlueprint, faceSpace, lookSteps, zonePaths, type StudioTool, type TutorialStep, type Zone } from '../lib/faceArt';
+import { ART_STYLES, FACE_TOOL_LOOK, TOOL_SIZE, TOOL_ZONES, ZONE_LABEL, artPartStrokes, faceBlueprint, faceSpace, lidMiddle, lookSteps, zoneAreas, zonePaths, ZONE_LINE_W, type StudioTool, type TutorialStep, type Zone } from '../lib/faceArt';
 import type { RetouchParams } from '../lib/faceRetouch';
 import type { Face, Vec } from '../lib/faceMesh';
 import { colorName } from '../lib/colorNames';
@@ -259,6 +260,7 @@ export default function FaceStudio({
   const hand = useRef<{ x: number; y: number; tx: number; ty: number; t: number; f: number } | null>(null);
   const live = useRef<{ pts: Vec[]; ws: number[] } | null>(null);
   const liveCv = useRef<HTMLCanvasElement>(null);
+  const lipCv = useRef<HTMLCanvasElement>(null);
   const raf = useRef(0);
   const drawn = useRef(0);
   const waiting = useRef(false);
@@ -410,14 +412,49 @@ export default function FaceStudio({
     (w.__orionFsLive ??= []).push(Math.round(cost.current));
     if (w.__orionFsLive.length > 400) w.__orionFsLive.splice(0, 200);
   };
+  // lips: while drawing, the same lipstick engine as on lifting (relief, shine, finish), not flat paint — what she sees
+  // while painting is what stays (Rafa 26 Dec, the editor's rule)
+  const lipLive = (c: HTMLCanvasElement, s: { pts: Vec[]; ws: number[] }) => {
+    const t0 = performance.now();
+    const hl = handLight();
+    if (c.width !== pad.w) (c.width = pad.w), (c.height = pad.h);
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    c.style.opacity = '1';
+    c.style.filter = 'none';
+    c.style.mixBlendMode = 'normal';
+    const st = toStep(s.pts, s.ws, tool, colour, size, load, help.mirror);
+    // the GPU first (WebGL2, the same lipstick maths as the native lift): ~1 ms a frame instead of ~85 ms in JS
+    const g = lipCv.current, l = hl && st.lip.length ? handLipLayer(pad.face, st.lip, hl.light) : null;
+    if (g && l && lipLiveGL(g, pad.pic!, pad.w, pad.h, l, 1)) {
+      g.style.display = '';
+      c.style.opacity = '0';
+      return probe(t0);
+    }
+    const b = pad.face.box, m = b.w * 0.15;
+    const bx = Math.max(0, Math.floor(b.x - m)), by = Math.max(0, Math.floor(b.y + b.h * 0.45)), bw = Math.min(pad.w - bx, Math.ceil(b.w + 2 * m)), bh = Math.min(pad.h - by, Math.ceil(b.h * 0.7));
+    x.clearRect(0, 0, c.width, c.height);
+    x.drawImage(pad.pic!, bx, by, bw, bh, bx, by, bw, bh);
+    if (hl) drawNewHandArt(x, pad.face, { lipArt: 1 } as MakeupParams, [], st.lip, hl.light);
+    probe(t0);
+  };
+  const probe = (t0: number) => {
+    drawn.current = 0;
+    lastT.current = performance.now();
+    cost.current = lastT.current - t0;
+    const w = window as unknown as { __orionFsLive?: number[] };
+    (w.__orionFsLive ??= []).push(Math.round(cost.current));
+    if (w.__orionFsLive.length > 400) w.__orionFsLive.splice(0, 200);
+  };
   const realOk = () => isFace(tool) && tool !== 'finger' && tool !== 'remover' && !!pad.pic?.width;
   const paintLive = (force?: unknown) => {
     raf.current = 0;
     const c = liveCv.current, s = live.current;
     if (!c) return;
     if (s && realOk()) return realLive(c, s, force === true);
+    if (s && LIP_KIND[tool] && pad.pic?.width) return lipLive(c, s);
     if (c.width !== pad.w) (c.width = pad.w), (c.height = pad.h);
     const x = c.getContext('2d')!;
+    if (lipCv.current) lipCv.current.style.display = 'none';
     if (!s) {
       x.clearRect(0, 0, c.width, c.height);
       drawn.current = 0;
@@ -472,6 +509,7 @@ export default function FaceStudio({
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0 || picker) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    setGuideOn(false);
     stage.current?.setAttribute('data-painting', ''); // the zone guides step aside while painting
     const q = padXY(e);
     hand.current = { x: q.x, y: q.y, tx: q.x, ty: q.y, t: e.timeStamp, f: 1 };
@@ -563,6 +601,10 @@ export default function FaceStudio({
   const [sizing, setSizing] = useState(0);
   /** held: the photo without makeup */
   const [before, setBefore] = useState(false);
+  // the zone guide: shown when an area / tool is picked, gone after the demo's 3 passes or the first stroke, and a button
+  // brings it back / hides it (Rafa 26 Dec: to see what was painted)
+  const [guideOn, setGuideOn] = useState(true);
+  const guideT = useRef(0);
   useEffect(() => {
     if (!sizing) return;
     const t = setTimeout(() => setSizing(0), 900);
@@ -661,16 +703,46 @@ export default function FaceStudio({
   );
   const zoneW = Math.max(3, size * fs.fw);
   const dOf = (path: { x: number; y: number }[], close = false) => path.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join('') + (close ? 'Z' : '');
+  // a closed outline through the midpoints, rounded at each landmark (no corners)
+  const smoothD = (q: Vec[]) => {
+    const m = (a: Vec, b: Vec) => `${((a.x + b.x) / 2).toFixed(1)},${((a.y + b.y) / 2).toFixed(1)}`;
+    return `M${m(q[q.length - 1], q[0])}` + q.map((p, i) => `Q${p.x.toFixed(1)},${p.y.toFixed(1)} ${m(p, q[(i + 1) % q.length])}`).join('') + 'Z';
+  };
+  // the guides: fixed areas (the whole lid, the brows, the lips, the face) or lines of a fixed width, never the brush's size
+  // (Rafa 26 Dec); shadow's lid + crease are one area
+  const guide = useMemo(() => {
+    const zs = zones.filter((z) => !(z === 'crease' && zones.includes('lid')));
+    const areas: { d: string; soft?: 'x' | 'r' }[] = [], lines: { d: string; w: number }[] = [];
+    const boxes: Vec[][] = [];
+    for (const z of zs) {
+      const a = zoneAreas(pad.face, z);
+      // no clear end (the lid's sides, the cheeks, under the eyes): it fades out instead of a closed edge (Rafa 26 Dec)
+      const soft = z === 'lid' || z === 'crease' ? 'x' : z === 'cheeks' || z === 'under' ? 'r' : undefined;
+      if (a) (soft ? a.forEach((q) => areas.push({ d: smoothD(q), soft })) : areas.push({ d: a.map(smoothD).join('') }), boxes.push(...(z === 'base' ? a.slice(0, 1) : a)));
+      else {
+        const w = Math.max(2, (ZONE_LINE_W[z] ?? 0.04) * fs.fw);
+        for (const q of zonePaths(pad.face, z)) (lines.push({ d: dOf(q), w }), boxes.push(q));
+      }
+    }
+    // what the demo «paints» first: the middle of the lid / brows / lips, swept with a brush as tall as the area
+    const reveal = zs.flatMap((z) => (z === 'lid' || z === 'crease' ? [lidMiddle(pad.face, 'right'), lidMiddle(pad.face, 'left')] : z === 'brows' || z === 'lips' ? zonePaths(pad.face, z) : [])).map((q) => dOf(q));
+    return { areas, lines, boxes, reveal, lineW: Math.max(0, ...lines.map((l) => l.w)) };
+  }, [zones.join(), pad.face]); // eslint-disable-line react-hooks/exhaustive-deps
   // phones: one side of the face for eyes / brows (the zoom goes there, the demo runs there)
   const sidePaths = useMemo(() => {
-    const all = zones.flatMap((z) => zonePaths(pad.face, z)).filter((q) => q.length > 1);
+    // the lid: the demo goes along the middle of its area
+    // Base: one tour of the face (forehead, a cheek, the nose, the chin, the other cheek), not the forehead alone (Rafa 26 Dec)
+    if (zones.includes('base')) {
+      const b = zonePaths(pad.face, 'base');
+      return [[...b[0], ...b[3], ...b[1], ...b[2], ...[...b[5]].reverse()]];
+    }
+    const all = (zones.includes('lid') ? [lidMiddle(pad.face, 'right'), lidMiddle(pad.face, 'left')] : zones.flatMap((z) => zonePaths(pad.face, z))).filter((q) => q.length > 1);
     const cx = pad.face.box.x + pad.face.box.w / 2;
     const oneSide = groupOf === 'Ojos' || groupOf === 'Cejas';
     const mean = (q: Vec[]) => q.reduce((a, p) => a + p.x, 0) / q.length;
     const own = oneSide ? all.filter((q) => mean(q) > cx) : all;
     return own.length ? own : all;
   }, [zones.join(), pad.face, groupOf]); // eslint-disable-line react-hooks/exhaustive-deps
-  const demoD = sidePaths[0] ? dOf(sidePaths[0]) : null;
   /** auto-zoom (phones): picking an area / tool brings its part of the face to the front, smoothly */
   const focusBox = useMemo(() => {
     if (!compact) return undefined;
@@ -680,12 +752,30 @@ export default function FaceStudio({
       const b = pad.face.box;
       return { x: b.x + b.w * 0.12, y: b.y + b.h * 0.05, w: b.w * 0.76, h: b.h * 0.8 }; // the face fills the stage
     }
-    const pts = sidePaths.flat();
+    const cx = pad.face.box.x + pad.face.box.w / 2;
+    const mean = (q: Vec[]) => q.reduce((a, p) => a + p.x, 0) / q.length;
+    const own = g === 'Ojos' || g === 'Cejas' ? guide.boxes.filter((q) => mean(q) > cx) : guide.boxes;
+    const pts = (own.length ? own : sidePaths).flat();
     const x0 = Math.min(...pts.map((q) => q.x)), x1 = Math.max(...pts.map((q) => q.x));
     const y0 = Math.min(...pts.map((q) => q.y)), y1 = Math.max(...pts.map((q) => q.y));
-    const m = Math.max(x1 - x0, y1 - y0) * 0.08 + zoneW * 0.5; // one eye / brow / the mouth fills the stage
+    const m = Math.max(x1 - x0, y1 - y0) * 0.1 + guide.lineW * 0.5; // one eye / brow / the mouth fills the stage
     return { x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m };
-  }, [compact, openGroup, step, groupOf, sidePaths]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [compact, openGroup, step, groupOf, sidePaths, guide]); // eslint-disable-line react-hooks/exhaustive-deps
+  const guideKey = `${zones.join()}|${step ? step.title : ''}`;
+  // the demo at a calm, real hand's pace (~0.55 face widths a second; Rafa 26 Dec: the base flew round the face)
+  const demo = useMemo(() => {
+    const p = sidePaths[0] ?? [];
+    let L = 0;
+    for (let i = 1; i < p.length; i++) L += Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y);
+    const dur = Math.round(Math.min(5200, Math.max(1600, (L / fs.fw / 0.55) * 1000)));
+    return { dur, n: dur > 3000 ? 2 : 3 };
+  }, [sidePaths, fs.fw]);
+  const showGuide = (on: boolean) => {
+    clearTimeout(guideT.current);
+    setGuideOn(on);
+    if (on) guideT.current = window.setTimeout(() => setGuideOn(false), (compact ? 550 : 150) + demo.n * demo.dur + 400);
+  };
+  useEffect(() => (zones.length ? showGuide(true) : clearTimeout(guideT.current), () => clearTimeout(guideT.current)), [guideKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [autoZoom, setAutoZoom] = useState(false);
   useEffect(() => {
     if (focusBox === undefined) return;
@@ -726,15 +816,11 @@ export default function FaceStudio({
         <span className="mk-studio-grow" />
         <span className="fs-top-group">
         </span>
-        <UndoPill onUndo={undo} onRedo={redoOne} back={hist.length || (canUndo ? 1 : 0)} fwd={redo.length} canUndo={canUndo} canRedo={redo.length > 0} />
         <span className="fs-top-group">
         <button onClick={() => change((o) => ({ ...o, faceArtStrokes: [], eyeArtStrokes: [], lipArtStrokes: [] }))} disabled={!anything} title="Quitar todo lo pintado a mano">
           <Trash2 size={17} />
         </button>
         </span>
-        <button className="fs-top-copy" onClick={() => exportMakeupReport(p).then((m) => alert(m), (e) => alert(`No se pudo exportar: ${e}`))} title="Copiar los datos del maquillaje (todos los números, para rehacerlo)">
-          <ClipboardCopy size={17} />
-        </button>
         <button className={`fs-tut-btn ${picker || tut ? 'active' : ''}`} onClick={() => (tut ? setTut(null) : setPicker(!picker))} title="Tutorial paso a paso: Leo te guía sobre su cara">
           <GraduationCap size={17} /> <span>Tutorial</span>
         </button>
@@ -770,8 +856,9 @@ export default function FaceStudio({
           >
             {pad.pic ? <PadCanvas pic={pad.pic} /> : pad.url && <img src={pad.url} alt="" draggable={false} />}
             <canvas ref={liveCv} className="overlay-fill" />
+            <canvas ref={lipCv} className="fs-lipgl" style={{ display: 'none' }} />
             <svg ref={svgEl} viewBox={`0 0 ${pad.w} ${pad.h}`} className="overlay-fill">
-              {zones.length > 0 && (
+              {zones.length > 0 && guideOn && (
                 // where to paint: a soft filled band the brush's width with a fine edge (Rafa 25 Dec: no path lines, no words)
                 <g className="fs-zfill" key={zones.join()} clipPath={pad.inside ? 'url(#fs-bp-clip)' : undefined}>
                   {pad.inside && (
@@ -779,27 +866,60 @@ export default function FaceStudio({
                       <rect x={pad.inside.x} y={pad.inside.y} width={pad.inside.w} height={pad.inside.h} />
                     </clipPath>
                   )}
-                  <mask id="fs-zmask" maskUnits="userSpaceOnUse" x={0} y={0} width={pad.w} height={pad.h}>
-                    <rect x={0} y={0} width={pad.w} height={pad.h} fill="#fff" />
-                    {zonePathsD.map((d, i) => <path key={i} d={d} className="fs-zband" style={{ stroke: '#000', strokeWidth: zoneW }} />)}
-                  </mask>
-                  <g mask="url(#fs-zmask)">
-                    {zonePathsD.map((d, i) => <path key={`u${i}`} d={d} className="fs-zband" style={{ stroke: 'rgba(0,0,0,.35)', strokeWidth: zoneW + 4.6 / zk }} />)}
-                    {zonePathsD.map((d, i) => <path key={`e${i}`} d={d} className="fs-zband" style={{ stroke: '#fff', strokeWidth: zoneW + 2.4 / zk }} />)}
+                  <linearGradient id="fs-soft-xg" x1={0} x2={1} y1={0} y2={0}>
+                    <stop offset={0} stopColor="#fff" stopOpacity={0} />
+                    <stop offset={0.22} stopColor="#fff" stopOpacity={1} />
+                    <stop offset={0.78} stopColor="#fff" stopOpacity={1} />
+                    <stop offset={1} stopColor="#fff" stopOpacity={0} />
+                  </linearGradient>
+                  <radialGradient id="fs-soft-rg">
+                    <stop offset={0.45} stopColor="#fff" stopOpacity={1} />
+                    <stop offset={1} stopColor="#fff" stopOpacity={0} />
+                  </radialGradient>
+                  <mask id="fs-soft-x" maskContentUnits="objectBoundingBox"><rect width={1} height={1} fill="url(#fs-soft-xg)" /></mask>
+                  <mask id="fs-soft-r" maskContentUnits="objectBoundingBox"><rect width={1} height={1} fill="url(#fs-soft-rg)" /></mask>
+                  {guide.reveal.length > 0 && (
+                    <mask id="fs-paint" maskUnits="userSpaceOnUse" x={0} y={0} width={pad.w} height={pad.h}>
+                      {guide.reveal.map((d, i) => (
+                        <path key={i} d={d} pathLength={1} className="fs-paint-reveal" style={{ strokeWidth: fs.fw * 0.3, animationDelay: `${compact ? 550 : 150}ms`, animationDuration: `${demo.dur}ms` }} />
+                      ))}
+                    </mask>
+                  )}
+                  <g mask={guide.reveal.length ? 'url(#fs-paint)' : undefined}>
+                    {guide.areas.map((a, i) => <path key={`a${i}`} d={a.d} fillRule="evenodd" className="fs-zarea" mask={a.soft ? `url(#fs-soft-${a.soft})` : undefined} style={{ strokeWidth: 1.6 / zk }} />)}
                   </g>
-                  {zonePathsD.map((d, i) => <path key={`f${i}`} d={d} className="fs-zband fs-zband-fill" style={{ strokeWidth: zoneW }} />)}
+                  {guide.lines.length > 0 && (
+                    <>
+                      <mask id="fs-zmask" maskUnits="userSpaceOnUse" x={0} y={0} width={pad.w} height={pad.h}>
+                        <rect x={0} y={0} width={pad.w} height={pad.h} fill="#fff" />
+                        {guide.lines.map((l, i) => <path key={i} d={l.d} className="fs-zband" style={{ stroke: '#000', strokeWidth: l.w }} />)}
+                      </mask>
+                      <g mask="url(#fs-zmask)">
+                        {guide.lines.map((l, i) => <path key={`u${i}`} d={l.d} className="fs-zband" style={{ stroke: 'rgba(0,0,0,.35)', strokeWidth: l.w + 4.6 / zk }} />)}
+                        {guide.lines.map((l, i) => <path key={`e${i}`} d={l.d} className="fs-zband" style={{ stroke: '#fff', strokeWidth: l.w + 2.4 / zk }} />)}
+                      </g>
+                      {guide.lines.map((l, i) => <path key={`f${i}`} d={l.d} className="fs-zband fs-zband-fill" style={{ strokeWidth: l.w }} />)}
+                    </>
+                  )}
                 </g>
-              )}
-              {zones.length > 0 && demoD && (
-                <ToolDemo key={`demo${tool}${zones.join()}${step ? step.title : ''}`} d={demoD} size={30 / zk} icon={info[3]} delay={compact ? 550 : 150} />
               )}
               {toast?.d.map((d, i) => <path key={`f${i}`} d={d} className="fs-zone-flash" style={{ strokeWidth: zoneW * 1.4 }} />)}
               {(sizing > 0 || sheet === 'set') && <circle cx={ringAt().x} cy={ringAt().y} r={radius()} className="fs-size-ring" style={{ fillOpacity: isFace(tool) ? 0.08 + load * 0.62 : 0.2 }} />}
               <circle ref={ringEl} cx={-99} cy={-99} r={radius()} className="mk-studio-ring" style={{ display: 'none' }} />
             </svg>
+            {zones.length > 0 && guideOn && sidePaths[0] && (
+              <ToolDemo key={`demo${tool}${zones.join()}${step ? step.title : ''}`} pts={sidePaths[0]} padW={pad.w} size={90} kind={demoKind(tool)} colour={colour.split(',')[0]} dur={demo.dur} n={demo.n} delay={compact ? 550 : 150} />
+            )}
             {before && pad.orig && <div className="fs-before"><PadCanvas pic={pad.orig} /><span>Antes</span></div>}
           </div>
         </ZoomStage>
+        {/* undo / redo down by the thumb, over the photo (Rafa 26 Dec) */}
+        <UndoPill className="fs-undo-float" onUndo={undo} onRedo={redoOne} back={hist.length || (canUndo ? 1 : 0)} fwd={redo.length} canUndo={canUndo} canRedo={redo.length > 0} />
+        {zones.length > 0 && (
+          <button className={`fs-compare fs-guide-btn ${guideOn ? 'on' : ''}`} title={guideOn ? 'Ocultar la zona' : 'Ver dónde pintar'} onClick={() => showGuide(!guideOn)}>
+            {guideOn ? <EyeOff size={19} /> : <Eye size={19} />}
+          </button>
+        )}
         {pad.orig && (
           <button
             className="fs-compare"
@@ -1104,21 +1224,56 @@ export default function FaceStudio({
 }
 
 /** how to paint: the tool's icon goes slowly along the zone, 3 passes, each fading in and out (Rafa 25 Dec) */
-function ToolDemo({ d, size, icon, delay }: { d: string; size: number; icon: React.ReactNode; delay: number }) {
-  const g = useRef<SVGGElement>(null);
+type DemoKind = 'sponge' | 'lipstick' | 'brush' | 'pencil' | 'liner' | 'wand' | 'finger';
+const demoKind = (t: string): DemoKind =>
+  t === 'sponge' ? 'sponge' : t === 'lipstick' ? 'lipstick' : t === 'gloss' ? 'wand' : t === 'finger' ? 'finger' : /kohl|Pencil|lipLiner/.test(t) ? 'pencil' : t === 'liquid' || t === 'gelLiner' ? 'liner' : 'brush';
+/** each tool drawn as the real thing (Rafa 26 Dec: not one palette icon), its tip at (0,0) pointing down-left, about its
+ *  real size against the face (k = box ÷ face width) */
+const DEMO_TOOL: Record<DemoKind, string> = {
+  sponge: '<path d="M0 0C2-12 16-22 34-22C54-22 66-12 66 0C66 12 54 22 34 22C16 22 2 12 0 0Z"/><path class="s" d="M10-4C18-14 30-16 40-15"/>',
+  lipstick: '<path d="M0-6L16-12V8L5 8Z"/><rect x="16" y="-12" width="10" height="20" rx="1"/><path class="s" d="M19-12v20M22-12v20"/><rect x="26" y="-14" width="66" height="24" rx="4"/>',
+  brush: '<path d="M0 0C-2-12 10-20 26-14L34-6V6L26 14C10 20-2 12 0 0Z"/><path class="s" d="M6-6C12-10 18-11 24-9M6 6C12 10 18 11 24 9"/><rect x="34" y="-6" width="16" height="12" rx="2"/><path d="M50-5C70-4 92-3 104-2Q108 0 104 2C92 3 70 4 50 5Z"/>',
+  pencil: '<path d="M0 0L6-2L6 2Z"/><path d="M6-2L20-6V6L6 2Z"/><path d="M20-6H98Q102-6 102 0Q102 6 98 6H20Z"/><path class="s" d="M20 0H100"/>',
+  liner: '<path d="M0 0L10-1.5V1.5Z"/><rect x="10" y="-3.5" width="16" height="7" rx="1.5"/><rect x="26" y="-5" width="76" height="10" rx="3"/>',
+  wand: '<ellipse cx="9" cy="0" rx="9" ry="5"/><rect x="18" y="-1.5" width="30" height="3" rx="1.5"/><rect x="48" y="-9" width="54" height="18" rx="6"/><path class="s" d="M54-5H96"/>',
+  finger: '<path d="M0 0C0-9 9-11 20-11H70V11H20C9 11 0 9 0 0Z"/><path class="s" d="M6-5C9-8 14-8 18-7"/>',
+};
+function ToolDemo({ pts, padW, size, kind, colour, dur, n, delay }: { pts: Vec[]; padW: number; size: number; kind: DemoKind; colour: string; dur: number; n: number; delay: number }) {
+  // an HTML element moved by a transform animation: the compositor runs it, so it stays smooth while the page works (the
+  // SVG animateMotion it replaces jumped on the first pass, Rafa 26 Dec)
+  const el = useRef<HTMLDivElement>(null);
+  const [px, setPx] = useState(0);
   useEffect(() => {
-    const t = setTimeout(() => g.current?.querySelectorAll('animateMotion, animate').forEach((a) => (a as SVGAnimationElement).beginElement()), delay);
-    return () => clearTimeout(t);
+    let anim: Animation | undefined;
+    let watch = 0;
+    const t = setTimeout(() => {
+      const d = el.current, host = d?.parentElement;
+      if (!d || !host || pts.length < 2) return;
+      const k = host.offsetWidth / padW; // pad px → the pad's own CSS px (before the zoom's transform)
+      // the same size on screen at any zoom (Rafa 26 Dec): px = target ÷ the zoom's real scale, followed while it moves
+      const fit = () => setPx(size / Math.max(0.05, host.getBoundingClientRect().width / (host.offsetWidth || 1)));
+      fit();
+      watch = window.setInterval(fit, 150);
+      const at = [0];
+      for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+      const L = at[at.length - 1] || 1;
+      const frames = pts.map((q, i) => ({ offset: at[i] / L, transform: `translate(${q.x * k}px, ${q.y * k}px)` }));
+      anim = d.animate(frames, { duration: dur, iterations: n, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'forwards' });
+      d.firstElementChild?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.88 }, { opacity: 0 }], { duration: dur, iterations: n, fill: 'forwards' });
+    }, delay);
+    return () => (clearTimeout(t), clearInterval(watch), anim?.cancel());
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <g ref={g} className="fs-tooldemo" opacity={0}>
-      <animateMotion begin="indefinite" dur="1.7s" repeatCount="3" path={d} calcMode="spline" keyTimes="0;1" keySplines=".45 0 .25 1" fill="freeze" />
-      <animate attributeName="opacity" begin="indefinite" dur="1.7s" repeatCount="3" values="0;1;1;0" keyTimes="0;.15;.8;1" fill="freeze" />
-      {/* the icon's tip (its lower left corner) on the path */}
-      <g transform={`translate(${-size * 0.12}, ${-size * 0.88})`}>
-        {cloneElement(icon as ReactElement<{ size?: number; strokeWidth?: number }>, { size, strokeWidth: 2 })}
-      </g>
-    </g>
+    <div ref={el} className="fs-tooldemo">
+      {/* the tool's tip (the box's lower left corner) on the path */}
+      <div style={{ opacity: 0, transform: `translate(${-px * 0.12}px, ${-px * 0.88}px)` }}>
+        {px > 0 && (
+          <svg width={px} height={px} viewBox="0 0 100 100">
+            <g className="fs-ghost" transform="translate(16 84) rotate(-45) scale(.85)" dangerouslySetInnerHTML={{ __html: DEMO_TOOL[kind] }} />
+          </svg>
+        )}
+      </div>
+    </div>
   );
 }
 

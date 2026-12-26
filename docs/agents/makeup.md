@@ -97,8 +97,9 @@ the helpers as small chips (no panel over the photo); an area opens «‹ area»
 over ONE slider, one row of colours, the area's tools. Tools named by what they do (Base, Contorno, Iluminador,
 Difuminar; the brush stays in the full name). The photo sits above the dock (flex), never under it. Painting engine untouched.
 **Guides v4 (25 Dec, done)**: the zone is a soft filled band the brush's width with a fine white edge (mask, widths / zk), no path lines, outline or words; picking an area / tool auto-zooms (ZoomStage `focus`, `.mk-studio-stage[data-autozoom]` 0.45 s transition): Base → face, Ojos / Cejas → one side, Labios → mouth; `ToolDemo` = the tool's icon along the zone, 3 × 1.7 s passes with fades (SMIL, `beginElement` after the zoom), hidden while painting. Checked on the S22 by screenshots (Ojos 267 %, Labios 221 %); the closer zoom margins after that NOT checked.
-**NEXT**: (1) landmark precision when zoomed: the landmarker needs the whole face (an eye-only crop fails), so re-detect once at higher resolution on the face crop of the full photo when the studio opens and use those points; (2) measure fluidity with the whole-photo pad (below); (3) check the closer auto-zoom. Phone test flow: CDP driver (open Leo → `.m-pcell .cover` → Maquillaje → `[data-item=faceArt]` → area → ctrl-wheel zoom → adb swipe → screenshots; probes `__orionFsLive`, `__orionFsCrop`); look at a screenshot first and never swipe while he uses the phone.
-Whole photo (25 Dec): the studio pad is now the WHOLE photo (was a 4:5 face crop, which cut it), the face at the old crop's resolution, ≤ 2400 px a side (`RetouchDialog.tsx` pad cut). **To measure on the S22**: first sponge stroke at 100 % showed only ~6 live renders in 1.5 s and 1.6 s from lift to the final (the pad is ~2× the pixels); check fluidity / lift time and lower the cap or render the lift on a crop if needed.
+**Precision / fluidity pass (25 Dec, S22 by script, done)**: (1) `refineFace` (faceRetouch.ts) finds her face again once on a square crop (box × 1.8, 1024 px) of the full photo when the studio opens; the pad is cut again with those points (zones, demo, auto-zoom). Probe `window.__orionFsRefine` = { ms, moved (mean shift / face width), same }: 397 ms, 0.25 % of the face's width. At ~460–580 % the eye band and the brow's tail hug a bit better, lips about the same: the landmark model works on a ~256 px face inside, so more input pixels help little; a real gain would need another model (e.g. a dedicated iris / lip refiner). (2) Whole-photo pad fluidity, Base, 1.5 s adb swipe: at the auto zoom (184 %) ~90 redraws/s, lift → final 0.29–0.42 s; at 100 % 101–109 /s, 0.26–0.35 s, ~28 real-result renders per stroke (the «6 renders, 1.6 s» noted before was not reproduced): 2400 px cap kept. (3) Auto-zoom: Base 184 % (face), Ojos 461 % (one eye), Cejas 370 %, Labios 367 % (mouth), each framing its part. Script: area = tap the area name after «Volver a las áreas» + «Ver la foto entera», tool = `.mk-studio .portrait-item[title^=…]`.
+**NEXT**: his try by hand.
+Whole photo (25 Dec): the studio pad is now the WHOLE photo (was a 4:5 face crop, which cut it), the face at the old crop's resolution, ≤ 2400 px a side (`RetouchDialog.tsx` pad cut). Measured on the S22 (25 Dec): fluid, see the precision / fluidity pass above.
 Live stroke quality (25 Dec, measured on the S22 by script): the real-result live preview (`realLive`, CPU 2D, same engine as the final) works on a CROP = what is on screen + 12 % (the skin test takes her tone from outside, the crop needs no cheeks), at the old budget (540² px on phones). Zoomed in (≥ ~2×) it is full pad resolution (k = 1): at 381–800 % live = lifted result, 3–4 ms a frame. Whole photo: k 0.49 as before (800² tried: 9 ms, ~47 renders/s vs 80+: fluidity first). The crop follows zoom / pan, maps made 400 ms after it settles (`warmSoon`); probe `window.__orionFsCrop`. Guides: widths and dashes divided by the zoom (`zk` = on-screen width / fit width; `non-scaling-stroke` does NOT hold under ZoomStage), checked on the S22 at 100 / 381 / 800 %. Not native (native-inventory I7).
 Guides (25 Dec): thin lines always on top, also while painting (no light band: it washed out the paint); on phones none on the areas screen, and only the outline of the picked tool's area (`BP_PARTS`).
 **Painting loupe** (`lib/loupe.ts`, installed in `main.tsx`): a finger / pen painting on any element marked
@@ -147,6 +148,19 @@ change while the studio / page is open.
 - Not done yet: the live stroke is not clipped by «Solo en la piel» (only the photo is); the promo script
   (`scripts/promo-makeup.mjs`) still drives the old eye studio and must be rewritten for this one.
 
+
+**«Maquillar a mano» — precision pass (26 Dec 2026)**
+- Rule: what you see while painting = what stays on lift. Hand-drawn lips use the same lipstick engine as the
+  automatic one (web + native kind 5). Live lips run in WebGL2 (`lib/lipLiveGL.ts`, 1–2 ms a frame on the S22):
+  the same GLSL, the relief from the shared box-blurred `lipLow` (makeup.ts), premultiplied soft edge (no rim),
+  `preserveDrawingBuffer` so the loupe shows the paint. The 2D path stays as the fallback.
+- Strokes: a new stroke merges into the layer with max-alpha (`eyeArtLayer`, scratch canvas, within the stroke box),
+  so painting over earlier paint never darkens it (glitter excluded). Not yet checked on the S22.
+- Zones: the lid shadow runs up to the brow (not checked on the S22).
+- Guide demo: a «glass ghost» of each tool (`DEMO_TOOL` in FaceStudio: sponge, lipstick, brush, pencil, liner, gloss
+  wand, finger; shape set 1, look B, his choice). Pace comes from the path length (~0.55 face widths/s), and the size
+  stays ~90 css px on screen at any zoom (measured from the real scale every 150 ms). The lips guide may hide early (seen once).
+- UI: phone «Exportar» is icon-only; loaders close only when really ready (15 s safety, AGENTS.md §4).
 
 **«Maquillar a mano» — phone layout, light and live preview (Dec 2026)**
 - Phone (≤ 820 px): the photo fills the screen above a short strip (tools in one row + «Brocha · Color ·

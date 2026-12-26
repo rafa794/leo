@@ -16,6 +16,7 @@
  * CPU / canvas 2D only.
  */
 import {
+  FACE_OVAL,
   LEFT_BROW,
   LEFT_EYE,
   LIPS_INNER,
@@ -1714,6 +1715,59 @@ export function zonePaths(f: Face, z: Zone): Vec[][] {
       const lower = [...o.slice(11), o[0]].slice(0, 9).map((q, k) => lerp(q, inn[11 + k] ?? inn[0], 0.45));
       return [upper, lower];
     }
+  }
+}
+
+/** upper lid (lash line), inner → outer corner */
+const UPPER_LID = { right: [133, 173, 157, 158, 159, 160, 161, 246, 33], left: [362, 398, 384, 385, 386, 387, 388, 466, 263] } as const;
+/** The lid's whole area: from the lash line up to just under the brow, inner → outer, then back along the brow. */
+export function lidArea(f: Face, side: 'right' | 'left'): Vec[] {
+  const lid = UPPER_LID[side].map((i) => pt(f, i));
+  const brow = resample(BROW_EDGES[side].lo.map((i) => pt(f, i)), lid.length);
+  // right up to the brow's underside (Rafa 26 Dec: the whole skin under the brow), a touch into its lower hairs
+  const top = brow.map((q, k) => lerp(q, lid[k], -0.04));
+  return [...lid, ...top.reverse()];
+}
+/** The middle of the lid's area, inner → outer (where the demo brush goes). */
+export function lidMiddle(f: Face, side: 'right' | 'left'): Vec[] {
+  const lid = UPPER_LID[side].map((i) => pt(f, i));
+  const brow = resample(BROW_EDGES[side].lo.map((i) => pt(f, i)), lid.length);
+  return lid.map((q, k) => lerp(q, brow[k], 0.45)).slice(1, -1);
+}
+
+/** Zones drawn as a line of a fixed width (face widths), not as an area: never the brush's size (Rafa 26 Dec). */
+export const ZONE_LINE_W: Partial<Record<Zone, number>> = { contour: 0.05, glow: 0.04, liner: 0.014, wing: 0.014, lipLine: 0.012, blend: 0.06 };
+
+/**
+ * Where a zone is on this face as AREAS (closed polygons, picture px; holes by even-odd), for the studio's guides: the
+ * whole lid, the whole brows, the lips, the face without eyes and mouth. Null for the zones that are lines
+ * (`ZONE_LINE_W`, drawn from `zonePaths`).
+ */
+export function zoneAreas(f: Face, z: Zone): Vec[][] | null {
+  const fr = faceFrame(f);
+  const P = (i: number) => pt(f, i);
+  const grow = (poly: Vec[], k: number) => {
+    const c = poly.reduce((a, q) => ({ x: a.x + q.x / poly.length, y: a.y + q.y / poly.length }), { x: 0, y: 0 });
+    return poly.map((q) => lerp(c, q, k));
+  };
+  switch (z) {
+    case 'lid':
+    case 'crease':
+      // everything between the lashes and the underside of the brow, the eye left out (Rafa 26 Dec)
+      return (['right', 'left'] as const).map((side) => lidArea(f, side));
+    case 'brows':
+      return (['right', 'left'] as const).map((side) => grow([...BROW_EDGES[side].up.map((i) => P(i)), ...[...BROW_EDGES[side].lo].reverse().map((i) => P(i))], 1.12));
+    case 'lips':
+      return [LIPS_OUTER.map((i) => P(i))];
+    case 'base':
+    case 'cheeks':
+    case 'under': {
+      if (z !== 'base') return zonePaths(f, z).map((q) => (z === 'cheeks' ? q.slice(0, -1) : q));
+      // the face, the eyes and the mouth left out
+      return [FACE_OVAL.map((i) => P(i)), grow(RIGHT_EYE.map((i) => P(i)), 1.35), grow(LEFT_EYE.map((i) => P(i)), 1.35), grow(LIPS_OUTER.map((i) => P(i)), 1.08)];
+    }
+    default:
+      return null;
   }
 }
 

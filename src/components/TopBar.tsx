@@ -121,8 +121,9 @@ export default function TopBar({ onExport }: { onExport: () => void }) {
         <span>Invítame a un café</span>
       </button>
       <JobsPill />
-      <button className="btn primary" onClick={onExport} disabled={!hasClips}>
-        <Download size={16} /> Exportar
+      <button className="btn primary top-export" onClick={onExport} disabled={!hasClips} title="Exportar">
+        {/* phones: the icon alone (the word was cut by the format menu next to it, Rafa 26 Dec) */}
+        <Download size={16} /> <span className="export-word">Exportar</span>
       </button>
     </header>
   );
