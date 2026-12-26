@@ -5,9 +5,9 @@ import { progressCover } from '../../lib/progressCover';
  * The loading cover of a panel whose tiles are drawn from HER photo (Efectos IA; Maquillaje's look): solid, up at once
  * (before the panel is seen), its bar = tiles made / total, and it stays until they are ALL there (his rule, 24 Dec:
  * never close before the tiles are right), once per opening. `want`: the tiles can be made (their model is on the
- * device); false while unknown keeps waiting, false for good closes. Safety: never more than 8 s (his max wait).
+ * device); false while unknown keeps waiting, false for good closes. Safety only: a stuck one ends after 15 s (never a timer that hides real loading, Rafa 26 Dec).
  */
-export function useTilesCover(label: string, want: boolean | null, made: number, total: number, maxMs = 8000) {
+export function useTilesCover(label: string, want: boolean | null, made: number, total: number, maxMs = 15000) {
   const cover = useRef<ReturnType<typeof progressCover> | null>(null);
   const over = useRef(false);
   const at = useRef(performance.now());

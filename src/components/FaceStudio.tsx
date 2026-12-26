@@ -694,6 +694,11 @@ export default function FaceStudio({
   // phones: one side of the face for eyes / brows (the zoom goes there, the demo runs there)
   const sidePaths = useMemo(() => {
     // the lid: the demo goes along the middle of its area
+    // Base: one tour of the face (forehead, a cheek, the nose, the chin, the other cheek), not the forehead alone (Rafa 26 Dec)
+    if (zones.includes('base')) {
+      const b = zonePaths(pad.face, 'base');
+      return [[...b[0], ...b[3], ...b[1], ...b[2], ...[...b[5]].reverse()]];
+    }
     const all = (zones.includes('lid') ? [lidMiddle(pad.face, 'right'), lidMiddle(pad.face, 'left')] : zones.flatMap((z) => zonePaths(pad.face, z))).filter((q) => q.length > 1);
     const cx = pad.face.box.x + pad.face.box.w / 2;
     const oneSide = groupOf === 'Ojos' || groupOf === 'Cejas';

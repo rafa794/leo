@@ -171,6 +171,9 @@ Repo: https://github.com/rafa794/leo. Releases: GitHub Releases.
 ## 4. UX rules (the maintainer is precise about these)
 
 General
+- **Loaders (his rule, 26 Dec 2026), everywhere**: a loading cover stays until the loading is REALLY done (picture drawn at
+  its real size, faces / tiles / data ready); never closed by a timer while things still load or jump (black → small →
+  stretched). Then make the loading itself faster (goal ≤ 2 s). Only a long safety limit (15 s) for a stuck one.
 - Professional, calm UI: dark theme, our own `Range` sliders, custom selects, thin scrollbars.
 - Moving the playhead always pauses. Scrubbing shows the exact frame.
 - **Magnets ("imán")** make things align exactly, not "by eye":

@@ -116,7 +116,9 @@ function keepFaces(id: string, f: Face[]) {
 // the prefetch is ~2 s of main-thread work (face model, look tiles, makeup maps): it steps aside while the user is
 // tapping (it froze the first Filtros open on a Galaxy S22 by ~0.8 s) and goes on 2 s after the last touch
 let wanted = false; // Retrato / Maquillaje is waiting for the faces: no more stepping aside
-const COVER_MAX = 1300; // ms the opening cover waits for the face + first 5 tiles (goal: ≤ 2 s on screen, 22 Dec)
+// The opening cover stays until the loading is really done (face, picture drawn, first tiles): never closed by a timer
+// (Rafa 26 Dec: «≤ 2 s» is the goal to reach by making it faster, not a deadline). COVER_SAFETY only ends a stuck one.
+const COVER_SAFETY = 15000;
 let dialogOpening = false; // the dialog is opening (its first 5 tiles, ≤ 3 s): the prefetch's warm-up waits
 // a tool sheet open (Filtros, Ajustar…) counts as busy too: its own tiles / redraws come first
 const quietUntil = () => (wanted ? 0 : document.querySelector('.m-sheet') ? performance.now() + 150 : lastInput() + 2000);
@@ -476,11 +478,12 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     setOpened(true);
     requestAnimationFrame(() => drawNext.current?.());
   };
+  const [picShown, setPicShown] = useState(false); // the photo drawn in the view at its real size
   const coverOver = useRef(false); // one opening cover per dialog, never a second one after it (his rule, 22 Dec)
   // (layout effect: the cover is up before Maquillaje's first paint — the panel showed first, his report 22 Dec)
   useLayoutEffect(() => {
     // Retrato (not the Maquillaje tab): only the face — the look tiles aren't on screen (they were ~CPU seconds of its opening)
-    const ready = (!!faces && (!faces.length || looksReady || sec !== 'makeup')) || performance.now() - openAt.current > COVER_MAX;
+    const ready = (picShown && !!faces && (!faces.length || looksReady || sec !== 'makeup')) || performance.now() - openAt.current > COVER_SAFETY;
     if (ready || coverOver.current) {
       coverOver.current = true;
       endOpening();
@@ -492,9 +495,9 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
     if (dl != null) return void (openCover.current?.cancel(), (openCover.current = null));
     openCover.current ??= progressCover('Buscando la cara', { solid: true });
     openCover.current.set(faces ? 0.35 + 0.65 * Math.min(1, tilesMade / 5) : 0.12, faces ? 'Preparando los looks' : 'Buscando la cara');
-  }, [faces, looksReady, tilesMade, dl, sec]);
+  }, [faces, looksReady, tilesMade, dl, sec, picShown]);
   useEffect(() => {
-    const t = window.setTimeout(() => ((coverOver.current = true), endOpening(), openCover.current?.done(), (openCover.current = null)), COVER_MAX); // his rule: the cover ≤ 2 s on screen (its run to 100 % + fade ~0.6 s more)
+    const t = window.setTimeout(() => ((coverOver.current = true), endOpening(), openCover.current?.done(), (openCover.current = null)), COVER_SAFETY);
     return () => (clearTimeout(t), (dialogOpening = false), openCover.current?.cancel());
   }, []);
   const [busy, setBusy] = useState(false);
@@ -596,6 +599,7 @@ function RetouchEditor({ clipId, tab0, onClose }: { clipId: string; tab0: Retouc
         viewRef.current!.width = small.width;
         viewRef.current!.height = small.height;
         viewRef.current!.getContext('2d')!.drawImage(small, 0, 0);
+        setPicShown(true);
         // (an edit that moved nothing: the faces found before it)
         const known = sameLayout(media.id).map((id) => storedFaces(id)).find((f) => f?.length);
         nativeRetouchStats.tiles.push(`detect @${Math.round(performance.now())}`);
