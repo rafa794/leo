@@ -26,6 +26,8 @@ import {
 } from '../lib/makeup';
 import type { RetouchParams } from '../lib/faceRetouch';
 import Range from './Range';
+import { useCompact } from '../store/layout';
+import { LayerHead, Tile, TileRow } from '../mobile/Tiles';
 import { colorName } from '../lib/colorNames';
 import { newCanvas } from '../lib/canvas';
 
@@ -281,6 +283,8 @@ function MakeupCustom({
   openStudio?: (tool?: StudioTool, tutorial?: boolean) => void;
 }) {
   const [lookCat, setLookCat] = useState<LookCategory | 'all'>('all');
+  const compact = useCompact();
+  const [catIn, setCatIn] = useState(false); // phones: the categories first, one opens its looks (Rafa 26 dic 2026)
   const [lipFam, setLipFam] = useState<string>('all');
   const start = (o: RetouchParams) => {
     const k = item as keyof RetouchParams;
@@ -355,9 +359,21 @@ function MakeupCustom({
   );
   switch (item) {
     case 'look':
+      if (compact && !catIn) {
+        const thumbOf = (c: LookCategory | 'all') => lookThumbs[MAKEUP_LOOKS.find((l) => c === 'all' || l.cat === c)?.id ?? ''];
+        return (
+          <TileRow start>
+            <Tile icon={<Ban />} label="Ninguno" on={!look} onClick={() => setLook(null)} />
+            {([['all', 'Todos'], ...LOOK_CATEGORIES] as [LookCategory | 'all', string][]).map(([id, label]) => (
+              <Tile key={id} icon={thumbOf(id) ? <img className="fit-cover m-tile-img" src={thumbOf(id)} alt="" draggable={false} /> : null} label={label} on={!!look && (id === 'all' ? false : MAKEUP_LOOKS.find((l) => l.id === look)?.cat === id)} onClick={() => (setLookCat(id), setCatIn(true))} />
+            ))}
+          </TileRow>
+        );
+      }
       return (
         <>
-          <div className="mk-chips mk-cats">
+          {compact && <LayerHead title={lookCat === 'all' ? 'Todos' : LOOK_CATEGORIES.find((c) => c[0] === lookCat)?.[1] ?? ''} onBack={() => setCatIn(false)} />}
+          <div className="mk-chips mk-cats" hidden={compact}>
             {([['all', 'Todos'], ...LOOK_CATEGORIES] as [LookCategory | 'all', string][]).map(([id, label]) => (
               <button key={id} className={lookCat === id ? 'active' : ''} onClick={() => setLookCat(id)}>
                 {label}

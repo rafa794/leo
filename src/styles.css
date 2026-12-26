@@ -2500,3 +2500,5 @@ html.native-preview .canvas-wrap canvas { background: transparent !important; }
 /* the demo's tool: a glass ghost (Rafa 26 Dec: shapes set 1, look B) */
 .fs-ghost :is(path, rect, ellipse) { fill: rgba(255, 255, 255, .4); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .fs-ghost .s { fill: none; stroke-width: 1; }
+/* Retrato / Maquillaje dock: solid like every other tool panel, no see-through over the photo (Rafa 26 dic 2026) */
+.portrait-dock { background: var(--panel); border-radius: 0; border-top: 1px solid var(--border); box-shadow: none; }
