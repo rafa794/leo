@@ -34,9 +34,12 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 15
         versionName "0.1.14"
-        // the app's name (one app only: every build, debug or release, is "Leo")
-        resValue "string", "app_name", "Leo"
-        resValue "string", "title_activity_main", "Leo"
+        // the app's name (one app only: every build, debug or release, is "Leo"). Only exception, asked for by the
+        // maintainer: -Pprueba = "Leo Prueba", a separate app for cloud builds, which don't have the release key
+        def prueba = project.hasProperty('prueba')
+        if (prueba) applicationIdSuffix ".prueba"
+        resValue "string", "app_name", prueba ? "Leo Prueba" : "Leo"
+        resValue "string", "title_activity_main", prueba ? "Leo Prueba" : "Leo"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
